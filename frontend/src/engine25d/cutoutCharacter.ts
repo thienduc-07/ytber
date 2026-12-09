@@ -1,0 +1,2172 @@
+import * as THREE from 'three';
+import type {
+  CharacterDNASpec,
+  CharacterPose,
+  HeldPropType,
+  VisemeCode,
+} from './types25d';
+
+export type { CharacterDNASpec, CharacterPose, VisemeCode } from './types25d';
+export type CharacterId = 'engineer' | 'boss';
+
+/**
+ * Parametric 2D Cutout Character DNA System (`@RicksClips3000` Look — Phase B)
+ *
+ * Dynamically composes crisp high-resolution (`512x1024`) flat 2D `#1A1614` ink-outlined
+ * cartoon characters from any `CharacterDNASpec` JSON:
+ * - bodyBuild: slim | average | stocky | tall
+ * - hairStyle: short | long | bun | bald | messy | braid
+ * - facialHair: none | mustache | beard | stubble
+ * - headgear: none | pith_helmet | bowler_hat | crown_turban | astronaut_visor | hood | cap | glasses
+ * - outfitStyle: modern_suit | historical_tunic | lab_coat | casual_street | armor_uniform | worker_vest
+ * - heldProp: none | scroll | blueprint | tablet | lantern | sword_hilt | newspaper | flask | briefcase | bolt
+ * - 9 snappy expression/pose states (zero sinusoidal idle wobble, zero white alpha seams,
+ *   organic sloped shoulders, curved radial form shading, warm/scene rim-light edge integration).
+ */
+
+const INK = '#1A1614';
+const TEX_W = 512;
+const TEX_H = 1024;
+
+// Built-in Phase A presets so `/preview-25d` continues working seamlessly
+export const LEGACY_PHASE_A_DNA: Record<CharacterId, CharacterDNASpec> = {
+  engineer: {
+    id: 'engineer',
+    name: 'Kỹ sư trẻ',
+    role: 'protagonist',
+    bodyBuild: 'average',
+    skinTone: '#F8C69B',
+    hairStyle: 'short',
+    hairColor: '#3B2823',
+    facialHair: 'none',
+    headgear: 'pith_helmet',
+    outfitStyle: 'worker_vest',
+    primaryColor: '#4B3A38',
+    secondaryColor: '#F6EAD5',
+    accentColor: '#CC5839',
+    heldProp: 'blueprint',
+    rimLightColor: '#FFD08A',
+  },
+  boss: {
+    id: 'boss',
+    name: 'Gã quản đốc',
+    role: 'antagonist',
+    bodyBuild: 'stocky',
+    skinTone: '#EAB088',
+    hairStyle: 'short',
+    hairColor: '#2B2024',
+    facialHair: 'mustache',
+    headgear: 'bowler_hat',
+    outfitStyle: 'modern_suit',
+    primaryColor: '#562F3E',
+    secondaryColor: '#F7EFE2',
+    accentColor: '#C83232',
+    heldProp: 'none',
+    rimLightColor: '#FFD08A',
+  },
+};
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = (hex || '#665566').replace('#', '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const n = parseInt(full, 16);
+  if (Number.isNaN(n)) return [100, 90, 110];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function shadeHex(hex: string, factor: number, violetBias = 0): string {
+  const [r, g, b] = hexToRgb(hex);
+  const nr = clamp(Math.round(r * factor + violetBias * 6), 18, 255);
+  const ng = clamp(Math.round(g * factor), 16, 255);
+  const nb = clamp(Math.round(b * factor + violetBias * 18), 24, 255);
+  return `rgb(${nr}, ${ng}, ${nb})`;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function drawInkHatch(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  spacing = 14,
+  alpha = 0.18
+): void {
+  ctx.save();
+  ctx.strokeStyle = `rgba(26, 22, 20, ${alpha})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (let d = -h; d < w + h; d += spacing) {
+    ctx.moveTo(x + d, y);
+    ctx.lineTo(x + d - h * 0.5, y + h);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCartoonMouth(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  viseme: VisemeCode,
+  pose: CharacterPose,
+  scale = 1.0
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (pose === 'furious_purple_steam') {
+    const openH =
+      viseme === 'A' || viseme === 'O' || viseme === 'E'
+        ? 38
+        : viseme === 'rest' || viseme === 'M'
+          ? 24
+          : 31;
+    ctx.fillStyle = '#4B1228';
+    drawRoundedRect(ctx, -35, -12, 70, openH, 10);
+    ctx.fill();
+    ctx.fillStyle = '#FFF9EE';
+    ctx.fillRect(-30, -10, 60, 11);
+    if (openH >= 30) ctx.fillRect(-25, openH - 20, 50, 8);
+    ctx.fillStyle = '#D14862';
+    ctx.beginPath();
+    ctx.ellipse(0, openH - 18, 17, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawRoundedRect(ctx, -35, -12, 70, openH, 10);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    for (const tx of [-15, 0, 15]) {
+      ctx.beginPath();
+      ctx.moveTo(tx, -10);
+      ctx.lineTo(tx, 1);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (pose === 'terrified_pale') {
+    // Trembling wavy open horrified mouth
+    ctx.fillStyle = '#2B1A2E';
+    ctx.beginPath();
+    ctx.moveTo(-24, 2);
+    ctx.quadraticCurveTo(-12, -8, 0, -2);
+    ctx.quadraticCurveTo(12, -8, 24, 2);
+    ctx.quadraticCurveTo(22, 26, 0, 22);
+    ctx.quadraticCurveTo(-22, 26, -24, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#EFF6FF';
+    ctx.fillRect(-16, -2, 32, 6);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (pose === 'shocked_sweat') {
+    ctx.fillStyle = '#4A1826';
+    ctx.beginPath();
+    ctx.ellipse(0, 7, 17, 23, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (pose === 'celebrating' && (viseme === 'rest' || viseme === 'M' || viseme === 'A')) {
+    ctx.fillStyle = '#5A1B2A';
+    ctx.beginPath();
+    ctx.moveTo(-28, -2);
+    ctx.quadraticCurveTo(0, -6, 28, -2);
+    ctx.quadraticCurveTo(22, 26, 0, 26);
+    ctx.quadraticCurveTo(-22, 26, -28, -2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(-22, -2, 44, 8);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (pose === 'worried' && (viseme === 'rest' || viseme === 'M')) {
+    ctx.beginPath();
+    ctx.moveTo(-20, 8);
+    ctx.quadraticCurveTo(-8, -2, 0, 3);
+    ctx.quadraticCurveTo(10, 8, 20, 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (pose === 'thinking' && (viseme === 'rest' || viseme === 'M')) {
+    ctx.beginPath();
+    ctx.moveTo(-14, 4);
+    ctx.quadraticCurveTo(2, 1, 18, 5);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (viseme === 'rest' || viseme === 'M') {
+    ctx.beginPath();
+    if (pose === 'smug' || pose === 'pointing') {
+      ctx.moveTo(-23, 5);
+      ctx.quadraticCurveTo(4, 14, 27, -7);
+    } else if (pose === 'explaining') {
+      ctx.moveTo(-22, 0);
+      ctx.quadraticCurveTo(0, 12, 22, -1);
+    } else {
+      ctx.moveTo(-19, 2);
+      ctx.quadraticCurveTo(0, 8, 20, 1);
+    }
+    ctx.stroke();
+  } else if (viseme === 'O' || viseme === 'U') {
+    ctx.fillStyle = '#521B28';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, viseme === 'O' ? 15 : 11, viseme === 'O' ? 18 : 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (viseme === 'F') {
+    ctx.fillStyle = '#FFF9EE';
+    ctx.fillRect(-16, -2, 32, 9);
+    ctx.strokeRect(-16, -2, 32, 9);
+    ctx.beginPath();
+    ctx.moveTo(-20, 9);
+    ctx.quadraticCurveTo(0, 13, 20, 8);
+    ctx.stroke();
+  } else {
+    const w = viseme === 'E' || viseme === 'I' ? 27 : 23;
+    const h = viseme === 'A' ? 22 : 15;
+    ctx.fillStyle = '#5A1B2A';
+    ctx.beginPath();
+    if (pose === 'smug' || pose === 'pointing') {
+      ctx.moveTo(-w, 1);
+      ctx.quadraticCurveTo(4, -4, w + 4, -7);
+      ctx.quadraticCurveTo(w, h + 2, 0, h);
+      ctx.quadraticCurveTo(-w, h - 2, -w, 1);
+    } else {
+      ctx.moveTo(-w, 0);
+      ctx.quadraticCurveTo(0, -3, w, 0);
+      ctx.quadraticCurveTo(w - 3, h + 1, 0, h + 1);
+      ctx.quadraticCurveTo(-w + 3, h + 1, -w, 0);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FFF9EE';
+    ctx.fillRect(-w + 5, 1, (w - 5) * 2, 6);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a held character prop cleanly in hand (scroll, blueprint, tablet, lantern, sword hilt,
+ * newspaper, glowing flask, briefcase, forged iron bolt).
+ */
+function drawHeldPropInHand(
+  ctx: CanvasRenderingContext2D,
+  prop: HeldPropType,
+  x: number,
+  y: number,
+  accentColor: string,
+  rimColor: string
+): void {
+  if (prop === 'none') return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5.2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  switch (prop) {
+    case 'scroll': {
+      ctx.rotate(-0.24);
+      ctx.fillStyle = '#F5E4BA';
+      drawRoundedRect(ctx, -18, -56, 36, 108, 10);
+      ctx.fill();
+      ctx.stroke();
+      // Wooden scroll rollers top/bottom
+      ctx.fillStyle = '#6E3B26';
+      drawRoundedRect(ctx, -26, -64, 52, 14, 6);
+      ctx.fill();
+      ctx.stroke();
+      drawRoundedRect(ctx, -26, 46, 52, 14, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Crimson imperial tie ribbon
+      ctx.fillStyle = accentColor || '#C8342E';
+      ctx.fillRect(-18, -10, 36, 18);
+      ctx.strokeRect(-18, -10, 36, 18);
+      break;
+    }
+    case 'blueprint': {
+      ctx.rotate(-0.18);
+      const bpGrad = ctx.createLinearGradient(0, -22, 0, 22);
+      bpGrad.addColorStop(0, '#5BA1C4');
+      bpGrad.addColorStop(1, '#295775');
+      ctx.fillStyle = bpGrad;
+      drawRoundedRect(ctx, -95, -20, 190, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFF6E5';
+      ctx.beginPath();
+      ctx.ellipse(-89, 0, 12, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accentColor || '#C94836';
+      ctx.fillRect(-10, -20, 20, 40);
+      ctx.strokeRect(-10, -20, 20, 40);
+      break;
+    }
+    case 'tablet': {
+      ctx.rotate(-0.15);
+      ctx.fillStyle = '#2A3346';
+      drawRoundedRect(ctx, -36, -54, 72, 92, 10);
+      ctx.fill();
+      ctx.stroke();
+      const scr = ctx.createLinearGradient(-28, -44, 28, 28);
+      scr.addColorStop(0, '#6DF0FF');
+      scr.addColorStop(1, '#2D7AE6');
+      ctx.fillStyle = scr;
+      drawRoundedRect(ctx, -28, -44, 56, 70, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-18, -22);
+      ctx.lineTo(18, -22);
+      ctx.moveTo(-18, -6);
+      ctx.lineTo(10, -6);
+      ctx.moveTo(-18, 10);
+      ctx.lineTo(16, 10);
+      ctx.stroke();
+      break;
+    }
+    case 'flask': {
+      ctx.rotate(-0.18);
+      // Glowing emerald/cyan chemistry Erlenmeyer flask
+      ctx.fillStyle = '#DCEEFF';
+      ctx.beginPath();
+      ctx.moveTo(-11, -56);
+      ctx.lineTo(11, -56);
+      ctx.lineTo(11, -24);
+      ctx.lineTo(34, 26);
+      ctx.quadraticCurveTo(38, 40, 22, 42);
+      ctx.lineTo(-22, 42);
+      ctx.quadraticCurveTo(-38, 40, -34, 26);
+      ctx.lineTo(-11, -24);
+      ctx.closePath();
+      ctx.fill();
+      // Glowing liquid inside
+      ctx.fillStyle = accentColor || '#2FE6B8';
+      ctx.beginPath();
+      ctx.moveTo(-22, 2);
+      ctx.lineTo(22, 2);
+      ctx.lineTo(32, 26);
+      ctx.quadraticCurveTo(35, 38, 22, 40);
+      ctx.lineTo(-22, 40);
+      ctx.quadraticCurveTo(-35, 38, -32, 26);
+      ctx.closePath();
+      ctx.fill();
+      // Re-stroke flask silhouette
+      ctx.beginPath();
+      ctx.moveTo(-11, -56);
+      ctx.lineTo(11, -56);
+      ctx.lineTo(11, -24);
+      ctx.lineTo(34, 26);
+      ctx.quadraticCurveTo(38, 40, 22, 42);
+      ctx.lineTo(-22, 42);
+      ctx.quadraticCurveTo(-38, 40, -34, 26);
+      ctx.lineTo(-11, -24);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+    case 'sword_hilt': {
+      ctx.rotate(-0.18);
+      // Gleaming steel blade upward
+      const bladeG = ctx.createLinearGradient(-10, -120, 10, -120);
+      bladeG.addColorStop(0, '#FFF4D4');
+      bladeG.addColorStop(0.5, '#C4D2E4');
+      bladeG.addColorStop(1, '#68768C');
+      ctx.fillStyle = bladeG;
+      ctx.beginPath();
+      ctx.moveTo(-9, -18);
+      ctx.lineTo(-6, -118);
+      ctx.lineTo(0, -138);
+      ctx.lineTo(6, -118);
+      ctx.lineTo(9, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Ornate gold crossguard
+      ctx.fillStyle = '#E6B24C';
+      drawRoundedRect(ctx, -34, -22, 68, 16, 7);
+      ctx.fill();
+      ctx.stroke();
+      // Wrapped leather grip + pommel
+      ctx.fillStyle = '#6B2A26';
+      drawRoundedRect(ctx, -9, -6, 18, 42, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E6B24C';
+      ctx.beginPath();
+      ctx.arc(0, 42, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'newspaper': {
+      ctx.rotate(-0.16);
+      ctx.fillStyle = '#F5EDD8';
+      drawRoundedRect(ctx, -40, -48, 80, 92, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#252028';
+      ctx.fillRect(-30, -36, 60, 12);
+      ctx.fillStyle = accentColor || '#C83E32';
+      ctx.fillRect(-30, -16, 26, 26);
+      ctx.fillStyle = '#554E5A';
+      for (const ly of [-14, -4, 6, 20, 30]) {
+        ctx.fillRect(ly < 15 ? 2 : -30, ly, ly < 15 ? 28 : 60, 5);
+      }
+      break;
+    }
+    case 'lantern': {
+      ctx.fillStyle = '#332C36';
+      drawRoundedRect(ctx, -24, -44, 48, 12, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFE488';
+      drawRoundedRect(ctx, -20, -32, 40, 50, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#332C36';
+      drawRoundedRect(ctx, -24, 18, 48, 12, 5);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'briefcase': {
+      ctx.fillStyle = '#593626';
+      drawRoundedRect(ctx, -44, -18, 88, 62, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, -18, 16, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#E8B852';
+      ctx.fillRect(-10, 4, 20, 12);
+      ctx.strokeRect(-10, 4, 20, 12);
+      break;
+    }
+    case 'bolt': {
+      ctx.rotate(-0.22);
+      const shaftGrad = ctx.createLinearGradient(-12, 0, 14, 0);
+      shaftGrad.addColorStop(0.0, rimColor);
+      shaftGrad.addColorStop(0.32, '#B5C4D6');
+      shaftGrad.addColorStop(0.75, '#6B7A90');
+      shaftGrad.addColorStop(1.0, '#444E63');
+      ctx.fillStyle = shaftGrad;
+      ctx.beginPath();
+      ctx.moveTo(-10, -42);
+      ctx.lineTo(10, -42);
+      ctx.lineTo(8, 34);
+      ctx.quadraticCurveTo(0, 46, -8, 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#3A4356';
+      ctx.lineWidth = 3;
+      for (const ty of [-24, -14, -4]) {
+        ctx.beginPath();
+        ctx.moveTo(-8, ty);
+        ctx.lineTo(8, ty + 4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#D8E3F2';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.2;
+      ctx.beginPath();
+      ctx.moveTo(-18, -64);
+      ctx.quadraticCurveTo(0, -72, 18, -64);
+      ctx.lineTo(22, -52);
+      ctx.quadraticCurveTo(22, -40, 14, -39);
+      ctx.lineTo(-14, -39);
+      ctx.quadraticCurveTo(-22, -40, -22, -52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-28, -58);
+      ctx.lineTo(-40, -70);
+      ctx.moveTo(28, -58);
+      ctx.lineTo(40, -68);
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a haunting supernatural `shadow_entity` (dark indigo-ink silhouette, swirling
+ * smoky violet tendrils, clawed shadow hands, and piercing glowing red-amber eyes).
+ */
+function renderShadowEntityCanvas(
+  ctx: CanvasRenderingContext2D,
+  dna: CharacterDNASpec,
+  pose: CharacterPose
+): void {
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const cx = 256;
+  const eyeGlow = dna.accentColor || '#FF3B4E';
+
+  // Swirling dark-violet outer ink aura tendrils behind silhouette
+  const auraGrad = ctx.createRadialGradient(cx, 440, 45, cx, 460, 240);
+  auraGrad.addColorStop(0.0, 'rgba(58, 30, 92, 0.85)');
+  auraGrad.addColorStop(0.55, 'rgba(34, 22, 58, 0.45)');
+  auraGrad.addColorStop(1.0, 'rgba(20, 16, 36, 0.0)');
+  ctx.fillStyle = auraGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, 460, 210, 390, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wispy jagged ink aura flames radiating off shoulders & cloak hem
+  ctx.fillStyle = '#281C3E';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  for (const [wx, wy, rx, ry, rot] of [
+    [138, 340, 34, 78, -0.35],
+    [374, 340, 34, 78, 0.35],
+    [118, 560, 30, 96, -0.2],
+    [394, 560, 30, 96, 0.2],
+  ]) {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -ry);
+    ctx.quadraticCurveTo(rx, 0, 0, ry);
+    ctx.quadraticCurveTo(-rx, 0, 0, -ry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Elongated towering dark-indigo shadow cloak body (draped wisps reaching near ground)
+  const bodyGrad = ctx.createLinearGradient(cx, 130, cx, 975);
+  bodyGrad.addColorStop(0.0, '#1B162C');
+  bodyGrad.addColorStop(0.65, '#151222');
+  bodyGrad.addColorStop(1.0, '#271D3D');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 7.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, 128);
+  ctx.quadraticCurveTo(cx - 102, 148, cx - 96, 290);
+  ctx.quadraticCurveTo(cx - 146, 365, cx - 134, 580);
+  ctx.quadraticCurveTo(cx - 150, 790, cx - 106, 965);
+  ctx.quadraticCurveTo(cx - 58, 912, cx - 22, 972);
+  ctx.quadraticCurveTo(cx + 12, 918, cx + 48, 976);
+  ctx.quadraticCurveTo(cx + 88, 918, cx + 114, 962);
+  ctx.quadraticCurveTo(cx + 150, 790, cx + 134, 580);
+  ctx.quadraticCurveTo(cx + 146, 365, cx + 96, 290);
+  ctx.quadraticCurveTo(cx + 102, 148, cx, 128);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Eerie cold moonlit teal-violet rim highlight along left silhouette edge
+  ctx.strokeStyle = dna.rimLightColor || '#9EF5CE';
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 88, 224);
+  ctx.quadraticCurveTo(cx - 134, 386, cx - 126, 620);
+  ctx.stroke();
+
+  // Menacing clawed shadow arms reaching outward
+  const armLift = pose === 'furious_purple_steam' || pose === 'pointing' ? -55 : 0;
+  for (const sgn of [-1, 1]) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 38;
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 84, 396);
+    ctx.quadraticCurveTo(cx + sgn * 176, 442 + armLift, cx + sgn * 188, 362 + armLift);
+    ctx.stroke();
+    ctx.strokeStyle = '#1B162C';
+    ctx.lineWidth = 26;
+    ctx.stroke();
+
+    // Sharp shadow claws
+    const tipX = cx + sgn * 188;
+    const tipY = 354 + armLift;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6;
+    for (let c = -1; c <= 1; c++) {
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + sgn * (24 + Math.abs(c) * 4), tipY - 26 + c * 18);
+      ctx.stroke();
+    }
+  }
+
+  // Piercing glowing crimson-amber eyes burning inside the dark hood!
+  const drawGlowingEye = (ex: number, ey: number, sgn: -1 | 1) => {
+    const g = ctx.createRadialGradient(ex, ey, 3, ex, ey, 34);
+    g.addColorStop(0.0, '#FFF8D6');
+    g.addColorStop(0.32, eyeGlow);
+    g.addColorStop(1.0, 'rgba(255, 50, 70, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sharp glowing eye slit
+    ctx.fillStyle = '#FFF5D0';
+    ctx.strokeStyle = eyeGlow;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ex - sgn * 22, ey - 8);
+    ctx.quadraticCurveTo(ex, ey + 14, ex + sgn * 20, ey + 2);
+    ctx.quadraticCurveTo(ex, ey - 10, ex - sgn * 22, ey - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawGlowingEye(cx - 34, 246, -1);
+  drawGlowingEye(cx + 34, 246, 1);
+
+  // Subtle jagged ghostly grin if furious / menacing
+  if (pose === 'furious_purple_steam' || pose === 'smug') {
+    ctx.strokeStyle = eyeGlow;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 36, 306);
+    ctx.lineTo(cx - 18, 318);
+    ctx.lineTo(cx, 308);
+    ctx.lineTo(cx + 18, 318);
+    ctx.lineTo(cx + 36, 306);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a semi-translucent pale Vietnamese `ghost_apparition` (floating tattered spectral
+ * robes, long dark floating hair, hollow luminous eyes, and moonlit cyan-mint rim glow).
+ */
+function renderGhostApparitionCanvas(
+  ctx: CanvasRenderingContext2D,
+  dna: CharacterDNASpec,
+  pose: CharacterPose
+): void {
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const cx = 256;
+
+  // Soft ethereal teal-moonlight outer halo
+  const halo = ctx.createRadialGradient(cx, 380, 40, cx, 420, 230);
+  halo.addColorStop(0.0, 'rgba(154, 255, 228, 0.52)');
+  halo.addColorStop(0.6, 'rgba(98, 198, 212, 0.22)');
+  halo.addColorStop(1.0, 'rgba(60, 120, 148, 0.0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.ellipse(cx, 420, 200, 340, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Long streaming dark spectral hair behind head
+  ctx.fillStyle = '#1E2538';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 88, 180);
+  ctx.quadraticCurveTo(cx - 126, 380, cx - 98, 560);
+  ctx.lineTo(cx + 98, 560);
+  ctx.quadraticCurveTo(cx + 126, 380, cx + 88, 180);
+  ctx.quadraticCurveTo(cx, 118, cx - 88, 180);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Floating tattered spectral áo dài / robe (fades upward above ground — NO boots!)
+  const robeGrad = ctx.createLinearGradient(cx, 340, cx, 920);
+  robeGrad.addColorStop(0.0, '#E4FBF5');
+  robeGrad.addColorStop(0.55, '#9BDAD2');
+  robeGrad.addColorStop(1.0, 'rgba(92, 162, 178, 0.35)');
+  ctx.fillStyle = robeGrad;
+  ctx.strokeStyle = '#1F2C38';
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 48, 348);
+  ctx.quadraticCurveTo(cx - 106, 400, cx - 118, 610);
+  ctx.quadraticCurveTo(cx - 126, 760, cx - 96, 898);
+  ctx.quadraticCurveTo(cx - 48, 840, cx - 12, 916);
+  ctx.quadraticCurveTo(cx + 22, 848, cx + 56, 908);
+  ctx.quadraticCurveTo(cx + 92, 845, cx + 108, 886);
+  ctx.quadraticCurveTo(cx + 124, 740, cx + 118, 610);
+  ctx.quadraticCurveTo(cx + 106, 400, cx + 48, 348);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Pale drifting ghost sleeves
+  for (const sgn of [-1, 1]) {
+    ctx.fillStyle = '#C9F2EA';
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 66, 392);
+    ctx.quadraticCurveTo(cx + sgn * 158, 434, cx + sgn * 168, 520);
+    ctx.quadraticCurveTo(cx + sgn * 124, 536, cx + sgn * 84, 486);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Pale spectral head with hollow shadowed eyes + eerie mint glow
+  ctx.fillStyle = '#DFF5F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  ctx.ellipse(cx, 250, 78, 96, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Wispy front hair strands falling over forehead
+  ctx.fillStyle = '#1E2538';
+  ctx.beginPath();
+  ctx.moveTo(cx - 80, 232);
+  ctx.quadraticCurveTo(cx - 72, 148, cx, 148);
+  ctx.quadraticCurveTo(cx + 72, 148, cx + 80, 232);
+  ctx.lineTo(cx + 52, 206);
+  ctx.lineTo(cx + 24, 242);
+  ctx.lineTo(cx + 4, 198);
+  ctx.lineTo(cx - 26, 246);
+  ctx.lineTo(cx - 52, 206);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Hollow dark sockets with pale luminous pupils
+  for (const ex of [cx - 30, cx + 30]) {
+    ctx.fillStyle = '#141A24';
+    ctx.beginPath();
+    ctx.ellipse(ex, 260, 17, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = dna.accentColor || '#8CFFE2';
+    ctx.beginPath();
+    ctx.arc(ex, 260, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Haunting silent open wail mouth
+  ctx.fillStyle = '#1B2430';
+  ctx.beginPath();
+  ctx.ellipse(cx, 312, pose === 'furious_purple_steam' ? 20 : 12, pose === 'furious_purple_steam' ? 26 : 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
+ * Draws the parametric 2D ink-outlined character from any `CharacterDNASpec` + pose + viseme.
+ * Preserves Phase A.5 craft: sloped organic shoulders, zero white alpha seams, radial form shading,
+ * expressive oval eyes, and warm/scene rim-light edge integration.
+ */
+export function renderCharacterFromDNA(
+  ctx: CanvasRenderingContext2D,
+  dna: CharacterDNASpec,
+  pose: CharacterPose,
+  viseme: VisemeCode
+): void {
+  if (dna.entityType === 'shadow_entity') {
+    renderShadowEntityCanvas(ctx, dna, pose);
+    return;
+  }
+  if (dna.entityType === 'ghost_apparition') {
+    renderGhostApparitionCanvas(ctx, dna, pose);
+    return;
+  }
+
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const rimColor = dna.rimLightColor || '#FFD08A';
+  const isFurious = pose === 'furious_purple_steam';
+  const isSmug = pose === 'smug' || pose === 'pointing';
+  const isPointing = pose === 'pointing';
+  const isShocked = pose === 'shocked_sweat' || pose === 'terrified_pale';
+  const isTerrified = pose === 'terrified_pale';
+  const isExplaining = pose === 'explaining';
+  const isWorried = pose === 'worried';
+  const isThinking = pose === 'thinking';
+  const isCelebrating = pose === 'celebrating';
+
+  // Body build scaling parameters (distinct silhouettes across characters!)
+  const buildMetrics = {
+    slim: { torsoW: 76, shoulderY: 406, headRx: 82, headRy: 102, headY: 254, legW: 26, hemY: 676 },
+    average: { torsoW: 90, shoulderY: 402, headRx: 88, headRy: 108, headY: 252, legW: 30, hemY: 682 },
+    stocky: { torsoW: 122, shoulderY: 394, headRx: 104, headRy: 112, headY: 266, legW: 39, hemY: 738 },
+    tall: { torsoW: 84, shoulderY: 382, headRx: 82, headRy: 102, headY: 234, legW: 28, hemY: 662 },
+  }[dna.bodyBuild || 'average'];
+
+  const cx = 256;
+  const shoulderLift = isFurious ? -14 : isCelebrating ? -8 : 0;
+  const sY = buildMetrics.shoulderY + shoulderLift;
+  const tW = buildMetrics.torsoW;
+  const hY = buildMetrics.headY + (isFurious ? -10 : 0);
+
+  // --- 0. BEHIND-HEAD FX (Furious Steam Clouds / Celebrating Stars / Thinking Dots / Long Hair Back) ---
+  if (isFurious) {
+    const drawSteamCloud = (sx: number, sy: number, dir: number) => {
+      const puffs: Array<[number, number, number]> = [
+        [0, 0, 30],
+        [dir * 26, -18, 26],
+        [dir * 52, -40, 21],
+        [dir * 16, 16, 18],
+        [dir * 72, -60, 14],
+      ];
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.fillStyle = INK;
+      for (const [px, py, pr] of puffs) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr + 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#F7EFFA';
+      for (const [px, py, pr] of puffs) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#D6C0E8';
+      ctx.beginPath();
+      ctx.arc(dir * 14, 14, 14, 0, Math.PI * 2);
+      ctx.arc(dir * 26, -6, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawSteamCloud(cx - buildMetrics.headRx - 34, hY - 8, -1);
+    drawSteamCloud(cx + buildMetrics.headRx + 34, hY - 8, 1);
+
+    ctx.strokeStyle = '#FFDF88';
+    ctx.lineWidth = 6.5;
+    for (const [x1, y1, x2, y2] of [
+      [88, 140, 48, 108],
+      [424, 140, 464, 108],
+      [118, 92, 92, 54],
+      [394, 92, 420, 54],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+
+  if (isCelebrating) {
+    // Joyful comic golden burst sparks
+    ctx.strokeStyle = '#FFE28A';
+    ctx.lineWidth = 6;
+    for (const [sx, sy] of [
+      [84, 144],
+      [428, 138],
+      [126, 86],
+      [390, 86],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(sx - 14, sy);
+      ctx.lineTo(sx + 14, sy);
+      ctx.moveTo(sx, sy - 14);
+      ctx.lineTo(sx, sy + 14);
+      ctx.stroke();
+    }
+  }
+
+  // Back hair layer for long hair / braid / hood
+  if (dna.hairStyle === 'long' || dna.hairStyle === 'braid') {
+    ctx.fillStyle = dna.hairColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - buildMetrics.headRx - 14, hY - 24);
+    ctx.quadraticCurveTo(cx - buildMetrics.headRx - 26, hY + 135, cx - buildMetrics.headRx + 4, hY + 215);
+    ctx.lineTo(cx + buildMetrics.headRx - 4, hY + 215);
+    ctx.quadraticCurveTo(cx + buildMetrics.headRx + 26, hY + 135, cx + buildMetrics.headRx + 14, hY - 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (dna.headgear === 'hood') {
+    ctx.fillStyle = shadeHex(dna.primaryColor, 0.82, 1);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(cx, hY - 8, buildMetrics.headRx + 36, Math.PI * 0.82, Math.PI * 2.18);
+    ctx.lineTo(cx + buildMetrics.headRx + 28, sY + 28);
+    ctx.lineTo(cx - buildMetrics.headRx - 28, sY + 28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // --- 1. LEGS & BOOTS (Solid pelvis block under torso hem so ZERO seam gaps appear!) ---
+  const trouserColor =
+    dna.outfitStyle === 'modern_suit' || dna.outfitStyle === 'armor_uniform'
+      ? shadeHex(dna.primaryColor, 0.72, 1)
+      : dna.outfitStyle === 'historical_tunic'
+        ? shadeHex(dna.secondaryColor, 0.75, 1)
+        : '#5D524A';
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.5;
+  ctx.fillStyle = trouserColor;
+  ctx.fillRect(cx - tW * 0.78, buildMetrics.hemY - 56, tW * 1.56, 86);
+
+  const legOffset = tW * 0.44;
+  const legW = buildMetrics.legW;
+  for (const sgn of [-1, 1]) {
+    const lx = cx + sgn * legOffset;
+    ctx.fillStyle = sgn < 0 ? trouserColor : shadeHex(trouserColor, 0.86, 0.15);
+    ctx.beginPath();
+    ctx.moveTo(lx - legW, buildMetrics.hemY - 28);
+    ctx.quadraticCurveTo(lx - legW * 1.06, 815, lx - legW * 0.92, 924);
+    ctx.lineTo(lx + legW * 0.92, 924);
+    ctx.quadraticCurveTo(lx + legW * 1.06, 815, lx + legW, buildMetrics.hemY - 28);
+    ctx.closePath();
+    ctx.fill();
+    if (sgn < 0) {
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = hexToRgba(rimColor, 0.7);
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(lx - legW + 2, buildMetrics.hemY - 12);
+      ctx.lineTo(lx - legW * 0.9 + 2, 916);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.stroke();
+
+    // Rounded leather boots (consistent winding for both left sgn=-1 and right sgn=+1!)
+    ctx.fillStyle = '#332628';
+    ctx.beginPath();
+    ctx.moveTo(lx - sgn * (legW * 0.96), 910);
+    ctx.lineTo(lx + sgn * (legW * 0.96), 910);
+    ctx.quadraticCurveTo(lx + sgn * (legW * 1.48), 968, lx + sgn * (legW * 1.35), 990);
+    ctx.lineTo(lx - sgn * (legW * 1.05), 990);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // --- 2. ORGANIC ARMS (Extending solidly inside torso shoulder so ZERO armpit alpha seams!) ---
+  const sleeveColor =
+    dna.outfitStyle === 'worker_vest'
+      ? dna.secondaryColor
+      : dna.outfitStyle === 'lab_coat'
+        ? '#F2F5FA'
+        : dna.primaryColor;
+
+  const drawOrganicArm = (
+    sgn: -1 | 1,
+    elbowX: number,
+    elbowY: number,
+    handX: number,
+    handY: number,
+    openPalm: boolean,
+    raisedFist: boolean,
+    pointingHand: boolean
+  ) => {
+    const shX = cx + sgn * (tW - 14); // Deep inside torso contour -> ZERO seam!
+    const shY = sY + 26;
+
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = dna.bodyBuild === 'stocky' ? 58 : 52;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(shX, shY);
+    ctx.quadraticCurveTo(elbowX, elbowY, handX, handY);
+    ctx.stroke();
+
+    ctx.strokeStyle = sgn < 0 ? sleeveColor : shadeHex(sleeveColor, 0.88, 1);
+    ctx.lineWidth = dna.bodyBuild === 'stocky' ? 45 : 39;
+    ctx.stroke();
+
+    // Warm rim highlight along left outer arm
+    if (sgn < 0) {
+      ctx.strokeStyle = hexToRgba(rimColor, 0.72);
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(shX - 18, shY + 6);
+      ctx.quadraticCurveTo(elbowX - 18, elbowY, handX - 14, handY);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Cuff ring
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(handX, handY, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hand drawing
+    ctx.fillStyle = isFurious ? '#E47E7A' : dna.skinTone;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5.4;
+
+    if (pointingHand) {
+      // Dynamic curved pointing hand (screen-right)
+      ctx.beginPath();
+      ctx.moveTo(handX - 6, handY - 18);
+      ctx.quadraticCurveTo(handX + 14, handY - 34, handX + 30, handY - 28);
+      ctx.quadraticCurveTo(handX + 36, handY - 22, handX + 30, handY - 14);
+      ctx.lineTo(handX + 74, handY - 12);
+      ctx.quadraticCurveTo(handX + 86, handY - 6, handX + 76, handY + 4);
+      ctx.lineTo(handX + 34, handY + 8);
+      ctx.quadraticCurveTo(handX + 38, handY + 24, handX + 24, handY + 30);
+      ctx.quadraticCurveTo(handX + 6, handY + 34, handX - 8, handY + 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.ellipse(handX + 26 - i * 4, handY + 14 + i * 11, 12, 6, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(handX + 58, handY - 36);
+      ctx.lineTo(handX + 76, handY - 52);
+      ctx.moveTo(handX + 72, handY + 22);
+      ctx.lineTo(handX + 86, handY + 34);
+      ctx.stroke();
+    } else if (raisedFist) {
+      drawRoundedRect(ctx, handX - 26, handY - 38, 52, 48, 15);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 3.8;
+      for (const kx of [-11, 0, 11]) {
+        ctx.beginPath();
+        ctx.moveTo(handX + kx, handY - 28);
+        ctx.lineTo(handX + kx, handY - 10);
+        ctx.stroke();
+      }
+    } else if (openPalm) {
+      ctx.beginPath();
+      ctx.ellipse(handX, handY - 8, 24, 21, sgn * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Expressive splayed fingers
+      for (let f = -1; f <= 1; f++) {
+        ctx.beginPath();
+        ctx.ellipse(handX + f * 12, handY - 28, 6.5, 13, f * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.ellipse(handX, handY, 22, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  };
+
+  // Position arms expressively for each of the 9 pose states!
+  const activeProp: HeldPropType =
+    isPointing && dna.id === 'engineer' ? 'bolt' : dna.heldProp;
+
+  if (isFurious) {
+    drawOrganicArm(-1, cx - tW - 60, sY + 62, cx - tW - 56, sY - 22, false, true, false);
+    drawOrganicArm(1, cx + tW + 60, sY + 62, cx + tW + 56, sY - 22, false, true, false);
+  } else if (isCelebrating) {
+    drawOrganicArm(-1, cx - tW - 64, sY + 12, cx - tW - 52, sY - 96, true, false, false);
+    drawOrganicArm(1, cx + tW + 64, sY + 12, cx + tW + 52, sY - 96, true, false, false);
+  } else if (isShocked) {
+    drawOrganicArm(-1, cx - tW - 64, sY + 46, cx - tW - 36, sY - 42, true, false, false);
+    drawOrganicArm(1, cx + tW + 64, sY + 46, cx + tW + 36, sY - 42, true, false, false);
+  } else if (isPointing) {
+    // Left hand holds prop cleanly inside frame, right hand points decisively!
+    const propHandX = Math.max(106, cx - tW - 38);
+    const propHandY = sY + 18;
+    drawOrganicArm(-1, propHandX - 6, sY + 102, propHandX, propHandY, false, false, false);
+    if (activeProp !== 'none') {
+      drawHeldPropInHand(ctx, activeProp, propHandX - 4, propHandY - 22, dna.accentColor, rimColor);
+      // Re-draw gripping fingers over prop handle
+      ctx.fillStyle = dna.skinTone;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(propHandX + 12, propHandY - 12 + i * 10, 10, 5.5, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    drawOrganicArm(1, cx + tW + 26, sY + 52, Math.min(410, cx + tW + 58), sY + 52, false, false, true);
+  } else if (isExplaining) {
+    drawOrganicArm(-1, cx - tW - 44, sY + 86, cx - tW - 56, sY + 26, true, false, false);
+    drawOrganicArm(1, cx + tW + 44, sY + 86, cx + tW + 56, sY + 26, true, false, false);
+  } else if (isThinking) {
+    drawOrganicArm(-1, cx - tW - 44, sY + 98, cx - tW - 8, sY + 146, false, false, false);
+    drawOrganicArm(1, cx + tW + 46, sY + 76, cx + 38, hY + 114, false, false, false);
+  } else if (isWorried) {
+    drawOrganicArm(-1, cx - tW - 48, sY + 82, cx - 54, sY + 54, false, false, false);
+    drawOrganicArm(1, cx + tW + 48, sY + 82, cx + 54, sY + 54, false, false, false);
+  } else {
+    // Neutral / Smug natural posture
+    const leftHandX = cx - tW - 22;
+    const leftHandY = sY + 140;
+    const rightHandX = cx + tW + 22;
+    const rightHandY = sY + 136;
+    drawOrganicArm(-1, cx - tW - 52, sY + 74, leftHandX, leftHandY, false, false, false);
+    drawOrganicArm(1, cx + tW + 52, sY + 74, rightHandX, rightHandY, false, false, false);
+  }
+
+  // --- 3. ORGANIC SLOPED-SHOULDER TORSO & OUTFIT STYLE ---
+  const traceTorso = () => {
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, sY - 14); // Collar left
+    ctx.quadraticCurveTo(cx - tW * 0.92, sY - 6, cx - tW, sY + 28); // Naturally sloped left shoulder
+    ctx.quadraticCurveTo(cx - tW * 1.04, (sY + buildMetrics.hemY) * 0.5, cx - tW * 0.9, buildMetrics.hemY - 14);
+    ctx.quadraticCurveTo(cx, buildMetrics.hemY + 16, cx + tW * 0.9, buildMetrics.hemY - 14);
+    ctx.quadraticCurveTo(cx + tW * 1.04, (sY + buildMetrics.hemY) * 0.5, cx + tW, sY + 28); // Naturally sloped right shoulder
+    ctx.quadraticCurveTo(cx + tW * 0.92, sY - 6, cx + 42, sY - 14); // Collar right
+    ctx.closePath();
+  };
+
+  // Base radial painterly form gradient (eliminates flat plastic & hard 50/50 vertical splits!)
+  const baseBodyCol = dna.outfitStyle === 'lab_coat' ? '#EDF2F8' : dna.primaryColor;
+  const torsoGrad = ctx.createRadialGradient(
+    cx - tW * 0.42,
+    sY + 95,
+    24,
+    cx,
+    sY + 165,
+    tW * 2.1
+  );
+  torsoGrad.addColorStop(0.0, shadeHex(baseBodyCol, 1.16));
+  torsoGrad.addColorStop(0.58, baseBodyCol);
+  torsoGrad.addColorStop(1.0, shadeHex(baseBodyCol, 0.64, 1));
+  ctx.fillStyle = torsoGrad;
+  traceTorso();
+  ctx.fill();
+
+  ctx.save();
+  traceTorso();
+  ctx.clip();
+
+  // Outfit-specific hand-drawn details inside torso contour
+  if (dna.outfitStyle === 'historical_tunic') {
+    // Traditional Vietnamese / Imperial crossover robe (Áo giao lĩnh / Áo dài cổ trang)
+    ctx.strokeStyle = dna.accentColor;
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, sY - 10);
+    ctx.quadraticCurveTo(cx + 10, sY + 75, cx + tW * 0.85, sY + 165);
+    ctx.stroke();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, sY - 10);
+    ctx.quadraticCurveTo(cx + 10, sY + 75, cx + tW * 0.85, sY + 165);
+    ctx.stroke();
+
+    // Ornate embroidered sash belt + central medallion
+    ctx.fillStyle = dna.accentColor;
+    ctx.fillRect(cx - tW - 10, sY + 152, tW * 2 + 20, 34);
+    ctx.strokeRect(cx - tW - 10, sY + 152, tW * 2 + 20, 34);
+    // Gold imperial circular chest emblem (Bổ tử)
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.beginPath();
+    ctx.arc(cx, sY + 92, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = dna.accentColor;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, sY + 92, 16, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (dna.outfitStyle === 'armor_uniform') {
+    // Layered military / general armor plates + sash & shoulder pauldrons
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    for (const py of [sY + 58, sY + 114, sY + 170]) {
+      drawRoundedRect(ctx, cx - tW * 0.78, py, tW * 1.56, 38, 10);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Diagonal officer cross-belt + gold buckle
+    ctx.strokeStyle = dna.accentColor;
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    ctx.moveTo(cx - tW * 0.8, sY + 10);
+    ctx.lineTo(cx + tW * 0.8, sY + 215);
+    ctx.stroke();
+    ctx.fillStyle = '#EBB852';
+    drawRoundedRect(ctx, cx - 18, sY + 164, 36, 30, 5);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+  } else if (dna.outfitStyle === 'lab_coat') {
+    // Crisp white lab coat open over colored tech/science shirt + lanyard + pen pocket
+    ctx.fillStyle = dna.primaryColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 38, sY - 12);
+    ctx.lineTo(cx + 38, sY - 12);
+    ctx.lineTo(cx + 26, buildMetrics.hemY + 16);
+    ctx.lineTo(cx - 26, buildMetrics.hemY + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5.5;
+    ctx.stroke();
+    // Lab coat lapels
+    ctx.fillStyle = '#E2EAF4';
+    ctx.beginPath();
+    ctx.moveTo(cx - 38, sY - 10);
+    ctx.lineTo(cx - 64, sY + 42);
+    ctx.lineTo(cx - 34, sY + 94);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + 38, sY - 10);
+    ctx.lineTo(cx + 64, sY + 42);
+    ctx.lineTo(cx + 34, sY + 94);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Glowing ID badge on chest pocket
+    ctx.fillStyle = dna.accentColor;
+    drawRoundedRect(ctx, cx + 32, sY + 104, 32, 22, 4);
+    ctx.fill();
+    ctx.stroke();
+  } else if (dna.outfitStyle === 'modern_suit') {
+    // Crisp shirt V + tie + curved suit lapels + pocket watch/handkerchief
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, sY - 10);
+    ctx.lineTo(cx + 42, sY - 10);
+    ctx.lineTo(cx, sY + 98);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.fillStyle = dna.accentColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 14, sY - 4);
+    ctx.lineTo(cx + 14, sY - 4);
+    ctx.lineTo(cx + 9, sY + 84);
+    ctx.lineTo(cx - 9, sY + 84);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Curved suit lapels
+    ctx.fillStyle = shadeHex(dna.primaryColor, 1.18);
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, sY - 8);
+    ctx.quadraticCurveTo(cx - 72, sY + 18, cx - 82, sY + 34);
+    ctx.quadraticCurveTo(cx - 64, sY + 82, cx - 44, sY + 114);
+    ctx.lineTo(cx, sY + 98);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = shadeHex(dna.primaryColor, 0.92, 1);
+    ctx.beginPath();
+    ctx.moveTo(cx + 42, sY - 8);
+    ctx.quadraticCurveTo(cx + 72, sY + 18, cx + 82, sY + 34);
+    ctx.quadraticCurveTo(cx + 64, sY + 82, cx + 44, sY + 114);
+    ctx.lineTo(cx, sY + 98);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (dna.outfitStyle === 'worker_vest') {
+    // Shirt collar V + leather suspenders + brass buttons + neckerchief
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 48, sY - 12);
+    ctx.lineTo(cx, sY + 62);
+    ctx.lineTo(cx + 48, sY - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#7E492D';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.8;
+    ctx.fillRect(cx - 56, sY - 10, 20, 290);
+    ctx.strokeRect(cx - 56, sY - 10, 20, 290);
+    ctx.fillRect(cx + 36, sY - 10, 20, 290);
+    ctx.strokeRect(cx + 36, sY - 10, 20, 290);
+    // Neckerchief
+    ctx.fillStyle = dna.accentColor;
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, sY - 16);
+    ctx.quadraticCurveTo(cx, sY - 2, cx + 42, sY - 16);
+    ctx.quadraticCurveTo(cx + 26, sY + 26, cx, sY + 56);
+    ctx.quadraticCurveTo(cx - 26, sY + 26, cx - 42, sY - 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // casual_street: modern layered jacket over tee + collar zip/stripes
+    ctx.fillStyle = dna.secondaryColor;
+    ctx.fillRect(cx - 32, sY - 12, 64, 300);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(cx - 32, sY - 12, 64, 300);
+    ctx.fillStyle = dna.accentColor;
+    ctx.fillRect(cx - 24, sY + 64, 48, 22);
+  }
+
+  // Curved organic right-side form shadow + delicate ink hatch (never flat 50/50 split!)
+  const rightCurveShade = ctx.createLinearGradient(cx + tW * 0.25, sY + 80, cx + tW + 10, sY + 140);
+  rightCurveShade.addColorStop(0.0, 'rgba(30, 18, 42, 0.0)');
+  rightCurveShade.addColorStop(0.6, 'rgba(30, 18, 42, 0.22)');
+  rightCurveShade.addColorStop(1.0, 'rgba(26, 16, 38, 0.48)');
+  ctx.fillStyle = rightCurveShade;
+  ctx.beginPath();
+  ctx.moveTo(cx + tW * 0.36, sY - 20);
+  ctx.quadraticCurveTo(cx + tW * 0.2, sY + 160, cx + tW * 0.44, buildMetrics.hemY + 20);
+  ctx.lineTo(cx + tW + 30, buildMetrics.hemY + 20);
+  ctx.lineTo(cx + tW + 30, sY - 20);
+  ctx.closePath();
+  ctx.fill();
+  drawInkHatch(ctx, cx + tW * 0.35, sY + 50, tW * 0.72, 240, 15, 0.14);
+
+  // Warm rim-light highlight painted cleanly along left shoulder & torso contour!
+  const leftRim = ctx.createLinearGradient(cx - tW - 4, sY + 110, cx - tW + 42, sY + 110);
+  leftRim.addColorStop(0.0, hexToRgba(rimColor, 0.86));
+  leftRim.addColorStop(0.45, hexToRgba(rimColor, 0.26));
+  leftRim.addColorStop(1.0, hexToRgba(rimColor, 0.0));
+  ctx.fillStyle = leftRim;
+  ctx.fillRect(cx - tW - 8, sY - 12, 54, 340);
+
+  ctx.restore();
+
+  // Re-stroke bold ink outline of torso
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.6;
+  traceTorso();
+  ctx.stroke();
+
+  // Buttons for suit / vest
+  if (dna.outfitStyle === 'modern_suit' || dna.outfitStyle === 'worker_vest') {
+    const xs = dna.outfitStyle === 'modern_suit' ? [cx - 34, cx + 34] : [cx - 12];
+    for (const by of [sY + 122, sY + 174, sY + 224]) {
+      for (const bx of xs) {
+        ctx.fillStyle = '#EBB856';
+        ctx.beginPath();
+        ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+    }
+    ctx.lineWidth = 6.6;
+  }
+
+  // Front held prop in neutral/smug pose (if not pointing/furious/celebrating)
+  if ((pose === 'neutral' || pose === 'smug') && dna.heldProp !== 'none') {
+    if (dna.heldProp === 'blueprint') {
+      drawHeldPropInHand(ctx, 'blueprint', cx - 6, sY + 148, dna.accentColor, rimColor);
+      ctx.fillStyle = dna.skinTone;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.4;
+      for (const hx of [cx - 88, cx + 82]) {
+        ctx.beginPath();
+        ctx.ellipse(hx, sY + 144, 22, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else {
+      drawHeldPropInHand(
+        ctx,
+        dna.heldProp,
+        cx - tW - 22,
+        sY + 126,
+        dna.accentColor,
+        rimColor
+      );
+    }
+  }
+
+  // --- 4. NECK & EXPRESSIVE HEAD WITH WARM RIM LIGHT ---
+  ctx.fillStyle = shadeHex(dna.skinTone, 0.92);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.2;
+  const neckTopY = hY + buildMetrics.headRy - 36;
+  const neckHeight = Math.max(76, sY - neckTopY + 18);
+  drawRoundedRect(ctx, cx - 28, neckTopY, 56, neckHeight, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  const hRx = buildMetrics.headRx;
+  const hRy = buildMetrics.headRy;
+
+  // Ears
+  for (const [ex, isLit] of [
+    [cx - hRx - 4, true],
+    [cx + hRx + 4, false],
+  ] as const) {
+    ctx.fillStyle = isFurious
+      ? isLit
+        ? '#C84266'
+        : '#963054'
+      : isLit
+        ? dna.skinTone
+        : shadeHex(dna.skinTone, 0.9);
+    ctx.beginPath();
+    ctx.ellipse(ex, hY + 6, 18, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  const traceHead = () => {
+    ctx.beginPath();
+    ctx.moveTo(cx - hRx, hY - 26);
+    ctx.quadraticCurveTo(cx - hRx, hY + hRy, cx, hY + hRy + 6);
+    ctx.quadraticCurveTo(cx + hRx, hY + hRy, cx + hRx, hY - 26);
+    ctx.quadraticCurveTo(cx + hRx, hY - hRy, cx, hY - hRy);
+    ctx.quadraticCurveTo(cx - hRx, hY - hRy, cx - hRx, hY - 26);
+    ctx.closePath();
+  };
+
+  if (isFurious) {
+    const furyGrad = ctx.createLinearGradient(0, hY - hRy, 0, hY + hRy);
+    furyGrad.addColorStop(0.0, '#6F2A84');
+    furyGrad.addColorStop(0.46, '#B83358');
+    furyGrad.addColorStop(1.0, '#DE5E54');
+    ctx.fillStyle = furyGrad;
+  } else if (isTerrified) {
+    // Drained cold bluish-pale horrified face gradient!
+    const paleGrad = ctx.createLinearGradient(0, hY - hRy, 0, hY + hRy);
+    paleGrad.addColorStop(0.0, '#9EB0CC');
+    paleGrad.addColorStop(0.45, '#D8E3F2');
+    paleGrad.addColorStop(1.0, '#E8EEF5');
+    ctx.fillStyle = paleGrad;
+  } else {
+    ctx.fillStyle = dna.skinTone;
+  }
+  traceHead();
+  ctx.fill();
+
+  // Soft curved face shading + warm rim-light crescent along left cheek!
+  ctx.save();
+  traceHead();
+  ctx.clip();
+  if (!isFurious && !isTerrified) {
+    const cheekShadow = ctx.createRadialGradient(
+      cx + hRx + 4,
+      hY + 18,
+      16,
+      cx + hRx * 0.72,
+      hY + 16,
+      115
+    );
+    cheekShadow.addColorStop(0.0, 'rgba(116, 62, 86, 0.32)');
+    cheekShadow.addColorStop(0.65, 'rgba(130, 72, 92, 0.14)');
+    cheekShadow.addColorStop(1.0, 'rgba(130, 72, 92, 0.0)');
+    ctx.fillStyle = cheekShadow;
+    ctx.fillRect(cx - hRx - 10, hY - hRy - 10, hRx * 2 + 20, hRy * 2 + 20);
+
+    // Subtle rosy cheek warmth
+    ctx.fillStyle = 'rgba(232, 126, 102, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 50, hY + 40, 20, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 50, hY + 40, 20, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Painted warm/scene rim light on left cheek & jaw
+  const faceRim = ctx.createLinearGradient(cx - hRx, hY, cx - hRx + 48, hY);
+  faceRim.addColorStop(0.0, hexToRgba(rimColor, 0.9));
+  faceRim.addColorStop(0.45, hexToRgba(rimColor, 0.32));
+  faceRim.addColorStop(1.0, hexToRgba(rimColor, 0.0));
+  ctx.fillStyle = faceRim;
+  ctx.fillRect(cx - hRx - 4, hY - hRy, 56, hRy * 2 + 12);
+  ctx.restore();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.6;
+  traceHead();
+  ctx.stroke();
+
+  // --- 5. HAIR STYLE ---
+  if (dna.hairStyle !== 'bald') {
+    ctx.fillStyle = dna.hairColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6.2;
+
+    if (dna.hairStyle === 'bun') {
+      // Top knot / historical bun
+      ctx.beginPath();
+      ctx.arc(cx, hY - hRy - 20, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    if (dna.hairStyle === 'messy') {
+      ctx.beginPath();
+      ctx.moveTo(cx - hRx - 10, hY - 22);
+      ctx.lineTo(cx - hRx - 16, hY - 68);
+      ctx.lineTo(cx - 58, hY - hRy - 18);
+      ctx.lineTo(cx - 24, hY - hRy + 4);
+      ctx.lineTo(cx + 8, hY - hRy - 24);
+      ctx.lineTo(cx + 46, hY - hRy + 2);
+      ctx.lineTo(cx + hRx + 14, hY - 72);
+      ctx.lineTo(cx + hRx + 8, hY - 20);
+      ctx.quadraticCurveTo(cx, hY - 64, cx - hRx - 10, hY - 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Clean stylized front hair silhouette
+      ctx.beginPath();
+      ctx.moveTo(cx - hRx - 6, hY - 12);
+      ctx.quadraticCurveTo(cx - hRx - 6, hY - hRy - 14, cx, hY - hRy - 12);
+      ctx.quadraticCurveTo(cx + hRx + 6, hY - hRy - 14, cx + hRx + 6, hY - 12);
+      ctx.lineTo(cx + hRx - 8, hY - 38);
+      ctx.quadraticCurveTo(cx + 30, hY - 66, cx - 12, hY - 42);
+      ctx.quadraticCurveTo(cx - 48, hY - 62, cx - hRx + 8, hY - 34);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // --- 6. HEADGEAR (Pops upward in furious_purple_steam!) ---
+  const hatLift = isFurious ? -38 : 0;
+  const hatTilt = isFurious ? -0.08 : 0.02;
+
+  if (dna.headgear !== 'none' && dna.headgear !== 'hood' && dna.headgear !== 'glasses') {
+    ctx.save();
+    ctx.translate(cx, hY - hRy + 24 + hatLift);
+    ctx.rotate(hatTilt);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6.2;
+
+    if (dna.headgear === 'pith_helmet') {
+      ctx.fillStyle = '#BC8C56';
+      ctx.beginPath();
+      ctx.moveTo(-104, 24);
+      ctx.quadraticCurveTo(-84, -68, 0, -72);
+      ctx.quadraticCurveTo(84, -68, 104, 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#4B2F26';
+      ctx.fillRect(-98, 2, 196, 22);
+      ctx.strokeRect(-98, 2, 196, 22);
+      ctx.fillStyle = '#EBB95E';
+      drawRoundedRect(ctx, -18, 1, 36, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92673C';
+      ctx.beginPath();
+      ctx.moveTo(-134, 28);
+      ctx.quadraticCurveTo(0, 6, 134, 30);
+      ctx.quadraticCurveTo(0, 48, -134, 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (dna.headgear === 'bowler_hat') {
+      ctx.fillStyle = '#2B2532';
+      ctx.beginPath();
+      ctx.arc(0, -4, 90, Math.PI, 0);
+      ctx.lineTo(92, 20);
+      ctx.lineTo(-92, 20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = dna.accentColor || '#8C2D3E';
+      ctx.fillRect(-91, 2, 182, 19);
+      ctx.strokeRect(-91, 2, 182, 19);
+      ctx.fillStyle = '#241F2A';
+      ctx.beginPath();
+      ctx.moveTo(-122, 18);
+      ctx.quadraticCurveTo(0, 34, 122, 18);
+      ctx.quadraticCurveTo(130, 30, 112, 34);
+      ctx.quadraticCurveTo(0, 46, -112, 34);
+      ctx.quadraticCurveTo(-130, 30, -122, 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (dna.headgear === 'crown_turban') {
+      // Vietnamese Imperial Khăn Đóng / Quan Mão (Golden/Crimson wrapped turban + jade crest!)
+      ctx.fillStyle = dna.accentColor || '#C83B2E';
+      drawRoundedRect(ctx, -98, -28, 196, 54, 24);
+      ctx.fill();
+      ctx.stroke();
+      // Wrapped silk folds
+      ctx.strokeStyle = '#F2C75C';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(-88, -12);
+      ctx.quadraticCurveTo(0, -2, 88, -12);
+      ctx.moveTo(-88, 6);
+      ctx.quadraticCurveTo(0, 16, 88, 6);
+      ctx.stroke();
+      // Central imperial gold/jade crest
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.5;
+      ctx.fillStyle = '#F4C95D';
+      ctx.beginPath();
+      ctx.moveTo(0, -68);
+      ctx.lineTo(28, -24);
+      ctx.lineTo(0, 14);
+      ctx.lineTo(-28, -24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#28A88B';
+      ctx.beginPath();
+      ctx.arc(0, -24, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (dna.headgear === 'cap') {
+      ctx.fillStyle = dna.accentColor || '#2C5E9E';
+      ctx.beginPath();
+      ctx.arc(0, 18, 92, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = shadeHex(dna.accentColor || '#2C5E9E', 0.78);
+      ctx.beginPath();
+      ctx.moveTo(-94, 18);
+      ctx.lineTo(126, 22);
+      ctx.quadraticCurveTo(132, 36, 98, 38);
+      ctx.lineTo(-92, 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (dna.headgear === 'astronaut_visor') {
+      // Translucent futuristic helmet dome rim around head
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = '#E8F2FC';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(cx, hY - 2, hRx + 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(cx, hY - 2, hRx + 33, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, hY - 2, hRx + 19, 0, Math.PI * 2);
+      ctx.stroke();
+      // Soft cyan glass reflection arc
+      ctx.strokeStyle = 'rgba(128, 240, 255, 0.65)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(cx, hY - 2, hRx + 10, Math.PI * 1.1, Math.PI * 1.48);
+      ctx.stroke();
+      // Antenna pod on helmet right side
+      ctx.fillStyle = dna.accentColor || '#FF7B42';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5;
+      drawRoundedRect(ctx, cx + hRx + 24, hY - 22, 20, 44, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+    }
+
+    if (dna.headgear !== 'astronaut_visor') {
+      ctx.restore();
+    }
+  }
+
+  // --- 7. EXPRESSIVE STYLIZED OVAL EYES, BROWS, GLASSES, FACIAL HAIR & MOUTH ---
+  const eyeY = hY + 4;
+  const eyeSpread = Math.round(hRx * 0.42);
+  const glanceX = isPointing ? 5.5 : isThinking ? 6 : isSmug ? 4 : 2;
+  const glanceY = isThinking ? -5 : 1.5;
+
+  const drawEye = (ex: number) => {
+    const rx = isFurious ? 22 : 18;
+    const ry = isShocked ? 24 : isFurious ? 22 : 20;
+    ctx.fillStyle = isFurious ? '#FFF7D6' : '#FFFDF8';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(130, 112, 134, 0.2)';
+    ctx.fillRect(ex - rx - 2, eyeY - ry - 2, rx * 2 + 4, 9);
+
+    const px = ex + glanceX;
+    const py = eyeY + glanceY;
+    ctx.fillStyle = '#4B3228';
+    ctx.beginPath();
+    ctx.ellipse(px, py, isShocked || isFurious ? 6.5 : 10, isShocked || isFurious ? 7.5 : 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#181418';
+    ctx.beginPath();
+    ctx.ellipse(px, py + 0.5, isShocked || isFurious ? 4.5 : 6, isShocked || isFurious ? 5 : 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.arc(px - 3.2, py - 3.8, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isSmug) {
+      ctx.fillStyle = shadeHex(dna.skinTone, 0.96);
+      ctx.fillRect(ex - rx - 4, eyeY - ry - 4, rx * 2 + 8, 21);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(ex - rx - 2, eyeY - 3);
+      ctx.quadraticCurveTo(ex, eyeY - 1, ex + rx + 2, eyeY - 4);
+      ctx.stroke();
+    } else if (!isShocked && !isFurious) {
+      ctx.fillStyle = shadeHex(dna.skinTone, 0.98);
+      ctx.fillRect(ex - rx - 4, eyeY - ry - 4, rx * 2 + 8, 9);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.8;
+      ctx.beginPath();
+      ctx.moveTo(ex - rx - 2, eyeY - 11);
+      ctx.quadraticCurveTo(ex, eyeY - 16, ex + rx + 2, eyeY - 11);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+
+  drawEye(cx - eyeSpread);
+  drawEye(cx + eyeSpread);
+
+  // Glasses headgear overlay
+  if (dna.headgear === 'glasses') {
+    ctx.strokeStyle = '#1F1B24';
+    ctx.lineWidth = 5.2;
+    ctx.fillStyle = 'rgba(180, 232, 255, 0.22)';
+    for (const gx of [cx - eyeSpread, cx + eyeSpread]) {
+      drawRoundedRect(ctx, gx - 26, eyeY - 22, 52, 42, 11);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - eyeSpread + 26, eyeY - 4);
+    ctx.lineTo(cx + eyeSpread - 26, eyeY - 4);
+    ctx.stroke();
+  }
+
+  // Terrified dark under-eye dread shadows + comic shiver lines
+  if (isTerrified) {
+    ctx.strokeStyle = 'rgba(42, 48, 82, 0.55)';
+    ctx.lineWidth = 3.5;
+    for (const ex of [cx - eyeSpread, cx + eyeSpread]) {
+      ctx.beginPath();
+      ctx.arc(ex, eyeY + 14, 15, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#9ED8FF';
+    ctx.lineWidth = 4.5;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
+      ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
+      ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
+      ctx.stroke();
+    }
+  }
+
+  // Expressive Eyebrows
+  ctx.strokeStyle = dna.hairColor;
+  ctx.lineWidth = isFurious ? 12 : 8;
+  ctx.beginPath();
+  if (isFurious) {
+    ctx.moveTo(cx - eyeSpread - 28, eyeY - 34);
+    ctx.lineTo(cx - 8, eyeY - 8);
+    ctx.moveTo(cx + eyeSpread + 28, eyeY - 34);
+    ctx.lineTo(cx + 8, eyeY - 8);
+  } else if (isWorried) {
+    ctx.moveTo(cx - eyeSpread - 24, eyeY - 20);
+    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 32, cx - 12, eyeY - 36);
+    ctx.moveTo(cx + eyeSpread + 24, eyeY - 20);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 32, cx + 12, eyeY - 36);
+  } else if (isSmug || isThinking) {
+    ctx.moveTo(cx - eyeSpread - 24, eyeY - 28);
+    ctx.lineTo(cx - eyeSpread + 22, eyeY - 24);
+    ctx.moveTo(cx + eyeSpread - 22, eyeY - 30);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 46, cx + eyeSpread + 26, eyeY - 32);
+  } else if (isShocked || isCelebrating || isExplaining) {
+    ctx.moveTo(cx - eyeSpread - 24, eyeY - 32);
+    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 46, cx - eyeSpread + 22, eyeY - 34);
+    ctx.moveTo(cx + eyeSpread - 22, eyeY - 34);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 46, cx + eyeSpread + 24, eyeY - 32);
+  } else {
+    ctx.moveTo(cx - eyeSpread - 22, eyeY - 28);
+    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 36, cx - eyeSpread + 20, eyeY - 30);
+    ctx.moveTo(cx + eyeSpread - 20, eyeY - 30);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 36, cx + eyeSpread + 22, eyeY - 28);
+  }
+  ctx.stroke();
+
+  // Stylized cartoon nose
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4.8;
+  ctx.beginPath();
+  ctx.moveTo(cx, eyeY + 12);
+  ctx.quadraticCurveTo(cx + 9, eyeY + 28, cx + 6, eyeY + 36);
+  ctx.quadraticCurveTo(cx - 2, eyeY + 38, cx - 7, eyeY + 35);
+  ctx.stroke();
+
+  // Facial hair: beard / stubble beneath mouth
+  if (dna.facialHair === 'beard') {
+    ctx.fillStyle = dna.hairColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - hRx + 14, hY + 38);
+    ctx.quadraticCurveTo(cx - hRx + 10, hY + hRy + 42, cx, hY + hRy + 52);
+    ctx.quadraticCurveTo(cx + hRx - 10, hY + hRy + 42, cx + hRx - 14, hY + 38);
+    ctx.quadraticCurveTo(cx, hY + 52, cx - hRx + 14, hY + 38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (dna.facialHair === 'stubble') {
+    ctx.fillStyle = 'rgba(42, 32, 38, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(cx, hY + 72, hRx * 0.72, 36, 0, 0, Math.PI);
+    ctx.fill();
+  }
+
+  // Snappy viseme mouth
+  drawCartoonMouth(ctx, cx, hY + 66, viseme, pose, isFurious ? 1.12 : 1.0);
+
+  // Mustache (drawn over top of mouth/beard)
+  if (dna.facialHair === 'mustache' || dna.facialHair === 'beard') {
+    ctx.fillStyle = dna.hairColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, hY + 42);
+    ctx.quadraticCurveTo(cx - 38, hY + 34, cx - 74, hY + 56);
+    ctx.quadraticCurveTo(cx - 48, hY + 74, cx, hY + 58);
+    ctx.quadraticCurveTo(cx + 48, hY + 74, cx + 74, hY + 56);
+    ctx.quadraticCurveTo(cx + 38, hY + 34, cx, hY + 42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Comic expression accents (Sweat drops, Fury vein, Thinking bubbles)
+  if (isFurious) {
+    ctx.strokeStyle = '#FFD5E5';
+    ctx.lineWidth = 5;
+    const vx = cx + hRx * 0.55;
+    const vy = hY - hRy * 0.52;
+    for (const [dx1, dy1, dx2, dy2] of [
+      [-12, -16, -4, -4],
+      [12, -16, 4, -4],
+      [-12, 16, -4, 4],
+      [12, 16, 4, 4],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(vx + dx1, vy + dy1);
+      ctx.lineTo(vx + dx2, vy + dy2);
+      ctx.stroke();
+    }
+  } else if (isShocked || isWorried) {
+    ctx.fillStyle = '#8AD8FF';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.8;
+    const sx = cx + hRx + 12;
+    const sy = hY - 38;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(sx + 18, sy + 32, sx, sy + 42);
+    ctx.quadraticCurveTo(sx - 18, sy + 32, sx, sy);
+    ctx.fill();
+    ctx.stroke();
+  } else if (isThinking) {
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    for (const [bx, by, br] of [
+      [cx + hRx + 22, hY - 56, 10],
+      [cx + hRx + 44, hY - 82, 15],
+      [cx + hRx + 68, hY - 114, 20],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Generates a crisp PNG data URL portrait for the Web UI Character Cast Sheet.
+ */
+export function renderCharacterPortraitDataURL(
+  dna: CharacterDNASpec,
+  pose: CharacterPose = 'neutral'
+): string {
+  const full = document.createElement('canvas');
+  full.width = TEX_W;
+  full.height = TEX_H;
+  const fctx = full.getContext('2d')!;
+  renderCharacterFromDNA(fctx, dna, pose, 'rest');
+
+  // Crop upper portrait bust nicely for square Cast Sheet cards
+  const out = document.createElement('canvas');
+  out.width = 256;
+  out.height = 256;
+  const octx = out.getContext('2d')!;
+  octx.drawImage(full, 36, 48, 440, 560, 12, 8, 232, 248);
+  return out.toDataURL('image/png');
+}
+
+export class CutoutBillboardCharacter {
+  public readonly id: string;
+  public readonly dna: CharacterDNASpec;
+  public readonly group: THREE.Group;
+  public readonly billboardMesh: THREE.Mesh;
+  public readonly shadowDecal: THREE.Mesh;
+
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly texture: THREE.CanvasTexture;
+  private readonly material: THREE.MeshBasicMaterial;
+  private readonly depthMaterial: THREE.MeshDepthMaterial;
+  private readonly shadowMat: THREE.MeshBasicMaterial;
+  private readonly shadowTex: THREE.CanvasTexture;
+  private readonly geometries: THREE.BufferGeometry[] = [];
+
+  private currentPose: CharacterPose = 'neutral';
+  private currentViseme: VisemeCode = 'rest';
+  private dirty = true;
+
+  private readonly baseWidth: number;
+  private readonly baseHeight: number;
+  private poseSwapTime = -99;
+
+  constructor(
+    specOrLegacyId: CharacterDNASpec | CharacterId,
+    anchorPos: THREE.Vector3,
+    heightMeters?: number
+  ) {
+    this.dna =
+      typeof specOrLegacyId === 'string'
+        ? LEGACY_PHASE_A_DNA[specOrLegacyId]
+        : specOrLegacyId;
+    this.id = this.dna.id;
+
+    const defaultH =
+      this.dna.bodyBuild === 'tall'
+        ? 2.08
+        : this.dna.bodyBuild === 'stocky'
+          ? 2.02
+          : this.dna.bodyBuild === 'slim'
+            ? 1.84
+            : 1.92;
+    this.baseHeight = heightMeters ?? defaultH;
+    this.baseWidth = this.baseHeight * (TEX_W / TEX_H);
+
+    this.group = new THREE.Group();
+    this.group.name = `CutoutCharacter_${this.id}`;
+    this.group.position.copy(anchorPos);
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = TEX_W;
+    this.canvas.height = TEX_H;
+    this.ctx = this.canvas.getContext('2d')!;
+
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.texture.anisotropy = 4;
+
+    const isGhost = this.dna.entityType === 'ghost_apparition';
+    this.material = new THREE.MeshBasicMaterial({
+      map: this.texture,
+      alphaTest: isGhost ? 0.06 : 0.5,
+      transparent: isGhost,
+      opacity: isGhost ? 0.8 : 1.0,
+      depthWrite: !isGhost,
+      depthTest: true,
+      side: THREE.DoubleSide,
+    });
+
+    this.depthMaterial = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: this.texture,
+      alphaTest: 0.5,
+    });
+
+    const planeGeo = new THREE.PlaneGeometry(this.baseWidth, this.baseHeight);
+    planeGeo.translate(0, this.baseHeight * 0.5 - 0.04, 0);
+    this.geometries.push(planeGeo);
+
+    this.billboardMesh = new THREE.Mesh(planeGeo, this.material);
+    this.billboardMesh.castShadow = true;
+    this.billboardMesh.receiveShadow = false;
+    this.billboardMesh.customDepthMaterial = this.depthMaterial;
+    this.group.add(this.billboardMesh);
+
+    const shCanvas = document.createElement('canvas');
+    shCanvas.width = 128;
+    shCanvas.height = 128;
+    const sctx = shCanvas.getContext('2d')!;
+    const sgrad = sctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    sgrad.addColorStop(0.0, 'rgba(38, 31, 66, 0.78)');
+    sgrad.addColorStop(0.55, 'rgba(42, 34, 74, 0.38)');
+    sgrad.addColorStop(1.0, 'rgba(42, 34, 74, 0.0)');
+    sctx.fillStyle = sgrad;
+    sctx.fillRect(0, 0, 128, 128);
+    this.shadowTex = new THREE.CanvasTexture(shCanvas);
+    this.shadowTex.colorSpace = THREE.SRGBColorSpace;
+
+    this.shadowMat = new THREE.MeshBasicMaterial({
+      map: this.shadowTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    const shadowGeo = new THREE.PlaneGeometry(this.baseWidth * 1.15, this.baseWidth * 0.72);
+    shadowGeo.rotateX(-Math.PI / 2);
+    this.geometries.push(shadowGeo);
+    this.shadowDecal = new THREE.Mesh(shadowGeo, this.shadowMat);
+    this.shadowDecal.position.y = 0.025;
+    this.group.add(this.shadowDecal);
+
+    this.redrawIfDirty();
+  }
+
+  public setState(pose: CharacterPose, viseme: VisemeCode, timeSec: number): void {
+    if (pose !== this.currentPose) {
+      this.currentPose = pose;
+      this.poseSwapTime = timeSec;
+      this.dirty = true;
+    }
+    if (viseme !== this.currentViseme) {
+      this.currentViseme = viseme;
+      this.dirty = true;
+    }
+    this.redrawIfDirty();
+
+    // Snappy 3-frame pop settle ONLY on explicit pose swaps (ZERO idle wobble!)
+    const dt = timeSec - this.poseSwapTime;
+    if (dt >= 0 && dt < 0.1) {
+      const pop = 1.0 + 0.048 * Math.sin((dt / 0.1) * Math.PI);
+      this.billboardMesh.scale.set(pop, pop, 1);
+    } else {
+      this.billboardMesh.scale.set(1, 1, 1);
+    }
+  }
+
+  public updateBillboardAndLight(cameraPos: THREE.Vector3, lightTint: THREE.Color): void {
+    const dx = cameraPos.x - this.group.position.x;
+    const dz = cameraPos.z - this.group.position.z;
+    this.billboardMesh.rotation.y = Math.atan2(dx, dz);
+    this.material.color.copy(lightTint);
+  }
+
+  private redrawIfDirty(): void {
+    if (!this.dirty) return;
+    renderCharacterFromDNA(this.ctx, this.dna, this.currentPose, this.currentViseme);
+    this.texture.needsUpdate = true;
+    this.dirty = false;
+  }
+
+  public dispose(): void {
+    for (const g of this.geometries) g.dispose();
+    this.material.dispose();
+    this.depthMaterial.dispose();
+    this.shadowMat.dispose();
+    this.texture.dispose();
+    this.shadowTex.dispose();
+  }
+}

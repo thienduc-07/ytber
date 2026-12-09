@@ -39,9 +39,11 @@ class Settings(BaseSettings):
     SUPABASE_JWT_AUDIENCE: str = "authenticated"
     SUPABASE_JWT_ISSUER: Optional[str] = None
 
-    # AI Providers (Free Tiers)
+    # AI Providers (Free Tiers / Optional User-Configured LLM Keys)
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    OLLAMA_URL: str = ""
 
     # Asset Discovery & Storage
     PEXELS_API_KEY: str = ""
@@ -57,5 +59,12 @@ class Settings(BaseSettings):
     RENDER_OVERALL_TIMEOUT_SECONDS: float = 480.0
     RENDER_INACTIVITY_TIMEOUT_SECONDS: float = 90.0
     RENDER_LOW_MEMORY_MODE: bool = True
+
+    # Commercial SaaS Security, Billing & Storage (All secrets sourced from env vars)
+    SAAS_JWT_SECRET: str = ""
+    PAYMENT_WEBHOOK_SECRET: str = ""
+    STORAGE_BACKEND: str = "local"  # local | s3
+    RETENTION_DAYS_FREE: int = 7
+    RETENTION_DAYS_PAID: int = 90
 
 settings = Settings()

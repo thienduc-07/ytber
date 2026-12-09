@@ -552,23 +552,36 @@ class AIDirectorEngine:
                 SoundDesignCue(sfx_id="sfx_wind_01", sfx_type="ambience", description="Tiếng gió thổi qua cánh đồng tuabin sinh thái", start_time_offset_ms=0, volume=0.3)
             ]
 
-        # Calculate Duration from Vietnamese syllables
-        # 1 Vietnamese syllable ~ 3.6 - 3.8 syllables per second
-        # Dynamic Pacing: Respects video format (Shorts 1.8s-4.8s vs Long-form 3.5s-14s)
+        # Calculate Duration from Vietnamese syllables & emotional intensity
         words = sentence.split()
         syllable_count = len(words)
         rate = genre_prof.syllables_per_second if genre_prof else 3.8
+        intensity_mult = 1.15 if scene_type in ("climax", "conflict", "twist") else (0.92 if scene_type == "hook" else 1.0)
         if video_format == "long-form":
-            duration = max(3.5, min(14.0, round(syllable_count / rate, 1)))
+            duration = max(3.5, min(14.0, round((syllable_count / rate) * intensity_mult, 1)))
         else:
-            duration = max(1.8, min(4.8, round(syllable_count / rate, 1)))
+            duration = max(2.2, min(6.5, round((syllable_count / rate) * intensity_mult, 1)))
 
-        # Ricks Clips Dynamic Camera Rotation on every cut
-        CAM_ROTATION = ["fast_push_in", "dolly_out", "pan_left", "pan_right", "tracking", "dynamic_zoom"]
-        camera_mov = CAM_ROTATION[(scene_idx - 1) % len(CAM_ROTATION)]
+        # Narrative-motivated camera movement (no blind modulo rotation)
+        narrative_camera_map = {
+            "hook": "dolly_in",
+            "introduction": "crane",
+            "context": "pan",
+            "rising_action": "tracking",
+            "conflict": "dynamic_framing",
+            "climax": "dolly_in",
+            "twist": "focus_transition",
+            "resolution": "dolly_out",
+            "cta": "dolly_out",
+        }
+        camera_mov = narrative_camera_map.get(scene_type, camera_mov or "tracking")
+
+        # Visual metaphor directive (non-literal storytelling)
+        metaphor_note = self._select_visual_metaphor(sentence, cat, scene_type)
+        if metaphor_note and metaphor_note not in vis_desc:
+            vis_desc = f"{vis_desc} | Ẩn dụ thị giác: {metaphor_note}"
 
         # Assign concrete animated search keywords (FOR VECTOR/ILLUSTRATION ONLY)
-        kw_domain = f"{cat} animated vector illustration"
         keywords = [
             f"{cat} cartoon 2d illustration",
             f"{cat} animated infographic vector",
@@ -598,8 +611,8 @@ class AIDirectorEngine:
             animation_instructions=anim_instr,
             lighting=lighting,
             color_palette=semantics.suggested_palette,
-            transition="crossfade" if scene_idx < total_scenes else "fade_to_black",
-            transition_type="crossfade" if scene_idx < total_scenes else "fade_to_black",
+            transition="dissolve" if scene_idx < total_scenes else "fade",
+            transition_type="dissolve" if scene_idx < total_scenes else "fade",
             music_direction=music_dir,
             sound_design=sfx_cues,
             sound_effects=sfx_cues,
@@ -607,9 +620,95 @@ class AIDirectorEngine:
             suggested_asset_keywords=keywords,
             search_keywords=keywords,
             preferred_media_type="image",
-            preferred_aspect_ratio="9:16",
+            preferred_aspect_ratio="16:9" if video_format == "long-form" else "9:16",
             source_references=[]
         )
+
+    @staticmethod
+    def _select_visual_metaphor(sentence: str, category: str, scene_type: str) -> str:
+        """Selects non-literal cinematic visual metaphors matching dramatic subtext."""
+        low = sentence.lower()
+        if any(w in low for w in ("thời gian", "năm mươi năm", "quá khứ", "đồng hồ", "lịch sử")):
+            return "Bóng kim đồng hồ đổ dài xuyên qua lớp bụi thời gian"
+        if any(w in low for w in ("bí mật", "che giấu", "sự thật", "gương", "bóng tối")):
+            return "Ánh sáng đèn pin cắt chéo qua khe cửa hé mở hé lộ phản chiếu trong gương"
+        if any(w in low for w in ("chiến thắng", "độc lập", "pháo đài", "vòng vây")):
+            return "Đường ranh chiến hào khép chặt hội tụ về tia nắng bình minh trên đỉnh đồi"
+        if any(w in low for w in ("cộng hưởng", "dao động", "tần số", "năng lượng", "tim")):
+            return "Các vòng sóng đồng tâm khuếch đại nhịp đập năng lượng lan tỏa theo khung hình"
+        if scene_type == "climax":
+            return "Tương phản ánh sáng viền (rim light) mạnh kết hợp thu hẹp khung hình đẩy kịch tính"
+        return "Tương phản tiền cảnh tối và hậu cảnh sáng dẫn hướng ánh nhìn khán giả"
+
+    @classmethod
+    def extract_narrative_elements(cls, script_text: str) -> Dict[str, Any]:
+        """
+        Extracts storytelling structure: named characters, locations, key objects,
+        conflicts, emotional beats, and 7-stage story arc mapping.
+        """
+        text = script_text.strip()
+        # Extract Vietnamese proper names (2-3 capitalized words not at sentence start)
+        raw_names = re.findall(r'(?<!^)(?<![.!?\n]\s)\b([A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỳỷỹỵ]+(?:\s+[A-ZÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬĐÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zàáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+){0,2})', text)
+        stop_words = {"Nhưng", "Tuy", "Trong", "Khi", "Nếu", "Một", "Những", "Các", "Tại", "Đến", "Năm", "Ngày", "Đúng", "Trên", "Dưới", "Sau", "Trước"}
+        entities = []
+        for n in raw_names:
+            if n not in stop_words and n not in entities and len(n) >= 3:
+                entities.append(n)
+
+        conflicts = []
+        for kw, label in (
+            ("bất khả xâm phạm", "Đối đầu lực lượng áp đảo"),
+            ("thách thức", "Vượt qua nghịch cảnh sinh tử"),
+            ("bí mật", "Truy tìm sự thật bị che giấu"),
+            ("đổ sập", "Giải mã thảm họa vật lý"),
+            ("bi kịch", "Đối diện quá khứ ám ảnh"),
+        ):
+            if kw in text.lower():
+                conflicts.append(label)
+
+        return {
+            "named_entities": entities[:10],
+            "conflicts": conflicts or ["Giải quyết câu hỏi trung tâm của câu chuyện"],
+            "story_stages": ["hook", "introduction", "rising_action", "conflict", "climax", "resolution", "cta"],
+        }
+
+    @classmethod
+    def validate_scene_plan(cls, scenes: List[ScenePlan], character_registry: Dict[str, CharacterProfile]) -> Tuple[bool, List[str]]:
+        """
+        Validates complete scene plans, rejecting incomplete specs,
+        contradictory character identities, or impossible actions.
+        """
+        errors: List[str] = []
+        if not scenes:
+            return False, ["Scene plan is empty."]
+
+        impossible_pairs = {("sit", "run"), ("fall", "stand"), ("cry", "laugh")}
+        for idx, sc in enumerate(scenes):
+            if not sc.scene_id:
+                errors.append(f"Scene {idx + 1} missing scene_id.")
+            if sc.duration_seconds <= 0 or sc.duration_seconds > 45.0:
+                errors.append(f"Scene {sc.scene_id} has invalid duration {sc.duration_seconds}s.")
+            if not sc.narration_text or not sc.narration_text.strip():
+                errors.append(f"Scene {sc.scene_id} missing narration_text.")
+            if not sc.camera_movement:
+                errors.append(f"Scene {sc.scene_id} missing camera_movement.")
+            if not sc.lighting:
+                errors.append(f"Scene {sc.scene_id} missing lighting.")
+            poses_set = set(p.lower() for p in (sc.character_poses or []))
+            for a, b in impossible_pairs:
+                if a in poses_set and b in poses_set:
+                    errors.append(f"Scene {sc.scene_id} specifies contradictory simultaneous actions: {a} + {b}")
+
+        # Verify persistent character identities have consistent non-empty palettes
+        seen_ids = set()
+        for cid, prof in (character_registry or {}).items():
+            if cid in seen_ids:
+                errors.append(f"Duplicate character_id {cid}")
+            seen_ids.add(cid)
+            if not prof.color_scheme:
+                errors.append(f"Character {cid} missing fixed color_scheme for visual continuity.")
+
+        return len(errors) == 0, errors
 
     def analyze_and_direct(
         self,
@@ -839,3 +938,66 @@ class AIDirectorEngine:
             "dramatic_arc": analysis.narrative_arc,
             "scenes": blueprint_scenes
         }
+
+    async def generate_story_25d_manifest(
+        self,
+        script_text: str,
+        target_duration_sec: float = 60.0,
+        gemini_api_key: Optional[str] = None,
+        openai_api_key: Optional[str] = None,
+        ollama_url: Optional[str] = None,
+        ollama_model: str = "llama3.1",
+        pacing_mode_override: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Phase B/B.5 Story Art-Director: generates unique Cast DNA, 3D WorldSpec, pacingMode, and 8-15 Scene25DManifest."""
+        from backend.providers.story_art_director import StoryArtDirector, LLMConfig
+
+        art_director = StoryArtDirector()
+        cfg = LLMConfig(
+            gemini_api_key=gemini_api_key,
+            openai_api_key=openai_api_key,
+            ollama_url=ollama_url,
+            ollama_model=ollama_model,
+        )
+        return await art_director.generate_story_25d_manifest(
+            script_text=script_text,
+            target_duration_sec=target_duration_sec,
+            llm_cfg=cfg,
+            pacing_mode_override=pacing_mode_override,
+        )
+
+    def import_story_25d_json(
+        self,
+        raw_json_text: str,
+        pacing_mode_override: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """Phase B.5 Free AI Bridge: validates, repairs, and sanitizes pasted Director JSON."""
+        from backend.providers.story_art_director import StoryArtDirector
+
+        return StoryArtDirector().import_and_repair_director_json(
+            raw_text=raw_json_text,
+            pacing_mode_override=pacing_mode_override,
+        )
+
+    def regenerate_story_25d_scene(
+        self,
+        manifest: Dict[str, Any],
+        scene_index: int,
+        camera_move: Optional[str] = None,
+        pose: Optional[str] = None,
+        terrain: Optional[str] = None,
+        backdrop: Optional[str] = None,
+        prop_headline: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Regenerates ONE individual 2.5D scene (fresh camera move/seed, prop, pose, or set tweak)."""
+        from backend.providers.story_art_director import StoryArtDirector
+
+        return StoryArtDirector().regenerate_scene(
+            manifest=manifest,
+            scene_index=scene_index,
+            camera_move=camera_move,
+            pose=pose,
+            terrain=terrain,
+            backdrop=backdrop,
+            prop_headline=prop_headline,
+        )

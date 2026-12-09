@@ -1,0 +1,42 @@
+{
+  "tts_engine_used": "edge_tts_neural",
+  "voices_used": [
+    "vi-VN-NamMinhNeural"
+  ],
+  "audio_meta": {
+    "output_path": "/Users/thienduc/Desktop/Code/ytbshorts/artifacts/phaseB5_horror_demo/horror_audio.m4a",
+    "duration_seconds": 21.9,
+    "total_frames": 657,
+    "pacing_mode": "slow_dread",
+    "max_pause_sec": 0.52,
+    "target_lufs": -14.0,
+    "scenes_synthesized": 4,
+    "tts_engine_used": "edge_tts_neural",
+    "edge_tts_scenes": 4,
+    "fallback_scenes": 0,
+    "voices_used": [
+      "vi-VN-NamMinhNeural"
+    ]
+  },
+  "export": {
+    "ok": true,
+    "size": 20379918,
+    "totalFrames": 657,
+    "durationSec": 21.9,
+    "codecUsed": "avc1.64002a",
+    "renderSeconds": 4.16,
+    "peakMemoryMb": 31.5
+  },
+  "final_mp4_loudness": {
+    "input_i": "-14.07",
+    "input_tp": "-1.71",
+    "input_lra": "1.60",
+    "input_thresh": "-24.58",
+    "output_i": "-14.13",
+    "output_tp": "-1.77",
+    "output_lra": "1.20",
+    "output_thresh": "-24.66",
+    "normalization_type": "dynamic",
+    "target_offset": "0.13"
+  }
+}

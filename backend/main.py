@@ -15,6 +15,7 @@ from backend.routers.research import router as research_router
 from backend.routers.director import router as director_router
 from backend.routers.soundscape import router as soundscape_router
 from backend.routers.render import router as render_router
+from backend.routers.saas import router as saas_router
 
 # In-memory Rate Limiting (Token Bucket / Sliding Window per IP)
 # Production rate limits: 1200 requests per minute per client IP to support rapid status polling & UI previews
@@ -94,11 +95,14 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
 async def lifespan(app: FastAPI):
     # Startup: ensure persistent database tables exist
     await init_db()
-    from backend.providers.render_worker import RenderWorker
-    worker = RenderWorker()
-    worker.ensure_worker_running()
+    worker = None
+    if getattr(settings, "RENDER_WORKER_MODE", "inline").lower() == "inline":
+        from backend.providers.render_worker import RenderWorker
+        worker = RenderWorker()
+        worker.ensure_worker_running()
     yield
-    worker._is_running = False
+    if worker is not None:
+        worker._is_running = False
 
 app = FastAPI(
     title="YTBER — Unified AI Video Studio API",
@@ -138,6 +142,7 @@ app.include_router(research_router)
 app.include_router(director_router)
 app.include_router(soundscape_router)
 app.include_router(render_router)
+app.include_router(saas_router)
 
 @app.get("/healthz", tags=["Health & Diagnostics"])
 async def health_check():

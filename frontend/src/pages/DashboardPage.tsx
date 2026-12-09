@@ -194,6 +194,13 @@ export const DashboardPage: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row gap-3 z-10 w-full md:w-auto">
             <button
+              onClick={() => navigate('/studio-25d')}
+              className="px-5 py-3 bg-gradient-to-r from-[#ffae4a] to-[#ff7d42] hover:brightness-110 text-[#1a1614] font-extrabold rounded-2xl shadow-lg flex items-center justify-center gap-2 transition hover:scale-105"
+            >
+              <Sparkles className="w-5 h-5" />
+              <span>2.5D Story Studio (Mới)</span>
+            </button>
+            <button
               onClick={() => {
                 setNewVideoType('short-form');
                 setShowNewModal(true);

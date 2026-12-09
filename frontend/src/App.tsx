@@ -4,6 +4,8 @@ import { AuthProvider } from './contexts/AuthContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { AuthPage } from './pages/AuthPage';
 import { ScriptStudioPage } from './pages/ScriptStudioPage';
+import { Preview25DPage } from './pages/Preview25DPage';
+import { StoryStudio25DPage } from './pages/StoryStudio25DPage';
 
 export const App: React.FC = () => {
   return (
@@ -14,6 +16,8 @@ export const App: React.FC = () => {
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/studio" element={<ScriptStudioPage />} />
           <Route path="/studio/:projectId" element={<ScriptStudioPage />} />
+          <Route path="/studio-25d" element={<StoryStudio25DPage />} />
+          <Route path="/preview-25d" element={<Preview25DPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

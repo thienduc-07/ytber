@@ -167,9 +167,10 @@ async def get_current_user_id(authorization: Optional[str] = Header(None)) -> st
         )
     
     token = parts[1]
-    # Gated demo/guest token: Enabled for local, self-hosted and zero-config studio operation.
+    # Gated demo/guest token: Strictly forbidden in production environment (fail closed).
     if (token.startswith("demo-") or token.startswith("guest-")):
-        if getattr(settings, "ALLOW_DEMO_AUTH", True):
+        is_prod = getattr(settings, "ENVIRONMENT", "").lower() == "production"
+        if not is_prod and getattr(settings, "ALLOW_DEMO_AUTH", True):
             clean_sub = token.replace("Bearer ", "").strip()
             return f"guest_{clean_sub[:16]}" if len(clean_sub) > 6 else "demo-studio-user"
         raise HTTPException(

@@ -363,3 +363,179 @@ async def one_click_produce_movie(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Lỗi sản xuất phim tự động: {str(e)}"
         )
+
+
+# ---------------------------------------------------------------------------
+# Phase B: Dynamic Story-Driven 2.5D Engine Endpoints
+# ---------------------------------------------------------------------------
+
+class Story25DPlanRequest(BaseModel):
+    script_text: str = Field(..., min_length=10, description="Kịch bản tiếng Việt bất kỳ")
+    target_duration_sec: float = Field(default=60.0, ge=15.0, le=90.0)
+    synthesize_audio: bool = Field(default=True, description="Tổng hợp Edge-TTS Neural + pacing thích ứng + Master -14 LUFS")
+    voice: str = Field(default="vi-VN-NamMinhNeural")
+    pacing_mode: Optional[str] = Field(default=None, description="fast_viral | slow_dread | balanced")
+    gemini_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: str = Field(default="llama3.1")
+
+
+class Story25DImportJsonRequest(BaseModel):
+    raw_json_text: str = Field(..., min_length=10, description="JSON từ Gemini / Claude / ChatGPT (có thể bọc markdown ```json)")
+    synthesize_audio: bool = Field(default=True)
+    voice: str = Field(default="vi-VN-NamMinhNeural")
+    pacing_mode: Optional[str] = Field(default=None)
+
+
+class Story25DRegenerateSceneRequest(BaseModel):
+    manifest: Dict[str, Any]
+    scene_index: int = Field(..., ge=0)
+    camera_move: Optional[str] = None
+    pose: Optional[str] = None
+    terrain: Optional[str] = None
+    backdrop: Optional[str] = None
+    prop_headline: Optional[str] = None
+
+
+@router.post("/story-25d/plan")
+async def plan_story_25d(req: Story25DPlanRequest):
+    """
+    Phase B/B.5 Story Art-Director Endpoint:
+    1. Generates unique per-script CharacterDNASpec cast, WorldDesignSpec, pacingMode, and scenes.
+    2. Optionally synthesizes Neural Edge-TTS audio + genre-adaptive pacing + 4-bus -14 LUFS mastering,
+       reporting `tts_engine_used` explicitly (`edge_tts_neural` vs `macos_fallback`).
+    """
+    try:
+        manifest = await director_engine.generate_story_25d_manifest(
+            script_text=req.script_text,
+            target_duration_sec=req.target_duration_sec,
+            gemini_api_key=req.gemini_api_key,
+            openai_api_key=req.openai_api_key,
+            ollama_url=req.ollama_url,
+            ollama_model=req.ollama_model,
+            pacing_mode_override=req.pacing_mode,
+        )
+
+        audio_meta = None
+        tts_engine_used = "none"
+        if req.synthesize_audio:
+            from backend.providers.audio_mastering import synthesize_and_master_story_25d_audio
+
+            audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
+            os.makedirs(audio_dir, exist_ok=True)
+            audio_id = manifest["storyId"]
+            out_path = os.path.join(audio_dir, f"{audio_id}.m4a")
+            try:
+                audio_meta = await synthesize_and_master_story_25d_audio(
+                    manifest=manifest,
+                    output_m4a_path=out_path,
+                    voice=req.voice,
+                    target_lufs=-14.0,
+                )
+                tts_engine_used = str(audio_meta.get("tts_engine_used") or "edge_tts_neural")
+                manifest["ttsEngineUsed"] = tts_engine_used
+                manifest["audioUrl"] = f"/api/v1/director/story-25d/audio/{audio_id}"
+            except Exception as audio_exc:
+                logger.warning("Story 2.5D TTS mastering skipped/failed: %s", audio_exc)
+                manifest["audioUrl"] = None
+                audio_meta = {"warning": str(audio_exc)}
+
+        return {
+            "manifest": manifest,
+            "audio_meta": audio_meta,
+            "tts_engine_used": tts_engine_used,
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as exc:
+        logger.error("Story 2.5D plan failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi lập kịch bản 2.5D: {str(exc)}",
+        )
+
+
+@router.post("/story-25d/import-json")
+async def import_story_25d_json(req: Story25DImportJsonRequest):
+    """
+    Phase B.5 Zero-Budget Free AI Bridge Endpoint:
+    Strips markdown code fences from pasted LLM JSON, validates & repairs schema fields,
+    sanitizes inline `customSvgProp`, optionally synthesizes Neural Edge-TTS audio with
+    genre-adaptive pacing, and returns a ready-to-render Story25DManifest.
+    """
+    try:
+        manifest, warnings = director_engine.import_story_25d_json(
+            raw_json_text=req.raw_json_text,
+            pacing_mode_override=req.pacing_mode,
+        )
+
+        audio_meta = None
+        tts_engine_used = "none"
+        if req.synthesize_audio:
+            from backend.providers.audio_mastering import synthesize_and_master_story_25d_audio
+
+            audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
+            os.makedirs(audio_dir, exist_ok=True)
+            audio_id = manifest["storyId"]
+            out_path = os.path.join(audio_dir, f"{audio_id}.m4a")
+            try:
+                audio_meta = await synthesize_and_master_story_25d_audio(
+                    manifest=manifest,
+                    output_m4a_path=out_path,
+                    voice=req.voice,
+                    target_lufs=-14.0,
+                )
+                tts_engine_used = str(audio_meta.get("tts_engine_used") or "edge_tts_neural")
+                manifest["ttsEngineUsed"] = tts_engine_used
+                manifest["audioUrl"] = f"/api/v1/director/story-25d/audio/{audio_id}"
+            except Exception as audio_exc:
+                logger.warning("Import JSON TTS mastering failed: %s", audio_exc)
+                warnings.append(f"Cảnh báo âm thanh: {audio_exc}")
+                manifest["audioUrl"] = None
+                audio_meta = {"warning": str(audio_exc)}
+
+        return {
+            "manifest": manifest,
+            "audio_meta": audio_meta,
+            "tts_engine_used": tts_engine_used,
+            "warnings": warnings,
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as exc:
+        logger.error("Import Story 2.5D JSON failed: %s", exc, exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Lỗi import JSON 2.5D: {str(exc)}",
+        )
+
+
+@router.post("/story-25d/regenerate-scene")
+async def regenerate_story_25d_scene(req: Story25DRegenerateSceneRequest):
+    """Regenerates ONE individual scene in a Story25DManifest while preserving cast and other scenes."""
+    try:
+        updated = director_engine.regenerate_story_25d_scene(
+            manifest=req.manifest,
+            scene_index=req.scene_index,
+            camera_move=req.camera_move,
+            pose=req.pose,
+            terrain=req.terrain,
+            backdrop=req.backdrop,
+            prop_headline=req.prop_headline,
+        )
+        return {"manifest": updated}
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+
+
+@router.get("/story-25d/audio/{audio_id}")
+async def serve_story_25d_audio(audio_id: str):
+    """Serves the mastered 48kHz stereo AAC Vietnamese audio track for WebGL playback & WebCodecs muxing."""
+    from fastapi.responses import FileResponse
+
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", audio_id)
+    path = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d", f"{safe_id}.m4a")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp âm thanh 2.5D")
+    return FileResponse(path, media_type="audio/mp4", filename=f"{safe_id}.m4a")

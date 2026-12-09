@@ -908,10 +908,10 @@ async def synthesize_and_master_story_25d_audio(
             f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9:linear=true:"
             f"measured_I={st_j['input_i']}:measured_TP={st_j['input_tp']}:"
             f"measured_LRA={st_j['input_lra']}:measured_thresh={st_j['input_thresh']}:"
-            f"offset={st_j['target_offset']},aresample={sr}"
+            f"offset={st_j['target_offset']},alimiter=limit=0.84:attack=1:release=40,aresample={sr}"
         )
     else:
-        af = f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9,aresample={sr}"
+        af = f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9,alimiter=limit=0.84:attack=1:release=40,aresample={sr}"
 
     enc = subprocess.run(
         [

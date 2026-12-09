@@ -382,3 +382,19 @@ def test_phase_c_local_director_auto_mixes_shot_types():
     assert "character_beat" in shot_types
 
 
+def test_phase_c_local_director_auto_generates_any_topic_scenery():
+    director = StoryArtDirector()
+    blood_script = (
+        "Bên trong mạch máu người, dòng huyết tương cuồn cuộn chảy qua thành động mạch mềm mại. "
+        "Hàng triệu tế bào hồng cầu hình đĩa lõm hai mặt vận chuyển oxy đến khắp cơ thể."
+    )
+    m = asyncio.run(director.generate_story_25d_manifest(blood_script, target_duration_sec=30.0))
+    assert any(len(sc.get("custom3DBlocks") or []) >= 4 for sc in m["scenes"])
+    assert any(len(sc.get("customSvgSceneryLayers") or []) >= 1 for sc in m["scenes"])
+    assert any(
+        any(a.get("prefab") == "custom_svg_actor" for a in (sc.get("actionActors") or []))
+        for sc in m["scenes"]
+    )
+
+
+

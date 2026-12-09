@@ -476,6 +476,102 @@ def _infer_phase_c_shot_and_action(
     return "character_beat", continuity, actors, particles, sfx_override
 
 
+def _infer_custom_any_topic_scenery(
+    full_script: str, scene_text: str
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Automatically builds declarative `custom3DBlocks`, `customSvgSceneryLayers`, and
+    optional animated `custom_svg_actor`s whenever a Vietnamese script's setting falls
+    outside the 7 built-in preset worlds (e.g., Vietnamese bamboo village, human bloodstream,
+    submarine interior, ancient courtroom, alien ice planet).
+    """
+    low = f"{full_script} {scene_text}".lower()
+
+    # 1. Human Bloodstream / Cells ("mạch máu", "hồng cầu", "tế bào", "động mạch")
+    if any(w in low for w in ["mạch máu", "hồng cầu", "tế bào", "động mạch", "huyết tương"]):
+        blocks = [
+            {"shape": "arch", "position": [0.0, 1.2, 1.0], "scale": [5.0, 4.2, 2.0], "color": "#8E1D34", "material": "organic"},
+            {"shape": "arch", "position": [0.0, 1.35, -2.2], "scale": [4.6, 4.0, 2.0], "color": "#A3223C", "material": "organic"},
+            {"shape": "arch", "position": [0.0, 1.45, -5.4], "scale": [4.2, 3.7, 2.0], "color": "#7A162C", "material": "organic"},
+            {"shape": "box", "position": [0.0, 0.08, -3.0], "scale": [6.2, 0.28, 14.0], "color": "#5C1024", "material": "organic"},
+            {"shape": "sphere", "position": [-1.2, 2.2, -2.5], "scale": [0.35, 0.35, 0.35], "color": "#FFB8A8", "material": "glow"},
+            {"shape": "sphere", "position": [1.1, 2.4, -4.8], "scale": [0.4, 0.4, 0.4], "color": "#FFD8C2", "material": "glow"},
+        ]
+        bg_svg = sanitize_custom_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+            '<rect width="512" height="512" fill="#4A0E22"/>'
+            '<circle cx="256" cy="256" r="190" fill="#8C1A30" stroke="#1A1614" stroke-width="10"/>'
+            '<circle cx="256" cy="256" r="100" fill="#E66862"/>'
+            '</svg>'
+        )
+        rbc_svg = sanitize_custom_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+            '<ellipse cx="256" cy="256" rx="185" ry="130" fill="#D92B38" stroke="#1A1614" stroke-width="14"/>'
+            '<ellipse cx="256" cy="256" rx="105" ry="62" fill="#8C1422" stroke="#1A1614" stroke-width="9"/>'
+            '</svg>'
+        )
+        layers = [{"depth": "background", "svg": bg_svg, "yOffset": -1.4, "scale": 1.3}] if bg_svg else []
+        extra_actors = (
+            [
+                {
+                    "id": "rbc_auto_1",
+                    "prefab": "custom_svg_actor",
+                    "startPos": [-0.8, 1.2, -4.2],
+                    "endPos": [0.3, 1.4, 0.4],
+                    "scale": 0.85,
+                    "bobAmplitude": 0.14,
+                    "eventType": "float_glide",
+                    "customSvg": rbc_svg,
+                }
+            ]
+            if rbc_svg
+            else []
+        )
+        return blocks, layers, extra_actors
+
+    # 2. Ancient Vietnamese Bamboo Village ("làng quê", "cổng làng", "lũy tre", "đèn dầu", "giếng làng")
+    if any(w in low for w in ["làng quê", "cổng làng", "lũy tre", "giếng làng", "đình làng"]):
+        blocks = [
+            {"shape": "box", "position": [0.0, 0.06, -1.5], "scale": [2.4, 0.12, 12.0], "color": "#B8845A", "material": "brick"},
+            {"shape": "box", "position": [-1.55, 1.75, -3.6], "scale": [0.78, 3.5, 0.78], "color": "#C8A472", "material": "plaster"},
+            {"shape": "box", "position": [1.55, 1.75, -3.6], "scale": [0.78, 3.5, 0.78], "color": "#C8A472", "material": "plaster"},
+            {"shape": "arch", "position": [0.0, 2.35, -3.6], "scale": [2.7, 2.2, 1.4], "color": "#B57852", "material": "brick"},
+            {"shape": "cone", "position": [0.0, 4.35, -3.6], "rotation": [0.0, 0.785, 0.0], "scale": [5.4, 1.4, 3.1], "color": "#A6382B", "material": "brick"},
+            {"shape": "sphere", "position": [-1.55, 2.65, -3.1], "scale": [0.34, 0.42, 0.34], "color": "#FFC458", "material": "glow"},
+            {"shape": "sphere", "position": [1.55, 2.65, -3.1], "scale": [0.34, 0.42, 0.34], "color": "#FFC458", "material": "glow"},
+            {"shape": "cylinder", "position": [-2.7, 2.6, -2.5], "scale": [0.16, 5.2, 0.16], "color": "#588E46", "material": "foliage"},
+            {"shape": "cylinder", "position": [2.8, 2.7, -2.4], "scale": [0.16, 5.4, 0.16], "color": "#588E46", "material": "foliage"},
+        ]
+        bamboo_svg = sanitize_custom_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+            '<path d="M46,508 Q58,320 74,78 M466,508 Q452,315 436,76" fill="none" stroke="#4D7E42" stroke-width="18" stroke-linecap="round"/>'
+            '<ellipse cx="96" cy="148" rx="46" ry="12" fill="#5E9949" stroke="#1A1614" stroke-width="5"/>'
+            '<ellipse cx="412" cy="148" rx="46" ry="12" fill="#5E9949" stroke="#1A1614" stroke-width="5"/>'
+            '</svg>'
+        )
+        layers = [{"depth": "midground", "svg": bamboo_svg, "yOffset": 0.4, "scale": 1.15}] if bamboo_svg else []
+        return blocks, layers, []
+
+    # 3. Submarine / Underwater Ocean ("tàu ngầm", "đáy biển", "đại dương sâu")
+    if any(w in low for w in ["tàu ngầm", "đáy biển", "khoang tàu ngầm", "biển sâu"]):
+        blocks = [
+            {"shape": "arch", "position": [0.0, 1.3, -1.8], "scale": [4.8, 4.0, 1.6], "color": "#2E4258", "material": "metal"},
+            {"shape": "arch", "position": [0.0, 1.3, -5.0], "scale": [4.6, 3.8, 1.6], "color": "#26384C", "material": "metal"},
+            {"shape": "cylinder", "position": [0.0, 2.0, -6.2], "rotation": [1.57, 0.0, 0.0], "scale": [2.2, 0.3, 2.2], "color": "#4AD8E8", "material": "water"},
+            {"shape": "sphere", "position": [-1.5, 2.8, -2.8], "scale": [0.28, 0.28, 0.28], "color": "#FF6848", "material": "glow"},
+        ]
+        porthole_svg = sanitize_custom_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+            '<circle cx="256" cy="256" r="196" fill="#184C68" stroke="#1A1614" stroke-width="18"/>'
+            '<circle cx="256" cy="256" r="160" fill="#2A7A9C" stroke="#D9A84E" stroke-width="12"/>'
+            '</svg>'
+        )
+        layers = [{"depth": "background", "svg": porthole_svg, "yOffset": 0.0, "scale": 1.0}] if porthole_svg else []
+        return blocks, layers, []
+
+    return [], [], []
+
+
 def sanitize_custom_svg(raw_svg: Any) -> Optional[str]:
     """
     Strictly sanitizes inline `<svg>` strings for `customSvgProp`:
@@ -1422,6 +1518,15 @@ class StoryArtDirector:
             particles = sanitize_particles(llm_sc.get("particles")) or inf_particles
             custom_3d_blocks = sanitize_custom_3d_blocks(llm_sc.get("custom3DBlocks"))
             custom_svg_layers = sanitize_custom_svg_scenery_layers(llm_sc.get("customSvgSceneryLayers"))
+            if not custom_3d_blocks and not custom_svg_layers:
+                auto_blocks, auto_layers, auto_extra_actors = _infer_custom_any_topic_scenery(clean_script, text)
+                if auto_blocks or auto_layers:
+                    custom_3d_blocks = auto_blocks
+                    custom_svg_layers = auto_layers
+                    if auto_extra_actors and not action_actors:
+                        action_actors = auto_extra_actors
+                        if shot_type == "character_beat" and idx % 2 == 0:
+                            shot_type = "action_sequence"
             if inf_sfx and not llm_sc.get("sfxType"):
                 sfx_type = inf_sfx
 

@@ -120,7 +120,360 @@ VALID_PROP_KINDS = (
     "chest",
     "glowing_artifact",
 )
-VALID_SFX = ("whoosh", "pop", "impact", "paper_flip", "alarm", "horror_sting", "creak", "heartbeat")
+VALID_SFX = (
+    "whoosh",
+    "pop",
+    "impact",
+    "paper_flip",
+    "alarm",
+    "horror_sting",
+    "creak",
+    "heartbeat",
+    "train_chug",
+    "metal_groan",
+    "derail_crash",
+)
+VALID_SHOT_TYPES = ("establishing_wide", "action_sequence", "macro_insert", "character_beat")
+VALID_CONTINUITY = ("fresh", "continue_from_prev")
+VALID_ACTION_PREFABS = (
+    "steam_train",
+    "buckling_rail_track",
+    "wooden_door_frame",
+    "sailing_ship",
+    "retro_car",
+    "rocket_craft",
+    "animated_clock_dial",
+    "custom_svg_actor",
+)
+VALID_PHYSICAL_EVENTS = (
+    "none",
+    "derail_tilt",
+    "buckle_bend",
+    "hinge_open",
+    "impact_jolt",
+    "float_glide",
+    "fall_drop",
+    "scale_pop",
+)
+VALID_SPEED_CURVES = ("linear", "ease_in", "ease_out", "ease_in_out")
+VALID_PARTICLE_KINDS = (
+    "smoke_puffs",
+    "sparks_burst",
+    "fire_embers",
+    "dust_kickup",
+    "rain_streaks",
+    "ghost_wisps",
+)
+VALID_CUSTOM_SHAPES = ("box", "cylinder", "cone", "sphere", "arch", "plane")
+VALID_CUSTOM_MATERIALS = (
+    "wood",
+    "stone",
+    "metal",
+    "brick",
+    "plaster",
+    "water",
+    "ice",
+    "foliage",
+    "organic",
+    "glow",
+)
+VALID_SCENERY_DEPTHS = ("foreground", "midground", "background")
+MAX_CUSTOM_3D_BLOCKS = 30
+MAX_SVG_SCENERY_LAYERS = 3
+
+
+def _clamp_vec3(raw: Any, default: List[float], lo: float = -24.0, hi: float = 24.0) -> List[float]:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        out: List[float] = []
+        for i in range(3):
+            try:
+                v = float(raw[i])
+                out.append(round(max(lo, min(hi, v)), 3))
+            except (TypeError, ValueError):
+                out.append(default[i])
+        return out
+    return list(default)
+
+
+def sanitize_custom_3d_blocks(raw_blocks: Any, warnings: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Strictly validates declarative `custom3DBlocks` (enum shapes/materials only, max 30 per scene)."""
+    if not isinstance(raw_blocks, list):
+        return []
+    if len(raw_blocks) > MAX_CUSTOM_3D_BLOCKS and warnings is not None:
+        warnings.append(f"`custom3DBlocks` vượt quá {MAX_CUSTOM_3D_BLOCKS} khối — đã giới hạn tối đa {MAX_CUSTOM_3D_BLOCKS} khối.")
+    out: List[Dict[str, Any]] = []
+    for blk in raw_blocks[:MAX_CUSTOM_3D_BLOCKS]:
+        if not isinstance(blk, dict):
+            continue
+        shape = _clamp_choice(blk.get("shape"), VALID_CUSTOM_SHAPES, "box")
+        mat = _clamp_choice(blk.get("material"), VALID_CUSTOM_MATERIALS, "stone")
+        item: Dict[str, Any] = {
+            "shape": shape,
+            "position": _clamp_vec3(blk.get("position"), [0.0, 1.0, -4.0], -24.0, 24.0),
+            "scale": _clamp_vec3(blk.get("scale"), [1.0, 1.0, 1.0], 0.05, 18.0),
+            "color": _valid_hex(blk.get("color"), "#A67858"),
+            "material": mat,
+            "castShadow": bool(blk.get("castShadow", True)),
+        }
+        if blk.get("rotation") is not None:
+            item["rotation"] = _clamp_vec3(blk.get("rotation"), [0.0, 0.0, 0.0], -6.283, 6.283)
+        out.append(item)
+    return out
+
+
+def sanitize_custom_svg_scenery_layers(raw_layers: Any, warnings: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Validates & sanitizes up to 3 `customSvgSceneryLayers` (`foreground` | `midground` | `background`)."""
+    if not isinstance(raw_layers, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for layer in raw_layers[:MAX_SVG_SCENERY_LAYERS]:
+        if not isinstance(layer, dict):
+            continue
+        safe_svg = sanitize_custom_svg(layer.get("svg"))
+        if not safe_svg:
+            if warnings is not None:
+                warnings.append("Một lớp `customSvgSceneryLayers` bị loại bỏ do SVG không hợp lệ.")
+            continue
+        depth = _clamp_choice(layer.get("depth"), VALID_SCENERY_DEPTHS, "midground")
+        out.append(
+            {
+                "depth": depth,
+                "svg": safe_svg,
+                "yOffset": round(max(-4.0, min(6.0, float(layer.get("yOffset") or 0.0))), 3),
+                "scale": round(max(0.3, min(2.4, float(layer.get("scale") or 1.0))), 3),
+            }
+        )
+    return out
+
+
+def sanitize_action_actors(raw_actors: Any, warnings: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """Validates Phase C `actionActors` (3D prefabs & animated custom SVG cutouts)."""
+    if not isinstance(raw_actors, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for idx, act in enumerate(raw_actors[:8]):
+        if not isinstance(act, dict):
+            continue
+        prefab = _clamp_choice(act.get("prefab"), VALID_ACTION_PREFABS, "steam_train")
+        ev_type = _clamp_choice(act.get("eventType"), VALID_PHYSICAL_EVENTS, "none")
+        speed_curve = _clamp_choice(act.get("speedCurve"), VALID_SPEED_CURVES, "linear")
+        start_pos = _clamp_vec3(act.get("startPos"), [0.0, 0.0, -4.0], -30.0, 30.0)
+        end_pos = _clamp_vec3(act.get("endPos"), start_pos, -30.0, 30.0)
+        safe_svg = sanitize_custom_svg(act.get("customSvg")) if act.get("customSvg") else None
+        if act.get("customSvg") and not safe_svg and warnings is not None:
+            warnings.append(f"Actor `{act.get('id', idx)}`: `customSvg` bị loại bỏ do không hợp lệ.")
+        item: Dict[str, Any] = {
+            "id": str(act.get("id") or f"actor_{idx + 1}")[:32],
+            "prefab": prefab,
+            "startPos": start_pos,
+            "endPos": end_pos,
+            "scale": round(max(0.2, min(4.0, float(act.get("scale") or 1.0))), 3),
+            "speedCurve": speed_curve,
+            "bobAmplitude": round(max(0.0, min(0.8, float(act.get("bobAmplitude") or 0.0))), 3),
+            "eventType": ev_type,
+            "eventAt": round(max(0.0, min(1.0, float(act.get("eventAt") if act.get("eventAt") is not None else 0.5))), 3),
+            "shakeIntensity": round(max(0.0, min(0.45, float(act.get("shakeIntensity") or 0.0))), 3),
+            "shakeDecay": round(max(1.0, min(16.0, float(act.get("shakeDecay") or 4.8))), 3),
+            "initialEventProgress": round(max(0.0, min(1.0, float(act.get("initialEventProgress") or 0.0))), 3),
+        }
+        if act.get("rotationY") is not None:
+            item["rotationY"] = round(max(-6.283, min(6.283, float(act["rotationY"]))), 3)
+        if act.get("colorTint"):
+            item["colorTint"] = _valid_hex(act.get("colorTint"), "#A67858")
+        if safe_svg:
+            item["customSvg"] = safe_svg
+        out.append(item)
+    return out
+
+
+def sanitize_particles(raw_particles: Any) -> List[Dict[str, Any]]:
+    """Validates Phase C deterministic pooled `particles` emitters."""
+    if not isinstance(raw_particles, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for idx, p in enumerate(raw_particles[:6]):
+        if not isinstance(p, dict):
+            continue
+        kind = _clamp_choice(p.get("kind"), VALID_PARTICLE_KINDS, "smoke_puffs")
+        item: Dict[str, Any] = {
+            "kind": kind,
+            "triggerAt": round(max(0.0, min(1.0, float(p.get("triggerAt") or 0.0))), 3),
+            "durationNorm": round(max(0.08, min(1.0, float(p.get("durationNorm") or 1.0))), 3),
+            "intensity": round(max(0.3, min(2.2, float(p.get("intensity") or 1.0))), 3),
+            "seed": int(p.get("seed") or (4201 + idx * 131)),
+        }
+        if p.get("position") is not None:
+            item["position"] = _clamp_vec3(p.get("position"), [0.0, 1.0, 0.0], -20.0, 20.0)
+        if p.get("attachToActorId"):
+            item["attachToActorId"] = str(p.get("attachToActorId"))[:32]
+        if p.get("attachOffset") is not None:
+            item["attachOffset"] = _clamp_vec3(p.get("attachOffset"), [0.0, 0.0, 0.0], -5.0, 5.0)
+        if p.get("colorHex"):
+            item["colorHex"] = _valid_hex(p.get("colorHex"), "#FFD884")
+        out.append(item)
+    return out
+
+
+def _infer_phase_c_shot_and_action(
+    text: str,
+    idx: int,
+    total_scenes: int,
+    domain: str,
+    prev_shot_type: Optional[str],
+    prev_action_actors: List[Dict[str, Any]],
+) -> Tuple[str, str, List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
+    """
+    Infers cinematic `shotType`, `continuity`, `actionActors`, `particles`, and optional SFX override
+    so local Story Art-Director actively mixes establishing_wide, macro_insert, action_sequence,
+    and character_beat shots instead of keeping talking characters on screen constantly!
+    """
+    low = text.lower()
+    actors: List[Dict[str, Any]] = []
+    particles: List[Dict[str, Any]] = []
+    sfx_override: Optional[str] = None
+    continuity = "fresh"
+
+    # Scene 0 opening vista when narration describes a setting/time/location
+    if idx == 0 and any(w in low for w in ["năm ", "giữa", "bờ sông", "đêm khuya", "ngôi nhà", "hẻm núi", "đường ray", "phòng họp", "vũ trụ"]):
+        shot_type = "establishing_wide"
+        if any(w in low for w in ["mưa", "bão"]):
+            particles.append({"kind": "rain_streaks", "position": [0.0, 0.0, 0.0], "intensity": 1.1, "seed": 5101})
+        elif domain == "horror_folklore":
+            particles.append({"kind": "ghost_wisps", "position": [0.0, 0.5, -2.0], "intensity": 0.9, "seed": 5102})
+        return shot_type, continuity, actors, particles, sfx_override
+
+    # Train / railroad buckling & derailment keywords
+    if any(w in low for w in ["đường ray", "khe hở", "nở ra", "uốn cong", "vặn xoắn"]):
+        if any(w in low for w in ["trật bánh", "lật", "lao ra", "đâm"]):
+            shot_type = "action_sequence"
+            if any(a.get("prefab") == "steam_train" for a in prev_action_actors):
+                continuity = "continue_from_prev"
+            actors = [
+                {
+                    "id": "track_1",
+                    "prefab": "buckling_rail_track",
+                    "startPos": [0.0, 0.0, 0.0],
+                    "endPos": [0.0, 0.0, 0.0],
+                    "eventType": "buckle_bend",
+                    "eventAt": 0.12,
+                    "initialEventProgress": 0.4,
+                },
+                {
+                    "id": "train_1",
+                    "prefab": "steam_train",
+                    "startPos": [0.0, 0.0, -5.0],
+                    "endPos": [0.0, 0.0, 3.6],
+                    "eventType": "derail_tilt",
+                    "eventAt": 0.42,
+                    "shakeIntensity": 0.22,
+                    "shakeDecay": 4.2,
+                },
+            ]
+            particles = [
+                {"kind": "sparks_burst", "attachToActorId": "track_1", "triggerAt": 0.42, "intensity": 1.5, "seed": 701},
+                {"kind": "dust_kickup", "attachToActorId": "train_1", "attachOffset": [0.4, -2.1, -0.5], "triggerAt": 0.44, "intensity": 1.4, "seed": 702},
+            ]
+            sfx_override = "derail_crash"
+            return shot_type, continuity, actors, particles, sfx_override
+        shot_type = "macro_insert"
+        actors = [
+            {
+                "id": "track_1",
+                "prefab": "buckling_rail_track",
+                "startPos": [0.0, 0.0, 0.0],
+                "endPos": [0.0, 0.0, 0.0],
+                "eventType": "buckle_bend",
+                "eventAt": 0.05,
+                "initialEventProgress": 0.0,
+            }
+        ]
+        sfx_override = "metal_groan"
+        return shot_type, continuity, actors, particles, sfx_override
+
+    if any(w in low for w in ["đoàn tàu", "tàu hỏa", "đầu máy"]):
+        shot_type = "action_sequence"
+        actors = [
+            {
+                "id": "train_1",
+                "prefab": "steam_train",
+                "startPos": [0.0, 0.0, -10.5],
+                "endPos": [0.0, 0.0, -2.5],
+                "eventType": "none",
+                "eventAt": 0.5,
+            }
+        ]
+        particles = [
+            {"kind": "smoke_puffs", "attachToActorId": "train_1", "triggerAt": 0.0, "intensity": 1.25, "seed": 703}
+        ]
+        sfx_override = "train_chug"
+        return shot_type, continuity, actors, particles, sfx_override
+
+    if any(w in low for w in ["tên lửa", "động cơ đẩy", "phóng lên", "con tàu vũ trụ"]):
+        shot_type = "action_sequence"
+        actors = [
+            {
+                "id": "rocket_1",
+                "prefab": "rocket_craft",
+                "startPos": [0.0, 0.2, -3.5],
+                "endPos": [0.0, 4.6, -3.5],
+                "speedCurve": "ease_in",
+                "eventType": "scale_pop",
+                "eventAt": 0.2,
+                "shakeIntensity": 0.12,
+            }
+        ]
+        particles = [
+            {"kind": "fire_embers", "attachToActorId": "rocket_1", "triggerAt": 0.0, "intensity": 1.3, "seed": 704},
+            {"kind": "smoke_puffs", "attachToActorId": "rocket_1", "triggerAt": 0.0, "intensity": 1.2, "seed": 705},
+        ]
+        return shot_type, continuity, actors, particles, sfx_override
+
+    if any(w in low for w in ["chiến thuyền", "con tàu", "vượt sông", "ra khơi"]):
+        shot_type = "action_sequence"
+        actors = [
+            {
+                "id": "ship_1",
+                "prefab": "sailing_ship",
+                "startPos": [-2.2, 0.0, -6.5],
+                "endPos": [1.8, 0.0, 0.5],
+                "eventType": "float_glide",
+                "bobAmplitude": 0.08,
+            }
+        ]
+        return shot_type, continuity, actors, particles, sfx_override
+
+    if any(w in low for w in ["cánh cửa", "mở cửa", "cửa gỗ"]):
+        shot_type = "macro_insert"
+        actors = [
+            {
+                "id": "door_1",
+                "prefab": "wooden_door_frame",
+                "startPos": [0.0, 0.0, -1.6],
+                "endPos": [0.0, 0.0, -1.6],
+                "eventType": "hinge_open",
+                "eventAt": 0.22,
+            }
+        ]
+        if domain == "horror_folklore":
+            particles.append({"kind": "ghost_wisps", "attachToActorId": "door_1", "triggerAt": 0.25, "intensity": 1.0, "seed": 706})
+        sfx_override = "creak"
+        return shot_type, continuity, actors, particles, sfx_override
+
+    if any(w in low for w in ["đồng hồ", "mười phút", "thời gian", "chậm lại", "một giờ"]):
+        shot_type = "macro_insert"
+        actors = [
+            {
+                "id": "clock_1",
+                "prefab": "animated_clock_dial",
+                "startPos": [0.0, 0.1, -1.2],
+                "endPos": [0.0, 0.1, -1.2],
+                "eventType": "scale_pop",
+                "eventAt": 0.35,
+            }
+        ]
+        return shot_type, continuity, actors, particles, sfx_override
+
+    return "character_beat", continuity, actors, particles, sfx_override
 
 
 def sanitize_custom_svg(raw_svg: Any) -> Optional[str]:
@@ -1058,6 +1411,20 @@ class StoryArtDirector:
             )
             custom_svg = sanitize_custom_svg(llm_sc.get("customSvgProp"))
 
+            prev_shot = scenes[-1].get("shotType") if scenes else None
+            prev_actors = scenes[-1].get("actionActors") or [] if scenes else []
+            inf_shot, inf_cont, inf_actors, inf_particles, inf_sfx = _infer_phase_c_shot_and_action(
+                text, idx, n_scenes, domain, prev_shot, prev_actors
+            )
+            shot_type = _clamp_choice(llm_sc.get("shotType"), VALID_SHOT_TYPES, inf_shot)
+            continuity = _clamp_choice(llm_sc.get("continuity"), VALID_CONTINUITY, inf_cont)
+            action_actors = sanitize_action_actors(llm_sc.get("actionActors")) or inf_actors
+            particles = sanitize_particles(llm_sc.get("particles")) or inf_particles
+            custom_3d_blocks = sanitize_custom_3d_blocks(llm_sc.get("custom3DBlocks"))
+            custom_svg_layers = sanitize_custom_svg_scenery_layers(llm_sc.get("customSvgSceneryLayers"))
+            if inf_sfx and not llm_sc.get("sfxType"):
+                sfx_type = inf_sfx
+
             scenes.append(
                 {
                     "sceneIndex": idx,
@@ -1076,11 +1443,17 @@ class StoryArtDirector:
                         "moodSummary": f"{domain} · {terrain} + {backdrop}",
                         "seed": (h + idx * 97) % 100000,
                     },
+                    "shotType": shot_type,
+                    "continuity": continuity,
                     "cameraMove": camera_move,
                     "cameraSeed": idx + 1,
-                    "featuredCharacterId": feat_id,
-                    "secondaryCharacterId": sec_id,
+                    "featuredCharacterId": feat_id if shot_type == "character_beat" else None,
+                    "secondaryCharacterId": sec_id if shot_type == "character_beat" else None,
                     "actingCues": acting_cues,
+                    "actionActors": action_actors,
+                    "particles": particles,
+                    "custom3DBlocks": custom_3d_blocks,
+                    "customSvgSceneryLayers": custom_svg_layers,
                     "propSpec": prop_spec,
                     "customSvgProp": custom_svg,
                     "sfxCue": {
@@ -1302,7 +1675,26 @@ class StoryArtDirector:
                 "volume": float((sfx_in or {}).get("volume") or 0.58),
             }
 
-            captions, visemes = _estimate_scene_captions_and_visemes(narration, start_sec, actual_dur, feat_id)
+            shot_type = _clamp_choice(rs.get("shotType"), VALID_SHOT_TYPES, "character_beat")
+            continuity = _clamp_choice(rs.get("continuity"), VALID_CONTINUITY, "fresh")
+            action_actors = sanitize_action_actors(rs.get("actionActors"), warnings)
+            particles = sanitize_particles(rs.get("particles"))
+            custom_3d_blocks = sanitize_custom_3d_blocks(rs.get("custom3DBlocks"), warnings)
+            custom_svg_layers = sanitize_custom_svg_scenery_layers(rs.get("customSvgSceneryLayers"), warnings)
+            cam_target_override = (
+                _clamp_vec3(rs.get("cameraTargetOverride"), [0.0, 1.0, 0.0], -24.0, 24.0)
+                if rs.get("cameraTargetOverride") is not None
+                else None
+            )
+
+            # Respect explicit null featuredCharacterId on non-character shots!
+            feat_raw = rs.get("featuredCharacterId")
+            if feat_raw is None and shot_type != "character_beat":
+                feat_id_out: Optional[str] = None
+            else:
+                feat_id_out = feat_id
+
+            captions, visemes = _estimate_scene_captions_and_visemes(narration, start_sec, actual_dur, feat_id_out or feat_id)
 
             scenes.append(
                 {
@@ -1322,11 +1714,18 @@ class StoryArtDirector:
                         "moodSummary": str(ws_in.get("moodSummary") or f"{domain} · {terrain} + {backdrop}")[:80],
                         "seed": int(ws_in.get("seed") or (idx + 1) * 137),
                     },
+                    "shotType": shot_type,
+                    "continuity": continuity,
                     "cameraMove": cam_move,
                     "cameraSeed": int(rs.get("cameraSeed") or idx + 1),
-                    "featuredCharacterId": feat_id,
-                    "secondaryCharacterId": sec_id,
+                    "cameraTargetOverride": cam_target_override,
+                    "featuredCharacterId": feat_id_out,
+                    "secondaryCharacterId": sec_id if feat_id_out else None,
                     "actingCues": acting_cues,
+                    "actionActors": action_actors,
+                    "particles": particles,
+                    "custom3DBlocks": custom_3d_blocks,
+                    "customSvgSceneryLayers": custom_svg_layers,
                     "propSpec": prop_spec,
                     "customSvgProp": custom_svg,
                     "sfxCue": sfx_cue,

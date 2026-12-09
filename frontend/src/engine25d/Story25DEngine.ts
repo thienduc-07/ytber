@@ -1,17 +1,36 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { CutoutBillboardCharacter } from './cutoutCharacter';
-import { assembleDynamic3DWorld, type AssembledWorldHandle } from './worldAssembler';
 import {
+  assembleDynamic3DWorld,
+  type AssembledWorldHandle,
+  type SceneryLayerInput,
+} from './worldAssembler';
+import {
+  rasterizeBackdropUrlToCanvasTexture,
   rasterizePngUrlToCanvasTexture,
   rasterizeSvgToCanvasTexture,
 } from './propBuilder';
+import { createActionPrefab, type ActionPrefabHandle } from './actionPrefabs';
+import {
+  computeDeterministicEndState,
+  evaluateActionActorFrame,
+  orientBillboardActor,
+  type ActorContinuityState,
+  type CameraShakeOffset,
+} from './actionMotion';
+import {
+  createDeterministicParticleEmitter,
+  type ParticleEmitterHandle,
+} from './particleSystem';
 import type {
+  ActionActorSpec,
   CameraMoveType,
   CharacterDNASpec,
   CharacterPose,
   PacingMode,
   Scene25DSpec,
+  ShotType,
   Story25DManifest,
   VisemeCode,
 } from './types25d';
@@ -55,6 +74,7 @@ function easeInOutQuad(u: number): number {
 
 function computeSceneCamera(
   camera: THREE.PerspectiveCamera,
+  shotType: ShotType,
   move: CameraMoveType,
   seed: number,
   progress: number, // 0..1 within scene
@@ -63,11 +83,13 @@ function computeSceneCamera(
   secondaryAnchor: THREE.Vector3,
   hasSecondary: boolean,
   pacingMode: PacingMode = 'fast_viral',
-  shockTriggerSec?: number | null
+  shockTriggerSec?: number | null,
+  focusTargetOverride?: THREE.Vector3 | null,
+  actionShake?: CameraShakeOffset | null
 ): void {
   const isSlowDread = pacingMode === 'slow_dread';
   // Slow eerie creeping progression in `slow_dread` horror mode!
-  const u = Math.max(0, Math.min(1, isSlowDread ? progress * 0.72 + 0.14 : progress));
+  const u = Math.max(0, Math.min(1, isSlowDread && shotType === 'character_beat' ? progress * 0.72 + 0.14 : progress));
   const eu = easeInOutQuad(u);
   const flip = seed % 2 === 0 ? 1 : -1;
   const angleBias = ((seed % 5) - 2) * 0.14;
@@ -77,7 +99,43 @@ function computeSceneCamera(
   const pos = new THREE.Vector3();
   let fov = 40;
 
-  if (move === 'orbit') {
+  if (shotType === 'establishing_wide') {
+    // Sweeping panoramic vista introducing the 3D location (high-to-medium cinematic glide)
+    const center = focusTargetOverride ?? new THREE.Vector3(0, 1.45, -3.2);
+    const sweepAng = (-0.34 + 0.68 * eu) * flip;
+    const radius = 9.4 - 2.1 * eu;
+    pos.set(
+      center.x + Math.sin(sweepAng) * radius,
+      3.85 - 1.15 * eu,
+      center.z + Math.cos(sweepAng) * radius + 1.8
+    );
+    target.copy(center);
+    fov = 46.5 - 3.2 * eu;
+  } else if (shotType === 'macro_insert') {
+    // Extreme close-up on an animated story detail (rail joint, clock face, creaking hinge)
+    const center = focusTargetOverride ?? new THREE.Vector3(0, 0.35, 0);
+    const ang = (-0.42 + 0.56 * eu) * flip;
+    const radius = 1.92 - 0.44 * eu;
+    pos.set(
+      center.x + Math.sin(ang) * radius,
+      center.y + 0.88 - 0.24 * eu,
+      center.z + Math.cos(ang) * radius
+    );
+    target.copy(center);
+    fov = 35.5 - 3.0 * eu;
+  } else if (shotType === 'action_sequence') {
+    // Heroic 3/4 diagonal dynamic tracking shot framed generously for 9:16 vertical Shorts
+    const center = focusTargetOverride ?? new THREE.Vector3(0, 1.05, 0.2);
+    const ang = (0.58 - 0.44 * eu) * flip;
+    const radius = 7.45 - 1.15 * eu;
+    pos.set(
+      center.x + Math.sin(ang) * radius,
+      center.y + 1.55 - 0.28 * eu,
+      center.z + Math.cos(ang) * radius
+    );
+    target.set(center.x, center.y + 0.18, center.z);
+    fov = 46.0 - 2.2 * eu;
+  } else if (move === 'orbit') {
     const a0 = (-0.36 + angleBias) * flip;
     const a1 = (0.42 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
@@ -134,10 +192,15 @@ function computeSceneCamera(
     fov = 41 - 2.0 * eu;
   }
 
-  // Creeping micro-drift (+ subtle shock shake on horror reveal beat!)
+  if (focusTargetOverride && shotType === 'character_beat') {
+    target.copy(focusTargetOverride);
+  }
+
+  // Creeping micro-drift (+ subtle shock shake on horror reveal + physical impact shake on action events!)
   const driftFreq = isSlowDread ? 0.75 : 1.4;
-  const driftX = (isSlowDread ? 0.022 : 0.016) * Math.sin(localSec * driftFreq + seed);
-  const driftY = (isSlowDread ? 0.018 : 0.012) * Math.cos(localSec * (driftFreq * 0.82) + seed * 0.7);
+  const driftScale = shotType === 'macro_insert' ? 0.45 : 1.0;
+  const driftX = (isSlowDread ? 0.022 : 0.016) * driftScale * Math.sin(localSec * driftFreq + seed);
+  const driftY = (isSlowDread ? 0.018 : 0.012) * driftScale * Math.cos(localSec * (driftFreq * 0.82) + seed * 0.7);
   let shockX = 0;
   let shockY = 0;
   if (isSlowDread && shockTriggerSec != null && localSec >= shockTriggerSec && localSec < shockTriggerSec + 0.42) {
@@ -146,16 +209,21 @@ function computeSceneCamera(
     shockX = Math.sin(dt * 48.0) * 0.048 * damp;
     shockY = Math.cos(dt * 42.0) * 0.036 * damp;
   }
+  const actX = actionShake?.x ?? 0;
+  const actY = actionShake?.y ?? 0;
 
-  pos.x += driftX + shockX;
-  pos.y += driftY + shockY;
-  target.x += driftX * 0.4 + shockX * 0.65;
-  target.y += driftY * 0.4 + shockY * 0.65;
+  pos.x += driftX + shockX + actX;
+  pos.y += driftY + shockY + actY;
+  target.x += driftX * 0.4 + shockX * 0.65 + actX * 0.7;
+  target.y += driftY * 0.4 + shockY * 0.65 + actY * 0.7;
 
   camera.position.copy(pos);
   camera.fov = fov;
   camera.updateProjectionMatrix();
   camera.lookAt(target);
+  if (actionShake && Math.abs(actionShake.roll) > 0.0005) {
+    camera.rotation.z += actionShake.roll;
+  }
 }
 
 export class Story25DEngine {
@@ -172,6 +240,8 @@ export class Story25DEngine {
   private activeSceneKey: string | null = null;
   private activeWorld: AssembledWorldHandle | null = null;
   private activeCharacters: Map<string, CutoutBillboardCharacter> = new Map();
+  private activeActors: Map<string, { spec: ActionActorSpec; handle: ActionPrefabHandle }> = new Map();
+  private activeParticles: ParticleEmitterHandle[] = [];
   private customTextureCache: Map<string, THREE.CanvasTexture> = new Map();
   private disposed = false;
 
@@ -225,6 +295,16 @@ export class Story25DEngine {
       ch.dispose();
     }
     this.activeCharacters.clear();
+    for (const act of this.activeActors.values()) {
+      this.scene.remove(act.handle.group);
+      act.handle.dispose();
+    }
+    this.activeActors.clear();
+    for (const pt of this.activeParticles) {
+      this.scene.remove(pt.group);
+      pt.dispose();
+    }
+    this.activeParticles = [];
     if (this.activeWorld) {
       this.activeWorld.dispose();
       this.activeWorld = null;
@@ -233,22 +313,57 @@ export class Story25DEngine {
     this.activeSceneKey = null;
   }
 
+  private cloneCachedTexture(key: string | null): THREE.CanvasTexture | null {
+    if (!key || !this.customTextureCache.has(key)) return null;
+    const baseTex = this.customTextureCache.get(key)!;
+    const cloned = new THREE.CanvasTexture(baseTex.image as HTMLCanvasElement);
+    cloned.colorSpace = THREE.SRGBColorSpace;
+    cloned.anisotropy = 4;
+    cloned.needsUpdate = true;
+    return cloned;
+  }
+
   /**
-   * Async pre-rasterizer for per-scene `customPngUrl` (user upload) or `customSvgProp`
-   * (sanitized inline SVG). Cached cleanly per manifest scene key and disposed on cleanup.
+   * Async pre-rasterizer for per-scene `customPngUrl`, `customSvgProp`,
+   * `customBackdropUrl`, `customSvgSceneryLayers`, and `actionActors[*].customSvg`.
    */
   public async prepareSceneCustomProp(sc: Scene25DSpec): Promise<void> {
     const customKey = this.getCustomPropKey(sc);
-    if (!customKey || this.customTextureCache.has(customKey)) return;
-
-    let tex: THREE.CanvasTexture | null = null;
-    if (sc.customPngUrl) {
-      tex = await rasterizePngUrlToCanvasTexture(sc.customPngUrl);
-    } else if (sc.customSvgProp) {
-      tex = await rasterizeSvgToCanvasTexture(sc.customSvgProp);
+    if (customKey && !this.customTextureCache.has(customKey)) {
+      let tex: THREE.CanvasTexture | null = null;
+      if (sc.customPngUrl) {
+        tex = await rasterizePngUrlToCanvasTexture(sc.customPngUrl);
+      } else if (sc.customSvgProp) {
+        tex = await rasterizeSvgToCanvasTexture(sc.customSvgProp);
+      }
+      if (tex) this.customTextureCache.set(customKey, tex);
     }
-    if (tex) {
-      this.customTextureCache.set(customKey, tex);
+
+    if (sc.customBackdropUrl) {
+      const bgKey = this.getBackdropKey(sc);
+      if (bgKey && !this.customTextureCache.has(bgKey)) {
+        const bgTex = await rasterizeBackdropUrlToCanvasTexture(sc.customBackdropUrl);
+        if (bgTex) this.customTextureCache.set(bgKey, bgTex);
+      }
+    }
+
+    for (let i = 0; i < (sc.customSvgSceneryLayers?.length ?? 0) && i < 3; i++) {
+      const layer = sc.customSvgSceneryLayers![i];
+      const lKey = this.getSceneryLayerKey(sc, i, layer.svg);
+      if (lKey && !this.customTextureCache.has(lKey)) {
+        const lTex = await rasterizeSvgToCanvasTexture(layer.svg);
+        if (lTex) this.customTextureCache.set(lKey, lTex);
+      }
+    }
+
+    for (const act of sc.actionActors ?? []) {
+      if (act.customSvg) {
+        const aKey = this.getActorSvgKey(sc, act.id, act.customSvg);
+        if (aKey && !this.customTextureCache.has(aKey)) {
+          const aTex = await rasterizeSvgToCanvasTexture(act.customSvg);
+          if (aTex) this.customTextureCache.set(aKey, aTex);
+        }
+      }
     }
   }
 
@@ -264,6 +379,21 @@ export class Story25DEngine {
     return null;
   }
 
+  private getBackdropKey(sc: Scene25DSpec): string | null {
+    if (!sc.customBackdropUrl) return null;
+    return `bg:${sc.sceneIndex}:${sc.customBackdropUrl}`;
+  }
+
+  private getSceneryLayerKey(sc: Scene25DSpec, idx: number, svg: string): string | null {
+    if (!svg) return null;
+    return `scenery:${sc.sceneIndex}:${idx}:${svg.length}:${svg.slice(0, 48)}`;
+  }
+
+  private getActorSvgKey(sc: Scene25DSpec, actorId: string, svg: string): string | null {
+    if (!svg) return null;
+    return `actor:${sc.sceneIndex}:${actorId}:${svg.length}:${svg.slice(0, 48)}`;
+  }
+
   public disposeCustomTextureCache(): void {
     for (const t of this.customTextureCache.values()) {
       t.dispose();
@@ -271,61 +401,127 @@ export class Story25DEngine {
     this.customTextureCache.clear();
   }
 
+  private computeContinuityMapForScene(
+    manifest: Story25DManifest,
+    targetSceneIndex: number
+  ): Map<string, ActorContinuityState> {
+    const states = new Map<string, ActorContinuityState>();
+    for (const sc of manifest.scenes) {
+      if (sc.sceneIndex >= targetSceneIndex) break;
+      const carry = sc.continuity === 'continue_from_prev';
+      const nextStates = new Map<string, ActorContinuityState>();
+      for (const act of sc.actionActors ?? []) {
+        const prev = carry ? states.get(act.id) : null;
+        nextStates.set(act.id, computeDeterministicEndState(act, prev));
+      }
+      states.clear();
+      for (const [k, v] of nextStates.entries()) states.set(k, v);
+    }
+    return states;
+  }
+
   private ensureSceneMounted(manifest: Story25DManifest, sc: Scene25DSpec): void {
     const customKey = this.getCustomPropKey(sc);
-    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}`;
+    const bgKey = this.getBackdropKey(sc);
+    const shotType: ShotType = sc.shotType ?? 'character_beat';
+    const actorSig = (sc.actionActors ?? []).map((a) => `${a.id}:${a.prefab}`).join(',');
+    const blockCount = sc.custom3DBlocks?.length ?? 0;
+    const layerCount = sc.customSvgSceneryLayers?.length ?? 0;
+    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${shotType}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}_${bgKey ?? ''}_${actorSig}_${blockCount}_${layerCount}`;
     if (this.activeSceneKey === sceneKey && this.activeWorld) {
       return;
     }
 
     this.clearActiveScene();
 
-    // Clone cached CanvasTexture wrapper cleanly so world.dispose() never corrupts cache mid-scrub
-    let propTex: THREE.CanvasTexture | null = null;
-    if (customKey && this.customTextureCache.has(customKey)) {
-      const baseTex = this.customTextureCache.get(customKey)!;
-      const cloned = new THREE.CanvasTexture(baseTex.image as HTMLCanvasElement);
-      cloned.colorSpace = THREE.SRGBColorSpace;
-      cloned.anisotropy = 4;
-      cloned.needsUpdate = true;
-      propTex = cloned;
+    const propTex = this.cloneCachedTexture(customKey);
+    const backdropTex = this.cloneCachedTexture(bgKey);
+    const sceneryLayers: SceneryLayerInput[] = [];
+    for (let i = 0; i < (sc.customSvgSceneryLayers?.length ?? 0) && i < 3; i++) {
+      const layer = sc.customSvgSceneryLayers![i];
+      const tex = this.cloneCachedTexture(this.getSceneryLayerKey(sc, i, layer.svg));
+      if (tex) sceneryLayers.push({ spec: layer, texture: tex });
     }
+
+    const hasBucklingTrack = (sc.actionActors ?? []).some(
+      (a) => a.prefab === 'buckling_rail_track'
+    );
+    const suppressFraming =
+      shotType === 'establishing_wide' ||
+      shotType === 'macro_insert' ||
+      shotType === 'action_sequence';
 
     const world = assembleDynamic3DWorld(
       this.scene,
       sc.worldSpec,
-      sc.propSpec,
+      shotType === 'character_beat' ? sc.propSpec : null,
       manifest.pacingMode ?? 'fast_viral',
-      propTex
+      propTex,
+      {
+        custom3DBlocks: sc.custom3DBlocks,
+        customSvgSceneryLayers: sceneryLayers,
+        customBackdropTexture: backdropTex,
+        suppressStaticCanyonTrack: hasBucklingTrack,
+        suppressForegroundFraming: suppressFraming,
+      }
     );
     this.activeWorld = world;
 
-    const findDna = (id: string | null | undefined): CharacterDNASpec | undefined =>
-      manifest.cast.find((c) => c.id === id);
+    // Mount 2D cutout characters ONLY on `character_beat` (or on `action_sequence` if explicitly named)
+    const shouldMountCharacters =
+      shotType === 'character_beat' ||
+      (shotType === 'action_sequence' && Boolean(sc.featuredCharacterId));
 
-    const primaryDna = findDna(sc.featuredCharacterId) ?? manifest.cast[0];
-    if (primaryDna) {
-      const tintedDna: CharacterDNASpec = {
-        ...primaryDna,
-        rimLightColor: primaryDna.rimLightColor || world.palette.characterRimHex,
-      };
-      const ch = new CutoutBillboardCharacter(tintedDna, world.primaryAnchor);
-      this.scene.add(ch.group);
-      this.activeCharacters.set(primaryDna.id, ch);
+    if (shouldMountCharacters) {
+      const findDna = (id: string | null | undefined): CharacterDNASpec | undefined =>
+        manifest.cast.find((c) => c.id === id);
+
+      const primaryDna =
+        findDna(sc.featuredCharacterId) ??
+        (shotType === 'character_beat' ? manifest.cast[0] : undefined);
+      if (primaryDna) {
+        const tintedDna: CharacterDNASpec = {
+          ...primaryDna,
+          rimLightColor: primaryDna.rimLightColor || world.palette.characterRimHex,
+        };
+        const ch = new CutoutBillboardCharacter(tintedDna, world.primaryAnchor);
+        this.scene.add(ch.group);
+        this.activeCharacters.set(primaryDna.id, ch);
+      }
+
+      const secId = sc.secondaryCharacterId;
+      if (secId && secId !== primaryDna?.id) {
+        const secDna = findDna(secId);
+        if (secDna) {
+          const tintedSec: CharacterDNASpec = {
+            ...secDna,
+            rimLightColor: secDna.rimLightColor || world.palette.characterRimHex,
+          };
+          const ch2 = new CutoutBillboardCharacter(tintedSec, world.secondaryAnchor);
+          this.scene.add(ch2.group);
+          this.activeCharacters.set(secDna.id, ch2);
+        }
+      }
     }
 
-    const secId = sc.secondaryCharacterId;
-    if (secId && secId !== primaryDna?.id) {
-      const secDna = findDna(secId);
-      if (secDna) {
-        const tintedSec: CharacterDNASpec = {
-          ...secDna,
-          rimLightColor: secDna.rimLightColor || world.palette.characterRimHex,
-        };
-        const ch2 = new CutoutBillboardCharacter(tintedSec, world.secondaryAnchor);
-        this.scene.add(ch2.group);
-        this.activeCharacters.set(secDna.id, ch2);
-      }
+    // Mount Phase C 3D Action Prefabs & Animated Custom SVG Actors
+    for (const act of sc.actionActors ?? []) {
+      const actorSvgTex = act.customSvg
+        ? this.cloneCachedTexture(this.getActorSvgKey(sc, act.id, act.customSvg))
+        : null;
+      const handle = createActionPrefab(act.prefab, world.texLib, {
+        colorTint: act.colorTint,
+        customSvgTexture: actorSvgTex,
+      });
+      this.scene.add(handle.group);
+      this.activeActors.set(act.id, { spec: act, handle });
+    }
+
+    // Mount Phase C Deterministic Pooled Particle Emitters
+    for (const pSpec of sc.particles ?? []) {
+      const emitter = createDeterministicParticleEmitter(pSpec);
+      this.scene.add(emitter.group);
+      this.activeParticles.push(emitter);
     }
 
     this.activeSceneKey = sceneKey;
@@ -361,15 +557,83 @@ export class Story25DEngine {
     const world = this.activeWorld!;
     const fps = manifest.fps || 30;
     const globalSec = sc.startSec + localSec;
-    const progress = sc.durationSec > 0 ? localSec / sc.durationSec : 0;
+    const progress = sc.durationSec > 0 ? Math.max(0, Math.min(1, localSec / sc.durationSec)) : 0;
+    const shotType: ShotType = sc.shotType ?? 'character_beat';
 
     world.updateForTime(globalSec);
+
+    // 1. Evaluate all Phase C Action Actors deterministically + accumulate synchronized camera shake!
+    const prevStates =
+      sc.continuity === 'continue_from_prev'
+        ? this.computeContinuityMapForScene(manifest, sc.sceneIndex)
+        : null;
+    const totalShake: CameraShakeOffset = { x: 0, y: 0, roll: 0 };
+    let heroActionTarget: THREE.Vector3 | null = null;
+
+    for (const [id, entry] of this.activeActors.entries()) {
+      const prev = prevStates?.get(id) ?? null;
+      const { shake } = evaluateActionActorFrame(
+        entry.spec,
+        entry.handle,
+        progress,
+        localSec,
+        sc.durationSec,
+        prev
+      );
+      totalShake.x += shake.x;
+      totalShake.y += shake.y;
+      totalShake.roll += shake.roll;
+      entry.handle.group.updateMatrixWorld(true);
+
+      if (!heroActionTarget && entry.spec.prefab !== 'buckling_rail_track') {
+        heroActionTarget = new THREE.Vector3(
+          entry.handle.group.position.x,
+          entry.handle.group.position.y + 0.95,
+          entry.handle.group.position.z
+        );
+      }
+    }
+
+    if (!heroActionTarget && this.activeActors.size > 0) {
+      const first = this.activeActors.values().next().value!;
+      heroActionTarget = new THREE.Vector3(
+        first.handle.group.position.x,
+        first.handle.group.position.y + 0.32,
+        first.handle.group.position.z
+      );
+    }
+
+    // 2. Update deterministic pooled particle emitters (bound to live actor emitter anchors when attached!)
+    const tmpWorldPos = new THREE.Vector3();
+    for (const emitter of this.activeParticles) {
+      let anchorPos: THREE.Vector3 | null = null;
+      if (emitter.spec.attachToActorId) {
+        const targetActor = this.activeActors.get(emitter.spec.attachToActorId);
+        if (targetActor) {
+          targetActor.handle.emitterAnchor.getWorldPosition(tmpWorldPos);
+          anchorPos = tmpWorldPos;
+        }
+      }
+      emitter.updateForTime(localSec, sc.durationSec, anchorPos);
+    }
+
+    // 3. Position cinematic camera for the active shotType + apply impact shake
+    const focusOverride = sc.cameraTargetOverride
+      ? new THREE.Vector3(
+          sc.cameraTargetOverride[0],
+          sc.cameraTargetOverride[1],
+          sc.cameraTargetOverride[2]
+        )
+      : shotType === 'action_sequence' || shotType === 'macro_insert'
+        ? heroActionTarget
+        : null;
 
     const shockCue = (sc.actingCues || []).find(
       (c) => c.pose === 'terrified_pale' || c.pose === 'shocked_sweat' || c.pose === 'furious_purple_steam'
     );
     computeSceneCamera(
       this.camera,
+      shotType,
       sc.cameraMove,
       sc.cameraSeed ?? sc.sceneIndex,
       progress,
@@ -378,8 +642,15 @@ export class Story25DEngine {
       world.secondaryAnchor,
       this.activeCharacters.size > 1,
       manifest.pacingMode ?? 'fast_viral',
-      shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null
+      shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null,
+      focusOverride,
+      totalShake
     );
+
+    // Orient any billboarded custom SVG action actors cleanly toward camera on Y-axis
+    for (const entry of this.activeActors.values()) {
+      orientBillboardActor(entry.handle, this.camera.position);
+    }
 
     // Keep custom SVG/PNG cutout billboard cleanly oriented toward camera on Y-axis!
     if (world.customPropGroup) {
@@ -428,13 +699,26 @@ export class Story25DEngine {
 
   /**
    * Renders a crisp 1-frame WebGL storyboard preview thumbnail (`360x640` JPEG)
-   * for any scene in the manifest, showcasing framing, custom character, and 3D world.
+   * for any scene in the manifest. Supports `'start'` vs `'peak'` (right at `eventAt` + peak action)
+   * preview modes for action/macro scenes!
    */
-  public renderSceneThumbnail(manifest: Story25DManifest, sceneIndex: number): string {
+  public renderSceneThumbnail(
+    manifest: Story25DManifest,
+    sceneIndex: number,
+    mode: 'default' | 'start' | 'peak' = 'default'
+  ): string {
     const sc = manifest.scenes[sceneIndex];
     if (!sc) return '';
-    // Render mid-scene frame (~52% through scene so hero acting pose & camera orbit are active!)
-    const sampleLocal = Math.min(sc.durationSec * 0.55, Math.max(0.4, sc.durationSec * 0.5));
+
+    let sampleLocal = Math.min(sc.durationSec * 0.55, Math.max(0.4, sc.durationSec * 0.5));
+    if (mode === 'start') {
+      sampleLocal = Math.min(sc.durationSec * 0.12, 0.35);
+    } else if (mode === 'peak') {
+      const evActor = (sc.actionActors ?? []).find((a) => a.eventType && a.eventType !== 'none');
+      const peakNorm = evActor?.eventAt != null ? Math.min(0.92, evActor.eventAt + 0.24) : 0.72;
+      sampleLocal = sc.durationSec * peakNorm;
+    }
+
     this.renderSceneAtTime(manifest, sc, sampleLocal);
 
     const thumb = document.createElement('canvas');

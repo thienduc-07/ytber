@@ -7,6 +7,10 @@ import {
 } from './propBuilder';
 import { evaluateHorrorLightFlicker } from './lightingRig';
 import type {
+  Custom3DBlockMaterial,
+  Custom3DBlockShape,
+  Custom3DBlockSpec,
+  CustomSvgSceneryLayerSpec,
   DynamicPropSpec,
   PacingMode,
   StylePaletteId,
@@ -151,6 +155,21 @@ export const STYLE_PALETTES: Record<StylePaletteId, StylePaletteConfig> = {
   },
 };
 
+export interface SceneryLayerInput {
+  spec: CustomSvgSceneryLayerSpec;
+  texture: THREE.CanvasTexture;
+}
+
+export interface WorldAssemblyExtras {
+  custom3DBlocks?: Custom3DBlockSpec[];
+  customSvgSceneryLayers?: SceneryLayerInput[];
+  customBackdropTexture?: THREE.CanvasTexture | null;
+  /** Suppresses preset static canyon rails when an animated `buckling_rail_track` actor owns the rails. */
+  suppressStaticCanyonTrack?: boolean;
+  /** Suppresses foreground framing props during wide/macro/custom-scenery shots so lens stays unobstructed. */
+  suppressForegroundFraming?: boolean;
+}
+
 export interface AssembledWorldHandle {
   group: THREE.Group;
   palette: StylePaletteConfig;
@@ -158,6 +177,7 @@ export interface AssembledWorldHandle {
   secondaryAnchor: THREE.Vector3;
   propAnchor: THREE.Vector3;
   customPropGroup: THREE.Group | null;
+  texLib: PainterlyTextureLibrary;
   updateForTime: (timeSec: number) => void;
   dispose: () => void;
 }
@@ -263,17 +283,139 @@ function addGlowingPracticalLamp(
   return halo;
 }
 
+const VALID_BLOCK_SHAPES = new Set<Custom3DBlockShape>([
+  'box',
+  'cylinder',
+  'cone',
+  'sphere',
+  'arch',
+  'plane',
+]);
+const VALID_BLOCK_MATERIALS = new Set<Custom3DBlockMaterial>([
+  'wood',
+  'stone',
+  'metal',
+  'brick',
+  'plaster',
+  'water',
+  'ice',
+  'foliage',
+  'organic',
+  'glow',
+]);
+
+function clampNum(v: number, lo: number, hi: number, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+}
+
+function createCustomBlockGeometry(shape: Custom3DBlockShape): THREE.BufferGeometry {
+  switch (shape) {
+    case 'cylinder':
+      return new THREE.CylinderGeometry(0.5, 0.5, 1.0, 16);
+    case 'cone':
+      return new THREE.ConeGeometry(0.55, 1.0, 14);
+    case 'sphere':
+      return new THREE.SphereGeometry(0.5, 20, 14);
+    case 'arch':
+      return new THREE.TorusGeometry(0.5, 0.14, 12, 24, Math.PI);
+    case 'plane':
+      return new THREE.PlaneGeometry(1.0, 1.0);
+    case 'box':
+    default:
+      return new THREE.BoxGeometry(1.0, 1.0, 1.0);
+  }
+}
+
+function createCustomBlockMaterial(
+  materialKind: Custom3DBlockMaterial,
+  colorHex: string,
+  texLib: PainterlyTextureLibrary,
+  seed: number
+): THREE.Material {
+  const safeColor = /^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#A67858';
+  if (materialKind === 'glow') {
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color(safeColor),
+      emissive: new THREE.Color(safeColor),
+      emissiveIntensity: 1.15,
+      roughness: 0.25,
+      metalness: 0.08,
+    });
+  }
+  if (materialKind === 'wood') {
+    const tex = texLib.createTimberTexturePair(1, 1, seed);
+    return new THREE.MeshStandardMaterial({
+      map: tex.map,
+      bumpMap: tex.bumpMap,
+      bumpScale: 0.06,
+      color: new THREE.Color(safeColor),
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+  }
+  if (materialKind === 'stone') {
+    const tex = texLib.createCanyonRockTexturePair(1, 1, seed);
+    return new THREE.MeshStandardMaterial({
+      map: tex.map,
+      bumpMap: tex.bumpMap,
+      bumpScale: 0.1,
+      color: new THREE.Color(safeColor),
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+  }
+  if (materialKind === 'metal') {
+    const tex = texLib.createSteelMetalTexturePair(1, 1, seed);
+    return new THREE.MeshStandardMaterial({
+      map: tex.map,
+      bumpMap: tex.bumpMap,
+      bumpScale: 0.05,
+      color: new THREE.Color(safeColor),
+      roughness: 0.42,
+      metalness: 0.65,
+    });
+  }
+  if (materialKind === 'water') {
+    const tex = texLib.createWaterTexturePair(2, 2, seed);
+    return new THREE.MeshStandardMaterial({
+      map: tex.map,
+      bumpMap: tex.bumpMap,
+      bumpScale: 0.07,
+      color: new THREE.Color(safeColor),
+      roughness: 0.26,
+      metalness: 0.18,
+    });
+  }
+  // brick | plaster | ice | foliage | organic
+  const tex = texLib.createCustomMaterialTexturePair(materialKind, safeColor, seed);
+  return new THREE.MeshStandardMaterial({
+    map: tex.map,
+    bumpMap: tex.bumpMap,
+    bumpScale: materialKind === 'ice' ? 0.03 : 0.08,
+    roughness: materialKind === 'ice' ? 0.22 : materialKind === 'organic' ? 0.62 : 0.84,
+    metalness: materialKind === 'ice' ? 0.25 : 0.05,
+    emissive: materialKind === 'organic' ? new THREE.Color(safeColor) : new THREE.Color(0x000000),
+    emissiveIntensity: materialKind === 'organic' ? 0.14 : 0.0,
+    side: THREE.DoubleSide,
+  });
+}
+
 export function assembleDynamic3DWorld(
   scene: THREE.Scene,
   spec: WorldDesignSpec,
   propSpec?: DynamicPropSpec | null,
   pacingMode: PacingMode = 'fast_viral',
-  customPropTexture?: THREE.CanvasTexture | null
+  customPropTexture?: THREE.CanvasTexture | null,
+  extras?: WorldAssemblyExtras
 ): AssembledWorldHandle {
   const palette = STYLE_PALETTES[spec.stylePalette] || STYLE_PALETTES.drama_golden;
   const isSlowDread = pacingMode === 'slow_dread' || spec.stylePalette === 'horror_eerie';
   const seed = spec.seed ?? 1337;
   const rand = seededRand(seed);
+  const customBlocks = (extras?.custom3DBlocks ?? []).slice(0, 30);
+  const svgLayers = (extras?.customSvgSceneryLayers ?? []).slice(0, 3);
+  const hasCustomScenery =
+    customBlocks.length >= 3 || svgLayers.length > 0 || Boolean(extras?.customBackdropTexture);
 
   const group = new THREE.Group();
   group.name = `World_${spec.terrain}_${spec.backdrop}`;
@@ -352,15 +494,17 @@ export function assembleDynamic3DWorld(
       : spec.backdrop === 'historical_pavilion'
         ? 'lantern'
         : 'streetlamp';
-  const lampHalo = addGlowingPracticalLamp(
-    group,
-    new THREE.Vector3(-2.15, 0.0, 2.15),
-    palette.practicalColor,
-    lampStyle,
-    geometries,
-    materials,
-    extraTextures
-  );
+  const lampHalo = hasCustomScenery
+    ? null
+    : addGlowingPracticalLamp(
+        group,
+        new THREE.Vector3(-2.15, 0.0, 2.15),
+        palette.practicalColor,
+        lampStyle,
+        geometries,
+        materials,
+        extraTextures
+      );
 
   // --- 2. TERRAIN / FLOOR MODULE (7 distinct painterly 3D terrains) ---
   const floorGeo = new THREE.PlaneGeometry(44, 56, 36, 44);
@@ -519,7 +663,7 @@ export function assembleDynamic3DWorld(
       }
     }
   } else {
-    // canyon_earth + real curving 3D railroad track!
+    // canyon_earth + real curving 3D railroad track (skipped when animated buckling_rail_track actor owns the track!)
     const tex = texLib.createGroundTexturePair(7, 12, seed + 7);
     floorMat = new THREE.MeshStandardMaterial({
       map: tex.map,
@@ -527,29 +671,31 @@ export function assembleDynamic3DWorld(
       bumpScale: 0.08,
       roughness: 0.94,
     });
-    const timberTex = texLib.createTimberTexturePair(1, 1, seed + 71);
-    const steelTex = texLib.createSteelMetalTexturePair(1, 4, seed + 72);
-    const tieMat = new THREE.MeshStandardMaterial({ map: timberTex.map, roughness: 0.88 });
-    const railMat = new THREE.MeshStandardMaterial({
-      map: steelTex.map,
-      roughness: 0.4,
-      metalness: 0.68,
-    });
-    materials.push(tieMat, railMat);
-    const tieGeo = new THREE.BoxGeometry(2.0, 0.12, 0.22);
-    const railGeo = new THREE.BoxGeometry(0.1, 0.11, 28);
-    geometries.push(tieGeo, railGeo);
-    for (let z = 8; z >= -18; z -= 0.78) {
-      const t = new THREE.Mesh(tieGeo, tieMat);
-      t.position.set(0.2, 0.06, z);
-      t.receiveShadow = true;
-      group.add(t);
-    }
-    for (const rx of [-0.45, 0.85]) {
-      const r = new THREE.Mesh(railGeo, railMat);
-      r.position.set(rx, 0.16, -5);
-      r.castShadow = true;
-      group.add(r);
+    if (!extras?.suppressStaticCanyonTrack && !hasCustomScenery) {
+      const timberTex = texLib.createTimberTexturePair(1, 1, seed + 71);
+      const steelTex = texLib.createSteelMetalTexturePair(1, 4, seed + 72);
+      const tieMat = new THREE.MeshStandardMaterial({ map: timberTex.map, roughness: 0.88 });
+      const railMat = new THREE.MeshStandardMaterial({
+        map: steelTex.map,
+        roughness: 0.4,
+        metalness: 0.68,
+      });
+      materials.push(tieMat, railMat);
+      const tieGeo = new THREE.BoxGeometry(2.0, 0.12, 0.22);
+      const railGeo = new THREE.BoxGeometry(0.1, 0.11, 28);
+      geometries.push(tieGeo, railGeo);
+      for (let z = 8; z >= -18; z -= 0.78) {
+        const t = new THREE.Mesh(tieGeo, tieMat);
+        t.position.set(0.2, 0.06, z);
+        t.receiveShadow = true;
+        group.add(t);
+      }
+      for (const rx of [-0.45, 0.85]) {
+        const r = new THREE.Mesh(railGeo, railMat);
+        r.position.set(rx, 0.16, -5);
+        r.castShadow = true;
+        group.add(r);
+      }
     }
   }
 
@@ -560,10 +706,13 @@ export function assembleDynamic3DWorld(
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // --- 3. BACKDROP & ARCHITECTURE MODULE (7 distinct 3D world kits) ---
+  // --- 3. BACKDROP & ARCHITECTURE MODULE (7 distinct 3D world kits — bypassed when custom any-topic scenery owns the set!) ---
   let orbitingPlanet: THREE.Mesh | null = null;
 
-  if (spec.backdrop === 'historical_pavilion') {
+  if (hasCustomScenery) {
+    // Suppress preset backdrop geometry so bespoke `custom3DBlocks`, `customSvgSceneryLayers`,
+    // or user-uploaded curved cyclorama backdrop owns the stage cleanly without occlusion!
+  } else if (spec.backdrop === 'historical_pavilion') {
     const facadeTex = texLib.createArchitecturalFacadeTexture('palace', seed + 11);
     const pillarMat = new THREE.MeshStandardMaterial({
       color: 0x9b2a26,
@@ -842,22 +991,123 @@ export function assembleDynamic3DWorld(
     });
   }
 
+  // --- 3B. UNIVERSAL ANY-TOPIC SCENERY: `custom3DBlocks`, `customSvgSceneryLayers`, Curved Cyclorama ---
+  if (customBlocks.length > 0) {
+    customBlocks.forEach((blk, idx) => {
+      const shape: Custom3DBlockShape = VALID_BLOCK_SHAPES.has(blk.shape) ? blk.shape : 'box';
+      const matKind: Custom3DBlockMaterial = VALID_BLOCK_MATERIALS.has(blk.material)
+        ? blk.material
+        : 'stone';
+      const geo = createCustomBlockGeometry(shape);
+      const mat = createCustomBlockMaterial(matKind, blk.color, texLib, seed + 400 + idx * 7);
+      geometries.push(geo);
+      materials.push(mat);
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        clampNum(blk.position?.[0], -22, 22, 0),
+        clampNum(blk.position?.[1], -4, 18, 1),
+        clampNum(blk.position?.[2], -28, 12, -4)
+      );
+      if (blk.rotation) {
+        mesh.rotation.set(
+          clampNum(blk.rotation[0], -Math.PI * 2, Math.PI * 2, 0),
+          clampNum(blk.rotation[1], -Math.PI * 2, Math.PI * 2, 0),
+          clampNum(blk.rotation[2], -Math.PI * 2, Math.PI * 2, 0)
+        );
+      }
+      mesh.scale.set(
+        clampNum(blk.scale?.[0], 0.05, 18, 1),
+        clampNum(blk.scale?.[1], 0.05, 18, 1),
+        clampNum(blk.scale?.[2], 0.05, 18, 1)
+      );
+      mesh.castShadow = blk.castShadow !== false && matKind !== 'glow';
+      mesh.receiveShadow = matKind !== 'glow';
+      group.add(mesh);
+
+      // If `glow` material, add a soft local point light / additive halo so lanterns/cells actually illuminate!
+      if (matKind === 'glow' && idx < 4) {
+        const gCol = new THREE.Color(/^#[0-9a-fA-F]{6}$/.test(blk.color) ? blk.color : '#FFD08A');
+        const pl = new THREE.PointLight(gCol, 3.2, 8.5, 1.5);
+        pl.position.copy(mesh.position);
+        group.add(pl);
+      }
+    });
+  }
+
+  if (svgLayers.length > 0) {
+    // 2.5D Pop-Up Book Layers placed at authentic 3D Z-depths for parallax during camera orbits!
+    const depthConfig: Record<'foreground' | 'midground' | 'background', { z: number; size: number; yBase: number }> = {
+      background: { z: -10.8, size: 11.6, yBase: 3.4 },
+      midground: { z: -3.2, size: 6.4, yBase: 2.3 },
+      foreground: { z: 2.35, size: 3.8, yBase: 1.5 },
+    };
+    for (const layer of svgLayers) {
+      const cfg = depthConfig[layer.spec.depth] ?? depthConfig.midground;
+      const sc = clampNum(layer.spec.scale ?? 1.0, 0.3, 2.4, 1.0);
+      const yOff = clampNum(layer.spec.yOffset ?? 0, -4, 6, 0);
+      const planeGeo = new THREE.PlaneGeometry(cfg.size * sc, cfg.size * sc);
+      const planeMat = new THREE.MeshLambertMaterial({
+        map: layer.texture,
+        alphaTest: 0.32,
+        transparent: false,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: layer.texture,
+        emissiveIntensity: layer.spec.depth === 'background' ? 0.56 : 0.42,
+        fog: true,
+      });
+      geometries.push(planeGeo);
+      materials.push(planeMat);
+      extraTextures.push(layer.texture);
+
+      const mesh = new THREE.Mesh(planeGeo, planeMat);
+      mesh.position.set(0, cfg.yBase + yOff, cfg.z);
+      mesh.castShadow = layer.spec.depth !== 'background';
+      group.add(mesh);
+    }
+  }
+
+  if (extras?.customBackdropTexture) {
+    // Optional curved 3D cyclorama backdrop dome behind the 3D set, characters, lights, and particles!
+    const cycGeo = new THREE.CylinderGeometry(16, 16, 16, 36, 1, true, Math.PI * 0.55, Math.PI * 0.9);
+    // Flip horizontal UVs so inner face reads left-to-right naturally
+    const uvAttr = cycGeo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setX(i, 1 - uvAttr.getX(i));
+    }
+    const cycMat = new THREE.MeshBasicMaterial({
+      map: extras.customBackdropTexture,
+      side: THREE.BackSide,
+      fog: true,
+    });
+    geometries.push(cycGeo);
+    materials.push(cycMat);
+    extraTextures.push(extras.customBackdropTexture);
+    const cyc = new THREE.Mesh(cycGeo, cycMat);
+    cyc.position.set(0, 5.2, -1.5);
+    group.add(cyc);
+  }
+
   // --- 4. FOREGROUND DEPTH FRAMING PROPS (Creates strong 3D parallax across camera moves!) ---
-  const fgMat = new THREE.MeshStandardMaterial({
-    color: palette.shadowTintColor,
-    roughness: 0.88,
-  });
-  materials.push(fgMat);
-  const fgPostGeo = new THREE.BoxGeometry(0.28, 2.6, 0.28);
-  const fgCrateGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
-  geometries.push(fgPostGeo, fgCrateGeo);
-  const fgPost = new THREE.Mesh(fgPostGeo, fgMat);
-  fgPost.position.set(2.05, 1.3, 5.35);
-  fgPost.rotation.z = 0.06;
-  const fgCrate = new THREE.Mesh(fgCrateGeo, fgMat);
-  fgCrate.position.set(-2.25, 0.42, 5.15);
-  fgCrate.rotation.y = 0.35;
-  group.add(fgPost, fgCrate);
+  if (!extras?.suppressForegroundFraming && !hasCustomScenery) {
+    const fgMat = new THREE.MeshStandardMaterial({
+      color: palette.shadowTintColor,
+      roughness: 0.88,
+    });
+    materials.push(fgMat);
+    const fgPostGeo = new THREE.BoxGeometry(0.28, 2.6, 0.28);
+    const fgCrateGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+    geometries.push(fgPostGeo, fgCrateGeo);
+    const fgPost = new THREE.Mesh(fgPostGeo, fgMat);
+    fgPost.position.set(2.05, 1.3, 5.35);
+    fgPost.rotation.z = 0.06;
+    const fgCrate = new THREE.Mesh(fgCrateGeo, fgMat);
+    fgCrate.position.set(-2.25, 0.42, 5.15);
+    fgCrate.rotation.y = 0.35;
+    group.add(fgPost, fgCrate);
+  }
 
   // --- 5. SOFT FLOATING ATMOSPHERIC BOKEH DUST / FIREFLIES ---
   const moteCanvas = document.createElement('canvas');
@@ -939,12 +1189,16 @@ export function assembleDynamic3DWorld(
       const flick = evaluateHorrorLightFlicker(timeSec);
       practicalLight.intensity = 6.2 * flick.intensityFactor;
       practicalLight.color.setHex(flick.colorHex);
-      const pulse = 1.65 * flick.intensityFactor + 0.35;
-      lampHalo.scale.set(pulse, pulse, 1);
-      (lampHalo.material as THREE.SpriteMaterial).color.setHex(flick.colorHex);
+      if (lampHalo) {
+        const pulse = 1.65 * flick.intensityFactor + 0.35;
+        lampHalo.scale.set(pulse, pulse, 1);
+        (lampHalo.material as THREE.SpriteMaterial).color.setHex(flick.colorHex);
+      }
     } else {
-      const pulse = 1.82 + 0.08 * Math.sin(timeSec * 6.5);
-      lampHalo.scale.set(pulse, pulse, 1);
+      if (lampHalo) {
+        const pulse = 1.82 + 0.08 * Math.sin(timeSec * 6.5);
+        lampHalo.scale.set(pulse, pulse, 1);
+      }
       practicalLight.intensity = 5.8 + 0.35 * Math.sin(timeSec * 8.2);
     }
     if (orbitingPlanet) {
@@ -981,6 +1235,7 @@ export function assembleDynamic3DWorld(
     secondaryAnchor,
     propAnchor,
     customPropGroup,
+    texLib,
     updateForTime,
     dispose,
   };

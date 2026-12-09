@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/layout/Header';
 import { Story25DEngine, type StoryRenderProgress } from '../engine25d/Story25DEngine';
 import { renderCharacterPortraitDataURL } from '../engine25d/cutoutCharacter';
-import type { PacingMode, Story25DManifest } from '../engine25d/types25d';
+import type { PacingMode, ShotType, Story25DManifest } from '../engine25d/types25d';
 import {
   Sparkles,
   RefreshCw,
@@ -18,6 +18,8 @@ import {
   Check,
   FileJson,
   Upload,
+  Image as ImageIcon,
+  Zap,
   AlertTriangle,
   Volume2,
 } from 'lucide-react';
@@ -87,13 +89,39 @@ Thương trường không chỉ là cuộc đua tiền bạc, mà là bản lĩn
   },
 ];
 
+function getShotBadgeStyle(shotType?: ShotType): { label: string; className: string } {
+  switch (shotType) {
+    case 'establishing_wide':
+      return {
+        label: 'WIDE',
+        className: 'bg-[#193b52]/90 text-[#8ce4ff] border border-[#3aa8d8]/60',
+      };
+    case 'macro_insert':
+      return {
+        label: 'MACRO',
+        className: 'bg-[#4d264f]/90 text-[#ffb5f4] border border-[#cc5ec7]/60',
+      };
+    case 'action_sequence':
+      return {
+        label: 'ACTION',
+        className: 'bg-[#5c2618]/90 text-[#ffb878] border border-[#f2783d]/70',
+      };
+    case 'character_beat':
+    default:
+      return {
+        label: 'CHARACTER',
+        className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60',
+      };
+  }
+}
+
 function buildFreeAiDirectorPrompt(script: string, pacingMode: PacingMode): string {
-  return `Bạn là Đạo diễn Nghệ thuật Hoạt hình 2.5D phong cách @RicksClips3000 cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
-Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng cấu trúc sau:
+  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
+Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng cấu trúc Phase C sau:
 
 {
   "title": "Tiêu đề ngắn gọn",
-  "genre": "horror_folklore | historical_ancient | science_space | mystery_noir | business_drama",
+  "genre": "horror_folklore | historical_ancient | historical_modern | science_space | mystery_noir | business_drama | custom_topic",
   "eraLabel": "Tên bối cảnh / thời đại tiếng Việt",
   "stylePalette": "historical_warm | mystery_noir | science_vibrant | horror_eerie | drama_golden",
   "pacingMode": "${pacingMode}",
@@ -120,27 +148,51 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
   "scenes": [
     {
       "title": "Cảnh 1",
+      "shotType": "establishing_wide | macro_insert | action_sequence | character_beat",
+      "continuity": "fresh | continue_from_prev",
       "narrationText": "Câu thoại tiếng Việt tự nhiên (kết thúc bằng dấu chấm hoặc dấu chấm than).",
       "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | water_dock",
       "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon",
       "cameraMove": "glide_past_foreground | orbit | depth_reveal | dolly_in | crane_down",
-      "featuredCharacterId": "char_1",
+      "cameraTargetOverride": [0, 1.0, 0],
+      "featuredCharacterId": "char_1 (hoặc null cho cảnh establishing_wide / macro_insert / action_sequence)",
       "secondaryCharacterId": "char_2 hoặc null",
       "actingCues": [
-        { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "triggerSec": 0.0, "leadFrames": 2 },
-        { "characterId": "char_1", "pose": "terrified_pale", "triggerSec": 1.2, "leadFrames": 2 }
+        { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "triggerSec": 0.0, "leadFrames": 2 }
+      ],
+      "actionActors": [
+        {
+          "id": "train_1",
+          "prefab": "steam_train | buckling_rail_track | wooden_door_frame | sailing_ship | retro_car | rocket_craft | animated_clock_dial | custom_svg_actor",
+          "startPos": [0, 0, -9],
+          "endPos": [0, 0, 1],
+          "speedCurve": "linear | ease_in | ease_out | ease_in_out",
+          "eventType": "none | derail_tilt | buckle_bend | hinge_open | impact_jolt | float_glide | fall_drop | scale_pop",
+          "eventAt": 0.45,
+          "shakeIntensity": 0.2,
+          "customSvg": "<svg ...> (chỉ dùng khi prefab='custom_svg_actor')"
+        }
+      ],
+      "particles": [
+        { "kind": "smoke_puffs | sparks_burst | fire_embers | dust_kickup | rain_streaks | ghost_wisps", "attachToActorId": "train_1", "triggerAt": 0.45, "intensity": 1.4 }
+      ],
+      "custom3DBlocks": [
+        { "shape": "box | cylinder | cone | sphere | arch | plane", "position": [0, 1.5, -4], "rotation": [0, 0, 0], "scale": [2, 3, 0.5], "color": "#B87A4B", "material": "wood | stone | metal | brick | plaster | water | ice | foliage | organic | glow" }
+      ],
+      "customSvgSceneryLayers": [
+        { "depth": "background | midground | foreground", "svg": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 512 512\\">...</svg>", "yOffset": 0, "scale": 1.0 }
       ],
       "propSpec": { "kind": "newspaper | scroll | blueprint | warning_sign | document | chest | glowing_artifact", "headline": "TIÊU ĐỀ NGẮN", "placement": "midground" },
-      "customSvgProp": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 512 512\\">...chỉ dùng path/rect/circle/polygon nét mực #1A1614 dày 6-10px cho đạo cụ độc bản như lá bùa, gương nứt, cổ vật; TUYỆT ĐỐI KHÔNG dùng script hay link ảnh ngoài...</svg> (hoặc null)",
-      "sfxCue": { "type": "whoosh | pop | impact | paper_flip | alarm | horror_sting | creak | heartbeat", "offsetSec": 0.8, "volume": 0.6 }
+      "customSvgProp": "<svg ...> hoặc null",
+      "sfxCue": { "type": "whoosh | pop | impact | paper_flip | alarm | horror_sting | creak | heartbeat | train_chug | metal_groan | derail_crash", "offsetSec": 0.8, "volume": 0.65 }
     }
   ]
 }
 
-QUY TẮC QUAN TRỌNG:
-1. Thiết kế 2-3 nhân vật ĐỘC BẢN phù hợp kịch bản. Nếu là truyện ma/kinh dị, hãy dùng entityType "shadow_entity" hoặc "ghost_apparition" và pose "terrified_pale", pacingMode "slow_dread".
-2. Hãy tạo ít nhất 1-2 cảnh có "customSvgProp" là hình vẽ SVG nét mực sắc nét (viewBox="0 0 512 512", stroke="#1A1614") minh họa vật thể đặc trưng nhất của câu chuyện.
-3. Chia kịch bản thành 4-12 cảnh mạch lạc, không bỏ sót nội dung chính.
+QUY TẮC QUAN TRỌNG (PHASE C CINEMATIC ACTION & ANY-TOPIC):
+1. PHỐI HỢP LINH HOẠT 4 LOẠI CÚ MÁY (shotType): Không giữ nhân vật đứng nói liên tục! Hãy cắt sang "establishing_wide" cho bối cảnh mở đầu, "macro_insert" cho cận cảnh cơ chế/chi tiết (khe đường ray, đồng hồ, cánh cửa), "action_sequence" cho xe cộ/tàu hỏa/tên lửa/thuyền/vật thể hành động (kèm "continuity": "continue_from_prev" nếu hành động nối tiếp cảnh trước!), và "character_beat" cho biểu cảm nhân vật.
+2. NẾU CHỦ ĐỀ NGOÀI 7 BỐI CẢNH MẪU (ví dụ: làng quê Việt Nam cổ, bên trong mạch máu người, tàu ngầm, hành tinh lạ, tòa án cổ...): Hãy tự dựng bối cảnh bằng "custom3DBlocks" (tối đa 30 khối/cảnh) kết hợp tối đa 3 lớp "customSvgSceneryLayers" (background / midground / foreground) để tạo chiều sâu pop-up book 3D thật sự!
+3. MỌI thẻ <svg> chỉ dùng path/rect/circle/ellipse/polygon nét mực #1A1614; TUYỆT ĐỐI KHÔNG dùng <script>, onload/onclick, hay link ảnh ngoài.
 
 KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
 """
@@ -186,6 +238,7 @@ export const StoryStudio25DPage: React.FC = () => {
   const [manifest, setManifest] = useState<Story25DManifest | null>(null);
   const [ttsEngineUsed, setTtsEngineUsed] = useState<string>('none');
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
+  const [thumbModes, setThumbModes] = useState<Record<number, 'start' | 'peak'>>({});
   const [selectedSceneIdx, setSelectedSceneIdx] = useState<number>(0);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -430,6 +483,46 @@ export const StoryStudio25DPage: React.FC = () => {
     setStatusMessage(`Đã gắn ảnh PNG tùy chỉnh "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
   };
 
+  const handleUploadBackdropImage = async (sceneIndex: number, file: File | null) => {
+    if (!file || !manifest || !engineRef.current) return;
+    const objUrl = URL.createObjectURL(file);
+    uploadedPngUrlsRef.current.push(objUrl);
+
+    const updatedScenes = manifest.scenes.map((sc) =>
+      sc.sceneIndex === sceneIndex ? { ...sc, customBackdropUrl: objUrl } : sc
+    );
+    const updatedManifest: Story25DManifest = { ...manifest, scenes: updatedScenes };
+    setManifest(updatedManifest);
+    latestManifestRef.current = updatedManifest;
+
+    await engineRef.current.prepareSceneCustomProp(updatedScenes[sceneIndex]);
+    const thumb = engineRef.current.renderSceneThumbnail(updatedManifest, sceneIndex);
+    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
+    const sc = updatedScenes[sceneIndex];
+    const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
+    setSelectedSceneIdx(sceneIndex);
+    setPreviewFrame(midFrame);
+    engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
+    setStatusMessage(`Đã gắn phông nền 3D Cyclorama "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
+  };
+
+  const handleToggleActionPreview = (sceneIndex: number) => {
+    if (!manifest || !engineRef.current) return;
+    const nextMode: 'start' | 'peak' = thumbModes[sceneIndex] === 'peak' ? 'start' : 'peak';
+    setThumbModes((prev) => ({ ...prev, [sceneIndex]: nextMode }));
+    const thumb = engineRef.current.renderSceneThumbnail(manifest, sceneIndex, nextMode);
+    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
+    const sc = manifest.scenes[sceneIndex];
+    if (sc) {
+      const evActor = (sc.actionActors ?? []).find((a) => a.eventType && a.eventType !== 'none');
+      const norm = nextMode === 'start' ? 0.1 : evActor?.eventAt != null ? Math.min(0.92, evActor.eventAt + 0.24) : 0.72;
+      const sampleFrame = Math.min(sc.endFrame - 1, Math.floor(sc.startFrame + (sc.endFrame - sc.startFrame) * norm));
+      setSelectedSceneIdx(sceneIndex);
+      setPreviewFrame(sampleFrame);
+      engineRef.current.renderGlobalFrame(manifest, sampleFrame);
+    }
+  };
+
   const handleRegenerateScene = async (sceneIndex: number) => {
     if (!manifest || regenLoadingIdx !== null) return;
     setRegenLoadingIdx(sceneIndex);
@@ -442,10 +535,11 @@ export const StoryStudio25DPage: React.FC = () => {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const updated: Story25DManifest = data.manifest;
-      // Preserve any local session PNG ObjectURLs
+      // Preserve any local session PNG / Backdrop ObjectURLs
       updated.scenes = updated.scenes.map((sc, i) => ({
         ...sc,
         customPngUrl: manifest.scenes[i]?.customPngUrl ?? sc.customPngUrl,
+        customBackdropUrl: manifest.scenes[i]?.customBackdropUrl ?? sc.customBackdropUrl,
       }));
       setManifest(updated);
       latestManifestRef.current = updated;
@@ -572,10 +666,10 @@ export const StoryStudio25DPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#ffae4a]/20 text-[#ffd08a]">
-                  <Sparkles className="w-3.5 h-3.5" /> Phase B.5 · Zero-Budget 2.5D Studio
+                  <Sparkles className="w-3.5 h-3.5" /> Phase C · Cinematic Action & Any-Topic 2.5D
                 </span>
                 <h1 className="text-lg font-bold text-white mt-1.5">
-                  Đa Thể Loại · Kinh Dị · Free AI Bridge (0đ)
+                  Hành Động 3D · Bối Cảnh Mọi Chủ Đề · Free AI Bridge
                 </h1>
               </div>
             </div>
@@ -975,6 +1069,9 @@ export const StoryStudio25DPage: React.FC = () => {
                   {manifest.scenes.map((sc) => {
                     const active = sc.sceneIndex === selectedSceneIdx;
                     const primaryPose = sc.actingCues[sc.actingCues.length - 1]?.pose || 'neutral';
+                    const shotBadge = getShotBadgeStyle(sc.shotType);
+                    const hasAction = (sc.actionActors?.length ?? 0) > 0;
+                    const currentThumbMode = thumbModes[sc.sceneIndex] ?? 'peak';
                     return (
                       <div
                         key={sc.sceneIndex}
@@ -1000,14 +1097,26 @@ export const StoryStudio25DPage: React.FC = () => {
                           <span className="absolute top-2 left-2 text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-black/75 text-[#ffd08a]">
                             #{sc.sceneIndex + 1} · {sc.durationSec.toFixed(1)}s
                           </span>
-                          <span className="absolute top-2 right-2 text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#251f3d]/85 text-[#d7cef0]">
-                            {sc.cameraMove}
+                          <span className={`absolute top-2 right-2 text-[9px] font-extrabold font-mono px-1.5 py-0.5 rounded ${shotBadge.className}`}>
+                            {shotBadge.label}
                           </span>
-                          {(sc.customSvgProp || sc.customPngUrl) && (
-                            <span className="absolute bottom-2 left-2 text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143a36]/90 text-[#88ffe2] border border-[#2ca898]/50">
-                              {sc.customPngUrl ? 'PNG Custom' : 'SVG Prop'}
-                            </span>
-                          )}
+                          <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
+                            {sc.continuity === 'continue_from_prev' && (
+                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#4c3014]/90 text-[#ffd08a] border border-[#ff9d42]/50">
+                                CONT ↳
+                              </span>
+                            )}
+                            {(sc.customSvgProp || sc.customPngUrl) && (
+                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143a36]/90 text-[#88ffe2] border border-[#2ca898]/50">
+                                {sc.customPngUrl ? 'PNG Custom' : 'SVG Prop'}
+                              </span>
+                            )}
+                            {sc.customBackdropUrl && (
+                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#1b2e4d]/90 text-[#9bd4ff] border border-[#4a8be0]/50">
+                                3D Backdrop
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
@@ -1019,11 +1128,27 @@ export const StoryStudio25DPage: React.FC = () => {
                               {sc.worldSpec.terrain} / {sc.worldSpec.backdrop}
                             </div>
                             <div className="text-[10px] font-mono text-[#ffd08a] truncate">
-                              pose: {primaryPose}
+                              {hasAction
+                                ? `actors: ${sc.actionActors!.map((a) => a.prefab).join(', ')}`
+                                : `pose: ${primaryPose}`}
                             </div>
                           </div>
 
                           <div className="space-y-1.5">
+                            {hasAction && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleActionPreview(sc.sceneIndex);
+                                }}
+                                className="w-full py-1.5 rounded-lg bg-[#3c2419] hover:bg-[#523020] border border-[#a85832]/70 text-[10px] font-bold text-[#ffd2a6] flex items-center justify-center gap-1.5 transition"
+                              >
+                                <Zap className="w-3 h-3 text-[#ffae4a]" />
+                                {currentThumbMode === 'peak' ? 'Preview: Start Frame' : 'Preview: Peak Action (eventAt)'}
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               disabled={regenLoadingIdx === sc.sceneIndex}
@@ -1039,21 +1164,39 @@ export const StoryStudio25DPage: React.FC = () => {
                               Regenerate Scene
                             </button>
 
-                            <label
-                              onClick={(e) => e.stopPropagation()}
-                              className="w-full py-1.5 rounded-lg bg-[#1c2b36] hover:bg-[#243948] border border-[#2d4a5c] text-[10px] font-bold text-[#9be8ff] flex items-center justify-center gap-1.5 transition cursor-pointer"
-                            >
-                              <Upload className="w-3 h-3" />
-                              Upload Custom PNG
-                              <input
-                                type="file"
-                                accept="image/png"
-                                className="hidden"
-                                onChange={(e) =>
-                                  handleUploadCustomPng(sc.sceneIndex, e.target.files?.[0] ?? null)
-                                }
-                              />
-                            </label>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <label
+                                onClick={(e) => e.stopPropagation()}
+                                className="py-1.5 px-1 rounded-lg bg-[#1c2b36] hover:bg-[#243948] border border-[#2d4a5c] text-[9.5px] font-bold text-[#9be8ff] flex items-center justify-center gap-1 transition cursor-pointer"
+                              >
+                                <Upload className="w-3 h-3 flex-shrink-0" />
+                                <span className="truncate">PNG Prop</span>
+                                <input
+                                  type="file"
+                                  accept="image/png"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleUploadCustomPng(sc.sceneIndex, e.target.files?.[0] ?? null)
+                                  }
+                                />
+                              </label>
+
+                              <label
+                                onClick={(e) => e.stopPropagation()}
+                                className="py-1.5 px-1 rounded-lg bg-[#23203d] hover:bg-[#2f2b52] border border-[#48407a] text-[9.5px] font-bold text-[#d0c4ff] flex items-center justify-center gap-1 transition cursor-pointer"
+                              >
+                                <ImageIcon className="w-3 h-3 flex-shrink-0" />
+                                <span className="truncate">Backdrop</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleUploadBackdropImage(sc.sceneIndex, e.target.files?.[0] ?? null)
+                                  }
+                                />
+                              </label>
+                            </div>
                           </div>
                         </div>
                       </div>

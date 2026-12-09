@@ -1466,7 +1466,9 @@ export function renderCharacterFromDNA(
   ctx.fillStyle = shadeHex(dna.skinTone, 0.92);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6.2;
-  drawRoundedRect(ctx, cx - 28, hY + buildMetrics.headRy - 36, 56, 60, 14);
+  const neckTopY = hY + buildMetrics.headRy - 36;
+  const neckHeight = Math.max(76, sY - neckTopY + 18);
+  drawRoundedRect(ctx, cx - 28, neckTopY, 56, neckHeight, 14);
   ctx.fill();
   ctx.stroke();
 

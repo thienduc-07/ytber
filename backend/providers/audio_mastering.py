@@ -439,6 +439,46 @@ def _inject_phase_b_sfx(
             * volume
             * 0.55
         )
+    elif kind == "train_chug":
+        # Rhythmic vintage steam locomotive chug + steel rail clack (~2.2s)
+        dur = 2.2
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        noise = rng.standard_normal(n).astype(np.float32)
+        k = np.hanning(19).astype(np.float32)
+        k /= np.sum(k)
+        steam = np.convolve(noise, k, mode="same")
+        chug_env = (0.5 + 0.5 * np.sin(2.0 * np.pi * 4.2 * t)) ** 2.4
+        rumble = np.sin(2.0 * np.pi * 62.0 * t) * 0.25
+        fade = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 0.45
+        sig = (steam * chug_env * 0.58 + rumble * (0.4 + 0.6 * chug_env)) * fade * volume * 0.72
+    elif kind == "metal_groan":
+        # Strained steel rail expansion & metallic buckling screech (~1.35s)
+        dur = 1.35
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        sweep = 148.0 + 72.0 * (t / dur) + 14.0 * np.sin(2.0 * np.pi * 6.5 * t)
+        phase = 2.0 * np.pi * np.cumsum(sweep) / sample_rate
+        groan = (
+            0.48 * np.sin(phase)
+            + 0.28 * np.sin(phase * 2.13)
+            + 0.16 * np.sin(phase * 3.85)
+        )
+        env = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 0.7
+        sig = groan * env * volume * 0.68
+    elif kind == "derail_crash":
+        # Massive train derailment sub-boom + metallic grinding shriek + gravel debris (~1.55s)
+        dur = 1.55
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        noise = rng.standard_normal(n).astype(np.float32)
+        boom = np.sin(2.0 * np.pi * (88.0 * np.exp(-3.5 * t) + 28.0) * t) * np.exp(-4.2 * t)
+        shriek = (
+            0.35 * np.sin(2.0 * np.pi * (540.0 - 180.0 * t) * t)
+            + 0.25 * np.sin(2.0 * np.pi * (890.0 - 220.0 * t) * t)
+        ) * np.exp(-2.8 * t)
+        debris = noise * np.exp(-2.4 * t) * 0.48
+        sig = (boom * 0.85 + shriek * 0.42 + debris) * volume * 0.95
     else:  # whoosh
         dur = 0.42
         n = min(int(dur * sample_rate), total - start_sample)

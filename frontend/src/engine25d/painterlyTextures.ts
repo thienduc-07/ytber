@@ -988,6 +988,97 @@ export class PainterlyTextureLibrary {
     return this.track(tex);
   }
 
+  /**
+   * Painterly procedural material map for Universal `custom3DBlocks` materials:
+   * brick | plaster | ice | foliage | organic (wood/stone/metal/water reuse rich pairs above).
+   */
+  public createCustomMaterialTexturePair(
+    materialKind: 'brick' | 'plaster' | 'ice' | 'foliage' | 'organic',
+    baseHex = '#C48A64',
+    seed = 810
+  ): TexturePair {
+    const W = 256;
+    const H = 256;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, W, H);
+
+    if (materialKind === 'brick') {
+      ctx.fillStyle = 'rgba(42, 28, 38, 0.65)';
+      ctx.fillRect(0, 0, W, H);
+      const rows = 8;
+      const cols = 4;
+      const rh = H / rows;
+      const cw = W / cols;
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2) * (cw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          ctx.fillStyle = baseHex;
+          ctx.globalAlpha = 0.78 + rand() * 0.22;
+          ctx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+          bCtx.fillStyle = '#CFCFCF';
+          bCtx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+        }
+      }
+      ctx.globalAlpha = 1.0;
+    } else if (materialKind === 'foliage') {
+      for (let i = 0; i < 240; i++) {
+        const x = rand() * W;
+        const y = rand() * H;
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(220, 245, 165, 0.25)' : 'rgba(24, 52, 42, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 8 + rand() * 18, 4 + rand() * 8, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+        bCtx.fillStyle = rand() > 0.5 ? '#C8C8C8' : '#4A4A4A';
+        bCtx.beginPath();
+        bCtx.arc(x, y, 6 + rand() * 8, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    } else if (materialKind === 'organic') {
+      // Painterly biological/cellular tissue striations (e.g., bloodstream vessel walls / red blood cells!)
+      for (let i = 0; i < 160; i++) {
+        const x = rand() * W;
+        const y = rand() * H;
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(255, 196, 188, 0.24)' : 'rgba(72, 16, 44, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, 16 + rand() * 44, 8 + rand() * 18, (rand() - 0.5) * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        bCtx.fillStyle = rand() > 0.5 ? '#C4C4C4' : '#505050';
+        bCtx.beginPath();
+        bCtx.ellipse(x, y, 14 + rand() * 28, 7 + rand() * 12, 0, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    } else if (materialKind === 'ice') {
+      for (let i = 0; i < 45; i++) {
+        ctx.strokeStyle = rand() > 0.5 ? 'rgba(255, 255, 255, 0.48)' : 'rgba(62, 118, 178, 0.38)';
+        ctx.lineWidth = 1.5 + rand() * 3;
+        ctx.beginPath();
+        const sx = rand() * W;
+        const sy = rand() * H;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + (rand() - 0.5) * 90, sy + (rand() - 0.5) * 90);
+        ctx.stroke();
+      }
+    } else {
+      // Painted plaster / stucco brushwork
+      for (let i = 0; i < 200; i++) {
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 240, 212, 0.16)' : 'rgba(56, 42, 58, 0.16)';
+        ctx.fillRect(rand() * W, rand() * H, 14 + rand() * 34, 6 + rand() * 14);
+      }
+    }
+
+    addPainterlyTooth(ctx, W, H, rand, 0.08);
+    return {
+      map: this.track(configureTexture(cCol, true, 1, 1)),
+      bumpMap: this.track(configureTexture(cBump, false, 1, 1)),
+    };
+  }
+
   public dispose(): void {
     for (const t of this.tracked) {
       t.dispose();

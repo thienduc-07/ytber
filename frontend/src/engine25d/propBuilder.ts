@@ -527,6 +527,43 @@ export async function rasterizePngUrlToCanvasTexture(
 }
 
 /**
+ * Rasterizes a user-uploaded PNG/JPG backdrop onto a 1024x1024 texture
+ * for mapping onto the curved 3D cyclorama dome behind the 3D set.
+ */
+export async function rasterizeBackdropUrlToCanvasTexture(
+  imgUrl: string
+): Promise<THREE.CanvasTexture | null> {
+  if (!imgUrl) return null;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = (e) => reject(e);
+      el.src = imgUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1024;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#1C2038';
+    ctx.fillRect(0, 0, 1024, 1024);
+    // Cover-crop onto cyclorama canvas cleanly
+    const scale = Math.max(1024 / Math.max(1, img.width), 1024 / Math.max(1, img.height));
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, (1024 - dw) / 2, (1024 - dh) / 2, dw, dh);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Mounts a pre-rasterized `customSvgProp` or user-uploaded PNG CanvasTexture in 3D space
  * as an `alphaTest` billboard cutout that receives real scene lighting & `THREE.FogExp2`.
  */

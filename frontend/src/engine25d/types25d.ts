@@ -139,7 +139,108 @@ export type SfxCueType =
   | 'alarm'
   | 'horror_sting'
   | 'creak'
-  | 'heartbeat';
+  | 'heartbeat'
+  | 'train_chug'
+  | 'metal_groan'
+  | 'derail_crash';
+
+export type ShotType =
+  | 'establishing_wide'
+  | 'action_sequence'
+  | 'macro_insert'
+  | 'character_beat';
+
+export type ContinuityMode = 'fresh' | 'continue_from_prev';
+
+export type ActionPrefabKind =
+  | 'steam_train'
+  | 'buckling_rail_track'
+  | 'wooden_door_frame'
+  | 'sailing_ship'
+  | 'retro_car'
+  | 'rocket_craft'
+  | 'animated_clock_dial'
+  | 'custom_svg_actor';
+
+export type PhysicalEventType =
+  | 'none'
+  | 'derail_tilt'
+  | 'buckle_bend'
+  | 'hinge_open'
+  | 'impact_jolt'
+  | 'float_glide'
+  | 'fall_drop'
+  | 'scale_pop';
+
+export type SpeedCurveType = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';
+
+export interface ActionActorSpec {
+  id: string;
+  prefab: ActionPrefabKind;
+  startPos: [number, number, number];
+  endPos: [number, number, number];
+  rotationY?: number;
+  scale?: number;
+  speedCurve?: SpeedCurveType;
+  bobAmplitude?: number;
+  eventType?: PhysicalEventType;
+  eventAt?: number; // Normalized scene progress 0.0..1.0
+  shakeIntensity?: number;
+  shakeDecay?: number;
+  customSvg?: string | null;
+  colorTint?: string | null;
+  initialEventProgress?: number; // Used by continue_from_prev or macro states
+}
+
+export type ParticleEmitterKind =
+  | 'smoke_puffs'
+  | 'sparks_burst'
+  | 'fire_embers'
+  | 'dust_kickup'
+  | 'rain_streaks'
+  | 'ghost_wisps';
+
+export interface ParticleEmitterSpec {
+  kind: ParticleEmitterKind;
+  position?: [number, number, number];
+  attachToActorId?: string | null;
+  attachOffset?: [number, number, number];
+  triggerAt?: number; // Normalized scene progress 0.0..1.0 (default 0)
+  durationNorm?: number; // Active normalized window (default 1.0)
+  intensity?: number; // 0.3..2.0
+  colorHex?: string;
+  seed?: number;
+}
+
+export type Custom3DBlockShape = 'box' | 'cylinder' | 'cone' | 'sphere' | 'arch' | 'plane';
+export type Custom3DBlockMaterial =
+  | 'wood'
+  | 'stone'
+  | 'metal'
+  | 'brick'
+  | 'plaster'
+  | 'water'
+  | 'ice'
+  | 'foliage'
+  | 'organic'
+  | 'glow';
+
+export interface Custom3DBlockSpec {
+  shape: Custom3DBlockShape;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  scale: [number, number, number];
+  color: string;
+  material: Custom3DBlockMaterial;
+  castShadow?: boolean;
+}
+
+export interface CustomSvgSceneryLayerSpec {
+  depth: 'foreground' | 'midground' | 'background';
+  svg: string;
+  yOffset?: number;
+  scale?: number;
+}
 
 export interface ActingCue {
   characterId: string;
@@ -173,11 +274,19 @@ export interface Scene25DSpec {
   startFrame: number;
   endFrame: number;
   worldSpec: WorldDesignSpec;
+  shotType?: ShotType;
+  continuity?: ContinuityMode;
   cameraMove: CameraMoveType;
   cameraSeed: number;
-  featuredCharacterId: string;
+  cameraTargetOverride?: [number, number, number] | null;
+  featuredCharacterId?: string | null;
   secondaryCharacterId?: string | null;
   actingCues: ActingCue[];
+  actionActors?: ActionActorSpec[];
+  particles?: ParticleEmitterSpec[];
+  custom3DBlocks?: Custom3DBlockSpec[];
+  customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
+  customBackdropUrl?: string | null;
   propSpec?: DynamicPropSpec | null;
   customSvgProp?: string | null;
   customPngUrl?: string | null;

@@ -200,3 +200,185 @@ def test_horror_slow_dread_pacing_and_import_json_endpoint():
     assert "onload" not in svg_out.lower()
     assert "<rect" in svg_out
 
+
+def test_phase_c_action_actors_continuity_and_any_topic_scenery_validation():
+    """
+    Validates Phase C schemas:
+    - 4 shotTypes (`establishing_wide`, `macro_insert`, `action_sequence`, `character_beat`)
+    - `continuity: "continue_from_prev"`
+    - `actionActors` & `particles` (plus `custom_svg_actor` SVG sanitization)
+    - `custom3DBlocks` max-30 limit & strict shape/material enum clamping
+    - `customSvgSceneryLayers` max-3 limit & strict XSS/script/external-URL sanitization
+    """
+    director = StoryArtDirector()
+
+    # Build 40 blocks (should clamp strictly to 30) with invalid shape/material to test clamping
+    oversized_blocks = [
+        {
+            "shape": "eval_hack" if i == 0 else "arch",
+            "position": [i * 0.5, 1.0, -4.0],
+            "scale": [1.5, 2.0, 0.5],
+            "color": "#C4784A" if i % 2 == 0 else "not-a-color",
+            "material": "javascript_mat" if i == 0 else "organic",
+        }
+        for i in range(40)
+    ]
+
+    raw_payload = {
+        "title": "Thảm Họa Đường Ray & Mạch Máu",
+        "genre": "historical_modern",
+        "stylePalette": "historical_warm",
+        "pacingMode": "fast_viral",
+        "cast": [{"id": "char_1", "name": "Kỹ sư Nam", "role": "protagonist"}],
+        "scenes": [
+            {
+                "title": "Toàn cảnh hẻm núi",
+                "shotType": "establishing_wide",
+                "continuity": "fresh",
+                "narrationText": "Giữa hẻm núi đỏ rực ánh hoàng hôn, tuyến đường sắt xuyên núi vừa hoàn thành.",
+                "terrain": "canyon_earth",
+                "backdrop": "canyon_cliffs",
+                "featuredCharacterId": None,
+            },
+            {
+                "title": "Cận cảnh khe ray",
+                "shotType": "macro_insert",
+                "continuity": "fresh",
+                "narrationText": "Khe hở đường ray thép giãn nở siết chặt dưới nắng gắt.",
+                "terrain": "canyon_earth",
+                "backdrop": "canyon_cliffs",
+                "featuredCharacterId": None,
+                "actionActors": [
+                    {
+                        "id": "track_1",
+                        "prefab": "buckling_rail_track",
+                        "startPos": [0, 0, 0],
+                        "endPos": [0, 0, 0],
+                        "eventType": "buckle_bend",
+                        "eventAt": 0.1,
+                    }
+                ],
+                "sfxCue": {"type": "metal_groan", "offsetSec": 0.4},
+            },
+            {
+                "title": "Tàu trật bánh nối tiếp",
+                "shotType": "action_sequence",
+                "continuity": "continue_from_prev",
+                "narrationText": "Đoàn tàu hơi nước lao vào khúc cua uốn cong rồi trật bánh văng tia lửa!",
+                "terrain": "canyon_earth",
+                "backdrop": "canyon_cliffs",
+                "featuredCharacterId": None,
+                "actionActors": [
+                    {
+                        "id": "train_1",
+                        "prefab": "steam_train",
+                        "startPos": [0, 0, -6],
+                        "endPos": [0, 0, 3],
+                        "eventType": "derail_tilt",
+                        "eventAt": 0.45,
+                        "shakeIntensity": 0.25,
+                    },
+                    {
+                        "id": "cell_svg",
+                        "prefab": "custom_svg_actor",
+                        "startPos": [-2, 1, -2],
+                        "endPos": [2, 1, 1],
+                        "eventType": "float_glide",
+                        "customSvg": '<svg onclick="evil()"><script>alert(1)</script><circle cx="256" cy="256" r="120" fill="#D93232"/></svg>',
+                    },
+                ],
+                "particles": [
+                    {"kind": "sparks_burst", "attachToActorId": "train_1", "triggerAt": 0.45, "intensity": 1.6},
+                    {"kind": "dust_kickup", "position": [0, 0.2, 0], "triggerAt": 0.48, "intensity": 1.3},
+                ],
+                "sfxCue": {"type": "derail_crash", "offsetSec": 1.1},
+            },
+            {
+                "title": "Mọi chủ đề: Mạch máu người",
+                "shotType": "establishing_wide",
+                "narrationText": "Bên trong mạch máu người, dòng hồng cầu cuồn cuộn chảy qua thành mạch.",
+                "terrain": "canyon_earth",
+                "backdrop": "canyon_cliffs",
+                "featuredCharacterId": None,
+                "custom3DBlocks": oversized_blocks,
+                "customSvgSceneryLayers": [
+                    {
+                        "depth": "background",
+                        "svg": '<svg onload="bad()"><foreignObject>hack</foreignObject><image href="https://evil.test/x.png"/><rect width="512" height="512" fill="#5A1024"/></svg>',
+                    },
+                    {
+                        "depth": "midground",
+                        "svg": '<svg><circle cx="200" cy="240" r="80" fill="#D82E3A" stroke="#1A1614" stroke-width="8"/></svg>',
+                    },
+                    {
+                        "depth": "foreground",
+                        "svg": '<svg><path d="M0 0 L100 512" stroke="#1A1614" stroke-width="10"/></svg>',
+                    },
+                    {
+                        "depth": "foreground",
+                        "svg": '<svg><rect x="10" y="10" width="20" height="20"/></svg>',
+                    },
+                ],
+            },
+        ],
+    }
+
+    import json as _json
+
+    manifest, warnings = director.import_and_repair_director_json(_json.dumps(raw_payload))
+    scenes = manifest["scenes"]
+    assert len(scenes) == 4
+
+    assert scenes[0]["shotType"] == "establishing_wide"
+    assert scenes[0]["featuredCharacterId"] is None
+
+    assert scenes[1]["shotType"] == "macro_insert"
+    assert scenes[1]["actionActors"][0]["prefab"] == "buckling_rail_track"
+    assert scenes[1]["sfxCue"]["type"] == "metal_groan"
+
+    assert scenes[2]["shotType"] == "action_sequence"
+    assert scenes[2]["continuity"] == "continue_from_prev"
+    assert scenes[2]["actionActors"][0]["eventType"] == "derail_tilt"
+    assert scenes[2]["particles"][0]["kind"] == "sparks_burst"
+    assert scenes[2]["sfxCue"]["type"] == "derail_crash"
+    actor_svg = scenes[2]["actionActors"][1]["customSvg"]
+    assert "<script" not in actor_svg.lower()
+    assert "onclick" not in actor_svg.lower()
+    assert "<circle" in actor_svg
+
+    # custom3DBlocks clamped strictly to 30 and invalid enums clamped safely
+    blocks_out = scenes[3]["custom3DBlocks"]
+    assert len(blocks_out) == 30
+    assert blocks_out[0]["shape"] == "box"  # clamped from invalid 'eval_hack'
+    assert blocks_out[0]["material"] == "stone"  # clamped from invalid 'javascript_mat'
+    assert blocks_out[1]["shape"] == "arch"
+    assert blocks_out[1]["material"] == "organic"
+    assert any("30" in w for w in warnings)
+
+    # customSvgSceneryLayers capped strictly to 3 and sanitized
+    layers_out = scenes[3]["customSvgSceneryLayers"]
+    assert len(layers_out) == 3
+    bg_svg = layers_out[0]["svg"]
+    assert "onload" not in bg_svg.lower()
+    assert "foreignobject" not in bg_svg.lower()
+    assert "https://evil.test" not in bg_svg.lower()
+    assert "<rect" in bg_svg
+
+
+def test_phase_c_local_director_auto_mixes_shot_types():
+    director = StoryArtDirector()
+    train_script = (
+        "Năm 1898 giữa hẻm núi đỏ rực hoàng hôn, tuyến đường sắt xuyên núi vừa hoàn thành. "
+        "Khe hở đường ray thép giãn nở dưới nắng nóng khiến thanh sắt kêu ken két. "
+        "Đoàn tàu hơi nước nặng hàng trăm tấn vẫn băng băng lao xuống hẻm núi nhả khói trắng. "
+        "Đường ray uốn cong như con rắn khiến đầu máy trật bánh văng tung tóe tia lửa! "
+        "Ông chủ công trường nổi điên gào thét, còn chàng kỹ sư trẻ chỉ mỉm cười bình tĩnh."
+    )
+    m = asyncio.run(director.generate_story_25d_manifest(train_script, target_duration_sec=35.0))
+    shot_types = {sc["shotType"] for sc in m["scenes"]}
+    assert "establishing_wide" in shot_types
+    assert "macro_insert" in shot_types
+    assert "action_sequence" in shot_types
+    assert "character_beat" in shot_types
+
+

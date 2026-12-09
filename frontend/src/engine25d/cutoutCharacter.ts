@@ -74,7 +74,16 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const clean = (hex || '#665566').replace('#', '');
+  const raw = (hex || '#665566').trim();
+  const rgbMatch = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    return [
+      clamp(parseInt(rgbMatch[1], 10), 0, 255),
+      clamp(parseInt(rgbMatch[2], 10), 0, 255),
+      clamp(parseInt(rgbMatch[3], 10), 0, 255),
+    ];
+  }
+  const clean = raw.replace('#', '');
   const full =
     clean.length === 3
       ? clean
@@ -1024,24 +1033,28 @@ export function renderCharacterFromDNA(
     ctx.stroke();
   }
 
-  // --- 1. LEGS & BOOTS (Solid pelvis block under torso hem so ZERO seam gaps appear!) ---
-  const trouserColor =
+  // --- 1. LEGS & BOOTS (Cohesive curved painterly form shading on BOTH legs — ZERO split-color bug!) ---
+  const trouserBaseColor =
     dna.outfitStyle === 'modern_suit' || dna.outfitStyle === 'armor_uniform'
       ? shadeHex(dna.primaryColor, 0.72, 1)
       : dna.outfitStyle === 'historical_tunic'
         ? shadeHex(dna.secondaryColor, 0.75, 1)
-        : '#5D524A';
+        : '#544B46';
 
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6.5;
-  ctx.fillStyle = trouserColor;
+  ctx.fillStyle = trouserBaseColor;
   ctx.fillRect(cx - tW * 0.78, buildMetrics.hemY - 56, tW * 1.56, 86);
 
   const legOffset = tW * 0.44;
   const legW = buildMetrics.legW;
   for (const sgn of [-1, 1]) {
     const lx = cx + sgn * legOffset;
-    ctx.fillStyle = sgn < 0 ? trouserColor : shadeHex(trouserColor, 0.86, 0.15);
+    const legGrad = ctx.createLinearGradient(lx - legW, buildMetrics.hemY, lx + legW, buildMetrics.hemY);
+    legGrad.addColorStop(0.0, sgn < 0 ? shadeHex(trouserBaseColor, 1.08, 0) : trouserBaseColor);
+    legGrad.addColorStop(0.55, trouserBaseColor);
+    legGrad.addColorStop(1.0, shadeHex(trouserBaseColor, 0.76, 0.5));
+    ctx.fillStyle = legGrad;
     ctx.beginPath();
     ctx.moveTo(lx - legW, buildMetrics.hemY - 28);
     ctx.quadraticCurveTo(lx - legW * 1.06, 815, lx - legW * 0.92, 924);
@@ -1052,8 +1065,8 @@ export function renderCharacterFromDNA(
     if (sgn < 0) {
       ctx.save();
       ctx.clip();
-      ctx.strokeStyle = hexToRgba(rimColor, 0.7);
-      ctx.lineWidth = 7.5;
+      ctx.strokeStyle = hexToRgba(rimColor, 0.62);
+      ctx.lineWidth = 6.5;
       ctx.beginPath();
       ctx.moveTo(lx - legW + 2, buildMetrics.hemY - 12);
       ctx.lineTo(lx - legW * 0.9 + 2, 916);
@@ -1193,27 +1206,33 @@ export function renderCharacterFromDNA(
     }
   };
 
-  // Position arms expressively for each of the 9 pose states!
+  // Natural asymmetric @RicksClips3000 storytelling silhouettes (ZERO stiff "hands-up surrender" poses!)
   const activeProp: HeldPropType =
     isPointing && dna.id === 'engineer' ? 'bolt' : dna.heldProp;
 
   if (isFurious) {
-    drawOrganicArm(-1, cx - tW - 60, sY + 62, cx - tW - 56, sY - 22, false, true, false);
-    drawOrganicArm(1, cx + tW + 60, sY + 62, cx + tW + 56, sY - 22, false, true, false);
+    // Asymmetric furious stance: left clenched fist braced down at hip, right fist shaken high!
+    drawOrganicArm(-1, cx - tW - 46, sY + 86, cx - tW - 22, sY + 132, false, true, false);
+    drawOrganicArm(1, cx + tW + 58, sY + 54, cx + tW + 46, sY - 26, false, true, false);
   } else if (isCelebrating) {
-    drawOrganicArm(-1, cx - tW - 64, sY + 12, cx - tW - 52, sY - 96, true, false, false);
-    drawOrganicArm(1, cx + tW + 64, sY + 12, cx + tW + 52, sY - 96, true, false, false);
+    // Triumphant asymmetric cheer: left hand on hip/holding prop, right fist/palm raised joyfully
+    drawOrganicArm(-1, cx - tW - 44, sY + 82, cx - tW - 8, sY + 130, false, false, false);
+    drawOrganicArm(1, cx + tW + 62, sY + 18, cx + tW + 46, sY - 82, true, false, false);
+  } else if (isTerrified) {
+    // Authentic horror recoil: left hand clutching collar/chest tightly, right arm recoiling back defensively!
+    drawOrganicArm(-1, cx - tW - 44, sY + 86, cx - 26, sY + 42, false, false, false);
+    drawOrganicArm(1, cx + tW + 58, sY + 72, cx + tW + 44, sY + 18, true, false, false);
   } else if (isShocked) {
-    drawOrganicArm(-1, cx - tW - 64, sY + 46, cx - tW - 36, sY - 42, true, false, false);
-    drawOrganicArm(1, cx + tW + 64, sY + 46, cx + tW + 36, sY - 42, true, false, false);
+    // Startled jolt: left arm braced down/forward gripping prop, right hand raised defensively near cheek
+    drawOrganicArm(-1, cx - tW - 42, sY + 96, cx - tW - 14, sY + 124, false, false, false);
+    drawOrganicArm(1, cx + tW + 54, sY + 56, cx + tW + 16, sY - 12, true, false, false);
   } else if (isPointing) {
     // Left hand holds prop cleanly inside frame, right hand points decisively!
-    const propHandX = Math.max(106, cx - tW - 38);
-    const propHandY = sY + 18;
-    drawOrganicArm(-1, propHandX - 6, sY + 102, propHandX, propHandY, false, false, false);
+    const propHandX = Math.max(106, cx - tW - 34);
+    const propHandY = sY + 34;
+    drawOrganicArm(-1, propHandX - 10, sY + 104, propHandX, propHandY, false, false, false);
     if (activeProp !== 'none') {
       drawHeldPropInHand(ctx, activeProp, propHandX - 4, propHandY - 22, dna.accentColor, rimColor);
-      // Re-draw gripping fingers over prop handle
       ctx.fillStyle = dna.skinTone;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 5;
@@ -1224,24 +1243,31 @@ export function renderCharacterFromDNA(
         ctx.stroke();
       }
     }
-    drawOrganicArm(1, cx + tW + 26, sY + 52, Math.min(410, cx + tW + 58), sY + 52, false, false, true);
+    drawOrganicArm(1, cx + tW + 26, sY + 54, Math.min(410, cx + tW + 58), sY + 48, false, false, true);
   } else if (isExplaining) {
-    drawOrganicArm(-1, cx - tW - 44, sY + 86, cx - tW - 56, sY + 26, true, false, false);
-    drawOrganicArm(1, cx + tW + 44, sY + 86, cx + tW + 56, sY + 26, true, false, false);
+    // Classic @RicksClips3000 presenter stance: left arm relaxed at waist, right arm gesturing expressively!
+    drawOrganicArm(-1, cx - tW - 44, sY + 92, cx - tW - 16, sY + 132, false, false, false);
+    drawOrganicArm(1, cx + tW + 48, sY + 84, cx + tW + 56, sY + 30, true, false, false);
   } else if (isThinking) {
-    drawOrganicArm(-1, cx - tW - 44, sY + 98, cx - tW - 8, sY + 146, false, false, false);
-    drawOrganicArm(1, cx + tW + 46, sY + 76, cx + 38, hY + 114, false, false, false);
+    // Left arm folded cleanly across waist supporting elbow, right hand thoughtfully on chin!
+    drawOrganicArm(-1, cx - tW - 42, sY + 98, cx - 12, sY + 122, false, false, false);
+    drawOrganicArm(1, cx + tW + 46, sY + 76, cx + 36, hY + 114, false, false, false);
   } else if (isWorried) {
-    drawOrganicArm(-1, cx - tW - 48, sY + 82, cx - 54, sY + 54, false, false, false);
-    drawOrganicArm(1, cx + tW + 48, sY + 82, cx + 54, sY + 54, false, false, false);
+    // Tense guarded posture: left hand clutching lapel/collar, right arm tense down at side
+    drawOrganicArm(-1, cx - tW - 44, sY + 84, cx - 34, sY + 48, false, false, false);
+    drawOrganicArm(1, cx + tW + 44, sY + 92, cx + tW + 18, sY + 136, false, false, false);
+  } else if (isSmug) {
+    // Confident asymmetric posture: left hand tucked near hip, right hand gesturing coolly near chest
+    drawOrganicArm(-1, cx - tW - 48, sY + 84, cx - tW - 6, sY + 144, false, false, false);
+    drawOrganicArm(1, cx + tW + 44, sY + 88, cx + 44, sY + 88, false, false, false);
   } else {
-    // Neutral / Smug natural posture
-    const leftHandX = cx - tW - 22;
-    const leftHandY = sY + 140;
-    const rightHandX = cx + tW + 22;
-    const rightHandY = sY + 136;
-    drawOrganicArm(-1, cx - tW - 52, sY + 74, leftHandX, leftHandY, false, false, false);
-    drawOrganicArm(1, cx + tW + 52, sY + 74, rightHandX, rightHandY, false, false, false);
+    // Natural storytelling neutral posture with subtle organic asymmetry
+    const leftHandX = cx - tW - 24;
+    const leftHandY = sY + 134;
+    const rightHandX = cx + tW + 14;
+    const rightHandY = sY + 144;
+    drawOrganicArm(-1, cx - tW - 50, sY + 76, leftHandX, leftHandY, false, false, false);
+    drawOrganicArm(1, cx + tW + 46, sY + 82, rightHandX, rightHandY, false, false, false);
   }
 
   // --- 3. ORGANIC SLOPED-SHOULDER TORSO & OUTFIT STYLE ---

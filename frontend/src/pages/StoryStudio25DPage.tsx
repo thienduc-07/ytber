@@ -153,8 +153,23 @@ function getFramingBadgeStyle(framing?: FramingPreset, shotType?: ShotType): { l
   return getShotBadgeStyle(shotType);
 }
 
+function buildLocationArtPrompt(loc: NonNullable<Story25DManifest['locations']>[number], manifest: Story25DManifest): string {
+  const paletteDesc: Record<string, string> = {
+    historical_warm: 'warm golden amber key light, rich indigo-violet shadows, painterly historical atmosphere',
+    mystery_noir: 'moody midnight blue moonlight, warm amber practical lamps, rain-slicked surfaces, deep teal shadows',
+    science_vibrant: 'vibrant cyan-magenta atmospheric glow, deep cosmic indigo shadows, crisp painted technical details',
+    horror_eerie: 'deep midnight indigo-teal shadows, warm flickering oil-lamp amber pools, eerie cold moonlight rim, atmospheric mist',
+    drama_golden: 'cinematic sunset golden hour key light, soft slate-violet shadows, rich painterly textures',
+  };
+  const lighting = paletteDesc[loc.worldSpec.stylePalette] || paletteDesc.drama_golden;
+  return `Vertical 9:16 (1080x1920) hand-painted 2.5D animated film background illustration in the exact style of @RicksClips3000 / Arcane-meets-graphic-novel:
+Scene Location: "${loc.name}" (${manifest.eraLabel || manifest.title}).
+Setting details: terrain=${loc.worldSpec.terrain}, backdrop=${loc.worldSpec.backdrop}, mood=${loc.worldSpec.moodSummary || manifest.title}.
+Art direction: Bold expressive painterly brushwork, subtle dark ink contour accents (#1A1614), ${lighting}. NEVER pure #000000 black voids, NEVER neon glowing orbs, ZERO characters, ZERO text or watermarks, clear open midground stage for 2D cartoon cutout characters to stand naturally.`;
+}
+
 function buildFreeAiDirectorPrompt(script: string, pacingMode: PacingMode): string {
-  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Phase E.2 High-Density Multi-Camera) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
+  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Phase F Ricks Clips 2.0 — High-Density Multi-Camera) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
 Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng kiến trúc \`locations[]\` + \`shots[]\` + \`microBeats[]\` sau:
 
 {
@@ -187,11 +202,11 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
     {
       "id": "loc_1",
       "name": "Tên bối cảnh 3D tái sử dụng (tạo 3–5 locations giàu chi tiết cho toàn bộ phim)",
-      "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | water_dock",
-      "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon",
+      "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | open_ocean | harbor_dock",
+      "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon | open_sea_horizon",
       "dioramaMode": "auto | colonial_mansion | enclosed_corridor | enclosed_moonlight_room | none",
       "foregroundFrameStyle": "none | doorframe | curtain | pillar",
-      "ambienceBed": "rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | lab_hum | warm_hearth | forest_night_crickets",
+      "ambienceBed": "ocean_night_waves | harbor_distant | wind_howling | rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | city_night | courtroom_roomtone | lab_hum | warm_hearth | forest_night_crickets",
       "custom3DBlocks": [],
       "customSvgSceneryLayers": []
     }
@@ -217,25 +232,29 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
       "microBeats": [
         { "triggerAt": 0.35, "action": "camera_punch | pose_snap | light_flicker | gaze_shift | callout_pop", "gazeTarget": "camera", "calloutText": "CHỚP MẮT!", "intensity": 1.1 }
       ],
-      "actionActors": [],
+      "actionActors": [
+        { "id": "actor_1", "prefab": "ocean_liner | iceberg_mass | steam_train | buckling_rail_track | wooden_door_frame | sailing_ship | retro_car | rocket_craft | animated_clock_dial | custom_svg_actor", "startPos": [0,0,-4], "endPos": [0,0,0], "scale": 1.0, "eventType": "none | impact_jolt | derail_tilt | buckle_bend | hinge_open | float_glide | scale_pop", "eventAt": 0.55 }
+      ],
       "particles": [],
-      "ambienceBed": "rain_night_heavy",
+      "ambienceBed": "ocean_night_waves",
       "musicMood": "horror_dread | mystery_tension | historical_epic | science_wonder | drama_cinematic | none",
       "sfxCues": [
-        { "type": "footsteps_wood_slow | door_creak_heavy | thunder_distant | match_ignite | clock_chime_midnight | whisper_eerie | heartbeat_fast | horror_violin_sting | silence_drop_boom | breath_gasp_fear", "triggerWord": "từ khóa trong lời thoại", "offsetSec": 0.0, "volume": 0.65, "pan": 0.0 }
+        { "type": "brass_bell_triple | ship_horn_deep | ship_hull_creak | ice_scrape_metal_tear | telegraph_lever_clank | padlock_rattle | key_clink_metal | footsteps_wood_slow | door_creak_heavy | thunder_distant | match_ignite | clock_chime_midnight | whisper_eerie | heartbeat_fast | horror_violin_sting | silence_drop_boom | breath_gasp_fear", "triggerWord": "từ khóa trong lời thoại", "offsetSec": 0.0, "volume": 0.65, "pan": 0.0 }
       ]
     }
   ]
 }
 
-QUY TẮC BẮT BUỘC (PHASE E.2 — @RICKSCLIPS3000 HIGH-DENSITY MULTI-CAMERA):
+QUY TẮC BẮT BUỘC (PHASE F — @RICKSCLIPS3000 RICKS CLIPS 2.0):
 1. MẬT ĐỘ CẮT CẢNH NHANH (20–32 SHOTS / 60 GIÂY, TRUNG BÌNH 1.8–3.0s/SHOT, TỐI ĐA MỀM 3.5s):
-   - Cấm làm cảnh dài 7–10 giây đứng im! Câu dài PHẢI tách qua 2–3 shot liên tiếp đổi góc máy tương phản (vd: \`wide_establishing\` -> \`medium_chest\` -> \`macro_prop\` -> \`closeup_face\` -> \`over_shoulder\` -> \`extreme_eyes\` / \`dutch_tilt\`).
+   - Câu dài PHẢI tách qua 2–3 shot liên tiếp đổi góc máy tương phản (\`wide_establishing\` -> \`medium_chest\` -> \`macro_prop\` -> \`closeup_face\` -> \`over_shoulder\` -> \`extreme_eyes\` / \`dutch_tilt\`).
    - KHÔNG lặp cùng một \`framingPreset\` ở 2 shot kề nhau!
-2. TÁI SỬ DỤNG 3–5 \`locations[]\` GIÀU CHI TIẾT: Nhóm 3–6 shot liên tiếp dùng chung \`locationId\` để giữ bối cảnh 3D mượt mà không phải dựng lại phòng, tận dụng \`foregroundFrameStyle\` (\`doorframe\` / \`curtain\` / \`pillar\`) tạo chiều sâu tiền cảnh.
-3. NHỊP VI MÔ \`microBeats[]\`: Mỗi shot đặt 1–2 \`microBeats\` (\`camera_punch\`, \`pose_snap\`, \`light_flicker\`, \`gaze_shift\`, \`callout_pop\`) đúng từ khóa cao trào.
-4. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs ĐỐI THOẠI (\`speechSegments\`): \`kind: "narrator"\` (miệng KHÉP KÍN 100%) vs \`kind: "dialogue"\` (CHỈ \`speakerCharacterId\` mấp máy môi, người nghe khép miệng).
-5. ÂM THANH FOLEY THỰC TẾ: \`ambienceBed\` nhất quán theo \`locationId\` + 1–3 \`sfxCues\` gắn \`triggerWord\`. Mọi \`<svg>\` chỉ dùng nét mực \`#1A1614\`, cấm \`<script>\` hoặc link ngoài.
+2. CHUẨN VẬT LÝ & ĐỒ HỌA (ZERO ARTIFACTS):
+   - Cảnh biển khơi / Titanic PHẢI dùng \`terrain: "open_ocean"\` + \`backdrop: "open_sea_horizon"\` + \`ocean_liner\` + \`iceberg_mass\` (TUYỆT ĐỐI KHÔNG dùng \`sailing_ship\` hay \`water_dock\` cho tàu biển lớn!).
+   - CẤM đặt khối \`material: "glow"\` dạng cầu/phẳng lơ lửng che vật thể; CẤM dùng \`ghost_wisps\` ngoài cảnh ma quái.
+3. TÁI SỬ DỤNG 3–5 \`locations[]\` GIÀU CHI TIẾT: Nhóm 3–6 shot liên tiếp chung \`locationId\` để giữ phòng 3D mượt mà, tận dụng \`foregroundFrameStyle\` (\`doorframe\` / \`curtain\` / \`pillar\`).
+4. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs ĐỐI THOẠI (\`speechSegments\`): \`kind: "narrator"\` (miệng KHÉP KÍN 100%, diễn bằng mắt/chân mày) vs \`kind: "dialogue"\` (CHỈ \`speakerCharacterId\` mấp máy môi, người nghe khép miệng).
+5. ÂM THANH FOLEY THỰC TẾ ĐÚNG NGỮ CẢNH: \`ambienceBed\` nhất quán theo \`locationId\` + 1–3 \`sfxCues\` gắn \`triggerWord\` (tàu biển dùng \`brass_bell_triple\`/\`ship_horn_deep\`/\`ice_scrape_metal_tear\`, KHÔNG dùng \`train_chug\`). Mọi \`<svg>\` dùng nét mực \`#1A1614\`, cấm \`<script>\` hoặc link ngoài.
 
 KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
 """
@@ -277,6 +296,7 @@ export const StoryStudio25DPage: React.FC = () => {
   // Free AI Bridge (0đ — Copy Prompt -> Paste JSON)
   const [pastedJson, setPastedJson] = useState<string>('');
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
+  const [copiedLocationId, setCopiedLocationId] = useState<string | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
 
   const [manifest, setManifest] = useState<Story25DManifest | null>(null);
@@ -616,6 +636,68 @@ export const StoryStudio25DPage: React.FC = () => {
     setPreviewFrame(midFrame);
     engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
     setStatusMessage(`Đã gắn lớp Tiền cảnh 2.5D "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
+  };
+
+  const handleCopyLocationArtPrompt = async (loc: NonNullable<Story25DManifest['locations']>[number]) => {
+    if (!manifest) return;
+    const prompt = buildLocationArtPrompt(loc, manifest);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedLocationId(loc.id);
+      setStatusMessage(`Đã copy Art Prompt @RicksClips3000 cho bối cảnh "${loc.name}"! Tạo ảnh miễn phí (Gemini/Bing) rồi thả vào BG/MG/FG.`);
+      setTimeout(() => setCopiedLocationId(null), 2400);
+    } catch {
+      setStatusMessage('Trình duyệt chặn clipboard tự động.');
+    }
+  };
+
+  const handleUploadLocationPlate = async (
+    locId: string,
+    slot: 'backgroundUrl' | 'midgroundUrl' | 'foregroundUrl',
+    file: File | null
+  ) => {
+    if (!file || !manifest || !engineRef.current) return;
+    const objUrl = URL.createObjectURL(file);
+    uploadedPngUrlsRef.current.push(objUrl);
+
+    const updatedLocations = (manifest.locations || []).map((loc) =>
+      loc.id === locId
+        ? {
+            ...loc,
+            illustratedLayers: {
+              ...(loc.illustratedLayers || {}),
+              [slot]: objUrl,
+            },
+          }
+        : loc
+    );
+    const updatedManifest: Story25DManifest = { ...manifest, locations: updatedLocations };
+    setManifest(updatedManifest);
+    latestManifestRef.current = updatedManifest;
+
+    const targetLoc = updatedLocations.find((l) => l.id === locId);
+    if (targetLoc) {
+      await engineRef.current.prepareLocationIllustratedLayers(targetLoc);
+    }
+    // Refresh thumbnails for all shots mounted inside this reusable location
+    const nextThumbs = { ...thumbnails };
+    let firstShotIdx: number | null = null;
+    for (const sc of updatedManifest.scenes) {
+      if (sc.locationId === locId) {
+        if (firstShotIdx === null) firstShotIdx = sc.sceneIndex;
+        nextThumbs[sc.sceneIndex] = engineRef.current.renderSceneThumbnail(updatedManifest, sc.sceneIndex);
+      }
+    }
+    setThumbnails(nextThumbs);
+    if (firstShotIdx !== null) {
+      const sc = updatedManifest.scenes[firstShotIdx];
+      const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
+      setSelectedSceneIdx(firstShotIdx);
+      setPreviewFrame(midFrame);
+      engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
+    }
+    const labelMap = { backgroundUrl: 'BG', midgroundUrl: 'MG', foregroundUrl: 'FG' };
+    setStatusMessage(`Đã gắn lớp Illustrated Plate (${labelMap[slot]}) "${file.name}" cho bối cảnh ${locId}!`);
   };
 
   const handleToggleActionPreview = (sceneIndex: number) => {
@@ -1205,34 +1287,83 @@ export const StoryStudio25DPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Phase E.2 Reusable 3D Locations Strip (Zero-Rebuild Cache) */}
+              {/* Phase F Reusable 3D Locations Strip + 2.5D Illustrated Backdrop Plate Workflow */}
               {manifest.locations && manifest.locations.length > 0 && (
-                <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-2.5 shadow-xl">
+                <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-3 shadow-xl">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <h2 className="text-sm font-bold text-white flex items-center gap-2">
                       <Layers className="w-4 h-4 text-[#7ef4c2]" />
-                      Bối Cảnh 3D Tái Sử Dụng ({manifest.locations.length} Locations · Zero-Rebuild Cache)
+                      Bối Cảnh 3D & 2.5D Illustrated Plates ({manifest.locations.length} Locations · Zero-Rebuild Cache)
                     </h2>
                     <span className="text-[11px] font-mono text-[#a69bc4]">
                       Avg {(manifest.totalDurationSec / Math.max(1, manifest.scenes.length)).toFixed(2)}s / shot · {manifest.scenes.length} rapid cuts
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {manifest.locations.map((loc) => {
                       const count = manifest.scenes.filter((s) => s.locationId === loc.id).length;
+                      const layers = loc.illustratedLayers;
                       return (
                         <div
                           key={loc.id}
-                          className="bg-[#131020] border border-[#2f2747] rounded-xl px-3 py-2 text-xs flex items-center gap-2"
+                          className="bg-[#131020] border border-[#2f2747] rounded-xl p-2.5 text-xs space-y-2"
                         >
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a]">
-                            {loc.id}
-                          </span>
-                          <span className="font-semibold text-white">{loc.name}</span>
-                          <span className="text-[10px] font-mono text-[#ffd08a]">({count} shots)</span>
-                          {loc.foregroundFrameStyle && loc.foregroundFrameStyle !== 'none' && (
-                            <span className="text-[9px] font-mono text-[#9d92bf]">fg:{loc.foregroundFrameStyle}</span>
-                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a] flex-shrink-0">
+                                {loc.id}
+                              </span>
+                              <span className="font-semibold text-white truncate">{loc.name}</span>
+                              <span className="text-[10px] font-mono text-[#ffd08a] flex-shrink-0">({count} shots)</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyLocationArtPrompt(loc)}
+                              className="px-2 py-1 rounded-lg bg-[#272040] hover:bg-[#372d59] border border-[#4c3f78] text-[10px] font-bold text-[#ffd08a] flex items-center gap-1 flex-shrink-0 transition"
+                              title="Copy Art Prompt @RicksClips3000 cho bối cảnh này (tạo ảnh miễn phí ở Gemini/Bing)"
+                            >
+                              {copiedLocationId === loc.id ? <Check className="w-3 h-3 text-[#7ef4c2]" /> : <Copy className="w-3 h-3" />}
+                              {copiedLocationId === loc.id ? 'Copied!' : 'Copy Art Prompt'}
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-[#9d92bf]">
+                            <span>{loc.worldSpec.terrain}</span>
+                            <span>·</span>
+                            <span>{loc.worldSpec.backdrop}</span>
+                            <div className="ml-auto flex items-center gap-1">
+                              {(
+                                [
+                                  { slot: 'backgroundUrl', label: 'BG' },
+                                  { slot: 'midgroundUrl', label: 'MG' },
+                                  { slot: 'foregroundUrl', label: 'FG' },
+                                ] as const
+                              ).map(({ slot, label }) => {
+                                const hasImg = Boolean(layers?.[slot]);
+                                return (
+                                  <label
+                                    key={slot}
+                                    className={`px-1.5 py-0.5 rounded cursor-pointer border transition ${
+                                      hasImg
+                                        ? 'bg-[#17403c] text-[#7ef4c2] border-[#2da89b]'
+                                        : 'bg-[#1e1830] hover:bg-[#2a2244] text-[#c7bddf] border-[#3d335c]'
+                                    }`}
+                                    title={`Tải ảnh ${label} (PNG/JPG) cho 2.5D Parallax Plate`}
+                                  >
+                                    {hasImg ? `✓ ${label}` : `+ ${label}`}
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        handleUploadLocationPlate(loc.id, slot, e.target.files?.[0] ?? null);
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
                       );
                     })}

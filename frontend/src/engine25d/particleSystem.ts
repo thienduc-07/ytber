@@ -38,63 +38,90 @@ function createPainterlyParticleTexture(kind: ParticleEmitterKind): THREE.Canvas
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 128, 128);
 
-  if (kind === 'smoke_puffs' || kind === 'dust_kickup') {
-    // Hand-painted layered gouache cloud puff (soft center + subtle illustrated puff lobes)
+  if (kind === 'smoke_puffs') {
+    // Delicate hand-painted layered gouache chimney/funnel smoke wisp
     const lobes = [
-      [64, 64, 42],
-      [48, 56, 28],
-      [82, 58, 26],
-      [58, 80, 26],
-      [74, 46, 24],
+      [64, 64, 38],
+      [48, 56, 25],
+      [80, 58, 24],
+      [58, 78, 24],
+      [72, 48, 22],
     ];
     for (const [lx, ly, lr] of lobes) {
       const g = ctx.createRadialGradient(lx, ly, 4, lx, ly, lr);
-      if (kind === 'smoke_puffs') {
-        g.addColorStop(0.0, 'rgba(255, 250, 242, 0.92)');
-        g.addColorStop(0.58, 'rgba(220, 214, 224, 0.58)');
-        g.addColorStop(1.0, 'rgba(180, 174, 194, 0.0)');
-      } else {
-        g.addColorStop(0.0, 'rgba(232, 184, 134, 0.9)');
-        g.addColorStop(0.55, 'rgba(196, 138, 92, 0.55)');
-        g.addColorStop(1.0, 'rgba(148, 94, 64, 0.0)');
-      }
+      g.addColorStop(0.0, 'rgba(232, 230, 236, 0.78)');
+      g.addColorStop(0.55, 'rgba(182, 184, 198, 0.42)');
+      g.addColorStop(1.0, 'rgba(140, 146, 168, 0.0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'dust_kickup') {
+    // Phase F: Fine delicate dust mote cluster (NEVER giant blurry brown blobs!)
+    const specks = [
+      [64, 64, 16],
+      [46, 56, 10],
+      [82, 68, 9],
+      [58, 82, 8],
+      [74, 46, 7],
+    ];
+    for (const [lx, ly, lr] of specks) {
+      const g = ctx.createRadialGradient(lx, ly, 1, lx, ly, lr);
+      g.addColorStop(0.0, 'rgba(222, 196, 162, 0.65)');
+      g.addColorStop(0.6, 'rgba(186, 152, 118, 0.25)');
+      g.addColorStop(1.0, 'rgba(148, 114, 88, 0.0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(lx, ly, lr, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (kind === 'sparks_burst') {
-    // Hot glowing elliptical spark streak
-    const g = ctx.createRadialGradient(64, 64, 3, 64, 64, 54);
-    g.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
-    g.addColorStop(0.28, 'rgba(255, 212, 84, 0.95)');
-    g.addColorStop(0.65, 'rgba(255, 112, 34, 0.45)');
-    g.addColorStop(1.0, 'rgba(255, 64, 12, 0.0)');
+    // Crisp fine metallic spark streak
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 48);
+    g.addColorStop(0.0, 'rgba(255, 250, 228, 0.96)');
+    g.addColorStop(0.28, 'rgba(255, 196, 84, 0.85)');
+    g.addColorStop(0.65, 'rgba(242, 106, 36, 0.35)');
+    g.addColorStop(1.0, 'rgba(220, 56, 12, 0.0)');
     ctx.fillStyle = g;
     ctx.save();
     ctx.translate(64, 64);
-    ctx.scale(0.45, 1.0);
+    ctx.scale(0.32, 1.0);
     ctx.beginPath();
-    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.arc(0, 0, 50, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   } else if (kind === 'rain_streaks') {
     // Crisp slanted rain droplet streak
     const g = ctx.createLinearGradient(64, 8, 64, 120);
     g.addColorStop(0, 'rgba(190, 226, 255, 0.0)');
-    g.addColorStop(0.35, 'rgba(210, 236, 255, 0.85)');
+    g.addColorStop(0.35, 'rgba(210, 236, 255, 0.78)');
     g.addColorStop(1, 'rgba(235, 248, 255, 0.0)');
     ctx.fillStyle = g;
-    ctx.fillRect(58, 8, 12, 112);
+    ctx.fillRect(60, 8, 7, 112);
+  } else if (kind === 'ghost_wisps') {
+    // Phase F: Subtle cool moonlit mist wisp (NEVER neon green glowing orbs!)
+    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 52);
+    g.addColorStop(0.0, 'rgba(186, 212, 232, 0.38)');
+    g.addColorStop(0.55, 'rgba(128, 162, 194, 0.16)');
+    g.addColorStop(1.0, 'rgba(84, 112, 148, 0.0)');
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.translate(64, 64);
+    ctx.scale(1.15, 0.52);
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   } else {
-    // fire_embers & ghost_wisps glowing painterly orb
-    const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 56);
-    g.addColorStop(0.0, 'rgba(255, 255, 245, 1.0)');
-    g.addColorStop(0.35, kind === 'ghost_wisps' ? 'rgba(148, 245, 212, 0.72)' : 'rgba(255, 168, 68, 0.85)');
+    // fire_embers fine warm cinder
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 34);
+    g.addColorStop(0.0, 'rgba(255, 246, 214, 0.95)');
+    g.addColorStop(0.4, 'rgba(248, 148, 56, 0.72)');
     g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(64, 64, 56, 0, Math.PI * 2);
+    ctx.arc(64, 64, 34, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -124,8 +151,7 @@ export function createDeterministicParticleEmitter(
     ghost_wisps: 20,
   };
   const poolSize = Math.min(64, Math.max(10, Math.round(baseCounts[spec.kind] * intensity)));
-  const additive =
-    spec.kind === 'sparks_burst' || spec.kind === 'fire_embers' || spec.kind === 'ghost_wisps';
+  const additive = spec.kind === 'sparks_burst' || spec.kind === 'fire_embers';
 
   const tex = createPainterlyParticleTexture(spec.kind);
   const tintColor = spec.colorHex ? new THREE.Color(spec.colorHex) : new THREE.Color(0xffffff);
@@ -209,7 +235,7 @@ export function createDeterministicParticleEmitter(
         sp.visible = true;
       } else if (spec.kind === 'dust_kickup') {
         const delay = hash01(seed, i, 11) * 0.42;
-        const life = 1.2 + hash01(seed, i, 12) * 1.1;
+        const life = 1.2 + hash01(seed, i, 12) * 0.9;
         const age = sinceTrigger - delay;
         if (age < 0 || age > life) {
           sp.visible = false;
@@ -217,16 +243,16 @@ export function createDeterministicParticleEmitter(
         }
         const u = age / life;
         const az = hash01(seed, i, 13) * Math.PI * 2;
-        const rad = (0.4 + hash01(seed, i, 14) * 2.2) * Math.sqrt(u) * intensity;
-        const rise = (0.25 + hash01(seed, i, 15) * 1.15) * u;
+        const rad = (0.35 + hash01(seed, i, 14) * 1.65) * Math.sqrt(u) * intensity;
+        const rise = (0.12 + hash01(seed, i, 15) * 0.65) * u;
         sp.position.set(
           origin.x + Math.cos(az) * rad,
-          origin.y + rise,
-          origin.z + Math.sin(az) * rad
+          Math.min(1.05, origin.y + rise),
+          Math.min(1.4, origin.z + Math.sin(az) * rad) // Keep strictly away from camera lens!
         );
-        const s = (0.45 + u * 1.35) * (0.75 + hash01(seed, i, 16) * 0.55);
-        sp.scale.set(s, s * 0.82, 1);
-        mat.opacity = Math.sin(u * Math.PI) * 0.72;
+        const s = (0.16 + u * 0.26) * (0.7 + hash01(seed, i, 16) * 0.45);
+        sp.scale.set(s, s * 0.85, 1);
+        mat.opacity = Math.sin(u * Math.PI) * 0.30;
         sp.visible = true;
       } else if (spec.kind === 'smoke_puffs') {
         // Continuous rising painterly chimney smoke stream
@@ -282,21 +308,21 @@ export function createDeterministicParticleEmitter(
         mat.opacity = Math.sin(u * Math.PI) * 0.92;
         sp.visible = true;
       } else {
-        // ghost_wisps
-        const life = 2.6 + hash01(seed, i, 91) * 1.4;
+        // ghost_wisps — subtle drifting cool mist wisps (never giant green blobs!)
+        const life = 2.8 + hash01(seed, i, 91) * 1.4;
         const tRel = sinceTrigger + (i / poolSize) * life;
         const cycle = Math.floor(tRel / life);
         const u = (tRel - cycle * life) / life;
-        const ang = hash01(seed, i, cycle + 92) * Math.PI * 2 + localSec * 0.45;
-        const rad = 0.8 + hash01(seed, i, cycle + 93) * 3.2;
+        const ang = hash01(seed, i, cycle + 92) * Math.PI * 2 + localSec * 0.32;
+        const rad = 1.1 + hash01(seed, i, cycle + 93) * 2.8;
         sp.position.set(
           origin.x + Math.cos(ang) * rad,
-          origin.y + 0.4 + u * 2.2 + Math.sin(localSec * 1.8 + i) * 0.18,
-          origin.z + Math.sin(ang) * rad
+          origin.y + 0.35 + u * 1.85 + Math.sin(localSec * 1.4 + i) * 0.14,
+          Math.min(1.2, origin.z + Math.sin(ang) * rad)
         );
-        const s = 0.24 + hash01(seed, i, 94) * 0.34;
-        sp.scale.set(s, s, 1);
-        mat.opacity = Math.sin(u * Math.PI) * 0.72;
+        const s = 0.28 + hash01(seed, i, 94) * 0.36;
+        sp.scale.set(s * 1.4, s * 0.65, 1);
+        mat.opacity = Math.sin(u * Math.PI) * 0.24;
         sp.visible = true;
       }
     }

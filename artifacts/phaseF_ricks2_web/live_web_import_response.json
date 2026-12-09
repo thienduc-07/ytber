@@ -1,0 +1,5015 @@
+{
+  "manifest": {
+    "storyId": "story25d_import_00c99f23",
+    "title": "Bí Mật Chiếc Chìa Khóa Titanic & Lời Nhắc Nửa Đêm",
+    "genre": "historical_modern",
+    "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+    "stylePalette": "mystery_noir",
+    "pacingMode": "balanced",
+    "sourceEngine": "free_ai_bridge_import",
+    "ttsEngineUsed": "edge_tts_neural",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "totalDurationSec": 42.2,
+    "totalFrames": 1266,
+    "audioUrl": "/api/v1/director/story-25d/audio/story25d_import_00c99f23",
+    "cast": [
+      {
+        "id": "fleet",
+        "name": "Thủy thủ Fleet",
+        "role": "protagonist",
+        "entityType": "human",
+        "bodyBuild": "average",
+        "skinTone": "#EBC09A",
+        "hairStyle": "short",
+        "hairColor": "#2C2224",
+        "facialHair": "stubble",
+        "headgear": "cap",
+        "outfitStyle": "worker_vest",
+        "primaryColor": "#26364D",
+        "secondaryColor": "#D9D0BE",
+        "accentColor": "#D89A42",
+        "heldProp": "none",
+        "rimLightColor": "#8CD4FF"
+      },
+      {
+        "id": "officer",
+        "name": "Sĩ quan Lightoller",
+        "role": "mentor",
+        "entityType": "human",
+        "bodyBuild": "tall",
+        "skinTone": "#E6B994",
+        "hairStyle": "short",
+        "hairColor": "#3A2C26",
+        "facialHair": "mustache",
+        "headgear": "cap",
+        "outfitStyle": "modern_suit",
+        "primaryColor": "#1A253A",
+        "secondaryColor": "#EAE4D6",
+        "accentColor": "#E2B24E",
+        "heldProp": "none",
+        "rimLightColor": "#FFD08A"
+      },
+      {
+        "id": "ba_lao",
+        "name": "Bà Lão Cổ Trạch",
+        "role": "mentor",
+        "entityType": "human",
+        "bodyBuild": "slim",
+        "skinTone": "#DEC0A4",
+        "hairStyle": "bun",
+        "hairColor": "#C4C6CE",
+        "facialHair": "none",
+        "headgear": "none",
+        "outfitStyle": "historical_tunic",
+        "primaryColor": "#3B2834",
+        "secondaryColor": "#C8B8A2",
+        "accentColor": "#C98C44",
+        "heldProp": "lantern",
+        "rimLightColor": "#FFB454"
+      }
+    ],
+    "worldSpec": {
+      "terrain": "open_ocean",
+      "backdrop": "open_sea_horizon",
+      "stylePalette": "mystery_noir",
+      "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+      "moodSummary": "none · open_ocean + open_sea_horizon",
+      "seed": 83349
+    },
+    "locations": [
+      {
+        "id": "loc_atlantic",
+        "name": "Bắc Đại Tây Dương đêm trăng lạnh",
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "ambienceBed": "ocean_night_waves",
+        "dioramaMode": "none",
+        "foregroundFrameStyle": "none"
+      },
+      {
+        "id": "loc_bridge",
+        "name": "Buồng lái tàu Titanic",
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "ambienceBed": "wind_howling",
+        "dioramaMode": "enclosed_corridor",
+        "foregroundFrameStyle": "doorframe"
+      },
+      {
+        "id": "loc_mansion_hall",
+        "name": "Hành lang cổ trạch ánh trăng",
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "ambienceBed": "eerie_house_drone",
+        "dioramaMode": "enclosed_moonlight_room",
+        "foregroundFrameStyle": "curtain"
+      }
+    ],
+    "shots": [
+      {
+        "sceneIndex": 0,
+        "title": "Shot 1: Titanic rẽ sóng Bắc Đại Tây Dương",
+        "narrationText": "Đêm 14 tháng 4, con tàu Titanic rẽ sóng băng qua Bắc Đại Tây Dương.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Đêm 14 tháng 4, con tàu Titanic rẽ sóng băng qua Bắc Đại Tây Dương.",
+            "startSec": 0.06,
+            "endSec": 4.3,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 0,
+        "endSec": 4.533,
+        "durationSec": 4.533,
+        "startFrame": 0,
+        "endFrame": 136,
+        "locationId": "loc_atlantic",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "down",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "establishing_wide",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 1,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "explaining",
+            "triggerSec": 1.247,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_ship",
+            "prefab": "ocean_liner",
+            "startPos": [
+              -0.8,
+              0,
+              -4.6
+            ],
+            "endPos": [
+              0.4,
+              0,
+              -1.8
+            ],
+            "scale": 0.95,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "none",
+            "eventAt": 0.5,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "rotationY": 0.42
+          }
+        ],
+        "particles": [
+          {
+            "kind": "smoke_puffs",
+            "triggerAt": 0,
+            "durationNorm": 1,
+            "intensity": 0.85,
+            "seed": 101,
+            "attachToActorId": "titanic_ship",
+            "colorHex": "#B6C4D8"
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ship_horn_deep",
+            "volume": 0.68,
+            "pan": 0,
+            "offsetSec": 0.15
+          }
+        ],
+        "sfxCue": {
+          "type": "ship_horn_deep",
+          "volume": 0.68,
+          "pan": 0,
+          "offsetSec": 0.15
+        },
+        "captions": [
+          {
+            "text": "Đêm 14 tháng",
+            "startSec": 0.06,
+            "endSec": 0.891,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "4, con tàu",
+            "startSec": 0.891,
+            "endSec": 1.473,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "Titanic rẽ sóng",
+            "startSec": 1.473,
+            "endSec": 2.554,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "băng qua Bắc",
+            "startSec": 2.554,
+            "endSec": 3.385,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "Đại Tây Dương.",
+            "startSec": 3.385,
+            "endSec": 4.3,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 1,
+        "title": "Shot 2: Macro chiếc chìa khóa đồng bị bỏ quên",
+        "narrationText": "Nhưng chiếc chìa khóa tủ ống nhòm lại bị bỏ quên trên bờ.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Nhưng chiếc chìa khóa tủ ống nhòm lại bị bỏ quên trên bờ.",
+            "startSec": 4.593,
+            "endSec": 7.503,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 4.533,
+        "endSec": 7.733,
+        "durationSec": 3.2,
+        "startFrame": 136,
+        "endFrame": 232,
+        "locationId": "loc_bridge",
+        "framingPreset": "macro_prop",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "right",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "macro_insert",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 2,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "pointing",
+            "triggerSec": 0.875,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "brass_key",
+            "prefab": "custom_svg_actor",
+            "startPos": [
+              0,
+              0.08,
+              0
+            ],
+            "endPos": [
+              0,
+              0.12,
+              0
+            ],
+            "scale": 1.05,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "scale_pop",
+            "eventAt": 0.48,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "customSvg": "<svg viewBox=\"0 0 512 512\" xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(-18 256 256)\"><ellipse cx=\"148\" cy=\"256\" rx=\"74\" ry=\"74\" fill=\"#D8A24A\" stroke=\"#1A1614\" stroke-width=\"14\"/><ellipse cx=\"148\" cy=\"256\" rx=\"34\" ry=\"34\" fill=\"#2A1F36\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"210\" y=\"236\" width=\"218\" height=\"40\" rx=\"14\" fill=\"#E6B85C\" stroke=\"#1A1614\" stroke-width=\"13\"/><rect x=\"336\" y=\"274\" width=\"28\" height=\"66\" rx=\"6\" fill=\"#C9923C\" stroke=\"#1A1614\" stroke-width=\"11\"/><rect x=\"382\" y=\"274\" width=\"32\" height=\"84\" rx=\"6\" fill=\"#D8A24A\" stroke=\"#1A1614\" stroke-width=\"11\"/><path d=\"M98 228 Q138 192 184 216\" fill=\"none\" stroke=\"#FFF0C4\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"226\" y1=\"248\" x2=\"412\" y2=\"248\" stroke=\"#FFF2CC\" stroke-width=\"6\" stroke-linecap=\"round\"/><rect x=\"198\" y=\"224\" width=\"20\" height=\"64\" rx=\"8\" fill=\"#B57E2E\" stroke=\"#1A1614\" stroke-width=\"10\"/></g></svg>"
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "key_clink_metal",
+            "volume": 0.68,
+            "pan": 0.1,
+            "triggerWord": "chìa khóa"
+          }
+        ],
+        "sfxCue": {
+          "type": "key_clink_metal",
+          "volume": 0.68,
+          "pan": 0.1,
+          "triggerWord": "chìa khóa"
+        },
+        "captions": [
+          {
+            "text": "Nhưng chiếc chìa",
+            "startSec": 4.593,
+            "endSec": 5.519,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khóa tủ ống",
+            "startSec": 5.519,
+            "endSec": 6.114,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nhòm lại bị",
+            "startSec": 6.114,
+            "endSec": 6.709,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "bỏ quên trên",
+            "startSec": 6.709,
+            "endSec": 7.371,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "bờ.",
+            "startSec": 7.371,
+            "endSec": 7.503,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 2,
+        "title": "Shot 3: Sĩ quan trầm ngâm (Narrator VO — miệng khép kín)",
+        "narrationText": "Sĩ quan trực ca trầm ngâm nhìn chiếc tủ khóa chặt trong buồng lái.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Sĩ quan trực ca trầm ngâm nhìn chiếc tủ khóa chặt trong buồng lái.",
+            "startSec": 7.773,
+            "endSec": 11.013,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 7.733,
+        "endSec": 11.1,
+        "durationSec": 3.367,
+        "startFrame": 232,
+        "endFrame": 333,
+        "locationId": "loc_bridge",
+        "framingPreset": "medium_chest",
+        "microBeats": [
+          {
+            "triggerAt": 0.55,
+            "action": "gaze_shift",
+            "intensity": 1,
+            "gazeTarget": "camera"
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 3,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "officer",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "officer",
+            "pose": "thinking",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "padlock_rattle",
+            "volume": 0.65,
+            "pan": -0.1,
+            "triggerWord": "khóa chặt"
+          }
+        ],
+        "sfxCue": {
+          "type": "padlock_rattle",
+          "volume": 0.65,
+          "pan": -0.1,
+          "triggerWord": "khóa chặt"
+        },
+        "captions": [
+          {
+            "text": "Sĩ quan trực",
+            "startSec": 7.773,
+            "endSec": 8.396,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ca trầm ngâm",
+            "startSec": 8.396,
+            "endSec": 9.019,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nhìn chiếc tủ",
+            "startSec": 9.019,
+            "endSec": 9.705,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khóa chặt trong",
+            "startSec": 9.705,
+            "endSec": 10.515,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "buồng lái.",
+            "startSec": 10.515,
+            "endSec": 11.013,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 3,
+        "title": "Shot 4: Tảng băng khổng lồ hiện ra trên biển đêm",
+        "narrationText": "Giữa màn đêm đặc quánh, một tảng băng khổng lồ bất ngờ chắn ngang.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Giữa màn đêm đặc quánh, một tảng băng khổng lồ bất ngờ chắn ngang.",
+            "startSec": 11.16,
+            "endSec": 14.64,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 11.1,
+        "endSec": 14.867,
+        "durationSec": 3.767,
+        "startFrame": 333,
+        "endFrame": 446,
+        "locationId": "loc_atlantic",
+        "framingPreset": "dutch_tilt",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 4,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "shocked_sweat",
+            "triggerSec": 1.034,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "iceberg_hero",
+            "prefab": "iceberg_mass",
+            "startPos": [
+              0.2,
+              0,
+              -3.4
+            ],
+            "endPos": [
+              0,
+              0,
+              -2
+            ],
+            "scale": 1.15,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "none",
+            "eventAt": 0.5,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "tension_strings_riser",
+            "volume": 0.62,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "tension_strings_riser",
+          "volume": 0.62,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Giữa màn đêm",
+            "startSec": 11.16,
+            "endSec": 11.842,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "đặc quánh,",
+            "startSec": 11.842,
+            "endSec": 12.388,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "một tảng băng",
+            "startSec": 12.388,
+            "endSec": 13.139,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khổng lồ bất",
+            "startSec": 13.139,
+            "endSec": 13.821,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ngờ chắn ngang.",
+            "startSec": 13.821,
+            "endSec": 14.64,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 4,
+        "title": "Shot 5: Cận mặt Fleet đánh ba tiếng chuông",
+        "narrationText": "Người gác chòi canh chết lặng, vội gióng ba tiếng chuông cảnh báo.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Người gác chòi canh chết lặng, vội gióng ba tiếng chuông cảnh báo.",
+            "startSec": 14.927,
+            "endSec": 18.257,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 14.867,
+        "endSec": 18.5,
+        "durationSec": 3.633,
+        "startFrame": 446,
+        "endFrame": 555,
+        "locationId": "loc_bridge",
+        "framingPreset": "closeup_face",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 5,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "shocked_sweat",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "brass_bell_triple",
+            "volume": 0.74,
+            "pan": 0.15,
+            "triggerWord": "chuông"
+          }
+        ],
+        "sfxCue": {
+          "type": "brass_bell_triple",
+          "volume": 0.74,
+          "pan": 0.15,
+          "triggerWord": "chuông"
+        },
+        "captions": [
+          {
+            "text": "Người gác chòi",
+            "startSec": 14.927,
+            "endSec": 15.695,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "canh chết lặng,",
+            "startSec": 15.695,
+            "endSec": 16.464,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "vội gióng ba",
+            "startSec": 16.464,
+            "endSec": 17.104,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "tiếng chuông cảnh",
+            "startSec": 17.104,
+            "endSec": 18.065,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "báo.",
+            "startSec": 18.065,
+            "endSec": 18.257,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 5,
+        "title": "Shot 6: Đối thoại trực tiếp — CHỈ Fleet nói, Sĩ quan nghe",
+        "narrationText": "\"Tảng băng ngay phía trước! Đánh lái gấp đi!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "fleet",
+            "text": "Tảng băng ngay phía trước! Đánh lái gấp đi!",
+            "startSec": 18.54,
+            "endSec": 20.68,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 18.5,
+        "endSec": 20.767,
+        "durationSec": 2.267,
+        "startFrame": 555,
+        "endFrame": 623,
+        "locationId": "loc_bridge",
+        "framingPreset": "over_shoulder",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "depth_reveal",
+        "cameraSeed": 6,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": "officer",
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "pointing",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          },
+          {
+            "characterId": "officer",
+            "pose": "worried",
+            "triggerSec": 0.639,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "brass_bell_triple",
+            "volume": 0.58,
+            "pan": -0.2,
+            "offsetSec": 0.05
+          }
+        ],
+        "sfxCue": {
+          "type": "brass_bell_triple",
+          "volume": 0.58,
+          "pan": -0.2,
+          "offsetSec": 0.05
+        },
+        "captions": [
+          {
+            "text": "\"Tảng băng ngay\"",
+            "startSec": 18.54,
+            "endSec": 19.318,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"phía trước!\"",
+            "startSec": 19.318,
+            "endSec": 19.902,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"Đánh lái gấp\"",
+            "startSec": 19.902,
+            "endSec": 20.55,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"đi!\"",
+            "startSec": 20.55,
+            "endSec": 20.68,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 18.54,
+            "endSec": 18.626,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 18.626,
+            "endSec": 18.713,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 18.713,
+            "endSec": 18.799,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 18.799,
+            "endSec": 18.886,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 18.886,
+            "endSec": 18.972,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 18.972,
+            "endSec": 19.059,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.059,
+            "endSec": 19.145,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.145,
+            "endSec": 19.232,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.232,
+            "endSec": 19.318,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 19.318,
+            "endSec": 19.383,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.383,
+            "endSec": 19.448,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.448,
+            "endSec": 19.513,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 19.513,
+            "endSec": 19.578,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.578,
+            "endSec": 19.686,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.686,
+            "endSec": 19.794,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "O",
+            "startSec": 19.794,
+            "endSec": 19.902,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.902,
+            "endSec": 19.967,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 19.967,
+            "endSec": 20.032,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.032,
+            "endSec": 20.096,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.096,
+            "endSec": 20.161,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.161,
+            "endSec": 20.226,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 20.226,
+            "endSec": 20.291,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.291,
+            "endSec": 20.356,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 20.356,
+            "endSec": 20.453,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 20.453,
+            "endSec": 20.55,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.55,
+            "endSec": 20.615,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.615,
+            "endSec": 20.68,
+            "speakerId": "fleet"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 6,
+        "title": "Shot 7: Đối thoại — CHỈ Sĩ quan ra lệnh gạt điện tín",
+        "narrationText": "\"Bẻ hết lái sang trái! Lùi máy hết tốc lực ngay!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "officer",
+            "text": "Bẻ hết lái sang trái! Lùi máy hết tốc lực ngay!",
+            "startSec": 20.807,
+            "endSec": 23.537,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 20.767,
+        "endSec": 23.633,
+        "durationSec": 2.867,
+        "startFrame": 623,
+        "endFrame": 709,
+        "locationId": "loc_bridge",
+        "framingPreset": "low_angle_hero",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 7,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "officer",
+        "secondaryCharacterId": "fleet",
+        "actingCues": [
+          {
+            "characterId": "officer",
+            "pose": "pointing",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "worried",
+            "triggerSec": 0.804,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "telegraph_lever_clank",
+            "volume": 0.72,
+            "pan": 0.12,
+            "triggerWord": "Lùi máy"
+          }
+        ],
+        "sfxCue": {
+          "type": "telegraph_lever_clank",
+          "volume": 0.72,
+          "pan": 0.12,
+          "triggerWord": "Lùi máy"
+        },
+        "captions": [
+          {
+            "text": "\"Bẻ hết lái\"",
+            "startSec": 20.807,
+            "endSec": 21.431,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"sang trái!\"",
+            "startSec": 21.431,
+            "endSec": 22.055,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"Lùi máy hết\"",
+            "startSec": 22.055,
+            "endSec": 22.757,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"tốc lực ngay!\"",
+            "startSec": 22.757,
+            "endSec": 23.537,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "M",
+            "startSec": 20.807,
+            "endSec": 20.885,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.885,
+            "endSec": 20.963,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.963,
+            "endSec": 21.041,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.041,
+            "endSec": 21.119,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.119,
+            "endSec": 21.197,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.197,
+            "endSec": 21.275,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.275,
+            "endSec": 21.353,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.353,
+            "endSec": 21.431,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.431,
+            "endSec": 21.587,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.587,
+            "endSec": 21.743,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.743,
+            "endSec": 21.847,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.847,
+            "endSec": 21.951,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.951,
+            "endSec": 22.055,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 22.055,
+            "endSec": 22.133,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 22.133,
+            "endSec": 22.211,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.211,
+            "endSec": 22.289,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "M",
+            "startSec": 22.289,
+            "endSec": 22.367,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 22.367,
+            "endSec": 22.445,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.445,
+            "endSec": 22.523,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.523,
+            "endSec": 22.601,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.601,
+            "endSec": 22.679,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.679,
+            "endSec": 22.757,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.757,
+            "endSec": 22.874,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "O",
+            "startSec": 22.874,
+            "endSec": 22.991,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.991,
+            "endSec": 23.108,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "O",
+            "startSec": 23.108,
+            "endSec": 23.225,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.225,
+            "endSec": 23.329,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 23.329,
+            "endSec": 23.433,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.433,
+            "endSec": 23.537,
+            "speakerId": "officer"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 7,
+        "title": "Shot 8: Va chạm xé toạc mạn tàu ngoài biển khơi",
+        "narrationText": "Nhưng quá muộn, khối băng sắc lẹm đã xé toạc mạn thép con tàu.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Nhưng quá muộn, khối băng sắc lẹm đã xé toạc mạn thép con tàu.",
+            "startSec": 23.693,
+            "endSec": 27.103,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 23.633,
+        "endSec": 27.333,
+        "durationSec": 3.7,
+        "startFrame": 709,
+        "endFrame": 820,
+        "locationId": "loc_atlantic",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "right",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 8,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "smug",
+            "triggerSec": 1.015,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_crash",
+            "prefab": "ocean_liner",
+            "startPos": [
+              -1.8,
+              0,
+              -3.4
+            ],
+            "endPos": [
+              0.2,
+              0,
+              -1.6
+            ],
+            "scale": 0.92,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "impact_jolt",
+            "eventAt": 0.45,
+            "shakeIntensity": 0.11,
+            "shakeDecay": 5.5,
+            "initialEventProgress": 0,
+            "rotationY": 0.55
+          },
+          {
+            "id": "iceberg_hit",
+            "prefab": "iceberg_mass",
+            "startPos": [
+              2.2,
+              0,
+              -2.2
+            ],
+            "endPos": [
+              2.2,
+              0,
+              -2.2
+            ],
+            "scale": 1.05,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "impact_jolt",
+            "eventAt": 0.45,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0
+          }
+        ],
+        "particles": [
+          {
+            "kind": "sparks_burst",
+            "triggerAt": 0.45,
+            "durationNorm": 0.45,
+            "intensity": 1.15,
+            "seed": 208,
+            "position": [
+              0.9,
+              0.5,
+              -1.8
+            ]
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ice_scrape_metal_tear",
+            "volume": 0.8,
+            "pan": 0,
+            "triggerWord": "xé toạc"
+          }
+        ],
+        "sfxCue": {
+          "type": "ice_scrape_metal_tear",
+          "volume": 0.8,
+          "pan": 0,
+          "triggerWord": "xé toạc"
+        },
+        "captions": [
+          {
+            "text": "Nhưng quá muộn,",
+            "startSec": 23.693,
+            "endSec": 24.564,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khối băng sắc",
+            "startSec": 24.564,
+            "endSec": 25.362,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lẹm đã xé",
+            "startSec": 25.362,
+            "endSec": 25.87,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "toạc mạn thép",
+            "startSec": 25.87,
+            "endSec": 26.668,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "con tàu.",
+            "startSec": 26.668,
+            "endSec": 27.103,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 8,
+        "title": "Shot 9: Thân tàu nghiêng hẳn giữa biển đêm",
+        "narrationText": "Thân tàu khổng lồ rên rỉ nghiêng hẳn dưới ánh trăng băng giá.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Thân tàu khổng lồ rên rỉ nghiêng hẳn dưới ánh trăng băng giá.",
+            "startSec": 27.373,
+            "endSec": 30.333,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 27.333,
+        "endSec": 30.4,
+        "durationSec": 3.067,
+        "startFrame": 820,
+        "endFrame": 912,
+        "locationId": "loc_atlantic",
+        "framingPreset": "dutch_tilt",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.1
+          },
+          {
+            "triggerAt": 0.66,
+            "action": "gaze_shift",
+            "gazeTarget": "camera",
+            "intensity": 1
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "continue_from_prev",
+        "cameraMove": "crane_down",
+        "cameraSeed": 9,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "explaining",
+            "triggerSec": 0.869,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_crash",
+            "prefab": "ocean_liner",
+            "startPos": [
+              0.2,
+              0,
+              -1.6
+            ],
+            "endPos": [
+              0.35,
+              -0.1,
+              -1.4
+            ],
+            "scale": 0.92,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "derail_tilt",
+            "eventAt": 0.2,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "rotationY": 0.55
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ship_hull_creak",
+            "volume": 0.7,
+            "pan": -0.15,
+            "offsetSec": 0.1
+          },
+          {
+            "type": "sub_bass_impact",
+            "volume": 0.68,
+            "pan": 0,
+            "triggerWord": "nghiêng hẳn"
+          }
+        ],
+        "sfxCue": {
+          "type": "ship_hull_creak",
+          "volume": 0.7,
+          "pan": -0.15,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Thân tàu khổng",
+            "startSec": 27.373,
+            "endSec": 28.113,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lồ rên rỉ",
+            "startSec": 28.113,
+            "endSec": 28.545,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nghiêng hẳn dưới",
+            "startSec": 28.545,
+            "endSec": 29.408,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ánh trăng băng",
+            "startSec": 29.408,
+            "endSec": 30.148,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "giá.",
+            "startSec": 30.148,
+            "endSec": 30.333,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 9,
+        "title": "Shot 10: Cận ánh mắt bàng hoàng của Fleet",
+        "narrationText": "Chỉ một sai sót nhỏ đủ thay đổi cả lịch sử.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Chỉ một sai sót nhỏ đủ thay đổi cả lịch sử.",
+            "startSec": 30.46,
+            "endSec": 32.88,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 30.4,
+        "endSec": 33.133,
+        "durationSec": 2.733,
+        "startFrame": 912,
+        "endFrame": 994,
+        "locationId": "loc_bridge",
+        "framingPreset": "extreme_eyes",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.1
+          },
+          {
+            "triggerAt": 0.66,
+            "action": "gaze_shift",
+            "gazeTarget": "camera",
+            "intensity": 1
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 10,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "worried",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "volume": 0.55,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "volume": 0.55,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Chỉ một sai",
+            "startSec": 30.46,
+            "endSec": 31.141,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "sót nhỏ đủ",
+            "startSec": 31.141,
+            "endSec": 31.746,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "thay đổi cả",
+            "startSec": 31.746,
+            "endSec": 32.426,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lịch sử.",
+            "startSec": 32.426,
+            "endSec": 32.88,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 10,
+        "title": "Shot 11: Chuyển bối cảnh Kinh Dị — Hành lang cổ trạch",
+        "narrationText": "Cũng như trong căn cổ trạch lạnh lẽo cuối con phố cũ.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Cũng như trong căn cổ trạch lạnh lẽo cuối con phố cũ.",
+            "startSec": 33.193,
+            "endSec": 35.943,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 33.133,
+        "endSec": 36.2,
+        "durationSec": 3.067,
+        "startFrame": 994,
+        "endFrame": 1086,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "left",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "establishing_wide",
+        "continuity": "fresh",
+        "cameraMove": "glide_past_foreground",
+        "cameraSeed": 11,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "thinking",
+            "triggerSec": 0.83,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "door_creak_heavy",
+            "volume": 0.66,
+            "pan": -0.2,
+            "offsetSec": 0.25
+          }
+        ],
+        "sfxCue": {
+          "type": "door_creak_heavy",
+          "volume": 0.66,
+          "pan": -0.2,
+          "offsetSec": 0.25
+        },
+        "captions": [
+          {
+            "text": "Cũng như trong",
+            "startSec": 33.193,
+            "endSec": 33.998,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "căn cổ trạch",
+            "startSec": 33.998,
+            "endSec": 34.669,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lạnh lẽo cuối",
+            "startSec": 34.669,
+            "endSec": 35.406,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "con phố cũ.",
+            "startSec": 35.406,
+            "endSec": 35.943,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 11,
+        "title": "Shot 12: Bà Lão kinh hoàng (Narrator VO — không giơ hai tay đầu ",
+        "narrationText": "Bà lão co rúm siết chặt cổ áo khi ánh đèn dầu chập chờn.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Bà lão co rúm siết chặt cổ áo khi ánh đèn dầu chập chờn.",
+            "startSec": 36.24,
+            "endSec": 39.28,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 36.2,
+        "endSec": 39.367,
+        "durationSec": 3.167,
+        "startFrame": 1086,
+        "endFrame": 1181,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "medium_chest",
+        "microBeats": [
+          {
+            "triggerAt": 0.45,
+            "action": "light_flicker",
+            "intensity": 1.25
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 12,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "ba_lao",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "ba_lao",
+            "pose": "terrified_pale",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_fast",
+            "volume": 0.64,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_fast",
+          "volume": 0.64,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Bà lão co",
+            "startSec": 36.24,
+            "endSec": 36.747,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "rúm siết chặt",
+            "startSec": 36.747,
+            "endSec": 37.543,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "cổ áo khi",
+            "startSec": 37.543,
+            "endSec": 38.05,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ánh đèn dầu",
+            "startSec": 38.05,
+            "endSec": 38.701,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "chập chờn.",
+            "startSec": 38.701,
+            "endSec": 39.28,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 12,
+        "title": "Shot 13: Lời cảnh báo thì thầm của Bà Lão (Dialogue Lip-Sync)",
+        "narrationText": "\"Đừng bao giờ đánh thức bí mật ngủ quên giữa đêm khuya!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "ba_lao",
+            "text": "Đừng bao giờ đánh thức bí mật ngủ quên giữa đêm khuya!",
+            "startSec": 39.407,
+            "endSec": 42.127,
+            "voiceName": "vi-VN-HoaiMyNeural"
+          }
+        ],
+        "startSec": 39.367,
+        "endSec": 42.2,
+        "durationSec": 2.833,
+        "startFrame": 1181,
+        "endFrame": 1266,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "closeup_face",
+        "microBeats": [
+          {
+            "triggerAt": 0.5,
+            "action": "camera_punch",
+            "intensity": 1.2
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 13,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "ba_lao",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "ba_lao",
+            "pose": "worried",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "silence_drop_hit",
+            "volume": 0.76,
+            "pan": 0,
+            "triggerWord": "đêm khuya"
+          }
+        ],
+        "sfxCue": {
+          "type": "silence_drop_hit",
+          "volume": 0.76,
+          "pan": 0,
+          "triggerWord": "đêm khuya"
+        },
+        "captions": [
+          {
+            "text": "\"Đừng bao giờ\"",
+            "startSec": 39.407,
+            "endSec": 40.055,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"đánh thức bí\"",
+            "startSec": 40.055,
+            "endSec": 40.702,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"mật ngủ quên\"",
+            "startSec": 40.702,
+            "endSec": 41.35,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"giữa đêm khuya!\"",
+            "startSec": 41.35,
+            "endSec": 42.127,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 39.407,
+            "endSec": 39.493,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.493,
+            "endSec": 39.58,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 39.58,
+            "endSec": 39.666,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 39.666,
+            "endSec": 39.731,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 39.731,
+            "endSec": 39.796,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.796,
+            "endSec": 39.86,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 39.86,
+            "endSec": 39.957,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.957,
+            "endSec": 40.055,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.055,
+            "endSec": 40.119,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 40.119,
+            "endSec": 40.184,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.184,
+            "endSec": 40.249,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.249,
+            "endSec": 40.314,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.314,
+            "endSec": 40.4,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.4,
+            "endSec": 40.486,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 40.486,
+            "endSec": 40.573,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 40.573,
+            "endSec": 40.637,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.637,
+            "endSec": 40.702,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 40.702,
+            "endSec": 40.767,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 40.767,
+            "endSec": 40.832,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.832,
+            "endSec": 40.897,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.897,
+            "endSec": 40.994,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 40.994,
+            "endSec": 41.091,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.091,
+            "endSec": 41.177,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.177,
+            "endSec": 41.264,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.264,
+            "endSec": 41.35,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.35,
+            "endSec": 41.436,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.436,
+            "endSec": 41.523,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 41.523,
+            "endSec": 41.609,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.609,
+            "endSec": 41.674,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.674,
+            "endSec": 41.738,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 41.738,
+            "endSec": 41.803,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.803,
+            "endSec": 41.884,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.884,
+            "endSec": 41.965,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.965,
+            "endSec": 42.046,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 42.046,
+            "endSec": 42.127,
+            "speakerId": "ba_lao"
+          }
+        ]
+      }
+    ],
+    "scenes": [
+      {
+        "sceneIndex": 0,
+        "title": "Shot 1: Titanic rẽ sóng Bắc Đại Tây Dương",
+        "narrationText": "Đêm 14 tháng 4, con tàu Titanic rẽ sóng băng qua Bắc Đại Tây Dương.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Đêm 14 tháng 4, con tàu Titanic rẽ sóng băng qua Bắc Đại Tây Dương.",
+            "startSec": 0.06,
+            "endSec": 4.3,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 0,
+        "endSec": 4.533,
+        "durationSec": 4.533,
+        "startFrame": 0,
+        "endFrame": 136,
+        "locationId": "loc_atlantic",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "down",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "establishing_wide",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 1,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "explaining",
+            "triggerSec": 1.247,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_ship",
+            "prefab": "ocean_liner",
+            "startPos": [
+              -0.8,
+              0,
+              -4.6
+            ],
+            "endPos": [
+              0.4,
+              0,
+              -1.8
+            ],
+            "scale": 0.95,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "none",
+            "eventAt": 0.5,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "rotationY": 0.42
+          }
+        ],
+        "particles": [
+          {
+            "kind": "smoke_puffs",
+            "triggerAt": 0,
+            "durationNorm": 1,
+            "intensity": 0.85,
+            "seed": 101,
+            "attachToActorId": "titanic_ship",
+            "colorHex": "#B6C4D8"
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ship_horn_deep",
+            "volume": 0.68,
+            "pan": 0,
+            "offsetSec": 0.15
+          }
+        ],
+        "sfxCue": {
+          "type": "ship_horn_deep",
+          "volume": 0.68,
+          "pan": 0,
+          "offsetSec": 0.15
+        },
+        "captions": [
+          {
+            "text": "Đêm 14 tháng",
+            "startSec": 0.06,
+            "endSec": 0.891,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "4, con tàu",
+            "startSec": 0.891,
+            "endSec": 1.473,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "Titanic rẽ sóng",
+            "startSec": 1.473,
+            "endSec": 2.554,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "băng qua Bắc",
+            "startSec": 2.554,
+            "endSec": 3.385,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "Đại Tây Dương.",
+            "startSec": 3.385,
+            "endSec": 4.3,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 1,
+        "title": "Shot 2: Macro chiếc chìa khóa đồng bị bỏ quên",
+        "narrationText": "Nhưng chiếc chìa khóa tủ ống nhòm lại bị bỏ quên trên bờ.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Nhưng chiếc chìa khóa tủ ống nhòm lại bị bỏ quên trên bờ.",
+            "startSec": 4.593,
+            "endSec": 7.503,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 4.533,
+        "endSec": 7.733,
+        "durationSec": 3.2,
+        "startFrame": 136,
+        "endFrame": 232,
+        "locationId": "loc_bridge",
+        "framingPreset": "macro_prop",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "right",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "macro_insert",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 2,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "pointing",
+            "triggerSec": 0.875,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "brass_key",
+            "prefab": "custom_svg_actor",
+            "startPos": [
+              0,
+              0.08,
+              0
+            ],
+            "endPos": [
+              0,
+              0.12,
+              0
+            ],
+            "scale": 1.05,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "scale_pop",
+            "eventAt": 0.48,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "customSvg": "<svg viewBox=\"0 0 512 512\" xmlns=\"http://www.w3.org/2000/svg\"><g transform=\"rotate(-18 256 256)\"><ellipse cx=\"148\" cy=\"256\" rx=\"74\" ry=\"74\" fill=\"#D8A24A\" stroke=\"#1A1614\" stroke-width=\"14\"/><ellipse cx=\"148\" cy=\"256\" rx=\"34\" ry=\"34\" fill=\"#2A1F36\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"210\" y=\"236\" width=\"218\" height=\"40\" rx=\"14\" fill=\"#E6B85C\" stroke=\"#1A1614\" stroke-width=\"13\"/><rect x=\"336\" y=\"274\" width=\"28\" height=\"66\" rx=\"6\" fill=\"#C9923C\" stroke=\"#1A1614\" stroke-width=\"11\"/><rect x=\"382\" y=\"274\" width=\"32\" height=\"84\" rx=\"6\" fill=\"#D8A24A\" stroke=\"#1A1614\" stroke-width=\"11\"/><path d=\"M98 228 Q138 192 184 216\" fill=\"none\" stroke=\"#FFF0C4\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"226\" y1=\"248\" x2=\"412\" y2=\"248\" stroke=\"#FFF2CC\" stroke-width=\"6\" stroke-linecap=\"round\"/><rect x=\"198\" y=\"224\" width=\"20\" height=\"64\" rx=\"8\" fill=\"#B57E2E\" stroke=\"#1A1614\" stroke-width=\"10\"/></g></svg>"
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "key_clink_metal",
+            "volume": 0.68,
+            "pan": 0.1,
+            "triggerWord": "chìa khóa"
+          }
+        ],
+        "sfxCue": {
+          "type": "key_clink_metal",
+          "volume": 0.68,
+          "pan": 0.1,
+          "triggerWord": "chìa khóa"
+        },
+        "captions": [
+          {
+            "text": "Nhưng chiếc chìa",
+            "startSec": 4.593,
+            "endSec": 5.519,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khóa tủ ống",
+            "startSec": 5.519,
+            "endSec": 6.114,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nhòm lại bị",
+            "startSec": 6.114,
+            "endSec": 6.709,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "bỏ quên trên",
+            "startSec": 6.709,
+            "endSec": 7.371,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "bờ.",
+            "startSec": 7.371,
+            "endSec": 7.503,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 2,
+        "title": "Shot 3: Sĩ quan trầm ngâm (Narrator VO — miệng khép kín)",
+        "narrationText": "Sĩ quan trực ca trầm ngâm nhìn chiếc tủ khóa chặt trong buồng lái.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Sĩ quan trực ca trầm ngâm nhìn chiếc tủ khóa chặt trong buồng lái.",
+            "startSec": 7.773,
+            "endSec": 11.013,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 7.733,
+        "endSec": 11.1,
+        "durationSec": 3.367,
+        "startFrame": 232,
+        "endFrame": 333,
+        "locationId": "loc_bridge",
+        "framingPreset": "medium_chest",
+        "microBeats": [
+          {
+            "triggerAt": 0.55,
+            "action": "gaze_shift",
+            "intensity": 1,
+            "gazeTarget": "camera"
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 3,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "officer",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "officer",
+            "pose": "thinking",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "padlock_rattle",
+            "volume": 0.65,
+            "pan": -0.1,
+            "triggerWord": "khóa chặt"
+          }
+        ],
+        "sfxCue": {
+          "type": "padlock_rattle",
+          "volume": 0.65,
+          "pan": -0.1,
+          "triggerWord": "khóa chặt"
+        },
+        "captions": [
+          {
+            "text": "Sĩ quan trực",
+            "startSec": 7.773,
+            "endSec": 8.396,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ca trầm ngâm",
+            "startSec": 8.396,
+            "endSec": 9.019,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nhìn chiếc tủ",
+            "startSec": 9.019,
+            "endSec": 9.705,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khóa chặt trong",
+            "startSec": 9.705,
+            "endSec": 10.515,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "buồng lái.",
+            "startSec": 10.515,
+            "endSec": 11.013,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 3,
+        "title": "Shot 4: Tảng băng khổng lồ hiện ra trên biển đêm",
+        "narrationText": "Giữa màn đêm đặc quánh, một tảng băng khổng lồ bất ngờ chắn ngang.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Giữa màn đêm đặc quánh, một tảng băng khổng lồ bất ngờ chắn ngang.",
+            "startSec": 11.16,
+            "endSec": 14.64,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 11.1,
+        "endSec": 14.867,
+        "durationSec": 3.767,
+        "startFrame": 333,
+        "endFrame": 446,
+        "locationId": "loc_atlantic",
+        "framingPreset": "dutch_tilt",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 4,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "shocked_sweat",
+            "triggerSec": 1.034,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "iceberg_hero",
+            "prefab": "iceberg_mass",
+            "startPos": [
+              0.2,
+              0,
+              -3.4
+            ],
+            "endPos": [
+              0,
+              0,
+              -2
+            ],
+            "scale": 1.15,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "none",
+            "eventAt": 0.5,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "tension_strings_riser",
+            "volume": 0.62,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "tension_strings_riser",
+          "volume": 0.62,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Giữa màn đêm",
+            "startSec": 11.16,
+            "endSec": 11.842,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "đặc quánh,",
+            "startSec": 11.842,
+            "endSec": 12.388,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "một tảng băng",
+            "startSec": 12.388,
+            "endSec": 13.139,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khổng lồ bất",
+            "startSec": 13.139,
+            "endSec": 13.821,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ngờ chắn ngang.",
+            "startSec": 13.821,
+            "endSec": 14.64,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 4,
+        "title": "Shot 5: Cận mặt Fleet đánh ba tiếng chuông",
+        "narrationText": "Người gác chòi canh chết lặng, vội gióng ba tiếng chuông cảnh báo.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Người gác chòi canh chết lặng, vội gióng ba tiếng chuông cảnh báo.",
+            "startSec": 14.927,
+            "endSec": 18.257,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 14.867,
+        "endSec": 18.5,
+        "durationSec": 3.633,
+        "startFrame": 446,
+        "endFrame": 555,
+        "locationId": "loc_bridge",
+        "framingPreset": "closeup_face",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 5,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "shocked_sweat",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "brass_bell_triple",
+            "volume": 0.74,
+            "pan": 0.15,
+            "triggerWord": "chuông"
+          }
+        ],
+        "sfxCue": {
+          "type": "brass_bell_triple",
+          "volume": 0.74,
+          "pan": 0.15,
+          "triggerWord": "chuông"
+        },
+        "captions": [
+          {
+            "text": "Người gác chòi",
+            "startSec": 14.927,
+            "endSec": 15.695,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "canh chết lặng,",
+            "startSec": 15.695,
+            "endSec": 16.464,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "vội gióng ba",
+            "startSec": 16.464,
+            "endSec": 17.104,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "tiếng chuông cảnh",
+            "startSec": 17.104,
+            "endSec": 18.065,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "báo.",
+            "startSec": 18.065,
+            "endSec": 18.257,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 5,
+        "title": "Shot 6: Đối thoại trực tiếp — CHỈ Fleet nói, Sĩ quan nghe",
+        "narrationText": "\"Tảng băng ngay phía trước! Đánh lái gấp đi!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "fleet",
+            "text": "Tảng băng ngay phía trước! Đánh lái gấp đi!",
+            "startSec": 18.54,
+            "endSec": 20.68,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 18.5,
+        "endSec": 20.767,
+        "durationSec": 2.267,
+        "startFrame": 555,
+        "endFrame": 623,
+        "locationId": "loc_bridge",
+        "framingPreset": "over_shoulder",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "depth_reveal",
+        "cameraSeed": 6,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": "officer",
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "pointing",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          },
+          {
+            "characterId": "officer",
+            "pose": "worried",
+            "triggerSec": 0.639,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "brass_bell_triple",
+            "volume": 0.58,
+            "pan": -0.2,
+            "offsetSec": 0.05
+          }
+        ],
+        "sfxCue": {
+          "type": "brass_bell_triple",
+          "volume": 0.58,
+          "pan": -0.2,
+          "offsetSec": 0.05
+        },
+        "captions": [
+          {
+            "text": "\"Tảng băng ngay\"",
+            "startSec": 18.54,
+            "endSec": 19.318,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"phía trước!\"",
+            "startSec": 19.318,
+            "endSec": 19.902,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"Đánh lái gấp\"",
+            "startSec": 19.902,
+            "endSec": 20.55,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          },
+          {
+            "text": "\"đi!\"",
+            "startSec": 20.55,
+            "endSec": 20.68,
+            "emphasis": true,
+            "speakerId": "fleet",
+            "kind": "dialogue",
+            "speakerName": "Thủy thủ Fleet"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 18.54,
+            "endSec": 18.626,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 18.626,
+            "endSec": 18.713,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 18.713,
+            "endSec": 18.799,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 18.799,
+            "endSec": 18.886,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 18.886,
+            "endSec": 18.972,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 18.972,
+            "endSec": 19.059,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.059,
+            "endSec": 19.145,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.145,
+            "endSec": 19.232,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.232,
+            "endSec": 19.318,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 19.318,
+            "endSec": 19.383,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.383,
+            "endSec": 19.448,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.448,
+            "endSec": 19.513,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 19.513,
+            "endSec": 19.578,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.578,
+            "endSec": 19.686,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 19.686,
+            "endSec": 19.794,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "O",
+            "startSec": 19.794,
+            "endSec": 19.902,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 19.902,
+            "endSec": 19.967,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 19.967,
+            "endSec": 20.032,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.032,
+            "endSec": 20.096,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.096,
+            "endSec": 20.161,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.161,
+            "endSec": 20.226,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 20.226,
+            "endSec": 20.291,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.291,
+            "endSec": 20.356,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "A",
+            "startSec": 20.356,
+            "endSec": 20.453,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "M",
+            "startSec": 20.453,
+            "endSec": 20.55,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.55,
+            "endSec": 20.615,
+            "speakerId": "fleet"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.615,
+            "endSec": 20.68,
+            "speakerId": "fleet"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 6,
+        "title": "Shot 7: Đối thoại — CHỈ Sĩ quan ra lệnh gạt điện tín",
+        "narrationText": "\"Bẻ hết lái sang trái! Lùi máy hết tốc lực ngay!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "officer",
+            "text": "Bẻ hết lái sang trái! Lùi máy hết tốc lực ngay!",
+            "startSec": 20.807,
+            "endSec": 23.537,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 20.767,
+        "endSec": 23.633,
+        "durationSec": 2.867,
+        "startFrame": 623,
+        "endFrame": 709,
+        "locationId": "loc_bridge",
+        "framingPreset": "low_angle_hero",
+        "microBeats": [
+          {
+            "triggerAt": 0.34,
+            "action": "camera_punch",
+            "intensity": 1.15
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 7,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "officer",
+        "secondaryCharacterId": "fleet",
+        "actingCues": [
+          {
+            "characterId": "officer",
+            "pose": "pointing",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "worried",
+            "triggerSec": 0.804,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "telegraph_lever_clank",
+            "volume": 0.72,
+            "pan": 0.12,
+            "triggerWord": "Lùi máy"
+          }
+        ],
+        "sfxCue": {
+          "type": "telegraph_lever_clank",
+          "volume": 0.72,
+          "pan": 0.12,
+          "triggerWord": "Lùi máy"
+        },
+        "captions": [
+          {
+            "text": "\"Bẻ hết lái\"",
+            "startSec": 20.807,
+            "endSec": 21.431,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"sang trái!\"",
+            "startSec": 21.431,
+            "endSec": 22.055,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"Lùi máy hết\"",
+            "startSec": 22.055,
+            "endSec": 22.757,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          },
+          {
+            "text": "\"tốc lực ngay!\"",
+            "startSec": 22.757,
+            "endSec": 23.537,
+            "emphasis": true,
+            "speakerId": "officer",
+            "kind": "dialogue",
+            "speakerName": "Sĩ quan Lightoller"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "M",
+            "startSec": 20.807,
+            "endSec": 20.885,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.885,
+            "endSec": 20.963,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.963,
+            "endSec": 21.041,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.041,
+            "endSec": 21.119,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.119,
+            "endSec": 21.197,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.197,
+            "endSec": 21.275,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.275,
+            "endSec": 21.353,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.353,
+            "endSec": 21.431,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.431,
+            "endSec": 21.587,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.587,
+            "endSec": 21.743,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.743,
+            "endSec": 21.847,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.847,
+            "endSec": 21.951,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.951,
+            "endSec": 22.055,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 22.055,
+            "endSec": 22.133,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 22.133,
+            "endSec": 22.211,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.211,
+            "endSec": 22.289,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "M",
+            "startSec": 22.289,
+            "endSec": 22.367,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 22.367,
+            "endSec": 22.445,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.445,
+            "endSec": 22.523,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.523,
+            "endSec": 22.601,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.601,
+            "endSec": 22.679,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.679,
+            "endSec": 22.757,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.757,
+            "endSec": 22.874,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "O",
+            "startSec": 22.874,
+            "endSec": 22.991,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.991,
+            "endSec": 23.108,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "O",
+            "startSec": 23.108,
+            "endSec": 23.225,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.225,
+            "endSec": 23.329,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "A",
+            "startSec": 23.329,
+            "endSec": 23.433,
+            "speakerId": "officer"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.433,
+            "endSec": 23.537,
+            "speakerId": "officer"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 7,
+        "title": "Shot 8: Va chạm xé toạc mạn tàu ngoài biển khơi",
+        "narrationText": "Nhưng quá muộn, khối băng sắc lẹm đã xé toạc mạn thép con tàu.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Nhưng quá muộn, khối băng sắc lẹm đã xé toạc mạn thép con tàu.",
+            "startSec": 23.693,
+            "endSec": 27.103,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 23.633,
+        "endSec": 27.333,
+        "durationSec": 3.7,
+        "startFrame": 709,
+        "endFrame": 820,
+        "locationId": "loc_atlantic",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "right",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 8,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "smug",
+            "triggerSec": 1.015,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_crash",
+            "prefab": "ocean_liner",
+            "startPos": [
+              -1.8,
+              0,
+              -3.4
+            ],
+            "endPos": [
+              0.2,
+              0,
+              -1.6
+            ],
+            "scale": 0.92,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "impact_jolt",
+            "eventAt": 0.45,
+            "shakeIntensity": 0.11,
+            "shakeDecay": 5.5,
+            "initialEventProgress": 0,
+            "rotationY": 0.55
+          },
+          {
+            "id": "iceberg_hit",
+            "prefab": "iceberg_mass",
+            "startPos": [
+              2.2,
+              0,
+              -2.2
+            ],
+            "endPos": [
+              2.2,
+              0,
+              -2.2
+            ],
+            "scale": 1.05,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "impact_jolt",
+            "eventAt": 0.45,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0
+          }
+        ],
+        "particles": [
+          {
+            "kind": "sparks_burst",
+            "triggerAt": 0.45,
+            "durationNorm": 0.45,
+            "intensity": 1.15,
+            "seed": 208,
+            "position": [
+              0.9,
+              0.5,
+              -1.8
+            ]
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ice_scrape_metal_tear",
+            "volume": 0.8,
+            "pan": 0,
+            "triggerWord": "xé toạc"
+          }
+        ],
+        "sfxCue": {
+          "type": "ice_scrape_metal_tear",
+          "volume": 0.8,
+          "pan": 0,
+          "triggerWord": "xé toạc"
+        },
+        "captions": [
+          {
+            "text": "Nhưng quá muộn,",
+            "startSec": 23.693,
+            "endSec": 24.564,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "khối băng sắc",
+            "startSec": 24.564,
+            "endSec": 25.362,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lẹm đã xé",
+            "startSec": 25.362,
+            "endSec": 25.87,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "toạc mạn thép",
+            "startSec": 25.87,
+            "endSec": 26.668,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "con tàu.",
+            "startSec": 26.668,
+            "endSec": 27.103,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 8,
+        "title": "Shot 9: Thân tàu nghiêng hẳn giữa biển đêm",
+        "narrationText": "Thân tàu khổng lồ rên rỉ nghiêng hẳn dưới ánh trăng băng giá.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Thân tàu khổng lồ rên rỉ nghiêng hẳn dưới ánh trăng băng giá.",
+            "startSec": 27.373,
+            "endSec": 30.333,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 27.333,
+        "endSec": 30.4,
+        "durationSec": 3.067,
+        "startFrame": 820,
+        "endFrame": 912,
+        "locationId": "loc_atlantic",
+        "framingPreset": "dutch_tilt",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.1
+          },
+          {
+            "triggerAt": 0.66,
+            "action": "gaze_shift",
+            "gazeTarget": "camera",
+            "intensity": 1
+          }
+        ],
+        "worldSpec": {
+          "terrain": "open_ocean",
+          "backdrop": "open_sea_horizon",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "none · open_ocean + open_sea_horizon",
+          "seed": 83349
+        },
+        "shotType": "action_sequence",
+        "continuity": "continue_from_prev",
+        "cameraMove": "crane_down",
+        "cameraSeed": 9,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "explaining",
+            "triggerSec": 0.869,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "titanic_crash",
+            "prefab": "ocean_liner",
+            "startPos": [
+              0.2,
+              0,
+              -1.6
+            ],
+            "endPos": [
+              0.35,
+              -0.1,
+              -1.4
+            ],
+            "scale": 0.92,
+            "speedCurve": "linear",
+            "bobAmplitude": 0,
+            "eventType": "derail_tilt",
+            "eventAt": 0.2,
+            "shakeIntensity": 0,
+            "shakeDecay": 4.8,
+            "initialEventProgress": 0,
+            "rotationY": 0.55
+          }
+        ],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "ocean_night_waves",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "ship_hull_creak",
+            "volume": 0.7,
+            "pan": -0.15,
+            "offsetSec": 0.1
+          },
+          {
+            "type": "sub_bass_impact",
+            "volume": 0.68,
+            "pan": 0,
+            "triggerWord": "nghiêng hẳn"
+          }
+        ],
+        "sfxCue": {
+          "type": "ship_hull_creak",
+          "volume": 0.7,
+          "pan": -0.15,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Thân tàu khổng",
+            "startSec": 27.373,
+            "endSec": 28.113,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lồ rên rỉ",
+            "startSec": 28.113,
+            "endSec": 28.545,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nghiêng hẳn dưới",
+            "startSec": 28.545,
+            "endSec": 29.408,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ánh trăng băng",
+            "startSec": 29.408,
+            "endSec": 30.148,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "giá.",
+            "startSec": 30.148,
+            "endSec": 30.333,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 9,
+        "title": "Shot 10: Cận ánh mắt bàng hoàng của Fleet",
+        "narrationText": "Chỉ một sai sót nhỏ đủ thay đổi cả lịch sử.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Chỉ một sai sót nhỏ đủ thay đổi cả lịch sử.",
+            "startSec": 30.46,
+            "endSec": 32.88,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 30.4,
+        "endSec": 33.133,
+        "durationSec": 2.733,
+        "startFrame": 912,
+        "endFrame": 994,
+        "locationId": "loc_bridge",
+        "framingPreset": "extreme_eyes",
+        "microBeats": [
+          {
+            "triggerAt": 0.42,
+            "action": "camera_punch",
+            "intensity": 1.1
+          },
+          {
+            "triggerAt": 0.66,
+            "action": "gaze_shift",
+            "gazeTarget": "camera",
+            "intensity": 1
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_corridor · wooden_hall + corporate_interior",
+          "seed": 83560
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 10,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "fleet",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "worried",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "wind_howling",
+        "musicMood": "drama_cinematic",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "volume": 0.55,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "volume": 0.55,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Chỉ một sai",
+            "startSec": 30.46,
+            "endSec": 31.141,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "sót nhỏ đủ",
+            "startSec": 31.141,
+            "endSec": 31.746,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "thay đổi cả",
+            "startSec": 31.746,
+            "endSec": 32.426,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lịch sử.",
+            "startSec": 32.426,
+            "endSec": 32.88,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 10,
+        "title": "Shot 11: Chuyển bối cảnh Kinh Dị — Hành lang cổ trạch",
+        "narrationText": "Cũng như trong căn cổ trạch lạnh lẽo cuối con phố cũ.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Cũng như trong căn cổ trạch lạnh lẽo cuối con phố cũ.",
+            "startSec": 33.193,
+            "endSec": 35.943,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 33.133,
+        "endSec": 36.2,
+        "durationSec": 3.067,
+        "startFrame": 994,
+        "endFrame": 1086,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "wide_establishing",
+        "microBeats": [
+          {
+            "triggerAt": 0.48,
+            "action": "gaze_shift",
+            "gazeTarget": "left",
+            "intensity": 0.85
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "establishing_wide",
+        "continuity": "fresh",
+        "cameraMove": "glide_past_foreground",
+        "cameraSeed": 11,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "fleet",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "fleet",
+            "pose": "thinking",
+            "triggerSec": 0.83,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "door_creak_heavy",
+            "volume": 0.66,
+            "pan": -0.2,
+            "offsetSec": 0.25
+          }
+        ],
+        "sfxCue": {
+          "type": "door_creak_heavy",
+          "volume": 0.66,
+          "pan": -0.2,
+          "offsetSec": 0.25
+        },
+        "captions": [
+          {
+            "text": "Cũng như trong",
+            "startSec": 33.193,
+            "endSec": 33.998,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "căn cổ trạch",
+            "startSec": 33.998,
+            "endSec": 34.669,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lạnh lẽo cuối",
+            "startSec": 34.669,
+            "endSec": 35.406,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "con phố cũ.",
+            "startSec": 35.406,
+            "endSec": 35.943,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 11,
+        "title": "Shot 12: Bà Lão kinh hoàng (Narrator VO — không giơ hai tay đầu ",
+        "narrationText": "Bà lão co rúm siết chặt cổ áo khi ánh đèn dầu chập chờn.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Bà lão co rúm siết chặt cổ áo khi ánh đèn dầu chập chờn.",
+            "startSec": 36.24,
+            "endSec": 39.28,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 36.2,
+        "endSec": 39.367,
+        "durationSec": 3.167,
+        "startFrame": 1086,
+        "endFrame": 1181,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "medium_chest",
+        "microBeats": [
+          {
+            "triggerAt": 0.45,
+            "action": "light_flicker",
+            "intensity": 1.25
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 12,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "ba_lao",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "ba_lao",
+            "pose": "terrified_pale",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_fast",
+            "volume": 0.64,
+            "pan": 0,
+            "offsetSec": 0.1
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_fast",
+          "volume": 0.64,
+          "pan": 0,
+          "offsetSec": 0.1
+        },
+        "captions": [
+          {
+            "text": "Bà lão co",
+            "startSec": 36.24,
+            "endSec": 36.747,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "rúm siết chặt",
+            "startSec": 36.747,
+            "endSec": 37.543,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "cổ áo khi",
+            "startSec": 37.543,
+            "endSec": 38.05,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ánh đèn dầu",
+            "startSec": 38.05,
+            "endSec": 38.701,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "chập chờn.",
+            "startSec": 38.701,
+            "endSec": 39.28,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 12,
+        "title": "Shot 13: Lời cảnh báo thì thầm của Bà Lão (Dialogue Lip-Sync)",
+        "narrationText": "\"Đừng bao giờ đánh thức bí mật ngủ quên giữa đêm khuya!\"",
+        "speechSegments": [
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "ba_lao",
+            "text": "Đừng bao giờ đánh thức bí mật ngủ quên giữa đêm khuya!",
+            "startSec": 39.407,
+            "endSec": 42.127,
+            "voiceName": "vi-VN-HoaiMyNeural"
+          }
+        ],
+        "startSec": 39.367,
+        "endSec": 42.2,
+        "durationSec": 2.833,
+        "startFrame": 1181,
+        "endFrame": 1266,
+        "locationId": "loc_mansion_hall",
+        "framingPreset": "closeup_face",
+        "microBeats": [
+          {
+            "triggerAt": 0.5,
+            "action": "camera_punch",
+            "intensity": 1.2
+          }
+        ],
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "corporate_interior",
+          "stylePalette": "mystery_noir",
+          "eraLabel": "Bắc Đại Tây Dương 1912 · Góc Tối Cổ Điển",
+          "moodSummary": "enclosed_moonlight_room · wooden_hall + corporate_interior",
+          "seed": 83771
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 13,
+        "cameraTargetOverride": null,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "ba_lao",
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "ba_lao",
+            "pose": "worried",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": null,
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "silence_drop_hit",
+            "volume": 0.76,
+            "pan": 0,
+            "triggerWord": "đêm khuya"
+          }
+        ],
+        "sfxCue": {
+          "type": "silence_drop_hit",
+          "volume": 0.76,
+          "pan": 0,
+          "triggerWord": "đêm khuya"
+        },
+        "captions": [
+          {
+            "text": "\"Đừng bao giờ\"",
+            "startSec": 39.407,
+            "endSec": 40.055,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"đánh thức bí\"",
+            "startSec": 40.055,
+            "endSec": 40.702,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"mật ngủ quên\"",
+            "startSec": 40.702,
+            "endSec": 41.35,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          },
+          {
+            "text": "\"giữa đêm khuya!\"",
+            "startSec": 41.35,
+            "endSec": 42.127,
+            "emphasis": true,
+            "speakerId": "ba_lao",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão Cổ Trạch"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 39.407,
+            "endSec": 39.493,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.493,
+            "endSec": 39.58,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 39.58,
+            "endSec": 39.666,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 39.666,
+            "endSec": 39.731,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 39.731,
+            "endSec": 39.796,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.796,
+            "endSec": 39.86,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 39.86,
+            "endSec": 39.957,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 39.957,
+            "endSec": 40.055,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.055,
+            "endSec": 40.119,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 40.119,
+            "endSec": 40.184,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.184,
+            "endSec": 40.249,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.249,
+            "endSec": 40.314,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.314,
+            "endSec": 40.4,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.4,
+            "endSec": 40.486,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 40.486,
+            "endSec": 40.573,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 40.573,
+            "endSec": 40.637,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.637,
+            "endSec": 40.702,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 40.702,
+            "endSec": 40.767,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 40.767,
+            "endSec": 40.832,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.832,
+            "endSec": 40.897,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 40.897,
+            "endSec": 40.994,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 40.994,
+            "endSec": 41.091,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.091,
+            "endSec": 41.177,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.177,
+            "endSec": 41.264,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.264,
+            "endSec": 41.35,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.35,
+            "endSec": 41.436,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.436,
+            "endSec": 41.523,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 41.523,
+            "endSec": 41.609,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.609,
+            "endSec": 41.674,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.674,
+            "endSec": 41.738,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "M",
+            "startSec": 41.738,
+            "endSec": 41.803,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.803,
+            "endSec": 41.884,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "O",
+            "startSec": 41.884,
+            "endSec": 41.965,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "E",
+            "startSec": 41.965,
+            "endSec": 42.046,
+            "speakerId": "ba_lao"
+          },
+          {
+            "viseme": "A",
+            "startSec": 42.046,
+            "endSec": 42.127,
+            "speakerId": "ba_lao"
+          }
+        ]
+      }
+    ],
+    "lockedVoice": "vi-VN-NamMinhNeural"
+  },
+  "audio_meta": {
+    "output_path": "./data/audio/story25d/story25d_import_00c99f23.m4a",
+    "duration_seconds": 42.2,
+    "total_frames": 1266,
+    "pacing_mode": "balanced",
+    "max_pause_sec": 0.24,
+    "target_lufs": -14,
+    "integrated_lufs": -14,
+    "true_peak_dbtp": -1.8,
+    "scenes_synthesized": 13,
+    "tts_engine_used": "edge_tts_neural",
+    "locked_voice": "vi-VN-NamMinhNeural",
+    "single_voice_locked": true,
+    "narrator_voice_locked": "vi-VN-NamMinhNeural",
+    "narrator_segments_count": 10,
+    "dialogue_segments_count": 3,
+    "dialogue_voices_used": [
+      "vi-VN-NamMinhNeural",
+      "vi-VN-HoaiMyNeural"
+    ],
+    "edge_tts_scenes": 13,
+    "fallback_scenes": 0,
+    "voices_used": [
+      "vi-VN-NamMinhNeural"
+    ],
+    "ambience_beds_used": [
+      "eerie_house_drone",
+      "ocean_night_waves",
+      "wind_howling"
+    ],
+    "sfx_events_placed": 14,
+    "silence_drops_count": 0,
+    "sfx_log": [
+      {
+        "sceneIndex": 0,
+        "asset": "ship_horn_deep",
+        "triggerWord": null,
+        "timeSec": 0.15,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 1,
+        "asset": "key_clink_metal",
+        "triggerWord": "chìa khóa",
+        "timeSec": 5.254,
+        "volume": 0.68,
+        "pan": 0.1,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 2,
+        "asset": "padlock_rattle",
+        "triggerWord": "khóa chặt",
+        "timeSec": 9.705,
+        "volume": 0.65,
+        "pan": -0.1,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 3,
+        "asset": "tension_riser_strings",
+        "triggerWord": null,
+        "timeSec": 11.2,
+        "volume": 0.62,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 4,
+        "asset": "brass_bell_triple",
+        "triggerWord": "chuông",
+        "timeSec": 17.424,
+        "volume": 0.74,
+        "pan": 0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "brass_bell_triple",
+        "triggerWord": null,
+        "timeSec": 18.55,
+        "volume": 0.58,
+        "pan": -0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 6,
+        "asset": "telegraph_lever_clank",
+        "triggerWord": "Lùi máy",
+        "timeSec": 22.055,
+        "volume": 0.72,
+        "pan": 0.12,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "ice_scrape_metal_tear",
+        "triggerWord": "xé toạc",
+        "timeSec": 25.724,
+        "volume": 0.8,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "ship_hull_creak",
+        "triggerWord": null,
+        "timeSec": 27.433,
+        "volume": 0.7,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "reveal_sub_hit",
+        "triggerWord": "nghiêng hẳn",
+        "timeSec": 28.545,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 9,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 30.5,
+        "volume": 0.55,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 10,
+        "asset": "door_creak_heavy",
+        "triggerWord": null,
+        "timeSec": 33.383,
+        "volume": 0.66,
+        "pan": -0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 11,
+        "asset": "heartbeat_fast",
+        "triggerWord": null,
+        "timeSec": 36.3,
+        "volume": 0.64,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 12,
+        "asset": "silence_drop_boom",
+        "triggerWord": "đêm khuya",
+        "timeSec": 41.609,
+        "volume": 0.76,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      }
+    ]
+  },
+  "tts_engine_used": "edge_tts_neural",
+  "warnings": []
+}

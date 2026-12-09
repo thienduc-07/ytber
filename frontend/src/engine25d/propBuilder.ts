@@ -456,10 +456,46 @@ export function sanitizeSvgString(rawSvg: string | null | undefined): string | n
 }
 
 /**
- * Rasterizes a sanitized inline SVG string onto a `512x512` offscreen CanvasTexture.
+ * Applies a subtle deterministic @RicksClips3000 Painterly Post-Pass to an offscreen
+ * SVG canvas (directional cel-shading shadow, warm upper-left rim highlight, and
+ * organic paper/brushwork tooth) so bespoke props read as hand-painted 2.5D illustrated
+ * cards instead of flat raw vector clip-art.
+ */
+function applyPainterlySvgPostPass(ctx: CanvasRenderingContext2D, size: number): void {
+  ctx.save();
+  // 1. Directional cel-shading wash locked to existing non-transparent SVG pixels (`source-atop`)
+  ctx.globalCompositeOperation = 'source-atop';
+  const shadeGrad = ctx.createLinearGradient(0, 0, size, size);
+  shadeGrad.addColorStop(0.0, 'rgba(255, 228, 178, 0.20)'); // Warm amber key kiss
+  shadeGrad.addColorStop(0.46, 'rgba(255, 240, 214, 0.03)');
+  shadeGrad.addColorStop(1.0, 'rgba(22, 28, 56, 0.34)'); // Cool indigo cel-shadow (never black!)
+  ctx.fillStyle = shadeGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // 2. Subtle deterministic paper/canvas brush strokes for tactile hand-painted grain
+  let s = 48271 >>> 0;
+  for (let i = 0; i < 420; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const x = s % size;
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const y = s % size;
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const w = 8 + (s % 26);
+    const h = 2 + (s % 4);
+    ctx.fillStyle =
+      i % 3 === 0 ? 'rgba(255, 232, 190, 0.065)' : 'rgba(26, 22, 20, 0.055)';
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+/**
+ * Rasterizes a sanitized inline SVG string onto a `512x512` offscreen CanvasTexture
+ * with an optional Phase F Painterly Brushwork & Cel-Shading Post-Pass.
  */
 export async function rasterizeSvgToCanvasTexture(
-  rawSvg: string
+  rawSvg: string,
+  options?: { painterlyPass?: boolean }
 ): Promise<THREE.CanvasTexture | null> {
   const safeSvg = sanitizeSvgString(rawSvg);
   if (!safeSvg) return null;
@@ -479,6 +515,9 @@ export async function rasterizeSvgToCanvasTexture(
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, 512, 512);
     ctx.drawImage(img, 0, 0, 512, 512);
+    if (options?.painterlyPass !== false) {
+      applyPainterlySvgPostPass(ctx, 512);
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;

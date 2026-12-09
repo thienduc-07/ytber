@@ -135,12 +135,12 @@ export class CinemaPostProcessor {
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
 
-    // Subtle bloom for glowing practical lamps, attic moonlight windows, eyes, and sparks
+    // Restrained cinematic bloom (Phase F: strictly calibrated so lamps/windows NEVER blow out into blinding white orbs!)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.round(width * 0.5), Math.round(height * 0.5)),
-      0.38, // strength
-      0.55, // radius
-      0.78  // threshold — keeps 2D ink lines crisp while blooming bright light sources!
+      0.18, // strength <= 0.22
+      0.30, // radius <= 0.35
+      0.92  // threshold >= 0.90 — keeps 2D ink lines, white hair/teeth, and props razor-crisp!
     );
     this.composer.addPass(this.bloomPass);
 
@@ -154,8 +154,10 @@ export class CinemaPostProcessor {
 
   public render(params: CinemaPostParams): void {
     if (this.disposed) return;
-    this.bloomPass.strength = params.bloomStrength;
-    this.bloomPass.threshold = params.bloomThreshold;
+    // Enforce Phase F anti-overbloom guardrails strictly across every live web render!
+    this.bloomPass.strength = Math.max(0.0, Math.min(0.22, params.bloomStrength));
+    this.bloomPass.threshold = Math.max(0.90, params.bloomThreshold);
+    this.bloomPass.radius = 0.30;
 
     const u = this.gradePass.uniforms;
     u.uTime.value = params.timeSec;

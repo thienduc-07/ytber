@@ -40,6 +40,11 @@ AMBIENCE_BEDS = (
     "lab_hum",
     "warm_hearth",
     "forest_night_crickets",
+    "ocean_night_waves",
+    "harbor_distant",
+    "wind_howling",
+    "courtroom_roomtone",
+    "city_night",
 )
 
 ACTION_FOLEY = (
@@ -62,6 +67,13 @@ ACTION_FOLEY = (
     "crash_debris",
     "cloth_rustle",
     "key_lock_turn",
+    "brass_bell_triple",
+    "ship_horn_deep",
+    "ship_hull_creak",
+    "ice_scrape_metal_tear",
+    "telegraph_lever_clank",
+    "padlock_rattle",
+    "key_clink_metal",
 )
 
 EMOTIONAL_CUES = (
@@ -94,6 +106,13 @@ LEGACY_SFX_ALIASES: Dict[str, str] = {
     "train_chug": "train_chug_real",
     "metal_groan": "metal_groan_deep",
     "derail_crash": "crash_debris",
+    # Phase F ergonomic aliases
+    "sub_bass_impact": "reveal_sub_hit",
+    "silence_drop_hit": "silence_drop_boom",
+    "tension_strings_riser": "tension_riser_strings",
+    "soft_air_whoosh": "whoosh_soft_air",
+    "footsteps_wood": "footsteps_wood_slow",
+    "ceramic_clink": "ceramic_bowl_clink",
 }
 
 MUSIC_MOODS = (
@@ -160,6 +179,18 @@ class CinematicSFXLibrary:
             return "heartbeat_slow"
         if "sting" in key or "violin" in key or "horror" in key:
             return "horror_violin_sting"
+        if "bell" in key or "chuông" in key:
+            return "brass_bell_triple"
+        if "horn" in key or "còi" in key:
+            return "ship_horn_deep"
+        if "ice" in key or "băng" in key:
+            return "ice_scrape_metal_tear"
+        if "ocean" in key or "biển" in key or "wave" in key:
+            return "ocean_night_waves"
+        if "key" in key or "chìa" in key:
+            return "key_clink_metal"
+        if "lock" in key or "khóa" in key:
+            return "padlock_rattle"
         if "boom" in key or "hit" in key or "drop" in key:
             return "reveal_sub_hit"
         return "whoosh_soft_air"
@@ -329,6 +360,15 @@ def get_sfx_library() -> CinematicSFXLibrary:
 # ---------------------------------------------------------------------------
 _VIET_FOLEY_RULES: List[Tuple[List[str], str, float, float]] = [
     # (vietnamese_keywords, sfx_asset_name, default_volume, default_pan)
+    # Phase F Maritime / Historical Physical Foley (prioritized BEFORE rail/generic rules!)
+    (["ba tiếng chuông", "gióng chuông", "đánh chuông", "chuông cảnh báo", "chuông tàu", "tiếng chuông"], "brass_bell_triple", 0.72, 0.12),
+    (["còi tàu", "hú còi", "tiếng còi"], "ship_horn_deep", 0.70, 0.0),
+    (["tảng băng", "băng trôi", "xé toạc", "xé rách", "mạn tàu", "va vào băng", "cọ xát"], "ice_scrape_metal_tear", 0.78, 0.0),
+    (["tay gạt", "điện tín", "máy lùi", "bẻ lái", "bánh lái"], "telegraph_lever_clank", 0.68, 0.15),
+    (["tủ khóa", "khóa tủ", "ống nhòm", "ổ khóa sắt"], "padlock_rattle", 0.64, -0.1),
+    (["chìa khóa đồng", "chiếc chìa khóa", "chìa khóa"], "key_clink_metal", 0.62, 0.1),
+    (["thân tàu", "vỏ tàu", "nghiêng hẳn", "boong tàu"], "ship_hull_creak", 0.62, -0.15),
+    # Horror / Interior / Drama Physical Foley
     (["lỗ khóa", "áp sát", "ghé mắt", "nhìn qua khe", "một con mắt", "nhìn thẳng"], "heartbeat_fast", 0.68, 0.0),
     (["mắt đỏ", "trừng trừng", "không phải", "cổ họng", "chết lặng", "rụng rời", "kinh hoàng", "hét lên"], "horror_violin_sting", 0.72, 0.0),
     (["đẩy mâm", "mâm cơm", "trượt trên sàn", "khe cửa"], "wood_slide_floor", 0.68, -0.18),
@@ -338,7 +378,7 @@ _VIET_FOLEY_RULES: List[Tuple[List[str], str, float, float]] = [
     (["sấm sét", "sét đánh", "chớp lóe", "sấm nổ"], "thunder_crack", 0.72, 0.0),
     (["tiếng sấm", "mưa bão", "mưa rơi", "đêm mưa", "mưa tầm tã"], "thunder_distant", 0.56, 0.2),
     (["cửa khóa", "khóa chặt", "lay cửa", "đập cửa", "khóa trái"], "door_rattle_locked", 0.66, 0.15),
-    (["chìa khóa", "ổ khóa", "mở khóa", "vặn khóa"], "key_lock_turn", 0.60, 0.12),
+    (["ổ khóa", "mở khóa", "vặn khóa"], "key_lock_turn", 0.60, 0.12),
     (["đóng sầm", "sập cửa", "đóng mạnh"], "door_slam_heavy", 0.75, 0.0),
     (["cánh cửa", "mở cửa", "cửa gỗ", "kẹt cửa", "bản lề"], "door_creak_heavy", 0.64, -0.22),
     (["đồng hồ", "điểm 12 giờ", "nửa đêm", "12 giờ đêm", "chuông điểm"], "clock_chime_midnight", 0.62, 0.28),
@@ -347,7 +387,7 @@ _VIET_FOLEY_RULES: List[Tuple[List[str], str, float, float]] = [
     (["giọt nước", "nhỏ giọt", "ẩm ướt", "mái dột"], "water_drip", 0.56, 0.3),
     (["thì thầm", "gọi tên", "văng vẳng", "tiếng nói lạ"], "whisper_eerie", 0.60, -0.3),
     (["tờ giấy", "lá bùa", "bức thư", "hồ sơ", "tờ báo", "bản đồ", "cuốn sổ", "chiếu chỉ"], "paper_rustle", 0.58, 0.18),
-    (["tàu hỏa", "đoàn tàu", "đầu máy"], "train_chug_real", 0.70, 0.0),
+    (["tàu hỏa", "đoàn tàu hỏa", "đầu máy hơi nước"], "train_chug_real", 0.70, 0.0),
     (["đường ray", "khe hở", "ken két", "vặn xoắn", "uốn cong"], "metal_groan_deep", 0.68, 0.0),
     (["trật bánh", "đâm sầm", "sụp đổ", "nổ tung", "vỡ tan"], "crash_debris", 0.80, 0.0),
     (["giật mình", "tái mặt", "lạnh gáy", "rợn tóc gáy", "nín thở"], "breath_gasp_fear", 0.58, 0.0),
@@ -357,6 +397,16 @@ _VIET_FOLEY_RULES: List[Tuple[List[str], str, float, float]] = [
 
 def infer_ambience_bed_for_scene(text: str, domain: str, terrain: str = "", backdrop: str = "") -> str:
     low = (text or "").lower()
+    if terrain == "open_ocean" or backdrop == "open_sea_horizon" or any(
+        w in low for w in ["đại dương", "biển đêm", "đại tây dương", "titanic", "tảng băng", "chòi canh", "boong tàu", "mặt biển"]
+    ):
+        return "ocean_night_waves"
+    if terrain in ("harbor_dock", "water_dock") or any(w in low for w in ["bến cảng", "cảng biển", "bến tàu", "southampton"]):
+        return "harbor_distant"
+    if any(w in low for w in ["gió rít", "bão tuyết", "gió lạnh", "gió hú"]):
+        return "wind_howling"
+    if any(w in low for w in ["tòa án", "pháp đình", "phiên tòa"]):
+        return "courtroom_roomtone"
     if any(w in low for w in ["cửa sổ", "trong phòng", "gác xép", "phòng ngủ", "nhìn ra ngoài"]) and any(w in low for w in ["mưa", "bão"]):
         return "rain_on_window"
     if any(w in low for w in ["mưa", "bão", "tầm tã", "sấm", "gió giật"]):
@@ -391,10 +441,16 @@ def infer_vietnamese_foley_cues(
     with realistic stereo panning and silence-drop dramatic timing (ZERO cartoon bonks!).
     """
     low = (narration_text or "").lower()
+    is_maritime = any(
+        w in low
+        for w in ["titanic", "tàu thủy", "con tàu", "đại dương", "biển đêm", "tảng băng", "boong tàu", "chòi canh", "thuyền trưởng"]
+    )
     cues: List[Dict[str, Any]] = []
     seen_types = set()
 
     for keywords, sfx_type, vol, pan in _VIET_FOLEY_RULES:
+        if is_maritime and sfx_type == "train_chug_real":
+            continue
         matched_kw = next((kw for kw in keywords if kw in low), None)
         if matched_kw and sfx_type not in seen_types:
             cue: Dict[str, Any] = {

@@ -80,7 +80,9 @@ export type TerrainModule =
   | 'marble_palace'
   | 'sci_fi_deck'
   | 'grass_hill'
-  | 'water_dock';
+  | 'water_dock'
+  | 'harbor_dock'
+  | 'open_ocean';
 
 export type BackdropModule =
   | 'historical_pavilion'
@@ -89,7 +91,8 @@ export type BackdropModule =
   | 'laboratory_shelves'
   | 'dark_forest'
   | 'corporate_interior'
-  | 'cosmic_horizon';
+  | 'cosmic_horizon'
+  | 'open_sea_horizon';
 
 export type StylePaletteId =
   | 'historical_warm'
@@ -139,7 +142,13 @@ export type AmbienceBedType =
   | 'city_traffic_distant'
   | 'lab_hum'
   | 'warm_hearth'
-  | 'forest_night_crickets';
+  | 'forest_night_crickets'
+  // Phase F Maritime & Historical Ambience Beds
+  | 'ocean_night_waves'
+  | 'harbor_distant'
+  | 'wind_howling'
+  | 'courtroom_roomtone'
+  | 'city_night';
 
 export type MusicMoodType =
   | 'none'
@@ -193,7 +202,21 @@ export type SfxCueType =
   | 'whoosh_soft_air'
   | 'reveal_sub_hit'
   | 'piano_dissonant_note'
-  | 'breath_gasp_fear';
+  | 'breath_gasp_fear'
+  // Phase F Maritime & Historical Physical Foley
+  | 'brass_bell_triple'
+  | 'ship_horn_deep'
+  | 'ship_hull_creak'
+  | 'ice_scrape_metal_tear'
+  | 'telegraph_lever_clank'
+  | 'padlock_rattle'
+  | 'key_clink_metal'
+  | 'sub_bass_impact'
+  | 'silence_drop_hit'
+  | 'tension_strings_riser'
+  | 'soft_air_whoosh'
+  | 'footsteps_wood'
+  | 'ceramic_clink';
 
 export interface SfxCueItem {
   type: SfxCueType;
@@ -238,6 +261,12 @@ export interface MicroBeatSpec {
   intensity?: number;
 }
 
+export interface IllustratedLayersSpec {
+  backgroundUrl?: string | null;
+  midgroundUrl?: string | null;
+  foregroundUrl?: string | null;
+}
+
 export interface LocationSpec {
   id: string;
   name: string;
@@ -247,6 +276,7 @@ export interface LocationSpec {
   custom3DBlocks?: Custom3DBlockSpec[];
   customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
   customBackdropUrl?: string | null;
+  illustratedLayers?: IllustratedLayersSpec;
   dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
   foregroundFrameStyle?: ForegroundFrameStyle;
 }
@@ -258,6 +288,8 @@ export type ActionPrefabKind =
   | 'buckling_rail_track'
   | 'wooden_door_frame'
   | 'sailing_ship'
+  | 'ocean_liner'
+  | 'iceberg_mass'
   | 'retro_car'
   | 'rocket_craft'
   | 'animated_clock_dial'

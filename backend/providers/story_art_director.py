@@ -95,6 +95,8 @@ VALID_TERRAINS = (
     "sci_fi_deck",
     "grass_hill",
     "water_dock",
+    "harbor_dock",
+    "open_ocean",
 )
 VALID_BACKDROPS = (
     "historical_pavilion",
@@ -104,6 +106,7 @@ VALID_BACKDROPS = (
     "dark_forest",
     "corporate_interior",
     "cosmic_horizon",
+    "open_sea_horizon",
 )
 VALID_PALETTES = (
     "historical_warm",
@@ -138,6 +141,8 @@ VALID_ACTION_PREFABS = (
     "buckling_rail_track",
     "wooden_door_frame",
     "sailing_ship",
+    "ocean_liner",
+    "iceberg_mass",
     "retro_car",
     "rocket_craft",
     "animated_clock_dial",

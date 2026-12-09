@@ -853,6 +853,227 @@ def gen_breath_gasp_fear() -> np.ndarray:
     return _normalize_stereo(_apply_room_reverb((f1 + f2) * env, rt60=0.45, wet=0.2, seed=3011), -4.0)
 
 
+# ---------------------------------------------------------------------------
+# PHASE F: MARITIME & HISTORICAL REAL FOLEY + AMBIENCE EXPANSION (+12 Assets)
+# ---------------------------------------------------------------------------
+def gen_ocean_night_waves() -> np.ndarray:
+    """Deep North Atlantic open-ocean swells, cold sea breeze, and gentle hull bow-wash."""
+    rng = np.random.default_rng(4001)
+    dur = 9.0
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    deep_swell = _sos_filter(_brown_noise(n, rng), "bandpass", (32, 220), order=3)
+    surf_l = _sos_filter(_pink_noise(n, rng), "bandpass", (180, 1450), order=3)
+    surf_r = _sos_filter(_pink_noise(n, rng), "bandpass", (180, 1450), order=3)
+    wave_l = 0.48 + 0.52 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 4.5)) ** 1.6
+    wave_r = 0.48 + 0.52 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 4.5 + 1.15)) ** 1.6
+    air = _sos_filter(_pink_noise(n, rng), "bandpass", (280, 920), order=2) * 0.16
+    l_ch = deep_swell * (0.65 + 0.35 * wave_l) + surf_l * wave_l * 0.55 + air
+    r_ch = deep_swell * (0.65 + 0.35 * wave_r) + surf_r * wave_r * 0.55 + air
+    stereo = np.stack([l_ch, r_ch], axis=-1).astype(np.float32)
+    return _normalize_stereo(_make_seamless_loop(stereo), -7.0)
+
+
+def gen_harbor_distant() -> np.ndarray:
+    """Quiet wooden harbor pier water lapping, faint timber mooring creaks, night air."""
+    rng = np.random.default_rng(4002)
+    dur = 8.0
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    lap_l = _sos_filter(_pink_noise(n, rng), "bandpass", (160, 1200), order=3)
+    lap_r = _sos_filter(_pink_noise(n, rng), "bandpass", (160, 1200), order=3)
+    env_l = 0.35 + 0.65 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 2.66)) ** 2.0
+    env_r = 0.35 + 0.65 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 2.66 + 1.4)) ** 2.0
+    air = _sos_filter(_brown_noise(n, rng), "lowpass", 180, order=2) * 0.38
+    stereo = np.stack([lap_l * env_l * 0.5 + air, lap_r * env_r * 0.5 + air], axis=-1).astype(np.float32)
+    return _normalize_stereo(_make_seamless_loop(stereo), -8.5)
+
+
+def gen_wind_howling() -> np.ndarray:
+    """Cold howling night gale across rigging & cliffs (organic resonant air gusts)."""
+    rng = np.random.default_rng(4003)
+    dur = 8.0
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    base_l = _sos_filter(_pink_noise(n, rng), "bandpass", (140, 760), order=3)
+    base_r = _sos_filter(_pink_noise(n, rng), "bandpass", (140, 760), order=3)
+    whistle = _sos_filter(_pink_noise(n, rng), "bandpass", (420, 620), order=4) * 0.52
+    gust_l = 0.35 + 0.65 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 4.0)) ** 1.8
+    gust_r = 0.35 + 0.65 * (0.5 + 0.5 * np.sin(2.0 * np.pi * t / 4.0 + 0.9)) ** 1.8
+    stereo = np.stack([base_l * gust_l + whistle * gust_l, base_r * gust_r + whistle * gust_r], axis=-1).astype(np.float32)
+    return _normalize_stereo(_make_seamless_loop(stereo), -7.5)
+
+
+def gen_courtroom_roomtone() -> np.ndarray:
+    """Subtle dignified wooden hall room tone & quiet architectural air."""
+    rng = np.random.default_rng(4004)
+    dur = 7.0
+    n = int(dur * SR)
+    l_ch = _sos_filter(_brown_noise(n, rng), "bandpass", (42, 320), order=2) * 0.55
+    r_ch = _sos_filter(_brown_noise(n, rng), "bandpass", (42, 320), order=2) * 0.55
+    air = _sos_filter(_pink_noise(n, rng), "bandpass", (320, 1400), order=2) * 0.08
+    stereo = np.stack([l_ch + air, r_ch + air], axis=-1).astype(np.float32)
+    return _normalize_stereo(_make_seamless_loop(stereo), -13.0)
+
+
+def gen_city_night() -> np.ndarray:
+    """Muted atmospheric city night room-exterior wash."""
+    rng = np.random.default_rng(4005)
+    dur = 8.0
+    n = int(dur * SR)
+    l_ch = _sos_filter(_brown_noise(n, rng), "bandpass", (50, 420), order=3) * 0.7
+    r_ch = _sos_filter(_brown_noise(n, rng), "bandpass", (50, 420), order=3) * 0.7
+    stereo = np.stack([l_ch, r_ch], axis=-1).astype(np.float32)
+    return _normalize_stereo(_make_seamless_loop(stereo), -10.5)
+
+
+def gen_brass_bell_triple() -> np.ndarray:
+    """Authentic 3-strike resonant maritime bronze ship's crow's-nest bell (NEVER a digital beep!)."""
+    rng = np.random.default_rng(4011)
+    dur = 2.85
+    out = np.zeros(int(dur * SR), dtype=np.float32)
+    # True cast-bronze ship bell inharmonic partials (hum, prime, minor-3rd tierce, quint, nominal)
+    bell_modes = [
+        (392.0, 1.35, 0.72),
+        (784.0, 1.85, 0.95),
+        (932.3, 2.35, 0.62),
+        (1174.7, 2.9, 0.45),
+        (1568.0, 3.6, 0.55),
+        (2349.0, 5.2, 0.30),
+        (3136.0, 7.5, 0.18),
+    ]
+    for strike_t, amp in [(0.05, 0.92), (0.48, 0.98), (0.91, 1.0)]:
+        i0 = int(strike_t * SR)
+        ring = _modal_impact(1.85, bell_modes, rng, strike_hp_hz=2600.0, strike_amp=0.52)
+        m = min(len(ring), len(out) - i0)
+        if m > 0:
+            out[i0 : i0 + m] += ring[:m] * amp
+    return _normalize_stereo(_apply_room_reverb(out, rt60=1.45, wet=0.32, damp_hz=4200.0, seed=4011), -2.5)
+
+
+def gen_ship_horn_deep() -> np.ndarray:
+    """Deep iconic steamship brass foghorn triad with steam breath & open-ocean echo."""
+    rng = np.random.default_rng(4012)
+    dur = 3.4
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    # Classic triple-chime steam whistle chord (low F#2 + A#2 + C#3 warm brass harmonics)
+    horn = np.zeros(n, dtype=np.float32)
+    for base_f, weight in [(92.5, 1.0), (116.5, 0.68), (138.6, 0.52), (185.0, 0.35)]:
+        drift = 1.0 - 0.012 * np.exp(-t * 3.5) + 0.004 * np.sin(2.0 * np.pi * 2.2 * t)
+        ph = 2.0 * np.pi * np.cumsum(base_f * drift) / SR
+        brass = np.sin(ph) + 0.48 * np.sin(2 * ph) + 0.24 * np.sin(3 * ph) + 0.10 * np.sin(4 * ph)
+        horn += brass * weight
+    steam = _sos_filter(_pink_noise(n, rng), "bandpass", (350, 2600), order=3) * 0.28
+    # Smooth breathy onset (0.28s) -> steady majestic blast -> slow ocean decay
+    attack = np.clip(t / 0.28, 0.0, 1.0) ** 1.3
+    release = np.where(t > 2.05, np.exp(-(t - 2.05) * 2.2), 1.0)
+    sig = _sos_filter(horn * 0.34 + steam, "lowpass", 1800, order=2) * attack * release
+    return _normalize_stereo(_apply_room_reverb(sig, rt60=2.2, wet=0.45, damp_hz=1200.0, seed=4012), -2.5)
+
+
+def gen_ship_hull_creak() -> np.ndarray:
+    """Deep groaning steel plates & heavy timber bulkhead creaking under ocean stress."""
+    rng = np.random.default_rng(4013)
+    dur = 2.3
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    rate_hz = 38.0 + 14.0 * np.sin(2.0 * np.pi * 0.65 * t) ** 2
+    imp = (np.diff(np.floor(np.cumsum(rate_hz / SR)), prepend=0) > 0).astype(np.float32)
+    hull_lo = _sos_filter(imp, "bandpass", (72, 185), order=3) * 1.45
+    hull_mid = _sos_filter(imp, "bandpass", (240, 560), order=3) * 0.72
+    rumble = _sos_filter(_brown_noise(n, rng), "lowpass", 110, order=2) * 0.45
+    env = np.maximum(0.0, np.sin(np.pi * np.clip(t / dur, 0, 1))) ** 0.75
+    return _normalize_stereo(_apply_room_reverb((hull_lo + hull_mid + rumble) * env, rt60=1.5, wet=0.4, damp_hz=1400.0, seed=4013), -3.0)
+
+
+def gen_ice_scrape_metal_tear() -> np.ndarray:
+    """Visceral glacial ice crunch + tearing riveted steel hull plates + deep underwater shudder."""
+    rng = np.random.default_rng(4014)
+    dur = 2.9
+    n = int(dur * SR)
+    t = np.arange(n, dtype=np.float32) / SR
+    # 1. Deep underwater collision thud & shudder
+    thud = _modal_impact(1.4, [(42, 3.8, 1.0), (78, 6.2, 0.78), (142, 10.5, 0.45)], rng, strike_hp_hz=320, strike_amp=0.72)
+    # 2. Grinding/tearing riveted steel scrape (modulated metallic stick-slip)
+    scrape_rate = 68.0 + 34.0 * np.exp(-t * 0.9) + 12.0 * np.sin(2.0 * np.pi * 3.2 * t)
+    imp = (np.diff(np.floor(np.cumsum(scrape_rate / SR)), prepend=0) > 0).astype(np.float32)
+    metal_tear = _sos_filter(imp, "bandpass", (280, 1450), order=3) * np.exp(-t * 0.75) * 0.95
+    # 3. High crystalline ice shattering & scraping crackles
+    ice_crackle = _sos_filter(rng.standard_normal(n).astype(np.float32), "bandpass", (1600, 6800), order=2)
+    ice_env = np.minimum(1.0, t / 0.12) * np.exp(-t * 1.15) * (0.55 + 0.45 * np.sin(2.0 * np.pi * 9.5 * t) ** 2)
+    out = metal_tear + ice_crackle * ice_env * 0.65
+    out[: len(thud)] += thud * 0.95
+    # Cascading ice chunks & snapped rivets
+    for _ in range(12):
+        i0 = int(rng.uniform(0.15, 2.1) * SR)
+        snap = _modal_impact(0.14, [(float(rng.uniform(620, 1900)), 42, 0.45), (float(rng.uniform(2400, 5200)), 64, 0.35)], rng, strike_hp_hz=2000, strike_amp=0.45)
+        if i0 + len(snap) < n:
+            out[i0 : i0 + len(snap)] += snap * float(rng.uniform(0.28, 0.58))
+    return _normalize_stereo(_apply_room_reverb(out, rt60=1.55, wet=0.35, damp_hz=2800.0, seed=4014), -2.2)
+
+
+def gen_telegraph_lever_clank() -> np.ndarray:
+    """Brass engine-order telegraph lever ratchet pulls + resonant engine-room bell chime."""
+    rng = np.random.default_rng(4015)
+    dur = 1.45
+    out = np.zeros(int(dur * SR), dtype=np.float32)
+    # 4 crisp mechanical ratchet detents as officer yanks lever to FULL ASTERN!
+    for idx, ct in enumerate([0.06, 0.14, 0.22, 0.31]):
+        i0 = int(ct * SR)
+        click = _modal_impact(0.10, [(580 + idx * 60, 48, 0.65), (1850, 65, 0.45)], rng, strike_hp_hz=1800, strike_amp=0.55)
+        out[i0 : i0 + len(click)] += click * 0.72
+    # Resonant twin brass telegraph chime at 0.38s & 0.58s
+    chime_modes = [(1046.5, 3.2, 0.85), (2093.0, 5.0, 0.55), (2793.8, 7.2, 0.30)]
+    for ct in [0.38, 0.58]:
+        i0 = int(ct * SR)
+        ch = _modal_impact(0.82, chime_modes, rng, strike_hp_hz=2800, strike_amp=0.4)
+        m = min(len(ch), len(out) - i0)
+        if m > 0:
+            out[i0 : i0 + m] += ch[:m] * 0.85
+    return _normalize_stereo(_apply_room_reverb(out, rt60=0.75, wet=0.25, seed=4015), -3.0)
+
+
+def gen_padlock_rattle() -> np.ndarray:
+    """Heavy iron/brass padlock clanking & rattling against a locked steel cabinet hasp."""
+    rng = np.random.default_rng(4016)
+    dur = 1.15
+    out = np.zeros(int(dur * SR), dtype=np.float32)
+    for rt, amp in [(0.05, 0.85), (0.20, 0.95), (0.37, 0.78), (0.56, 1.0), (0.76, 0.65)]:
+        i0 = int(rt * SR)
+        clank = _modal_impact(
+            0.18,
+            [(480, 34, 0.65), (1320, 48, 0.55), (2940, 64, 0.42), (4600, 82, 0.22)],
+            rng,
+            strike_hp_hz=1800,
+            strike_amp=0.52,
+        )
+        m = min(len(clank), len(out) - i0)
+        if m > 0:
+            out[i0 : i0 + m] += clank[:m] * amp
+    return _normalize_stereo(_apply_room_reverb(out, rt60=0.55, wet=0.2, seed=4016), -3.0)
+
+
+def gen_key_clink_metal() -> np.ndarray:
+    """Crisp metallic brass key jingle & drop clink on wooden/metal surface."""
+    rng = np.random.default_rng(4017)
+    dur = 0.85
+    out = np.zeros(int(dur * SR), dtype=np.float32)
+    for kt, amp in [(0.06, 0.9), (0.16, 0.68), (0.28, 0.45)]:
+        i0 = int(kt * SR)
+        clink = _modal_impact(
+            0.32,
+            [(2180, 14, 0.72), (3840, 22, 0.6), (5920, 34, 0.35)],
+            rng,
+            strike_hp_hz=3200,
+            strike_amp=0.45,
+        )
+        m = min(len(clink), len(out) - i0)
+        if m > 0:
+            out[i0 : i0 + m] += clink[:m] * amp
+    return _normalize_stereo(_apply_room_reverb(out, rt60=0.5, wet=0.18, seed=4017), -3.5)
+
+
 CATALOG_BUILDERS = {
     # Bus 1: Continuous Ambience Beds (8)
     "rain_night_heavy": ("ambience", gen_rain_night_heavy, "Heavy night rainstorm with organic drops & distant rumble"),
@@ -863,7 +1084,12 @@ CATALOG_BUILDERS = {
     "lab_hum": ("ambience", gen_lab_hum, "Clean modern laboratory HVAC ventilation & subtle hum"),
     "warm_hearth": ("ambience", gen_warm_hearth, "Crackling wooden hearth fire & warm embers"),
     "forest_night_crickets": ("ambience", gen_forest_night_crickets, "Night forest breeze & distant rural crickets"),
-    # Bus 2: Contextual Action Foley (19)
+    "ocean_night_waves": ("ambience", gen_ocean_night_waves, "Deep rolling open-ocean swells, bow wash & cold night sea air"),
+    "harbor_distant": ("ambience", gen_harbor_distant, "Quiet harbor water lapping against wooden pier pilings"),
+    "wind_howling": ("ambience", gen_wind_howling, "Howling cold wind gusts across rigging & cliffs"),
+    "courtroom_roomtone": ("ambience", gen_courtroom_roomtone, "Quiet antique wooden courtroom hall room tone"),
+    "city_night": ("ambience", gen_city_night, "Muted nocturnal urban street atmosphere"),
+    # Bus 2: Contextual Action Foley (26)
     "footsteps_wood_slow": ("foley", gen_footsteps_wood_slow, "Slow footsteps on creaking hollow wooden hallway floorboards"),
     "footsteps_gravel_fast": ("foley", gen_footsteps_gravel_fast, "Brisk crunching footsteps on gravel/dirt"),
     "door_creak_heavy": ("foley", gen_door_creak_heavy, "Heavy wooden door stick-slip rusty hinge creak"),
@@ -883,6 +1109,13 @@ CATALOG_BUILDERS = {
     "crash_debris": ("foley", gen_crash_debris, "Heavy physical impact slam & cascading debris clatter"),
     "cloth_rustle": ("foley", gen_cloth_rustle, "Soft fabric coat/sleeve movement Foley"),
     "key_lock_turn": ("foley", gen_key_lock_turn, "Brass key sliding into iron lock & bolt turning"),
+    "brass_bell_triple": ("foley", gen_brass_bell_triple, "3-strike cast-bronze crow's-nest ship warning bell"),
+    "ship_horn_deep": ("foley", gen_ship_horn_deep, "Deep iconic steamship brass foghorn triad with ocean echo"),
+    "ship_hull_creak": ("foley", gen_ship_hull_creak, "Deep strained steel ship hull & timber bulkhead creak"),
+    "ice_scrape_metal_tear": ("foley", gen_ice_scrape_metal_tear, "Glacial ice shatter & riveted steel hull plate tear"),
+    "telegraph_lever_clank": ("foley", gen_telegraph_lever_clank, "Brass engine-order telegraph lever ratchet & twin bell"),
+    "padlock_rattle": ("foley", gen_padlock_rattle, "Heavy padlock clanking & rattling against locked cabinet hasp"),
+    "key_clink_metal": ("foley", gen_key_clink_metal, "Crisp metallic brass key jingle & drop clink"),
     # Bus 3: Emotional / Horror / Dramatic Cues (11)
     "heartbeat_slow": ("cues", gen_heartbeat_slow, "Deep muffled slow dread heartbeat (lub-dub)"),
     "heartbeat_fast": ("cues", gen_heartbeat_fast, "Accelerating panicked heartbeat leading into reveal"),

@@ -1,0 +1,178 @@
+{
+  "mp4_path": "/Users/thienduc/Desktop/Code/ytbshorts/artifacts/phaseF_ricks2_web/web_benchmark.mp4",
+  "total_shots": 13,
+  "export_meta": {
+    "fileSizeBytes": 40670869,
+    "totalFrames": 1266,
+    "durationSec": 42.2,
+    "codecUsed": "avc1.64002a",
+    "renderSeconds": 15.57,
+    "peakMemoryMb": 85.8,
+    "totalShots": 13,
+    "locationBuilds": 8
+  },
+  "audio_meta": {
+    "output_path": "./data/audio/story25d/story25d_import_00c99f23.m4a",
+    "duration_seconds": 42.2,
+    "total_frames": 1266,
+    "pacing_mode": "balanced",
+    "max_pause_sec": 0.24,
+    "target_lufs": -14,
+    "integrated_lufs": -14,
+    "true_peak_dbtp": -1.8,
+    "scenes_synthesized": 13,
+    "tts_engine_used": "edge_tts_neural",
+    "locked_voice": "vi-VN-NamMinhNeural",
+    "single_voice_locked": true,
+    "narrator_voice_locked": "vi-VN-NamMinhNeural",
+    "narrator_segments_count": 10,
+    "dialogue_segments_count": 3,
+    "dialogue_voices_used": [
+      "vi-VN-NamMinhNeural",
+      "vi-VN-HoaiMyNeural"
+    ],
+    "edge_tts_scenes": 13,
+    "fallback_scenes": 0,
+    "voices_used": [
+      "vi-VN-NamMinhNeural"
+    ],
+    "ambience_beds_used": [
+      "eerie_house_drone",
+      "ocean_night_waves",
+      "wind_howling"
+    ],
+    "sfx_events_placed": 14,
+    "silence_drops_count": 0,
+    "sfx_log": [
+      {
+        "sceneIndex": 0,
+        "asset": "ship_horn_deep",
+        "triggerWord": null,
+        "timeSec": 0.15,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 1,
+        "asset": "key_clink_metal",
+        "triggerWord": "chìa khóa",
+        "timeSec": 5.254,
+        "volume": 0.68,
+        "pan": 0.1,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 2,
+        "asset": "padlock_rattle",
+        "triggerWord": "khóa chặt",
+        "timeSec": 9.705,
+        "volume": 0.65,
+        "pan": -0.1,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 3,
+        "asset": "tension_riser_strings",
+        "triggerWord": null,
+        "timeSec": 11.2,
+        "volume": 0.62,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 4,
+        "asset": "brass_bell_triple",
+        "triggerWord": "chuông",
+        "timeSec": 17.424,
+        "volume": 0.74,
+        "pan": 0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "brass_bell_triple",
+        "triggerWord": null,
+        "timeSec": 18.55,
+        "volume": 0.58,
+        "pan": -0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 6,
+        "asset": "telegraph_lever_clank",
+        "triggerWord": "Lùi máy",
+        "timeSec": 22.055,
+        "volume": 0.72,
+        "pan": 0.12,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "ice_scrape_metal_tear",
+        "triggerWord": "xé toạc",
+        "timeSec": 25.724,
+        "volume": 0.8,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "ship_hull_creak",
+        "triggerWord": null,
+        "timeSec": 27.433,
+        "volume": 0.7,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "reveal_sub_hit",
+        "triggerWord": "nghiêng hẳn",
+        "timeSec": 28.545,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 9,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 30.5,
+        "volume": 0.55,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 10,
+        "asset": "door_creak_heavy",
+        "triggerWord": null,
+        "timeSec": 33.383,
+        "volume": 0.66,
+        "pan": -0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 11,
+        "asset": "heartbeat_fast",
+        "triggerWord": null,
+        "timeSec": 36.3,
+        "volume": 0.64,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 12,
+        "asset": "silence_drop_boom",
+        "triggerWord": "đêm khuya",
+        "timeSec": 41.609,
+        "volume": 0.76,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      }
+    ]
+  },
+  "tts_engine_used": "edge_tts_neural",
+  "mp4_measured_lufs": -14.0,
+  "mp4_measured_peak_dbfs": -1.8
+}

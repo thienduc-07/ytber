@@ -181,6 +181,10 @@ export interface WorldAssemblyExtras {
   dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
   /** Optional Phase E.2 layered 3D foreground lens-framing edge (`doorframe` | `curtain` | `pillar`). */
   foregroundFrameStyle?: ForegroundFrameStyle;
+  /** Phase F: mounts a warmly lit painterly wooden tabletop + velvet mat + paneled backdrop behind macro SVG actors (ZERO black voids!). */
+  macroStageMode?: boolean;
+  /** Phase F: optional midground PNG layer for the 3-depth 2.5D Illustrated Backdrop Plate workflow. */
+  illustratedMidgroundTexture?: THREE.CanvasTexture | null;
 }
 
 export interface AssembledWorldHandle {
@@ -284,12 +288,12 @@ function addGlowingPracticalLamp(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.36,
   });
   materials.push(hMat);
   const halo = new THREE.Sprite(hMat);
   halo.position.y = 2.48;
-  halo.scale.set(1.85, 1.85, 1);
+  halo.scale.set(1.08, 1.08, 1);
   g.add(halo);
 
   parent.add(g);
@@ -550,7 +554,10 @@ export function assembleDynamic3DWorld(
         ? 'lantern'
         : 'streetlamp';
   const lampHalo =
-    hasCustomScenery || usesArchitecturalDiorama
+    hasCustomScenery ||
+    usesArchitecturalDiorama ||
+    spec.terrain === 'open_ocean' ||
+    Boolean(extras?.macroStageMode)
       ? null
       : addGlowingPracticalLamp(
           group,
@@ -566,6 +573,9 @@ export function assembleDynamic3DWorld(
   const floorGeo = new THREE.PlaneGeometry(44, 56, 36, 44);
   floorGeo.rotateX(-Math.PI / 2);
   let floorMat: THREE.MeshStandardMaterial;
+
+  let oceanWaveMesh: THREE.Mesh | null = null;
+  let oceanBaseY: Float32Array | null = null;
 
   if (spec.terrain === 'cobblestone_street') {
     const tex = texLib.createCobblestoneTexturePair(6, 10, seed + 1);
@@ -684,7 +694,61 @@ export function assembleDynamic3DWorld(
       fPos.setY(i, Math.sin(x * 0.25 + z * 0.2) * 0.25 + dist * 0.08);
     }
     floorGeo.computeVertexNormals();
-  } else if (spec.terrain === 'water_dock') {
+  } else if (spec.terrain === 'open_ocean') {
+    // Phase F: Genuine Open North Atlantic / Deep Moonlit Ocean — ZERO wooden pier planks!
+    const waterTex = texLib.createWaterTexturePair(8, 12, seed + 61);
+    floorMat = new THREE.MeshStandardMaterial({
+      map: waterTex.map,
+      bumpMap: waterTex.bumpMap,
+      bumpScale: 0.14,
+      color: new THREE.Color(0x1b3a5c),
+      roughness: 0.24,
+      metalness: 0.36,
+    });
+    // Pre-shape gentle painterly wave swells and cache base Y for deterministic ripple animation
+    const fPos = floorGeo.attributes.position;
+    oceanBaseY = new Float32Array(fPos.count);
+    for (let i = 0; i < fPos.count; i++) {
+      const x = fPos.getX(i);
+      const z = fPos.getZ(i);
+      const h = Math.sin(x * 0.45 + z * 0.28) * 0.11 + Math.cos(x * 0.22 - z * 0.55) * 0.08;
+      fPos.setY(i, h);
+      oceanBaseY[i] = h;
+    }
+    floorGeo.computeVertexNormals();
+
+    // Subtle moonlit reflection sheen path stretching to horizon (never white blowout!)
+    const sheenCanvas = document.createElement('canvas');
+    sheenCanvas.width = 256;
+    sheenCanvas.height = 512;
+    const sctx = sheenCanvas.getContext('2d')!;
+    const sg = sctx.createLinearGradient(0, 0, 0, 512);
+    sg.addColorStop(0.0, 'rgba(170, 214, 245, 0.36)');
+    sg.addColorStop(0.45, 'rgba(140, 194, 232, 0.18)');
+    sg.addColorStop(1.0, 'rgba(90, 145, 195, 0.0)');
+    sctx.fillStyle = sg;
+    for (let y = 16; y < 490; y += 18) {
+      const w = 18 + Math.sin(y * 0.14) * 14 + (1 - y / 512) * 58;
+      sctx.fillRect(128 - w * 0.5, y, w, 6);
+    }
+    const sheenTex = new THREE.CanvasTexture(sheenCanvas);
+    sheenTex.colorSpace = THREE.SRGBColorSpace;
+    extraTextures.push(sheenTex);
+    const sheenGeo = new THREE.PlaneGeometry(8.5, 36);
+    sheenGeo.rotateX(-Math.PI / 2);
+    const sheenMat = new THREE.MeshBasicMaterial({
+      map: sheenTex,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    geometries.push(sheenGeo);
+    materials.push(sheenMat);
+    const sheenMesh = new THREE.Mesh(sheenGeo, sheenMat);
+    sheenMesh.position.set(1.2, 0.06, -15.5);
+    group.add(sheenMesh);
+  } else if (spec.terrain === 'water_dock' || spec.terrain === 'harbor_dock') {
     const waterTex = texLib.createWaterTexturePair(5, 9, seed + 6);
     floorMat = new THREE.MeshStandardMaterial({
       map: waterTex.map,
@@ -693,7 +757,7 @@ export function assembleDynamic3DWorld(
       roughness: 0.28,
       metalness: 0.22,
     });
-    // Raised weathered wooden pier deck over shimmering water + pilings
+    // Harbor pier strictly along the LEFT shoreline (`x = -4.2`) leaving open water across center & right!
     const woodTex = texLib.createTimberTexturePair(2, 6, seed + 66);
     const pierMat = new THREE.MeshStandardMaterial({
       map: woodTex.map,
@@ -702,15 +766,16 @@ export function assembleDynamic3DWorld(
       roughness: 0.85,
     });
     materials.push(pierMat);
-    const deckGeo = new THREE.BoxGeometry(4.6, 0.22, 24);
+    const deckGeo = new THREE.BoxGeometry(4.0, 0.22, 24);
     const pilingGeo = new THREE.CylinderGeometry(0.18, 0.2, 1.8, 10);
     geometries.push(deckGeo, pilingGeo);
     const deck = new THREE.Mesh(deckGeo, pierMat);
-    deck.position.set(0, 0.02, -3);
+    deck.position.set(-4.2, 0.02, -3);
     deck.receiveShadow = true;
     deck.castShadow = true;
+    addInkContourEdges(deck, geometries, materials, 34, 0.5);
     group.add(deck);
-    for (const px of [-2.25, 2.25]) {
+    for (const px of [-6.05, -2.35]) {
       for (let pz = 5; pz >= -13; pz -= 3.0) {
         const pile = new THREE.Mesh(pilingGeo, pierMat);
         pile.position.set(px, 0.45, pz);
@@ -758,8 +823,12 @@ export function assembleDynamic3DWorld(
   geometries.push(floorGeo);
   materials.push(floorMat);
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-  floorMesh.position.y = spec.terrain === 'water_dock' ? -0.35 : 0;
+  floorMesh.position.y =
+    spec.terrain === 'water_dock' || spec.terrain === 'harbor_dock' ? -0.35 : 0;
   floorMesh.receiveShadow = true;
+  if (spec.terrain === 'open_ocean') {
+    oceanWaveMesh = floorMesh;
+  }
   group.add(floorMesh);
 
   // --- 3. BACKDROP & ARCHITECTURE MODULE (High-detail Dioramas OR 7 preset kits — bypassed when custom any-topic scenery owns the set!) ---
@@ -1043,6 +1112,64 @@ export function assembleDynamic3DWorld(
       s.position.set(px, 1.8, -3.5);
       group.add(p, s);
     }
+  } else if (spec.backdrop === 'open_sea_horizon') {
+    // Starry moonlit ocean horizon with pale distant moon & misty blue-slate sea haze (NEVER pitch-black!)
+    const moonGeo = new THREE.CircleGeometry(1.65, 28);
+    const moonMat = new THREE.MeshBasicMaterial({
+      color: 0xdbeeff,
+      transparent: true,
+      opacity: 0.84,
+      fog: false,
+    });
+    const mistBandGeo = new THREE.PlaneGeometry(58, 9.5);
+    const mistCanvas = document.createElement('canvas');
+    mistCanvas.width = 256;
+    mistCanvas.height = 128;
+    const mctx2 = mistCanvas.getContext('2d')!;
+    const mg2 = mctx2.createLinearGradient(0, 0, 0, 128);
+    mg2.addColorStop(0.0, 'rgba(32, 56, 88, 0.0)');
+    mg2.addColorStop(0.58, 'rgba(68, 108, 148, 0.42)');
+    mg2.addColorStop(1.0, 'rgba(22, 42, 72, 0.68)');
+    mctx2.fillStyle = mg2;
+    mctx2.fillRect(0, 0, 256, 128);
+    const mistTex = new THREE.CanvasTexture(mistCanvas);
+    mistTex.colorSpace = THREE.SRGBColorSpace;
+    extraTextures.push(mistTex);
+    const mistMat = new THREE.MeshBasicMaterial({
+      map: mistTex,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    geometries.push(moonGeo, mistBandGeo);
+    materials.push(moonMat, mistMat);
+
+    const moon = new THREE.Mesh(moonGeo, moonMat);
+    moon.position.set(2.4, 11.4, -34);
+    const mist = new THREE.Mesh(mistBandGeo, mistMat);
+    mist.position.set(0, 2.8, -28);
+    group.add(moon, mist);
+
+    // Subtle crisp starlight pinpoints high in upper sky
+    const starCount = 95;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = (rand() - 0.5) * 44;
+      starPos[i * 3 + 1] = 6.2 + rand() * 14.5;
+      starPos[i * 3 + 2] = -36 - rand() * 8;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xdceeff,
+      size: 0.14,
+      transparent: true,
+      opacity: 0.72,
+      fog: false,
+    });
+    geometries.push(starGeo);
+    materials.push(starMat);
+    group.add(new THREE.Points(starGeo, starMat));
   } else {
     // canyon_cliffs (smooth indexed sculpted mesas — zero low-poly faceting!)
     const rockTex = texLib.createCanyonRockTexturePair(2, 2, seed + 16);
@@ -1080,17 +1207,44 @@ export function assembleDynamic3DWorld(
       const matKind: Custom3DBlockMaterial = VALID_BLOCK_MATERIALS.has(blk.material)
         ? blk.material
         : 'stone';
+      const posX = clampNum(blk.position?.[0], -22, 22, 0);
+      const posY = clampNum(blk.position?.[1], -4, 18, 1);
+      const posZ = clampNum(blk.position?.[2], -28, 12, -4);
+
+      // PHASE F ZERO-TOLERANCE RULE: NEVER render blinding floating `glow` spheres or planes in mid-air!
+      // Convert them into real motivated `PointLight` illumination (or a tasteful distant moon disk if high in sky).
+      if (matKind === 'glow' && (shape === 'sphere' || shape === 'plane')) {
+        const gCol = new THREE.Color(/^#[0-9a-fA-F]{6}$/.test(blk.color) ? blk.color : '#FFD08A');
+        if (idx < 4) {
+          const pl = new THREE.PointLight(gCol, 2.4, 9.0, 1.6);
+          pl.position.set(posX, posY, posZ);
+          group.add(pl);
+        }
+        if (posZ <= -10 && posY >= 4.0) {
+          // Tasteful distant moon disk in sky — soft, restrained, zero bloom blowout!
+          const moonGeo = new THREE.CircleGeometry(clampNum(blk.scale?.[0], 0.4, 2.2, 1.0), 24);
+          const moonMat = new THREE.MeshBasicMaterial({
+            color: gCol.clone().lerp(new THREE.Color(0xc8dcf0), 0.35),
+            transparent: true,
+            opacity: 0.72,
+            fog: true,
+          });
+          geometries.push(moonGeo);
+          materials.push(moonMat);
+          const moon = new THREE.Mesh(moonGeo, moonMat);
+          moon.position.set(posX, posY, posZ);
+          group.add(moon);
+        }
+        return;
+      }
+
       const geo = createCustomBlockGeometry(shape);
       const mat = createCustomBlockMaterial(matKind, blk.color, texLib, seed + 400 + idx * 7);
       geometries.push(geo);
       materials.push(mat);
 
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(
-        clampNum(blk.position?.[0], -22, 22, 0),
-        clampNum(blk.position?.[1], -4, 18, 1),
-        clampNum(blk.position?.[2], -28, 12, -4)
-      );
+      mesh.position.set(posX, posY, posZ);
       if (blk.rotation) {
         mesh.rotation.set(
           clampNum(blk.rotation[0], -Math.PI * 2, Math.PI * 2, 0),
@@ -1111,10 +1265,10 @@ export function assembleDynamic3DWorld(
       }
       group.add(mesh);
 
-      // If `glow` material, add a soft local point light / additive halo so lanterns/cells actually illuminate!
+      // If architectural `glow` block (e.g., lamp pane / console strip), add soft local point light
       if (matKind === 'glow' && idx < 4) {
         const gCol = new THREE.Color(/^#[0-9a-fA-F]{6}$/.test(blk.color) ? blk.color : '#FFD08A');
-        const pl = new THREE.PointLight(gCol, 3.2, 8.5, 1.5);
+        const pl = new THREE.PointLight(gCol, 2.2, 7.5, 1.6);
         pl.position.copy(mesh.position);
         group.add(pl);
       }
@@ -1175,6 +1329,83 @@ export function assembleDynamic3DWorld(
     const cyc = new THREE.Mesh(cycGeo, cycMat);
     cyc.position.set(0, 5.2, -1.5);
     group.add(cyc);
+  }
+
+  if (extras?.illustratedMidgroundTexture) {
+    // Phase F 2.5D Illustrated Plate Midground Layer at z = -3.4 for authentic 3D parallax!
+    const mgGeo = new THREE.PlaneGeometry(7.2, 7.2);
+    const mgMat = new THREE.MeshLambertMaterial({
+      map: extras.illustratedMidgroundTexture,
+      alphaTest: 0.25,
+      transparent: false,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: extras.illustratedMidgroundTexture,
+      emissiveIntensity: 0.38,
+      color: new THREE.Color(palette.characterTintHex),
+      fog: true,
+    });
+    geometries.push(mgGeo);
+    materials.push(mgMat);
+    extraTextures.push(extras.illustratedMidgroundTexture);
+    const mgMesh = new THREE.Mesh(mgGeo, mgMat);
+    mgMesh.position.set(0, 2.55, -3.4);
+    mgMesh.castShadow = true;
+    group.add(mgMesh);
+  }
+
+  if (extras?.macroStageMode) {
+    // Phase F Anti-Black-Void Rule: Grounded Painterly Wooden Tabletop + Velvet Mat + Softly Lit Paneled Wall
+    // behind macro custom SVG props so hero details NEVER float in an empty `#000000` void!
+    const oakTex = texLib.createTimberTexturePair(2, 2, seed + 881);
+    const oakMat = new THREE.MeshStandardMaterial({
+      map: oakTex.map,
+      bumpMap: oakTex.bumpMap,
+      bumpScale: 0.05,
+      color: 0x8c5d40,
+      emissive: 0x1e130c,
+      roughness: 0.62,
+    });
+    const velvetMat = new THREE.MeshStandardMaterial({
+      color: 0x522a3e,
+      emissive: 0x180c16,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+    const wallPanelTex = texLib.createTimberTexturePair(3, 2, seed + 882);
+    const wallPanelMat = new THREE.MeshStandardMaterial({
+      map: wallPanelTex.map,
+      color: 0x6c5448,
+      emissive: 0x261d24, // Warm moody lit wainscoting — NEVER near-black!
+      roughness: 0.78,
+    });
+    const tableGeo = new THREE.BoxGeometry(5.8, 0.24, 3.8);
+    const matGeo = new THREE.BoxGeometry(2.6, 0.05, 1.85);
+    const backWallGeo = new THREE.BoxGeometry(8.2, 5.8, 0.24);
+    geometries.push(tableGeo, matGeo, backWallGeo);
+    materials.push(oakMat, velvetMat, wallPanelMat);
+
+    const table = new THREE.Mesh(tableGeo, oakMat);
+    table.position.set(0, 0.02, 0.0);
+    table.receiveShadow = true;
+    addInkContourEdges(table, geometries, materials, 34, 0.55);
+    const velvet = new THREE.Mesh(matGeo, velvetMat);
+    velvet.position.set(0, 0.15, 0.0);
+    velvet.receiveShadow = true;
+    const panelWall = new THREE.Mesh(backWallGeo, wallPanelMat);
+    panelWall.position.set(0, 2.35, -2.15);
+    panelWall.receiveShadow = true;
+    group.add(table, velvet, panelWall);
+
+    // Warm intimate desk-lamp pool lighting BOTH the hero prop AND the wooden paneled backdrop!
+    const macroKey = new THREE.PointLight(0xffd088, 12.0, 12.0, 1.3);
+    macroKey.position.set(-1.15, 2.25, 2.15);
+    const macroBackWash = new THREE.PointLight(0xffb86c, 8.5, 10.0, 1.3);
+    macroBackWash.position.set(0.35, 1.95, -0.65);
+    const macroFill = new THREE.PointLight(0x6da4e8, 4.5, 10.0, 1.4);
+    macroFill.position.set(1.85, 1.65, 1.8);
+    group.add(macroKey, macroBackWash, macroFill);
   }
 
   // --- 4. FOREGROUND DEPTH FRAMING PROPS (Creates strong 3D parallax across camera moves!) ---
@@ -1347,10 +1578,20 @@ export function assembleDynamic3DWorld(
       }
     } else {
       if (lampHalo) {
-        const pulse = 1.82 + 0.08 * Math.sin(timeSec * 6.5);
+        const pulse = 1.05 + 0.05 * Math.sin(timeSec * 6.5);
         lampHalo.scale.set(pulse, pulse, 1);
       }
-      practicalLight.intensity = 5.8 + 0.35 * Math.sin(timeSec * 8.2);
+      practicalLight.intensity = 5.4 + 0.3 * Math.sin(timeSec * 8.2);
+    }
+    if (oceanWaveMesh && oceanBaseY) {
+      const fPos = oceanWaveMesh.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < fPos.count; i++) {
+        const x = fPos.getX(i);
+        const z = fPos.getZ(i);
+        const dy = Math.sin(timeSec * 1.45 + x * 0.42 + z * 0.32) * 0.07;
+        fPos.setY(i, oceanBaseY[i] + dy);
+      }
+      fPos.needsUpdate = true;
     }
     if (orbitingPlanet) {
       orbitingPlanet.rotation.y = timeSec * 0.06;

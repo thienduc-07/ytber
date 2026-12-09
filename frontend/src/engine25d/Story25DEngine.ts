@@ -131,15 +131,15 @@ function computeSceneCamera(
       target.copy(center);
       fov = 38.0 - 3.5 * eu;
     } else {
-      const ang = (-0.22 + 0.36 * eu) * flip;
-      const radius = 2.65 - 0.42 * eu;
+      const ang = (-0.18 + 0.32 * eu) * flip;
+      const radius = 3.85 - 0.38 * eu;
       pos.set(
         center.x + Math.sin(ang) * radius,
-        center.y + 0.56 - 0.16 * eu,
+        center.y + 0.52 - 0.14 * eu,
         center.z + Math.cos(ang) * radius
       );
-      target.copy(center);
-      fov = 38.5 - 2.5 * eu;
+      target.set(center.x, center.y - 0.04, center.z);
+      fov = 44.0 - 2.2 * eu;
     }
   } else if (framingPreset === 'medium_chest') {
     // Classic @RicksClips3000 chest-up storytelling framing (head + shoulders comfortably above captions!)
@@ -178,20 +178,17 @@ function computeSceneCamera(
     target.set(primaryAnchor.x, eyesY, primaryAnchor.z);
     fov = 29.5 - 1.6 * eu;
   } else if (framingPreset === 'over_shoulder') {
-    // Authentic unobstructed OTS shot: foreground character anchors LEFT edge while midground character fills RIGHT-CENTER!
+    // Authentic unobstructed 2-character OTS/depth shot: foreground on LEFT, midground clearly visible on RIGHT (ZERO face occlusion!)
     if (hasSecondary) {
       const midY = primaryEyeY - 0.16;
+      const midX = primaryAnchor.x * 0.44 + secondaryAnchor.x * 0.56;
       pos.set(
-        primaryAnchor.x - 0.92 + 0.16 * eu,
-        midY + 0.12 - 0.03 * eu,
-        primaryAnchor.z + 1.55 - 0.22 * eu
+        primaryAnchor.x + 0.52 + 0.16 * eu,
+        midY + 0.08 - 0.03 * eu,
+        primaryAnchor.z + 2.95 - 0.24 * eu
       );
-      target.set(
-        secondaryAnchor.x * 0.85 + primaryAnchor.x * 0.15,
-        midY,
-        secondaryAnchor.z
-      );
-      fov = 39.0 - 2.0 * eu;
+      target.set(midX, midY, secondaryAnchor.z * 0.5 + primaryAnchor.z * 0.5);
+      fov = 42.0 - 1.8 * eu;
     } else {
       const ang = (0.34 - 0.18 * eu) * flip;
       const radius = 2.48 - 0.28 * eu;
@@ -522,7 +519,10 @@ export class Story25DEngine {
       const layer = sc.customSvgSceneryLayers![i];
       const lKey = this.getSceneryLayerKey(sc, i, layer.svg);
       if (lKey && !this.customTextureCache.has(lKey)) {
-        const lTex = await rasterizeSvgToCanvasTexture(layer.svg);
+        const isLensMask =
+          (sc.shotType === 'macro_insert' || sc.framingPreset === 'macro_prop') &&
+          layer.depth === 'foreground';
+        const lTex = await rasterizeSvgToCanvasTexture(layer.svg, { painterlyPass: !isLensMask });
         if (lTex) this.customTextureCache.set(lKey, lTex);
       }
     }
@@ -531,14 +531,43 @@ export class Story25DEngine {
       if (act.customSvg) {
         const aKey = this.getActorSvgKey(sc, act.id, act.customSvg);
         if (aKey && !this.customTextureCache.has(aKey)) {
-          const aTex = await rasterizeSvgToCanvasTexture(act.customSvg);
+          const aTex = await rasterizeSvgToCanvasTexture(act.customSvg, { painterlyPass: true });
           if (aTex) this.customTextureCache.set(aKey, aTex);
         }
       }
     }
   }
 
+  public async prepareLocationIllustratedLayers(loc: LocationSpec): Promise<void> {
+    const layers = loc.illustratedLayers;
+    if (!layers) return;
+    if (layers.backgroundUrl) {
+      const k = `locbg:${loc.id}:${layers.backgroundUrl}`;
+      if (!this.customTextureCache.has(k)) {
+        const tex = await rasterizeBackdropUrlToCanvasTexture(layers.backgroundUrl);
+        if (tex) this.customTextureCache.set(k, tex);
+      }
+    }
+    if (layers.midgroundUrl) {
+      const k = `locmg:${loc.id}:${layers.midgroundUrl}`;
+      if (!this.customTextureCache.has(k)) {
+        const tex = await rasterizePngUrlToCanvasTexture(layers.midgroundUrl);
+        if (tex) this.customTextureCache.set(k, tex);
+      }
+    }
+    if (layers.foregroundUrl) {
+      const k = `locfg:${loc.id}:${layers.foregroundUrl}`;
+      if (!this.customTextureCache.has(k)) {
+        const tex = await rasterizePngUrlToCanvasTexture(layers.foregroundUrl);
+        if (tex) this.customTextureCache.set(k, tex);
+      }
+    }
+  }
+
   public async prepareAllCustomProps(manifest: Story25DManifest): Promise<void> {
+    for (const loc of manifest.locations ?? []) {
+      await this.prepareLocationIllustratedLayers(loc);
+    }
     for (const sc of manifest.scenes) {
       await this.prepareSceneCustomProp(sc);
     }
@@ -642,21 +671,22 @@ export class Story25DEngine {
       framingPreset !== 'extreme_eyes' &&
       framingPreset !== 'over_shoulder';
 
-    // Phase E.2 ZERO-REBUILD LOCATION CACHING:
-    // When consecutive shots share the same `locationId` (and no per-shot custom prop/backdrop changes),
-    // KEEP `this.activeWorld` mounted in GPU memory without disposing & rebuilding the 3D set!
-    const locationKey = sc.locationId
-      ? `${manifest.storyId}_loc_${sc.locationId}_${resolvedDioramaMode}_${hasBucklingTrack}_${customKey ?? ''}_${bgKey ?? ''}_${blockCount}_${layerCount}`
-      : `${manifest.storyId}_sc_${sc.sceneIndex}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}_${bgKey ?? ''}_${blockCount}_${layerCount}_${resolvedDioramaMode}`;
+    const locBgKey = locObj?.illustratedLayers?.backgroundUrl
+      ? `locbg:${locObj.id}:${locObj.illustratedLayers.backgroundUrl}`
+      : null;
+    const locMgKey = locObj?.illustratedLayers?.midgroundUrl
+      ? `locmg:${locObj.id}:${locObj.illustratedLayers.midgroundUrl}`
+      : null;
+    const locFgKey = locObj?.illustratedLayers?.foregroundUrl
+      ? `locfg:${locObj.id}:${locObj.illustratedLayers.foregroundUrl}`
+      : null;
 
-    const sceneKey = `${locationKey}__shot_${sc.sceneIndex}_${shotType}_${framingPreset ?? ''}_${sc.cameraSeed}_${fgKey ?? ''}_${actorSig}`;
-    if (this.activeSceneKey === sceneKey && this.activeWorld) {
-      return;
-    }
+    const effectiveBgKey = bgKey ?? locBgKey;
+    const effectiveFgKey = fgKey ?? locFgKey;
 
-    const needLocationRebuild = this.activeLocationKey !== locationKey || !this.activeWorld;
+    const hasCustomSvgActor = (sc.actionActors ?? []).some((a) => a.prefab === 'custom_svg_actor');
+    const isMacroShot = shotType === 'macro_insert' || framingPreset === 'macro_prop';
 
-    const fgPngTex = this.cloneCachedTexture(fgKey);
     const sceneryLayers: SceneryLayerInput[] = [];
     const cameraMaskLayers: SceneryLayerInput[] = [];
 
@@ -664,18 +694,44 @@ export class Story25DEngine {
       const layer = sc.customSvgSceneryLayers![i];
       const tex = this.cloneCachedTexture(this.getSceneryLayerKey(sc, i, layer.svg));
       if (!tex) continue;
-      if ((shotType === 'macro_insert' || framingPreset === 'macro_prop') && layer.depth === 'foreground') {
+      if (isMacroShot && layer.depth === 'foreground') {
         cameraMaskLayers.push({ spec: layer, texture: tex });
       } else {
         sceneryLayers.push({ spec: layer, texture: tex });
       }
     }
 
+    // Mount grounded painterly wooden tabletop + velvet mat + paneled backdrop behind custom SVG macro props
+    // whenever no camera lens mask (like keyhole) owns the framing — guarantees ZERO pitch-black voids!
+    const useMacroStage =
+      isMacroShot &&
+      hasCustomSvgActor &&
+      cameraMaskLayers.length === 0 &&
+      (locObj ? locObj.worldSpec.terrain : sc.worldSpec.terrain) !== 'open_ocean';
+
+    // Phase E.2 ZERO-REBUILD LOCATION CACHING:
+    // When consecutive shots share the same `locationId` (and no per-shot custom prop/backdrop changes),
+    // KEEP `this.activeWorld` mounted in GPU memory without disposing & rebuilding the 3D set!
+    const locationKey = sc.locationId
+      ? `${manifest.storyId}_loc_${sc.locationId}_${resolvedDioramaMode}_${hasBucklingTrack}_${useMacroStage}_${customKey ?? ''}_${effectiveBgKey ?? ''}_${locMgKey ?? ''}_${blockCount}_${layerCount}`
+      : `${manifest.storyId}_sc_${sc.sceneIndex}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}_${effectiveBgKey ?? ''}_${blockCount}_${layerCount}_${resolvedDioramaMode}_${useMacroStage}`;
+
+    const sceneKey = `${locationKey}__shot_${sc.sceneIndex}_${shotType}_${framingPreset ?? ''}_${sc.cameraSeed}_${effectiveFgKey ?? ''}_${actorSig}`;
+    if (this.activeSceneKey === sceneKey && this.activeWorld) {
+      for (const sl of sceneryLayers) sl.texture.dispose();
+      for (const cm of cameraMaskLayers) cm.texture.dispose();
+      return;
+    }
+
+    const needLocationRebuild = this.activeLocationKey !== locationKey || !this.activeWorld;
+    const fgPngTex = this.cloneCachedTexture(effectiveFgKey);
+
     let world: AssembledWorldHandle;
     if (needLocationRebuild) {
       this.clearActiveScene();
       const propTex = this.cloneCachedTexture(customKey);
-      const backdropTex = this.cloneCachedTexture(bgKey);
+      const backdropTex = this.cloneCachedTexture(effectiveBgKey);
+      const midPlateTex = this.cloneCachedTexture(locMgKey);
       const effectiveWorldSpec = locObj ? locObj.worldSpec : sc.worldSpec;
       const effectiveBlocks =
         (sc.custom3DBlocks && sc.custom3DBlocks.length > 0 ? sc.custom3DBlocks : locObj?.custom3DBlocks) ?? [];
@@ -690,11 +746,13 @@ export class Story25DEngine {
           custom3DBlocks: effectiveBlocks,
           customSvgSceneryLayers: sceneryLayers,
           customBackdropTexture: backdropTex,
+          illustratedMidgroundTexture: midPlateTex,
           suppressStaticCanyonTrack: hasBucklingTrack,
           suppressForegroundFraming: suppressFraming,
           detachForegroundSvgToCamera: cameraMaskLayers.length > 0,
           dioramaMode: resolvedDioramaMode,
           foregroundFrameStyle: locObj?.foregroundFrameStyle ?? 'none',
+          macroStageMode: useMacroStage,
         }
       );
       this.activeWorld = world;
@@ -923,7 +981,11 @@ export class Story25DEngine {
               ? 1.25 * (entry.spec.scale ?? 1.0)
               : entry.spec.prefab === 'animated_clock_dial'
                 ? 1.1 * (entry.spec.scale ?? 1.0)
-                : 0.95 * (entry.spec.scale ?? 1.0);
+                : entry.spec.prefab === 'ocean_liner'
+                  ? 1.15 * (entry.spec.scale ?? 1.0)
+                  : entry.spec.prefab === 'iceberg_mass'
+                    ? 1.1 * (entry.spec.scale ?? 1.0)
+                    : 0.95 * (entry.spec.scale ?? 1.0);
         heroActionTarget = new THREE.Vector3(
           entry.handle.group.position.x,
           entry.handle.group.position.y + yOff,
@@ -1127,18 +1189,20 @@ export class Story25DEngine {
       chroma = Math.max(chroma, 0.012 * Math.exp(-(localSec - shockSec) * 5.2));
     }
 
-    // Render through Cinematic Post-Processing Pipeline (EffectComposer + UnrealBloom + Film Grade!)
+    // Render through Cinematic Post-Processing Pipeline (Phase F: strictly calibrated bloom <= 0.22, threshold >= 0.90!)
     this.postProcessor.render({
       timeSec: globalSec,
-      bloomStrength:
-        (isHorror || sc.worldSpec.stylePalette === 'science_vibrant' ? 0.42 : 0.28) + microFlickerBoost,
-      bloomThreshold: isHorror ? 0.72 : 0.82,
+      bloomStrength: Math.min(
+        0.22,
+        (isHorror || sc.worldSpec.stylePalette === 'science_vibrant' ? 0.17 : 0.13) + microFlickerBoost * 0.25
+      ),
+      bloomThreshold: 0.92,
       chromaticAberration: chroma,
-      vignetteStrength: hasCameraLensMask ? 0.12 : isHorror ? 0.44 : 0.34,
+      vignetteStrength: hasCameraLensMask ? 0.10 : isHorror ? 0.36 : 0.28,
       shadowTintHex: isHorror ? '#0D1326' : '#1E1A36',
       highlightTintHex: world.palette.characterRimHex || '#FFD296',
-      splitToneMix: isHorror ? 0.22 : 0.14,
-      contrast: isHorror ? 1.1 + microFlickerBoost * 0.25 : 1.05,
+      splitToneMix: isHorror ? 0.20 : 0.14,
+      contrast: isHorror ? 1.08 + microFlickerBoost * 0.18 : 1.04,
     });
 
     // Composite WebGL post-processed output + optional callout_pop + toggleable Kinetic Vietnamese Captions

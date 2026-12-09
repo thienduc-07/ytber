@@ -342,14 +342,14 @@ export function buildColonialMansionExteriorDiorama(
   const atticGlowMat = new THREE.MeshStandardMaterial({
     color: 0xffd280,
     emissive: 0xffaa38,
-    emissiveIntensity: 2.2, // Drives real UnrealBloomPass glow!
-    roughness: 0.2,
+    emissiveIntensity: 1.12, // Warm restrained glow (never white blowout!)
+    roughness: 0.24,
   });
   const warmGlassMat = new THREE.MeshStandardMaterial({
     color: 0xffd48a,
     emissive: 0xff9e3c,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
+    emissiveIntensity: 0.88,
+    roughness: 0.24,
   });
   const puddleMat = new THREE.MeshStandardMaterial({
     color: 0x203452,
@@ -739,14 +739,14 @@ export function buildEnclosedInteriorDiorama(
   const flameMat = new THREE.MeshStandardMaterial({
     color: 0xffe6a6,
     emissive: 0xffa438,
-    emissiveIntensity: 2.3,
-    roughness: 0.2,
+    emissiveIntensity: 1.15,
+    roughness: 0.25,
   });
   const moonlightGlassMat = new THREE.MeshStandardMaterial({
     color: 0xa8e0ff,
     emissive: 0x6ec6ff,
-    emissiveIntensity: 1.9,
-    roughness: 0.15,
+    emissiveIntensity: 1.05,
+    roughness: 0.2,
   });
   const cobwebMat = new THREE.MeshBasicMaterial({
     map: cobwebTex,

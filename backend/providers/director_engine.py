@@ -938,3 +938,51 @@ class AIDirectorEngine:
             "dramatic_arc": analysis.narrative_arc,
             "scenes": blueprint_scenes
         }
+
+    async def generate_story_25d_manifest(
+        self,
+        script_text: str,
+        target_duration_sec: float = 60.0,
+        gemini_api_key: Optional[str] = None,
+        openai_api_key: Optional[str] = None,
+        ollama_url: Optional[str] = None,
+        ollama_model: str = "llama3.1",
+    ) -> Dict[str, Any]:
+        """Phase B Story Art-Director: generates unique Cast DNA, 3D WorldSpec, and 8-15 Scene25DManifest."""
+        from backend.providers.story_art_director import StoryArtDirector, LLMConfig
+
+        art_director = StoryArtDirector()
+        cfg = LLMConfig(
+            gemini_api_key=gemini_api_key,
+            openai_api_key=openai_api_key,
+            ollama_url=ollama_url,
+            ollama_model=ollama_model,
+        )
+        return await art_director.generate_story_25d_manifest(
+            script_text=script_text,
+            target_duration_sec=target_duration_sec,
+            llm_cfg=cfg,
+        )
+
+    def regenerate_story_25d_scene(
+        self,
+        manifest: Dict[str, Any],
+        scene_index: int,
+        camera_move: Optional[str] = None,
+        pose: Optional[str] = None,
+        terrain: Optional[str] = None,
+        backdrop: Optional[str] = None,
+        prop_headline: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Regenerates ONE individual 2.5D scene (fresh camera move/seed, prop, pose, or set tweak)."""
+        from backend.providers.story_art_director import StoryArtDirector
+
+        return StoryArtDirector().regenerate_scene(
+            manifest=manifest,
+            scene_index=scene_index,
+            camera_move=camera_move,
+            pose=pose,
+            terrain=terrain,
+            backdrop=backdrop,
+            prop_headline=prop_headline,
+        )

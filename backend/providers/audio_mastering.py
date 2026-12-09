@@ -297,3 +297,413 @@ class FourBusAudioMaster:
             "true_peak_limit_dbtp": -1.0,
             "buses": ["voiceover", "background_music_ducked", "environmental_ambience", "action_sfx"],
         }
+
+
+def trim_silence_pcm_max_pause(
+    pcm: np.ndarray,
+    sample_rate: int = 48000,
+    max_pause_sec: float = 0.18,
+    threshold_db: float = -36.0,
+) -> np.ndarray:
+    """
+    Auto-trims leading/trailing silence and caps every internal unvoiced pause to
+    <= max_pause_sec (default 0.18s) for broadcast-tight Vietnamese Shorts pacing.
+    """
+    win = max(1, int(0.01 * sample_rate))  # 10ms analysis windows
+    n_frames = len(pcm) // win
+    if n_frames <= 4:
+        return pcm
+
+    thresh = 10.0 ** (threshold_db / 20.0)
+    rms = np.array(
+        [
+            float(np.sqrt(np.mean(pcm[i * win : (i + 1) * win] ** 2) + 1e-12))
+            for i in range(n_frames)
+        ],
+        dtype=np.float32,
+    )
+    voiced = rms >= thresh
+
+    # Protect plosives/consonant tails with 30ms padding
+    pad = 3
+    padded = voiced.copy()
+    for i in range(n_frames):
+        if voiced[i]:
+            padded[max(0, i - pad) : min(n_frames, i + pad + 1)] = True
+
+    active = np.where(padded)[0]
+    if len(active) == 0:
+        return pcm
+
+    first_f = int(active[0])
+    last_f = int(active[-1]) + 1
+    max_gap_frames = max(1, int(round(max_pause_sec / 0.01)))
+
+    kept: List[Tuple[int, int]] = []
+    cur = first_f
+    while cur < last_f:
+        if padded[cur]:
+            s = cur
+            while cur < last_f and padded[cur]:
+                cur += 1
+            kept.append((s, cur))
+        else:
+            s = cur
+            while cur < last_f and not padded[cur]:
+                cur += 1
+            kept.append((s, min(cur, s + max_gap_frames)))
+
+    merged: List[Tuple[int, int]] = []
+    for s, e in kept:
+        if merged and s == merged[-1][1]:
+            merged[-1] = (merged[-1][0], e)
+        else:
+            merged.append((s, e))
+
+    chunks: List[np.ndarray] = []
+    for s_f, e_f in merged:
+        seg = pcm[s_f * win : min(len(pcm), e_f * win)].copy()
+        fade = min(int(0.003 * sample_rate), len(seg) // 4)
+        if fade > 4 and chunks:
+            seg[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            chunks[-1][-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        chunks.append(seg)
+    return np.concatenate(chunks) if chunks else pcm
+
+
+def _inject_phase_b_sfx(
+    sfx_l: np.ndarray,
+    sfx_r: np.ndarray,
+    start_sample: int,
+    sfx_type: str,
+    sample_rate: int = 48000,
+    volume: float = 0.52,
+) -> None:
+    total = len(sfx_l)
+    if start_sample >= total:
+        return
+    rng = np.random.default_rng(start_sample % 9973)
+    kind = (sfx_type or "whoosh").lower()
+
+    if kind == "impact":
+        dur = 0.52
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        sub = np.sin(2.0 * np.pi * (102.0 * np.exp(-4.5 * t) + 38.0) * t) * np.exp(-6.5 * t)
+        hiss = rng.standard_normal(n).astype(np.float32) * np.exp(-10.0 * t) * 0.25
+        sig = (sub * 0.9 + hiss) * volume
+    elif kind == "pop":
+        dur = 0.16
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        sig = np.sin(2.0 * np.pi * (280.0 + 620.0 * np.exp(-24.0 * t)) * t) * np.exp(-22.0 * t) * volume * 0.85
+    elif kind == "paper_flip":
+        dur = 0.24
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        noise = rng.standard_normal(n).astype(np.float32)
+        hi = noise - np.convolve(noise, np.ones(6, dtype=np.float32) / 6.0, mode="same")
+        env = np.sin(np.pi * t / dur) ** 1.4
+        sig = hi * env * volume * 0.55
+    elif kind == "alarm":
+        dur = 0.48
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        sig = (
+            (0.5 * np.sin(2.0 * np.pi * 880.0 * t) + 0.35 * np.sin(2.0 * np.pi * 1320.0 * t))
+            * (0.5 + 0.5 * np.sin(2.0 * np.pi * 8.0 * t))
+            * np.exp(-4.0 * t)
+            * volume
+            * 0.55
+        )
+    else:  # whoosh
+        dur = 0.42
+        n = min(int(dur * sample_rate), total - start_sample)
+        t = np.arange(n, dtype=np.float32) / sample_rate
+        noise = rng.standard_normal(n).astype(np.float32)
+        k = np.hanning(25).astype(np.float32)
+        k /= np.sum(k)
+        sig = np.convolve(noise, k, mode="same") * np.sin(np.pi * t / dur) * volume * 0.72
+
+    sfx_l[start_sample : start_sample + n] += sig
+    sfx_r[start_sample : start_sample + n] += sig * 0.96
+
+
+async def synthesize_and_master_story_25d_audio(
+    manifest: Dict[str, Any],
+    output_m4a_path: str,
+    voice: str = "vi-VN-NamMinhNeural",
+    max_pause_sec: float = 0.18,
+    target_lufs: float = -14.0,
+) -> Dict[str, Any]:
+    """
+    Synthesizes real Vietnamese Edge-TTS speech for every scene in a `Story25DManifest`,
+    auto-trims internal pauses to <= 0.18s, updates exact scene start/end frames,
+    frame-locked captions & visemes, mixes 4 buses (VO + ambience + ducked BGM + SFX),
+    and masters to -14 LUFS / <= -1.0 dBTP stereo 48kHz AAC.
+    """
+    import asyncio as _asyncio
+    import re as _re
+    import tempfile
+    import edge_tts
+    from backend.providers.tts_engine import VietnameseTextNormalizer
+
+    sr = FourBusAudioMaster.SAMPLE_RATE
+    fps = int(manifest.get("fps") or 30)
+    scenes = manifest.get("scenes") or []
+    if not scenes:
+        raise ValueError("Story25DManifest has no scenes for audio synthesis.")
+
+    tmp_dir = tempfile.mkdtemp(prefix="story25d_audio_")
+    scene_pcms: List[np.ndarray] = []
+    inter_scene_gap_sec = 0.14  # <= 0.18s tight Shorts pacing!
+
+    for idx, sc in enumerate(scenes):
+        raw_text = str(sc.get("narrationText") or "").strip()
+        if not raw_text:
+            raw_text = f"Cảnh số {idx + 1}."
+        norm_text = VietnameseTextNormalizer().normalize(raw_text).strip() or raw_text
+        # Azure/Edge-TTS rejects trailing commas/colons/semicolons — enforce terminal sentence punctuation!
+        norm_text = _re.sub(r"[,;:\s]+$", "", norm_text)
+        if norm_text and norm_text[-1] not in (".", "!", "?"):
+            norm_text += "."
+
+        mp3_path = os.path.join(tmp_dir, f"scene_{idx:02d}.mp3")
+        aiff_path = os.path.join(tmp_dir, f"scene_{idx:02d}.aiff")
+        buf = bytearray()
+        voices_to_try = [
+            (voice, "+6%"),
+            (voice, None),
+        ]
+        for attempt in range(2):
+            v_name, v_rate = voices_to_try[attempt]
+            try:
+                buf.clear()
+                kwargs = {"rate": v_rate} if v_rate else {}
+                comm = edge_tts.Communicate(text=norm_text, voice=v_name, **kwargs)
+                async for ch in comm.stream():
+                    if ch.get("type") == "audio":
+                        buf.extend(ch["data"])
+                if len(buf) >= 512:
+                    break
+            except Exception:
+                await _asyncio.sleep(0.35)
+
+        if len(buf) >= 512:
+            with open(mp3_path, "wb") as f:
+                f.write(bytes(buf))
+            raw_pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
+        else:
+            # Genuine local Vietnamese speech fallback via macOS native `Linh` (vi_VN) voice (crisp Shorts pace)
+            say_proc = subprocess.run(
+                ["/usr/bin/say", "-v", "Linh", "-r", "225", "-o", aiff_path, norm_text],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=25,
+            )
+            if say_proc.returncode != 0 or not os.path.exists(aiff_path) or os.path.getsize(aiff_path) < 1024:
+                raise RuntimeError(
+                    f"Both Edge-TTS and local Vietnamese voice Linh failed for scene {idx}: {norm_text}"
+                )
+            raw_pcm = FourBusAudioMaster._decode_to_mono_f32(aiff_path)
+
+        trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause_sec)
+        pk = float(np.max(np.abs(trimmed))) if len(trimmed) else 0.0
+        if pk > 1e-4:
+            trimmed = trimmed * (0.76 / pk)
+        edge_f = min(int(0.01 * sr), len(trimmed) // 6)
+        if edge_f > 4:
+            trimmed[:edge_f] *= np.linspace(0.0, 1.0, edge_f, dtype=np.float32)
+            trimmed[-edge_f:] *= np.linspace(1.0, 0.0, edge_f, dtype=np.float32)
+        scene_pcms.append(trimmed)
+
+    # Calculate exact frame-locked scene boundaries from trimmed real speech durations
+    cursor_frame = 0
+    scene_start_samples: List[int] = []
+    for idx, (sc, pcm) in enumerate(zip(scenes, scene_pcms)):
+        speech_sec = len(pcm) / float(sr)
+        slot_sec = speech_sec + inter_scene_gap_sec
+        frame_count = max(45, int(round(slot_sec * fps)))
+        dur_sec = round(frame_count / float(fps), 3)
+        start_sec = round(cursor_frame / float(fps), 3)
+        end_sec = round((cursor_frame + frame_count) / float(fps), 3)
+
+        scene_start_samples.append(int(round(start_sec * sr)))
+        sc["startSec"] = start_sec
+        sc["endSec"] = end_sec
+        sc["durationSec"] = dur_sec
+        sc["startFrame"] = cursor_frame
+        sc["endFrame"] = cursor_frame + frame_count
+
+        # Re-lock word captions & visemes to exact trimmed speech duration!
+        text = str(sc.get("narrationText") or "")
+        feat_id = str(sc.get("featuredCharacterId") or "char_1")
+        words = [w for w in _re.findall(r"[^\s]+", text.strip()) if w]
+        weights = [max(1.0, len(_re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words] or [1.0]
+        total_w = sum(weights)
+        w_cur = start_sec + 0.03
+        timed_words = []
+        visemes = []
+        for w, wt in zip(words, weights):
+            wd = speech_sec * (wt / total_w)
+            timed_words.append({"word": w, "start": w_cur, "end": w_cur + wd})
+            vseq = vietnamese_word_to_visemes(w)
+            vstep = wd / max(1, len(vseq))
+            for vi, vv in enumerate(vseq):
+                visemes.append(
+                    {
+                        "viseme": vv,
+                        "startSec": round(w_cur + vi * vstep, 3),
+                        "endSec": round(w_cur + (vi + 1) * vstep, 3),
+                        "speakerId": feat_id,
+                    }
+                )
+            w_cur += wd
+
+        captions = []
+        cbuf = []
+        for tw in timed_words:
+            cbuf.append(tw)
+            has_p = bool(_re.search(r"[,!.?:;]$", tw["word"]))
+            if len(cbuf) >= 3 or (len(cbuf) >= 2 and has_p):
+                txt = " ".join(x["word"] for x in cbuf)
+                captions.append(
+                    {
+                        "text": txt,
+                        "startSec": round(cbuf[0]["start"], 3),
+                        "endSec": round(cbuf[-1]["end"], 3),
+                        "emphasis": "!" in txt or len(captions) % 3 == 1,
+                        "speakerId": feat_id,
+                    }
+                )
+                cbuf.clear()
+        if cbuf:
+            txt = " ".join(x["word"] for x in cbuf)
+            captions.append(
+                {
+                    "text": txt,
+                    "startSec": round(cbuf[0]["start"], 3),
+                    "endSec": round(cbuf[-1]["end"], 3),
+                    "emphasis": "!" in txt,
+                    "speakerId": feat_id,
+                }
+            )
+
+        sc["captions"] = captions
+        sc["visemes"] = visemes
+
+        # Align acting cue trigger inside real speech window (2 frames BEFORE trigger!)
+        cues = sc.get("actingCues") or []
+        if len(cues) >= 2:
+            cues[1]["triggerSec"] = round(min(speech_sec * 0.32, dur_sec * 0.35), 3)
+            cues[1]["leadFrames"] = 2
+
+        cursor_frame += frame_count
+
+    total_frames = cursor_frame
+    total_sec = round(total_frames / float(fps), 3)
+    total_samples = max(sr, int(round(total_sec * sr)))
+
+    manifest["totalDurationSec"] = total_sec
+    manifest["totalFrames"] = total_frames
+
+    voice_l = np.zeros(total_samples, dtype=np.float32)
+    voice_r = np.zeros(total_samples, dtype=np.float32)
+    duck_env = np.ones(total_samples, dtype=np.float32)
+    sfx_l = np.zeros(total_samples, dtype=np.float32)
+    sfx_r = np.zeros(total_samples, dtype=np.float32)
+
+    for sc, pcm, st in zip(scenes, scene_pcms, scene_start_samples):
+        n = min(len(pcm), total_samples - st)
+        if n > 0:
+            voice_l[st : st + n] += pcm[:n]
+            voice_r[st : st + n] += pcm[:n]
+            duck_env[st : st + n] = 0.20
+
+        sfx = sc.get("sfxCue")
+        if isinstance(sfx, dict):
+            off_s = float(sfx.get("offsetSec") or 0.0)
+            sfx_start = st + int(round(off_s * sr))
+            _inject_phase_b_sfx(
+                sfx_l,
+                sfx_r,
+                sfx_start,
+                str(sfx.get("type") or "whoosh"),
+                sr,
+                float(sfx.get("volume") or 0.5),
+            )
+
+    k_duck = np.ones(int(0.12 * sr), dtype=np.float32)
+    k_duck /= len(k_duck)
+    duck_smooth = np.convolve(duck_env, k_duck, mode="same")
+
+    genre_key = str(manifest.get("genre") or "historical")
+    bgm_genre = (
+        "horror"
+        if "horror" in genre_key
+        else "science"
+        if "science" in genre_key or "space" in genre_key or "business" in genre_key
+        else "historical"
+    )
+    bgm_l, bgm_r = FourBusAudioMaster._synthesize_bgm_bus(total_samples, bgm_genre)
+    amb_l, amb_r = FourBusAudioMaster._synthesize_ambient_bus(total_samples, bgm_genre)
+
+    mix_l = np.tanh((voice_l + bgm_l * duck_smooth + amb_l * (0.4 + 0.5 * duck_smooth) + sfx_l * 0.72) * 0.9).astype(np.float32)
+    mix_r = np.tanh((voice_r + bgm_r * duck_smooth + amb_r * (0.4 + 0.5 * duck_smooth) + sfx_r * 0.72) * 0.9).astype(np.float32)
+
+    interleaved = np.empty(total_samples * 2, dtype=np.float32)
+    interleaved[0::2] = mix_l
+    interleaved[1::2] = mix_r
+    interleaved = np.nan_to_num(interleaved, nan=0.0, posinf=0.95, neginf=-0.95).astype(np.float32)
+
+    raw_mix = os.path.join(tmp_dir, "story25d_mix.f32")
+    interleaved.tofile(raw_mix)
+    os.makedirs(os.path.dirname(os.path.abspath(output_m4a_path)), exist_ok=True)
+
+    # 2-pass EBU R128 loudnorm with TP=-1.5 so post-AAC true peak stays strictly <= -1.0 dBTP!
+    m_res = subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_mix,
+            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9:print_format=json",
+            "-f", "null", "-",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=60,
+    )
+    jm = _re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", m_res.stderr, _re.DOTALL)
+    if jm:
+        st_j = json.loads(jm.group(0))
+        af = (
+            f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9:linear=true:"
+            f"measured_I={st_j['input_i']}:measured_TP={st_j['input_tp']}:"
+            f"measured_LRA={st_j['input_lra']}:measured_thresh={st_j['input_thresh']}:"
+            f"offset={st_j['target_offset']},aresample={sr}"
+        )
+    else:
+        af = f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,aresample={sr}"
+
+    enc = subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_mix,
+            "-af", af,
+            "-c:a", "aac", "-b:a", "192k", "-ar", str(sr), "-ac", "2",
+            "-movflags", "+faststart",
+            output_m4a_path,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=90,
+    )
+    if enc.returncode != 0:
+        raise RuntimeError(f"Story 2.5D FFmpeg audio mastering failed: {enc.stderr.decode(errors='ignore')[-400:]}")
+
+    return {
+        "output_path": output_m4a_path,
+        "duration_seconds": total_sec,
+        "total_frames": total_frames,
+        "max_pause_sec": max_pause_sec,
+        "target_lufs": target_lufs,
+        "scenes_synthesized": len(scenes),
+    }

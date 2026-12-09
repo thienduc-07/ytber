@@ -604,6 +604,390 @@ export class PainterlyTextureLibrary {
     return this.track(tex);
   }
 
+  /**
+   * Painterly cobblestone street texture (warm/cool stone blocks + violet mortar crevices).
+   */
+  public createCobblestoneTexturePair(repeatX = 5, repeatY = 10, seed = 701): TexturePair {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    ctx.fillStyle = '#322E44';
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#1E1E1E';
+    bCtx.fillRect(0, 0, W, H);
+
+    const rows = 8;
+    const cols = 6;
+    const rh = H / rows;
+    const cw = W / cols;
+    const tones = ['#6B6678', '#7D7482', '#5A586E', '#887A7C', '#625E74'];
+
+    for (let r = 0; r < rows; r++) {
+      const offset = (r % 2) * (cw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * cw + offset + 4;
+        const y = r * rh + 4;
+        const w = cw - 8;
+        const h = rh - 8;
+        ctx.fillStyle = tones[Math.floor(rand() * tones.length)];
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 9);
+        ctx.fill();
+        // Warm specular wet glint on top edge of stone
+        ctx.fillStyle = 'rgba(255, 224, 186, 0.22)';
+        ctx.fillRect(x + 6, y + 4, w - 12, 6);
+        bCtx.fillStyle = '#CCCCCC';
+        bCtx.beginPath();
+        bCtx.roundRect(x, y, w, h, 8);
+        bCtx.fill();
+      }
+    }
+    addPainterlyTooth(ctx, W, H, rand, 0.08);
+    return {
+      map: this.track(configureTexture(cCol, true, repeatX, repeatY)),
+      bumpMap: this.track(configureTexture(cBump, false, repeatX, repeatY)),
+    };
+  }
+
+  /**
+   * Imperial palace veined marble & gold inlay tiles.
+   */
+  public createMarbleTexturePair(repeatX = 5, repeatY = 9, seed = 702): TexturePair {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    ctx.fillStyle = '#DDD0BE';
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#B8B8B8';
+    bCtx.fillRect(0, 0, W, H);
+
+    const tile = 128;
+    for (let y = 0; y < H; y += tile) {
+      for (let x = 0; x < W; x += tile) {
+        ctx.fillStyle = ((x + y) / tile) % 2 === 0 ? '#E6D8C5' : '#CEBFA8';
+        ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+        ctx.strokeStyle = 'rgba(120, 88, 62, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
+        bCtx.strokeStyle = '#383838';
+        bCtx.lineWidth = 4;
+        bCtx.strokeRect(x + 2, y + 2, tile - 4, tile - 4);
+      }
+    }
+    // Delicate painted marble veins
+    for (let v = 0; v < 28; v++) {
+      ctx.strokeStyle = `rgba(110, 92, 108, ${(0.12 + rand() * 0.16).toFixed(2)})`;
+      ctx.lineWidth = 1.5 + rand() * 2;
+      ctx.beginPath();
+      let vx = rand() * W;
+      let vy = rand() * H;
+      ctx.moveTo(vx, vy);
+      for (let s = 0; s < 5; s++) {
+        vx += (rand() - 0.5) * 90;
+        vy += 20 + rand() * 55;
+        ctx.lineTo(vx, vy);
+      }
+      ctx.stroke();
+    }
+    addPainterlyTooth(ctx, W, H, rand, 0.05);
+    return {
+      map: this.track(configureTexture(cCol, true, repeatX, repeatY)),
+      bumpMap: this.track(configureTexture(cBump, false, repeatX, repeatY)),
+    };
+  }
+
+  /**
+   * Stylized sci-fi spaceship/laboratory deck plating with glowing cyan conduit lines.
+   */
+  public createSciFiDeckTexturePair(repeatX = 5, repeatY = 10, seed = 703): TexturePair {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    ctx.fillStyle = '#25314B';
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#7A7A7A';
+    bCtx.fillRect(0, 0, W, H);
+
+    for (let y = 0; y < H; y += 128) {
+      for (let x = 0; x < W; x += 128) {
+        ctx.fillStyle = ((x + y) / 128) % 2 === 0 ? '#2D3C5C' : '#263452';
+        ctx.fillRect(x + 5, y + 5, 118, 118);
+        ctx.strokeStyle = '#182136';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(x + 4, y + 4, 120, 120);
+        bCtx.strokeStyle = '#202020';
+        bCtx.lineWidth = 8;
+        bCtx.strokeRect(x + 4, y + 4, 120, 120);
+      }
+    }
+    // Luminous cyan tech floor strips
+    ctx.fillStyle = '#4CE8FF';
+    ctx.fillRect(0, 250, W, 10);
+    ctx.fillStyle = 'rgba(76, 232, 255, 0.24)';
+    ctx.fillRect(0, 238, W, 34);
+    addPainterlyTooth(ctx, W, H, rand, 0.06);
+    return {
+      map: this.track(configureTexture(cCol, true, repeatX, repeatY)),
+      bumpMap: this.track(configureTexture(cBump, false, repeatX, repeatY)),
+    };
+  }
+
+  /**
+   * Painterly grassy hillside / meadow brushwork texture.
+   */
+  public createGrassTexturePair(repeatX = 6, repeatY = 10, seed = 704): TexturePair {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    ctx.fillStyle = '#476A3F';
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#787878';
+    bCtx.fillRect(0, 0, W, H);
+
+    const greens = ['#5C8547', '#3B593B', '#72944B', '#334C46', '#677E42'];
+    for (let i = 0; i < 480; i++) {
+      const x = rand() * W;
+      const y = rand() * H;
+      ctx.fillStyle = greens[Math.floor(rand() * greens.length)];
+      ctx.globalAlpha = 0.36 + rand() * 0.34;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 8 + rand() * 28, 3 + rand() * 10, (rand() - 0.5) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      bCtx.fillStyle = rand() > 0.5 ? '#B8B8B8' : '#4E4E4E';
+      bCtx.fillRect(x, y, 6, 12);
+    }
+    ctx.globalAlpha = 1.0;
+    addPainterlyTooth(ctx, W, H, rand, 0.07);
+    return {
+      map: this.track(configureTexture(cCol, true, repeatX, repeatY)),
+      bumpMap: this.track(configureTexture(cBump, false, repeatX, repeatY)),
+    };
+  }
+
+  /**
+   * Painterly river/harbor shimmering water surface texture.
+   */
+  public createWaterTexturePair(repeatX = 4, repeatY = 8, seed = 705): TexturePair {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [cCol, ctx] = makeCanvas(W, H);
+    const [cBump, bCtx] = makeCanvas(W, H);
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#224463');
+    grad.addColorStop(0.5, '#2B5978');
+    grad.addColorStop(1, '#1E3A5A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    bCtx.fillStyle = '#808080';
+    bCtx.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < 240; i++) {
+      const x = rand() * W;
+      const y = rand() * H;
+      const len = 24 + rand() * 76;
+      ctx.strokeStyle =
+        rand() > 0.45
+          ? `rgba(255, 224, 172, ${(0.12 + rand() * 0.24).toFixed(2)})`
+          : `rgba(24, 34, 66, ${(0.18 + rand() * 0.24).toFixed(2)})`;
+      ctx.lineWidth = 2 + rand() * 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + len * 0.5, y + (rand() - 0.5) * 10, x + len, y);
+      ctx.stroke();
+
+      bCtx.strokeStyle = '#C8C8C8';
+      bCtx.lineWidth = 3;
+      bCtx.beginPath();
+      bCtx.moveTo(x, y);
+      bCtx.lineTo(x + len, y);
+      bCtx.stroke();
+    }
+    return {
+      map: this.track(configureTexture(cCol, true, repeatX, repeatY)),
+      bumpMap: this.track(configureTexture(cBump, false, repeatX, repeatY)),
+    };
+  }
+
+  /**
+   * Painted architectural facade texture (lit skyscraper windows, palace lacquer, or lab bulkhead).
+   */
+  public createArchitecturalFacadeTexture(
+    kind: 'city' | 'palace' | 'lab' | 'office',
+    seed = 706
+  ): THREE.CanvasTexture {
+    const W = 512;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [canvas, ctx] = makeCanvas(W, H);
+
+    if (kind === 'city') {
+      ctx.fillStyle = '#2B2E48';
+      ctx.fillRect(0, 0, W, H);
+      for (let r = 0; r < 10; r++) {
+        for (let c = 0; c < 6; c++) {
+          const lit = rand() > 0.36;
+          ctx.fillStyle = lit
+            ? rand() > 0.3
+              ? '#FFD58A'
+              : '#7CE0FF'
+            : '#1F223A';
+          ctx.fillRect(22 + c * 80, 18 + r * 48, 52, 30);
+        }
+      }
+    } else if (kind === 'palace') {
+      ctx.fillStyle = '#8F2D2A';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#E8B854';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(18, 18, W - 36, H - 36);
+      ctx.strokeRect(42, 42, W - 84, H - 84);
+      // Decorative lattice panels
+      ctx.lineWidth = 4;
+      for (let x = 64; x < W - 48; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 42);
+        ctx.lineTo(x, H - 42);
+        ctx.stroke();
+      }
+    } else if (kind === 'lab') {
+      ctx.fillStyle = '#2C3B58';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = '#4DE6FF';
+      ctx.lineWidth = 4;
+      for (let y = 64; y < H; y += 128) {
+        ctx.strokeRect(20, y - 40, W - 40, 88);
+      }
+    } else {
+      // Corporate executive paneling + warm windows
+      ctx.fillStyle = '#533B34';
+      ctx.fillRect(0, 0, W, H);
+      for (let x = 24; x < W; x += 96) {
+        ctx.fillStyle = '#6A4C3E';
+        ctx.fillRect(x, 24, 76, H - 48);
+        ctx.strokeStyle = '#2D1E22';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(x, 24, 76, H - 48);
+      }
+    }
+
+    addPainterlyTooth(ctx, W, H, rand, 0.06);
+    return this.track(configureTexture(canvas, true, 1, 1));
+  }
+
+  /**
+   * Genre-aware painterly sky dome (`1024x512`) with clouds, nebula, stars, or sunset glow.
+   */
+  public createStyleSkyTexture(
+    topHex: string,
+    midHex: string,
+    horizonHex: string,
+    mood: 'sunset' | 'cosmos' | 'noir' | 'horror' | 'golden',
+    seed = 777
+  ): THREE.CanvasTexture {
+    const W = 1024;
+    const H = 512;
+    const rand = mulberry32(seed);
+    const [canvas, ctx] = makeCanvas(W, H);
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0.0, topHex);
+    grad.addColorStop(0.46, midHex);
+    grad.addColorStop(0.76, horizonHex);
+    grad.addColorStop(1.0, topHex);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    if (mood === 'cosmos') {
+      // Painterly swirling cyan & magenta cosmic nebula clouds + bright stars
+      for (let n = 0; n < 24; n++) {
+        const nx = rand() * W;
+        const ny = H * (0.12 + rand() * 0.56);
+        const nr = 70 + rand() * 140;
+        const g = ctx.createRadialGradient(nx, ny, 8, nx, ny, nr);
+        g.addColorStop(0, rand() > 0.5 ? 'rgba(84, 232, 255, 0.34)' : 'rgba(218, 92, 245, 0.28)');
+        g.addColorStop(1, 'rgba(20, 20, 60, 0.0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(nx - nr, ny - nr, nr * 2, nr * 2);
+      }
+      for (let s = 0; s < 320; s++) {
+        ctx.fillStyle = rand() > 0.3 ? '#FFFDF5' : '#96EFFF';
+        ctx.globalAlpha = 0.4 + rand() * 0.6;
+        ctx.beginPath();
+        ctx.arc(rand() * W, rand() * H * 0.78, 0.9 + rand() * 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+    } else {
+      // Glowing sun or moon orb on horizon vista
+      const orbX = W * 0.52;
+      const orbY = mood === 'horror' ? H * 0.38 : H * 0.64;
+      const orbR = mood === 'horror' ? 180 : 250;
+      const glow = ctx.createRadialGradient(orbX, orbY, 12, orbX, orbY, orbR);
+      if (mood === 'horror') {
+        glow.addColorStop(0, 'rgba(212, 255, 224, 0.92)');
+        glow.addColorStop(0.25, 'rgba(110, 214, 168, 0.42)');
+        glow.addColorStop(1, 'rgba(24, 52, 48, 0.0)');
+      } else if (mood === 'noir') {
+        glow.addColorStop(0, 'rgba(255, 214, 140, 0.72)');
+        glow.addColorStop(0.4, 'rgba(110, 148, 210, 0.28)');
+        glow.addColorStop(1, 'rgba(24, 34, 62, 0.0)');
+      } else {
+        glow.addColorStop(0, 'rgba(255, 246, 212, 0.94)');
+        glow.addColorStop(0.25, 'rgba(255, 202, 122, 0.62)');
+        glow.addColorStop(1, 'rgba(220, 110, 72, 0.0)');
+      }
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+
+      // Stylized painterly clouds
+      for (let c = 0; c < 30; c++) {
+        const cx = rand() * W;
+        const cy = H * (0.2 + rand() * 0.4);
+        const cw = 90 + rand() * 180;
+        const ch = 18 + rand() * 42;
+        ctx.fillStyle =
+          mood === 'horror'
+            ? 'rgba(30, 56, 54, 0.44)'
+            : mood === 'noir'
+              ? 'rgba(34, 42, 74, 0.48)'
+              : 'rgba(66, 42, 78, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 8, cw * 0.54, ch * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle =
+          mood === 'horror'
+            ? 'rgba(156, 226, 194, 0.28)'
+            : mood === 'noir'
+              ? 'rgba(232, 178, 120, 0.26)'
+              : 'rgba(255, 212, 142, 0.36)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 5, cw * 0.4, ch * 0.26, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    addPainterlyTooth(ctx, W, H, rand, 0.04);
+    const tex = configureTexture(canvas, true, 1, 1);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return this.track(tex);
+  }
+
   public dispose(): void {
     for (const t of this.tracked) {
       t.dispose();

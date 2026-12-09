@@ -25,6 +25,13 @@ export const Header: React.FC<HeaderProps> = ({ onNewProject }) => {
       </Link>
 
       <div className="flex items-center gap-4">
+        <Link
+          to="/studio-25d"
+          className="flex items-center gap-1.5 bg-[#ffae4a]/15 hover:bg-[#ffae4a]/25 border border-[#ffae4a]/40 text-[#ffd08a] text-xs font-bold px-3.5 py-2 rounded-xl transition"
+        >
+          <Film className="w-3.5 h-3.5" />
+          2.5D Story Studio
+        </Link>
         {user ? (
           <>
             {onNewProject && (

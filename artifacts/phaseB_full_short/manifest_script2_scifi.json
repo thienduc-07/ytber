@@ -1,0 +1,5751 @@
+{
+  "storyId": "story25d_0c2df8693d",
+  "title": "Điều gì thực sự xảy ra nếu một",
+  "genre": "science_space",
+  "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+  "stylePalette": "science_vibrant",
+  "sourceEngine": "local_art_director",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "totalDurationSec": 63.534,
+  "totalFrames": 1906,
+  "audioUrl": null,
+  "cast": [
+    {
+      "id": "char_1",
+      "name": "Tiến sĩ Thiên",
+      "role": "protagonist",
+      "skinTone": "#F6C9A5",
+      "hairColor": "#1B1B26",
+      "bodyBuild": "slim",
+      "hairStyle": "messy",
+      "facialHair": "none",
+      "headgear": "glasses",
+      "outfitStyle": "lab_coat",
+      "primaryColor": "#5A2E8A",
+      "secondaryColor": "#EAF4FF",
+      "accentColor": "#38E8FF",
+      "heldProp": "tablet",
+      "rimLightColor": "#7EF4FF"
+    },
+    {
+      "id": "char_2",
+      "name": "Tiến sĩ Minh",
+      "role": "protagonist",
+      "skinTone": "#F8C69B",
+      "hairColor": "#6B6774",
+      "bodyBuild": "tall",
+      "hairStyle": "short",
+      "facialHair": "none",
+      "headgear": "astronaut_visor",
+      "outfitStyle": "armor_uniform",
+      "primaryColor": "#D8E4F2",
+      "secondaryColor": "#2E4474",
+      "accentColor": "#FF7A3D",
+      "heldProp": "flask",
+      "rimLightColor": "#7EF4FF"
+    },
+    {
+      "id": "char_3",
+      "name": "Phi hành gia trưởng Lan",
+      "role": "mentor",
+      "skinTone": "#F0BA8E",
+      "hairColor": "#3A2622",
+      "bodyBuild": "stocky",
+      "hairStyle": "bald",
+      "facialHair": "beard",
+      "headgear": "glasses",
+      "outfitStyle": "modern_suit",
+      "primaryColor": "#283254",
+      "secondaryColor": "#EBF2FA",
+      "accentColor": "#B852FF",
+      "heldProp": "tablet",
+      "rimLightColor": "#7EF4FF"
+    }
+  ],
+  "worldSpec": {
+    "terrain": "sci_fi_deck",
+    "backdrop": "cosmic_horizon",
+    "stylePalette": "science_vibrant",
+    "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+    "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+    "seed": 72327
+  },
+  "scenes": [
+    {
+      "sceneIndex": 0,
+      "title": "Cảnh 1: PHI HÀNH GIA VÔ",
+      "narrationText": "Điều gì thực sự xảy ra nếu một phi hành gia vô tình trôi qua chân trời sự kiện của lỗ đen siêu khối lượng?",
+      "startSec": 0.0,
+      "endSec": 6.033,
+      "durationSec": 6.033,
+      "startFrame": 0,
+      "endFrame": 181,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 72327
+      },
+      "cameraMove": "depth_reveal",
+      "cameraSeed": 1,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "neutral",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 1.689,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "neutral",
+          "triggerSec": 2.112,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "PHI HÀNH GIA VÔ",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "midground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.689,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Điều gì thực",
+          "startSec": 0.06,
+          "endSec": 0.785,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "sự xảy ra",
+          "startSec": 0.785,
+          "endSec": 1.293,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "nếu một phi",
+          "startSec": 1.293,
+          "endSec": 1.945,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "hành gia vô",
+          "startSec": 1.945,
+          "endSec": 2.598,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "tình trôi qua",
+          "startSec": 2.598,
+          "endSec": 3.395,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "chân trời sự",
+          "startSec": 3.395,
+          "endSec": 4.12,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "kiện của lỗ",
+          "startSec": 4.12,
+          "endSec": 4.773,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "đen siêu khối",
+          "startSec": 4.773,
+          "endSec": 5.57,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "lượng?",
+          "startSec": 5.57,
+          "endSec": 5.933,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 0.06,
+          "endSec": 0.133,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 0.133,
+          "endSec": 0.205,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 0.205,
+          "endSec": 0.278,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 0.278,
+          "endSec": 0.35,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 0.35,
+          "endSec": 0.495,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 0.495,
+          "endSec": 0.592,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 0.592,
+          "endSec": 0.688,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 0.688,
+          "endSec": 0.785,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 0.785,
+          "endSec": 0.93,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 0.93,
+          "endSec": 1.039,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 1.039,
+          "endSec": 1.148,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 1.148,
+          "endSec": 1.293,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 1.293,
+          "endSec": 1.365,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 1.365,
+          "endSec": 1.438,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 1.438,
+          "endSec": 1.51,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 1.51,
+          "endSec": 1.583,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 1.583,
+          "endSec": 1.655,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 1.655,
+          "endSec": 1.728,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 1.728,
+          "endSec": 1.8,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 1.8,
+          "endSec": 1.873,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 1.873,
+          "endSec": 1.945,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 1.945,
+          "endSec": 2.018,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 2.018,
+          "endSec": 2.09,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 2.09,
+          "endSec": 2.163,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 2.163,
+          "endSec": 2.235,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 2.235,
+          "endSec": 2.344,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 2.344,
+          "endSec": 2.453,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 2.453,
+          "endSec": 2.525,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 2.525,
+          "endSec": 2.598,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 2.598,
+          "endSec": 2.67,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 2.67,
+          "endSec": 2.743,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 2.743,
+          "endSec": 2.815,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 2.815,
+          "endSec": 2.888,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 2.888,
+          "endSec": 2.984,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 2.984,
+          "endSec": 3.081,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 3.081,
+          "endSec": 3.178,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 3.178,
+          "endSec": 3.287,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 3.287,
+          "endSec": 3.395,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 3.395,
+          "endSec": 3.492,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 3.492,
+          "endSec": 3.589,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 3.589,
+          "endSec": 3.685,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 3.685,
+          "endSec": 3.782,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 3.782,
+          "endSec": 3.879,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 3.879,
+          "endSec": 3.975,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 3.975,
+          "endSec": 4.12,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 4.12,
+          "endSec": 4.217,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 4.217,
+          "endSec": 4.314,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 4.314,
+          "endSec": 4.41,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 4.41,
+          "endSec": 4.519,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 4.519,
+          "endSec": 4.628,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 4.628,
+          "endSec": 4.7,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 4.7,
+          "endSec": 4.773,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 4.773,
+          "endSec": 4.845,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 4.845,
+          "endSec": 4.918,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 4.918,
+          "endSec": 4.99,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 4.99,
+          "endSec": 5.087,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 5.087,
+          "endSec": 5.184,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 5.184,
+          "endSec": 5.28,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 5.28,
+          "endSec": 5.377,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 5.377,
+          "endSec": 5.474,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 5.474,
+          "endSec": 5.57,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 5.57,
+          "endSec": 5.661,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 5.661,
+          "endSec": 5.752,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 5.752,
+          "endSec": 5.842,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 5.842,
+          "endSec": 5.933,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 1,
+      "title": "Cảnh 2: MINH BƯỚC VÀO PHÒNG",
+      "narrationText": "Tiến sĩ Thiên văn Minh bước vào phòng thí nghiệm không gian,",
+      "startSec": 6.033,
+      "endSec": 9.633,
+      "durationSec": 3.6,
+      "startFrame": 181,
+      "endFrame": 289,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + laboratory_shelves",
+        "seed": 72424
+      },
+      "cameraMove": "dolly_in",
+      "cameraSeed": 2,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "pointing",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "worried",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "scroll",
+        "headline": "MINH BƯỚC VÀO PHÒNG",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "hero_pedestal"
+      },
+      "sfxCue": {
+        "type": "paper_flip",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Tiến sĩ Thiên",
+          "startSec": 6.093,
+          "endSec": 6.881,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "văn Minh bước",
+          "startSec": 6.881,
+          "endSec": 7.67,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "vào phòng thí",
+          "startSec": 7.67,
+          "endSec": 8.458,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "nghiệm không gian,",
+          "startSec": 8.458,
+          "endSec": 9.533,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 6.093,
+          "endSec": 6.165,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 6.165,
+          "endSec": 6.236,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 6.236,
+          "endSec": 6.308,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 6.308,
+          "endSec": 6.38,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 6.38,
+          "endSec": 6.523,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 6.523,
+          "endSec": 6.595,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 6.595,
+          "endSec": 6.666,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 6.666,
+          "endSec": 6.738,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 6.738,
+          "endSec": 6.81,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 6.81,
+          "endSec": 6.881,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 6.881,
+          "endSec": 6.953,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 6.953,
+          "endSec": 7.025,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 7.025,
+          "endSec": 7.096,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 7.096,
+          "endSec": 7.168,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 7.168,
+          "endSec": 7.24,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 7.24,
+          "endSec": 7.311,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 7.311,
+          "endSec": 7.383,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 7.383,
+          "endSec": 7.479,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 7.479,
+          "endSec": 7.574,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 7.574,
+          "endSec": 7.67,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 7.67,
+          "endSec": 7.741,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 7.741,
+          "endSec": 7.813,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 7.813,
+          "endSec": 7.885,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 7.885,
+          "endSec": 7.974,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 7.974,
+          "endSec": 8.064,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 8.064,
+          "endSec": 8.153,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 8.153,
+          "endSec": 8.243,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 8.243,
+          "endSec": 8.315,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 8.315,
+          "endSec": 8.386,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 8.386,
+          "endSec": 8.458,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 8.458,
+          "endSec": 8.544,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 8.544,
+          "endSec": 8.63,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 8.63,
+          "endSec": 8.716,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 8.716,
+          "endSec": 8.802,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 8.802,
+          "endSec": 8.888,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 8.888,
+          "endSec": 9.007,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 9.007,
+          "endSec": 9.127,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 9.127,
+          "endSec": 9.246,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 9.246,
+          "endSec": 9.342,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 9.342,
+          "endSec": 9.437,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 9.437,
+          "endSec": 9.533,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 2,
+      "title": "Cảnh 3: HẤP DẪN CỰC ĐẠI",
+      "narrationText": "bật màn hình lượng tử mô phỏng trường hấp dẫn cực đại ngoài quỹ đạo. Phi hành gia trưởng Lan kiểm tra mũ kính không gian,",
+      "startSec": 9.633,
+      "endSec": 15.9,
+      "durationSec": 6.267,
+      "startFrame": 289,
+      "endFrame": 477,
+      "worldSpec": {
+        "terrain": "marble_palace",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · marble_palace + laboratory_shelves",
+        "seed": 72521
+      },
+      "cameraMove": "crane_down",
+      "cameraSeed": 3,
+      "featuredCharacterId": "char_3",
+      "secondaryCharacterId": "char_1",
+      "actingCues": [
+        {
+          "characterId": "char_3",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_3",
+          "pose": "thinking",
+          "triggerSec": 1.755,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "neutral",
+          "triggerSec": 2.193,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "HẤP DẪN CỰC ĐẠI",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "foreground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.755,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "bật màn hình",
+          "startSec": 9.693,
+          "endSec": 10.343,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "lượng tử mô",
+          "startSec": 10.343,
+          "endSec": 10.927,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "phỏng trường hấp",
+          "startSec": 10.927,
+          "endSec": 11.837,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "dẫn cực đại",
+          "startSec": 11.837,
+          "endSec": 12.422,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "ngoài quỹ đạo.",
+          "startSec": 12.422,
+          "endSec": 13.136,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "Phi hành gia",
+          "startSec": 13.136,
+          "endSec": 13.786,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "trưởng Lan kiểm",
+          "startSec": 13.786,
+          "endSec": 14.631,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "tra mũ kính",
+          "startSec": 14.631,
+          "endSec": 15.215,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "không gian,",
+          "startSec": 15.215,
+          "endSec": 15.8,
+          "emphasis": false,
+          "speakerId": "char_3"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 9.693,
+          "endSec": 9.758,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 9.758,
+          "endSec": 9.823,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 9.823,
+          "endSec": 9.888,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 9.888,
+          "endSec": 9.953,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 9.953,
+          "endSec": 10.018,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 10.018,
+          "endSec": 10.083,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 10.083,
+          "endSec": 10.148,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 10.148,
+          "endSec": 10.213,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 10.213,
+          "endSec": 10.278,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 10.278,
+          "endSec": 10.343,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 10.343,
+          "endSec": 10.424,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 10.424,
+          "endSec": 10.505,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 10.505,
+          "endSec": 10.586,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 10.586,
+          "endSec": 10.668,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 10.668,
+          "endSec": 10.732,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 10.732,
+          "endSec": 10.797,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 10.797,
+          "endSec": 10.862,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 10.862,
+          "endSec": 10.927,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 10.927,
+          "endSec": 11.009,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 11.009,
+          "endSec": 11.09,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 11.09,
+          "endSec": 11.171,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 11.171,
+          "endSec": 11.252,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 11.252,
+          "endSec": 11.35,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 11.35,
+          "endSec": 11.447,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 11.447,
+          "endSec": 11.545,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 11.545,
+          "endSec": 11.642,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 11.642,
+          "endSec": 11.707,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 11.707,
+          "endSec": 11.772,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 11.772,
+          "endSec": 11.837,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 11.837,
+          "endSec": 11.902,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 11.902,
+          "endSec": 11.967,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 11.967,
+          "endSec": 12.032,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 12.032,
+          "endSec": 12.227,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 12.227,
+          "endSec": 12.292,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 12.292,
+          "endSec": 12.357,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 12.357,
+          "endSec": 12.422,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 12.422,
+          "endSec": 12.503,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 12.503,
+          "endSec": 12.584,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 12.584,
+          "endSec": 12.665,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 12.665,
+          "endSec": 12.746,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 12.746,
+          "endSec": 12.844,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 12.844,
+          "endSec": 12.941,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 12.941,
+          "endSec": 13.006,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 13.006,
+          "endSec": 13.071,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 13.071,
+          "endSec": 13.136,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 13.136,
+          "endSec": 13.201,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 13.201,
+          "endSec": 13.266,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 13.266,
+          "endSec": 13.331,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 13.331,
+          "endSec": 13.396,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 13.396,
+          "endSec": 13.461,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 13.461,
+          "endSec": 13.526,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 13.526,
+          "endSec": 13.591,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 13.591,
+          "endSec": 13.689,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 13.689,
+          "endSec": 13.786,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 13.786,
+          "endSec": 13.883,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 13.883,
+          "endSec": 13.981,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 13.981,
+          "endSec": 14.078,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 14.078,
+          "endSec": 14.176,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 14.176,
+          "endSec": 14.241,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 14.241,
+          "endSec": 14.306,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 14.306,
+          "endSec": 14.371,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 14.371,
+          "endSec": 14.457,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.457,
+          "endSec": 14.544,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 14.544,
+          "endSec": 14.631,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 14.631,
+          "endSec": 14.728,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 14.728,
+          "endSec": 14.825,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 14.825,
+          "endSec": 14.89,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 14.89,
+          "endSec": 14.955,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 14.955,
+          "endSec": 15.042,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 15.042,
+          "endSec": 15.129,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 15.129,
+          "endSec": 15.215,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 15.215,
+          "endSec": 15.324,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 15.324,
+          "endSec": 15.432,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 15.432,
+          "endSec": 15.54,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 15.54,
+          "endSec": 15.627,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 15.627,
+          "endSec": 15.713,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 15.713,
+          "endSec": 15.8,
+          "speakerId": "char_3"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 3,
+      "title": "Cảnh 4: TINH KHÍ KHỔNG LỒ",
+      "narrationText": "bàng hoàng nhìn thấy hành tinh khí khổng lồ đang bị xé toạc ngoài cửa kính tàu!",
+      "startSec": 15.9,
+      "endSec": 20.0,
+      "durationSec": 4.1,
+      "startFrame": 477,
+      "endFrame": 600,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 72618
+      },
+      "cameraMove": "glide_past_foreground",
+      "cameraSeed": 4,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "smug",
+          "triggerSec": 1.148,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "furious_purple_steam",
+          "triggerSec": 1.435,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "warning_sign",
+        "headline": "TINH KHÍ KHỔNG LỒ",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "midground"
+      },
+      "sfxCue": {
+        "type": "alarm",
+        "offsetSec": 1.148,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "bàng hoàng nhìn",
+          "startSec": 15.96,
+          "endSec": 16.786,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "thấy hành tinh",
+          "startSec": 16.786,
+          "endSec": 17.549,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "khí khổng lồ",
+          "startSec": 17.549,
+          "endSec": 18.184,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "đang bị xé",
+          "startSec": 18.184,
+          "endSec": 18.693,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "toạc ngoài cửa",
+          "startSec": 18.693,
+          "endSec": 19.455,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "kính tàu!",
+          "startSec": 19.455,
+          "endSec": 19.9,
+          "emphasis": true,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 15.96,
+          "endSec": 16.045,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 16.045,
+          "endSec": 16.129,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 16.129,
+          "endSec": 16.214,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 16.214,
+          "endSec": 16.294,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 16.294,
+          "endSec": 16.373,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 16.373,
+          "endSec": 16.453,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 16.453,
+          "endSec": 16.532,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 16.532,
+          "endSec": 16.595,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 16.595,
+          "endSec": 16.659,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 16.659,
+          "endSec": 16.723,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 16.723,
+          "endSec": 16.786,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 16.786,
+          "endSec": 16.85,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 16.85,
+          "endSec": 16.913,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 16.913,
+          "endSec": 16.977,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 16.977,
+          "endSec": 17.04,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 17.04,
+          "endSec": 17.104,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 17.104,
+          "endSec": 17.167,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 17.167,
+          "endSec": 17.231,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 17.231,
+          "endSec": 17.295,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 17.295,
+          "endSec": 17.358,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 17.358,
+          "endSec": 17.422,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 17.422,
+          "endSec": 17.485,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 17.485,
+          "endSec": 17.549,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 17.549,
+          "endSec": 17.644,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 17.644,
+          "endSec": 17.739,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 17.739,
+          "endSec": 17.845,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 17.845,
+          "endSec": 17.951,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 17.951,
+          "endSec": 18.057,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 18.057,
+          "endSec": 18.121,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 18.121,
+          "endSec": 18.184,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 18.184,
+          "endSec": 18.269,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 18.269,
+          "endSec": 18.354,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 18.354,
+          "endSec": 18.438,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 18.438,
+          "endSec": 18.502,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 18.502,
+          "endSec": 18.565,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 18.565,
+          "endSec": 18.693,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 18.693,
+          "endSec": 18.777,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 18.777,
+          "endSec": 18.862,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 18.862,
+          "endSec": 18.947,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 18.947,
+          "endSec": 19.026,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 19.026,
+          "endSec": 19.106,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 19.106,
+          "endSec": 19.185,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 19.185,
+          "endSec": 19.265,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 19.265,
+          "endSec": 19.36,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 19.36,
+          "endSec": 19.455,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 19.455,
+          "endSec": 19.54,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 19.54,
+          "endSec": 19.625,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 19.625,
+          "endSec": 19.709,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 19.709,
+          "endSec": 19.773,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 19.773,
+          "endSec": 19.836,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 19.836,
+          "endSec": 19.9,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 4,
+      "title": "Cảnh 5: TRỤ NỔI ĐIÊN GÀO",
+      "narrationText": "Giám đốc trạm vũ trụ nổi điên gào thét qua bộ đàm khẩn cấp,",
+      "startSec": 20.0,
+      "endSec": 23.6,
+      "durationSec": 3.6,
+      "startFrame": 600,
+      "endFrame": 708,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 72715
+      },
+      "cameraMove": "orbit",
+      "cameraSeed": 5,
+      "featuredCharacterId": "char_2",
+      "secondaryCharacterId": "char_1",
+      "actingCues": [
+        {
+          "characterId": "char_2",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "furious_purple_steam",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "neutral",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "TRỤ NỔI ĐIÊN GÀO",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "hero_pedestal"
+      },
+      "sfxCue": {
+        "type": "impact",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Giám đốc trạm",
+          "startSec": 20.06,
+          "endSec": 20.901,
+          "emphasis": false,
+          "speakerId": "char_2"
+        },
+        {
+          "text": "vũ trụ nổi",
+          "startSec": 20.901,
+          "endSec": 21.512,
+          "emphasis": false,
+          "speakerId": "char_2"
+        },
+        {
+          "text": "điên gào thét",
+          "startSec": 21.512,
+          "endSec": 22.353,
+          "emphasis": false,
+          "speakerId": "char_2"
+        },
+        {
+          "text": "qua bộ đàm",
+          "startSec": 22.353,
+          "endSec": 22.965,
+          "emphasis": false,
+          "speakerId": "char_2"
+        },
+        {
+          "text": "khẩn cấp,",
+          "startSec": 22.965,
+          "endSec": 23.5,
+          "emphasis": false,
+          "speakerId": "char_2"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "I",
+          "startSec": 20.06,
+          "endSec": 20.162,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 20.162,
+          "endSec": 20.264,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "M",
+          "startSec": 20.264,
+          "endSec": 20.366,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 20.366,
+          "endSec": 20.48,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "O",
+          "startSec": 20.48,
+          "endSec": 20.595,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 20.595,
+          "endSec": 20.697,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 20.697,
+          "endSec": 20.799,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "M",
+          "startSec": 20.799,
+          "endSec": 20.901,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "F",
+          "startSec": 20.901,
+          "endSec": 20.977,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "U",
+          "startSec": 20.977,
+          "endSec": 21.054,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 21.054,
+          "endSec": 21.168,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "U",
+          "startSec": 21.168,
+          "endSec": 21.283,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 21.283,
+          "endSec": 21.36,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "O",
+          "startSec": 21.36,
+          "endSec": 21.436,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "I",
+          "startSec": 21.436,
+          "endSec": 21.512,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 21.512,
+          "endSec": 21.589,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "I",
+          "startSec": 21.589,
+          "endSec": 21.665,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.665,
+          "endSec": 21.742,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 21.742,
+          "endSec": 21.818,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 21.818,
+          "endSec": 21.933,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "O",
+          "startSec": 21.933,
+          "endSec": 22.048,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 22.048,
+          "endSec": 22.124,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "F",
+          "startSec": 22.124,
+          "endSec": 22.2,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "E",
+          "startSec": 22.2,
+          "endSec": 22.277,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 22.277,
+          "endSec": 22.353,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "U",
+          "startSec": 22.353,
+          "endSec": 22.468,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 22.468,
+          "endSec": 22.583,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "M",
+          "startSec": 22.583,
+          "endSec": 22.659,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "O",
+          "startSec": 22.659,
+          "endSec": 22.736,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 22.736,
+          "endSec": 22.812,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 22.812,
+          "endSec": 22.888,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "M",
+          "startSec": 22.888,
+          "endSec": 22.965,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "F",
+          "startSec": 22.965,
+          "endSec": 23.067,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 23.067,
+          "endSec": 23.169,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "L",
+          "startSec": 23.169,
+          "endSec": 23.271,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "A",
+          "startSec": 23.271,
+          "endSec": 23.385,
+          "speakerId": "char_2"
+        },
+        {
+          "viseme": "M",
+          "startSec": 23.385,
+          "endSec": 23.5,
+          "speakerId": "char_2"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 5,
+      "title": "Cảnh 6: TRƯỚC KHI CẢ CON",
+      "narrationText": "yêu cầu tắt ngay lò phản ứng trước khi cả con tàu bị nghiền nát. Tại ranh giới tử thần này,",
+      "startSec": 23.6,
+      "endSec": 28.667,
+      "durationSec": 5.067,
+      "startFrame": 708,
+      "endFrame": 860,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + laboratory_shelves",
+        "seed": 72812
+      },
+      "cameraMove": "depth_reveal",
+      "cameraSeed": 6,
+      "featuredCharacterId": "char_3",
+      "secondaryCharacterId": "char_1",
+      "actingCues": [
+        {
+          "characterId": "char_3",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_3",
+          "pose": "pointing",
+          "triggerSec": 1.419,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "worried",
+          "triggerSec": 1.773,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "chest",
+        "headline": "TRƯỚC KHI CẢ CON",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "foreground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.419,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "yêu cầu tắt",
+          "startSec": 23.66,
+          "endSec": 24.3,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "ngay lò phản",
+          "startSec": 24.3,
+          "endSec": 25.011,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "ứng trước khi",
+          "startSec": 25.011,
+          "endSec": 25.793,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "cả con tàu",
+          "startSec": 25.793,
+          "endSec": 26.362,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "bị nghiền nát.",
+          "startSec": 26.362,
+          "endSec": 27.145,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "Tại ranh giới",
+          "startSec": 27.145,
+          "endSec": 27.927,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "tử thần này,",
+          "startSec": 27.927,
+          "endSec": 28.567,
+          "emphasis": false,
+          "speakerId": "char_3"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "I",
+          "startSec": 23.66,
+          "endSec": 23.731,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 23.731,
+          "endSec": 23.802,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 23.802,
+          "endSec": 23.873,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 23.873,
+          "endSec": 23.98,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 23.98,
+          "endSec": 24.087,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 24.087,
+          "endSec": 24.158,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 24.158,
+          "endSec": 24.229,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 24.229,
+          "endSec": 24.3,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 24.3,
+          "endSec": 24.395,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 24.395,
+          "endSec": 24.49,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 24.49,
+          "endSec": 24.585,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 24.585,
+          "endSec": 24.656,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 24.656,
+          "endSec": 24.727,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 24.727,
+          "endSec": 24.798,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 24.798,
+          "endSec": 24.869,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 24.869,
+          "endSec": 24.94,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 24.94,
+          "endSec": 25.011,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 25.011,
+          "endSec": 25.118,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 25.118,
+          "endSec": 25.225,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 25.225,
+          "endSec": 25.343,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 25.343,
+          "endSec": 25.462,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 25.462,
+          "endSec": 25.58,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 25.58,
+          "endSec": 25.687,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 25.687,
+          "endSec": 25.793,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 25.793,
+          "endSec": 25.936,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 25.936,
+          "endSec": 26.042,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 26.042,
+          "endSec": 26.149,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 26.149,
+          "endSec": 26.22,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 26.22,
+          "endSec": 26.291,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 26.291,
+          "endSec": 26.362,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 26.362,
+          "endSec": 26.434,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 26.434,
+          "endSec": 26.505,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 26.505,
+          "endSec": 26.59,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 26.59,
+          "endSec": 26.675,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 26.675,
+          "endSec": 26.761,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 26.761,
+          "endSec": 26.846,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 26.846,
+          "endSec": 26.931,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 26.931,
+          "endSec": 27.002,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 27.002,
+          "endSec": 27.074,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 27.074,
+          "endSec": 27.145,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 27.145,
+          "endSec": 27.216,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 27.216,
+          "endSec": 27.287,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 27.287,
+          "endSec": 27.358,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 27.358,
+          "endSec": 27.453,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 27.453,
+          "endSec": 27.548,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 27.548,
+          "endSec": 27.642,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 27.642,
+          "endSec": 27.737,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 27.737,
+          "endSec": 27.832,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 27.832,
+          "endSec": 27.927,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 27.927,
+          "endSec": 27.998,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 27.998,
+          "endSec": 28.069,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 28.069,
+          "endSec": 28.14,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 28.14,
+          "endSec": 28.211,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 28.211,
+          "endSec": 28.283,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 28.283,
+          "endSec": 28.354,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 28.354,
+          "endSec": 28.425,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 28.425,
+          "endSec": 28.496,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 28.496,
+          "endSec": 28.567,
+          "speakerId": "char_3"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 6,
+      "title": "Cảnh 7: NHỮNG TIA SÁNG NHANH",
+      "narrationText": "trọng lực mạnh đến mức ngay cả những tia sáng nhanh nhất vũ trụ cũng không thể nào thoát ra ngoài.",
+      "startSec": 28.667,
+      "endSec": 33.734,
+      "durationSec": 5.067,
+      "startFrame": 860,
+      "endFrame": 1012,
+      "worldSpec": {
+        "terrain": "marble_palace",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · marble_palace + laboratory_shelves",
+        "seed": 72909
+      },
+      "cameraMove": "dolly_in",
+      "cameraSeed": 7,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "thinking",
+          "triggerSec": 1.419,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "neutral",
+          "triggerSec": 1.773,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "NHỮNG TIA SÁNG NHANH",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "midground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.419,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "trọng lực mạnh",
+          "startSec": 28.727,
+          "endSec": 29.492,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "đến mức ngay",
+          "startSec": 29.492,
+          "endSec": 30.129,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "cả những tia",
+          "startSec": 30.129,
+          "endSec": 30.766,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "sáng nhanh nhất",
+          "startSec": 30.766,
+          "endSec": 31.595,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "vũ trụ cũng",
+          "startSec": 31.595,
+          "endSec": 32.168,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "không thể nào",
+          "startSec": 32.168,
+          "endSec": 32.869,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "thoát ra ngoài.",
+          "startSec": 32.869,
+          "endSec": 33.634,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 28.727,
+          "endSec": 28.833,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 28.833,
+          "endSec": 28.939,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 28.939,
+          "endSec": 29.046,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 29.046,
+          "endSec": 29.141,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 29.141,
+          "endSec": 29.237,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 29.237,
+          "endSec": 29.301,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 29.301,
+          "endSec": 29.364,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 29.364,
+          "endSec": 29.428,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 29.428,
+          "endSec": 29.492,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 29.492,
+          "endSec": 29.555,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 29.555,
+          "endSec": 29.619,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 29.619,
+          "endSec": 29.683,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 29.683,
+          "endSec": 29.779,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 29.779,
+          "endSec": 29.874,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 29.874,
+          "endSec": 29.959,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 29.959,
+          "endSec": 30.044,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 30.044,
+          "endSec": 30.129,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 30.129,
+          "endSec": 30.256,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 30.256,
+          "endSec": 30.336,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 30.336,
+          "endSec": 30.416,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 30.416,
+          "endSec": 30.495,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 30.495,
+          "endSec": 30.575,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 30.575,
+          "endSec": 30.639,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 30.639,
+          "endSec": 30.703,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 30.703,
+          "endSec": 30.766,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 30.766,
+          "endSec": 30.894,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 30.894,
+          "endSec": 31.021,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 31.021,
+          "endSec": 31.085,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 31.085,
+          "endSec": 31.149,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 31.149,
+          "endSec": 31.212,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 31.212,
+          "endSec": 31.276,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 31.276,
+          "endSec": 31.34,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 31.34,
+          "endSec": 31.404,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 31.404,
+          "endSec": 31.467,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 31.467,
+          "endSec": 31.531,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 31.531,
+          "endSec": 31.595,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 31.595,
+          "endSec": 31.658,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 31.658,
+          "endSec": 31.722,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 31.722,
+          "endSec": 31.818,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 31.818,
+          "endSec": 31.913,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 31.913,
+          "endSec": 32.041,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 32.041,
+          "endSec": 32.168,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 32.168,
+          "endSec": 32.274,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 32.274,
+          "endSec": 32.381,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 32.381,
+          "endSec": 32.487,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 32.487,
+          "endSec": 32.551,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 32.551,
+          "endSec": 32.614,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 32.614,
+          "endSec": 32.678,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 32.678,
+          "endSec": 32.742,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 32.742,
+          "endSec": 32.806,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 32.806,
+          "endSec": 32.869,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 32.869,
+          "endSec": 32.933,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 32.933,
+          "endSec": 32.997,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 32.997,
+          "endSec": 33.06,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 33.06,
+          "endSec": 33.124,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 33.124,
+          "endSec": 33.188,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 33.188,
+          "endSec": 33.315,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 33.315,
+          "endSec": 33.395,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 33.395,
+          "endSec": 33.475,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 33.475,
+          "endSec": 33.554,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 33.554,
+          "endSec": 33.634,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 7,
+      "title": "Cảnh 8: THUYẾT TƯƠNG ĐỐI RỘNG",
+      "narrationText": "Theo thuyết tương đối rộng,",
+      "startSec": 33.734,
+      "endSec": 37.334,
+      "durationSec": 3.6,
+      "startFrame": 1012,
+      "endFrame": 1120,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 73006
+      },
+      "cameraMove": "crane_down",
+      "cameraSeed": 8,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "smug",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "furious_purple_steam",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "newspaper",
+        "headline": "THUYẾT TƯƠNG ĐỐI RỘNG",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "hero_pedestal"
+      },
+      "sfxCue": {
+        "type": "paper_flip",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Theo thuyết tương",
+          "startSec": 33.794,
+          "endSec": 36.139,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "đối rộng,",
+          "startSec": 36.139,
+          "endSec": 37.234,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 33.794,
+          "endSec": 33.95,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 33.95,
+          "endSec": 34.107,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.107,
+          "endSec": 34.263,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 34.263,
+          "endSec": 34.419,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 34.419,
+          "endSec": 34.576,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 34.576,
+          "endSec": 34.732,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 34.732,
+          "endSec": 34.889,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 34.889,
+          "endSec": 35.045,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 35.045,
+          "endSec": 35.201,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 35.201,
+          "endSec": 35.358,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 35.358,
+          "endSec": 35.553,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 35.553,
+          "endSec": 35.749,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 35.749,
+          "endSec": 35.944,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 35.944,
+          "endSec": 36.139,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 36.139,
+          "endSec": 36.296,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 36.296,
+          "endSec": 36.452,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 36.452,
+          "endSec": 36.609,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 36.609,
+          "endSec": 36.921,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 36.921,
+          "endSec": 37.234,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 8,
+      "title": "Cảnh 9: ĐEN CHẬM LẠI MỘT",
+      "narrationText": "thời gian của người rơi vào lỗ đen chậm lại một cách kinh hoàng so với đồng hồ trên Trái Đất!",
+      "startSec": 37.334,
+      "endSec": 42.401,
+      "durationSec": 5.067,
+      "startFrame": 1120,
+      "endFrame": 1272,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 73103
+      },
+      "cameraMove": "glide_past_foreground",
+      "cameraSeed": 9,
+      "featuredCharacterId": "char_3",
+      "secondaryCharacterId": "char_1",
+      "actingCues": [
+        {
+          "characterId": "char_3",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_3",
+          "pose": "shocked_sweat",
+          "triggerSec": 1.419,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "neutral",
+          "triggerSec": 1.773,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "ĐEN CHẬM LẠI MỘT",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "foreground"
+      },
+      "sfxCue": {
+        "type": "impact",
+        "offsetSec": 1.419,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "thời gian của",
+          "startSec": 37.394,
+          "endSec": 38.144,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "người rơi vào",
+          "startSec": 38.144,
+          "endSec": 38.893,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "lỗ đen chậm",
+          "startSec": 38.893,
+          "endSec": 39.507,
+          "emphasis": true,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "lại một cách",
+          "startSec": 39.507,
+          "endSec": 40.188,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "kinh hoàng so",
+          "startSec": 40.188,
+          "endSec": 40.938,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "với đồng hồ",
+          "startSec": 40.938,
+          "endSec": 41.551,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "trên Trái Đất!",
+          "startSec": 41.551,
+          "endSec": 42.301,
+          "emphasis": true,
+          "speakerId": "char_3"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 37.394,
+          "endSec": 37.462,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 37.462,
+          "endSec": 37.53,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 37.53,
+          "endSec": 37.598,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 37.598,
+          "endSec": 37.667,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 37.667,
+          "endSec": 37.757,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 37.757,
+          "endSec": 37.848,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 37.848,
+          "endSec": 37.939,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 37.939,
+          "endSec": 38.041,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 38.041,
+          "endSec": 38.144,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 38.144,
+          "endSec": 38.229,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 38.229,
+          "endSec": 38.314,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.314,
+          "endSec": 38.399,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 38.399,
+          "endSec": 38.484,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.484,
+          "endSec": 38.587,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 38.587,
+          "endSec": 38.689,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 38.689,
+          "endSec": 38.757,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 38.757,
+          "endSec": 38.825,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.825,
+          "endSec": 38.893,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 38.893,
+          "endSec": 38.962,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.962,
+          "endSec": 39.03,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 39.03,
+          "endSec": 39.098,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.098,
+          "endSec": 39.166,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 39.166,
+          "endSec": 39.234,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 39.234,
+          "endSec": 39.325,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 39.325,
+          "endSec": 39.416,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 39.416,
+          "endSec": 39.507,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 39.507,
+          "endSec": 39.575,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 39.575,
+          "endSec": 39.643,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 39.643,
+          "endSec": 39.711,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 39.711,
+          "endSec": 39.779,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 39.779,
+          "endSec": 39.848,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 39.848,
+          "endSec": 39.916,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 39.916,
+          "endSec": 40.052,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 40.052,
+          "endSec": 40.188,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 40.188,
+          "endSec": 40.279,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 40.279,
+          "endSec": 40.37,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 40.37,
+          "endSec": 40.461,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 40.461,
+          "endSec": 40.546,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 40.546,
+          "endSec": 40.631,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 40.631,
+          "endSec": 40.716,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 40.716,
+          "endSec": 40.802,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 40.802,
+          "endSec": 40.938,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 40.938,
+          "endSec": 41.006,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 41.006,
+          "endSec": 41.074,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 41.074,
+          "endSec": 41.142,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 41.142,
+          "endSec": 41.233,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 41.233,
+          "endSec": 41.324,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 41.324,
+          "endSec": 41.415,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 41.415,
+          "endSec": 41.483,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 41.483,
+          "endSec": 41.551,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 41.551,
+          "endSec": 41.642,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 41.642,
+          "endSec": 41.733,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 41.733,
+          "endSec": 41.824,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 41.824,
+          "endSec": 41.915,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 41.915,
+          "endSec": 42.006,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 42.006,
+          "endSec": 42.097,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 42.097,
+          "endSec": 42.165,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 42.165,
+          "endSec": 42.233,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 42.233,
+          "endSec": 42.301,
+          "speakerId": "char_3"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 9,
+      "title": "Cảnh 10: THỂ TƯƠNG ĐƯƠNG VỚI",
+      "narrationText": "Chỉ một giờ lơ lửng gần hố đen có thể tương đương với hàng chục năm dài đằng đẵng trôi qua trên hành tinh xanh của chúng ta.",
+      "startSec": 42.401,
+      "endSec": 49.134,
+      "durationSec": 6.733,
+      "startFrame": 1272,
+      "endFrame": 1474,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + laboratory_shelves",
+        "seed": 73200
+      },
+      "cameraMove": "orbit",
+      "cameraSeed": 10,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "pointing",
+          "triggerSec": 1.885,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "worried",
+          "triggerSec": 2.357,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "blueprint",
+        "headline": "THỂ TƯƠNG ĐƯƠNG VỚI",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "midground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.885,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Chỉ một giờ",
+          "startSec": 42.461,
+          "endSec": 43.077,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "lơ lửng gần",
+          "startSec": 43.077,
+          "endSec": 43.693,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "hố đen có",
+          "startSec": 43.693,
+          "endSec": 44.173,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "thể tương đương",
+          "startSec": 44.173,
+          "endSec": 45.063,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "với hàng chục",
+          "startSec": 45.063,
+          "endSec": 45.816,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "năm dài đằng",
+          "startSec": 45.816,
+          "endSec": 46.501,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "đẵng trôi qua",
+          "startSec": 46.501,
+          "endSec": 47.254,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "trên hành tinh",
+          "startSec": 47.254,
+          "endSec": 48.075,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "xanh của chúng",
+          "startSec": 48.075,
+          "endSec": 48.897,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "ta.",
+          "startSec": 48.897,
+          "endSec": 49.034,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "F",
+          "startSec": 42.461,
+          "endSec": 42.564,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 42.564,
+          "endSec": 42.666,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 42.666,
+          "endSec": 42.735,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 42.735,
+          "endSec": 42.803,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 42.803,
+          "endSec": 42.872,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 42.872,
+          "endSec": 42.975,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 42.975,
+          "endSec": 43.077,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.077,
+          "endSec": 43.146,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 43.146,
+          "endSec": 43.214,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.214,
+          "endSec": 43.305,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 43.305,
+          "endSec": 43.397,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.397,
+          "endSec": 43.488,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 43.488,
+          "endSec": 43.591,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.591,
+          "endSec": 43.693,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 43.693,
+          "endSec": 43.762,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 43.762,
+          "endSec": 43.83,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.83,
+          "endSec": 43.899,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 43.899,
+          "endSec": 43.967,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 43.967,
+          "endSec": 44.036,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 44.036,
+          "endSec": 44.173,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 44.173,
+          "endSec": 44.241,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 44.241,
+          "endSec": 44.31,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 44.31,
+          "endSec": 44.378,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 44.378,
+          "endSec": 44.464,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 44.464,
+          "endSec": 44.549,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 44.549,
+          "endSec": 44.635,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 44.635,
+          "endSec": 44.72,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 44.72,
+          "endSec": 44.806,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 44.806,
+          "endSec": 44.892,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 44.892,
+          "endSec": 44.977,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 44.977,
+          "endSec": 45.063,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 45.063,
+          "endSec": 45.131,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 45.131,
+          "endSec": 45.2,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 45.2,
+          "endSec": 45.268,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 45.268,
+          "endSec": 45.36,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 45.36,
+          "endSec": 45.451,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 45.451,
+          "endSec": 45.542,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 45.542,
+          "endSec": 45.679,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 45.679,
+          "endSec": 45.816,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 45.816,
+          "endSec": 45.884,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 45.884,
+          "endSec": 45.953,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 45.953,
+          "endSec": 46.021,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.021,
+          "endSec": 46.09,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.09,
+          "endSec": 46.158,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 46.158,
+          "endSec": 46.227,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.227,
+          "endSec": 46.318,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.318,
+          "endSec": 46.409,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.409,
+          "endSec": 46.501,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.501,
+          "endSec": 46.592,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.592,
+          "endSec": 46.683,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.683,
+          "endSec": 46.775,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 46.775,
+          "endSec": 46.866,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 46.866,
+          "endSec": 46.957,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 46.957,
+          "endSec": 47.048,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 47.048,
+          "endSec": 47.151,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 47.151,
+          "endSec": 47.254,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 47.254,
+          "endSec": 47.345,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.345,
+          "endSec": 47.436,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 47.436,
+          "endSec": 47.528,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 47.528,
+          "endSec": 47.596,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 47.596,
+          "endSec": 47.665,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 47.665,
+          "endSec": 47.733,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 47.733,
+          "endSec": 47.802,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 47.802,
+          "endSec": 47.87,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 47.87,
+          "endSec": 47.939,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 47.939,
+          "endSec": 48.007,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 48.007,
+          "endSec": 48.075,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 48.075,
+          "endSec": 48.167,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 48.167,
+          "endSec": 48.258,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 48.258,
+          "endSec": 48.349,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 48.349,
+          "endSec": 48.452,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 48.452,
+          "endSec": 48.555,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 48.555,
+          "endSec": 48.669,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 48.669,
+          "endSec": 48.783,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 48.783,
+          "endSec": 48.897,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 48.897,
+          "endSec": 48.966,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 48.966,
+          "endSec": 49.034,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 10,
+      "title": "Cảnh 11: CHỈ TAY VÀO LÕI",
+      "narrationText": "Tiến sĩ Minh mỉm cười chỉ tay vào lõi tinh thể năng lượng lượng tử,",
+      "startSec": 49.134,
+      "endSec": 52.734,
+      "durationSec": 3.6,
+      "startFrame": 1474,
+      "endFrame": 1582,
+      "worldSpec": {
+        "terrain": "marble_palace",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · marble_palace + laboratory_shelves",
+        "seed": 73297
+      },
+      "cameraMove": "depth_reveal",
+      "cameraSeed": 11,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "smug",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "furious_purple_steam",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "CHỈ TAY VÀO LÕI",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "hero_pedestal"
+      },
+      "sfxCue": {
+        "type": "pop",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Tiến sĩ Minh",
+          "startSec": 49.194,
+          "endSec": 49.856,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "mỉm cười chỉ",
+          "startSec": 49.856,
+          "endSec": 50.517,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "tay vào lõi",
+          "startSec": 50.517,
+          "endSec": 51.112,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "tinh thể năng",
+          "startSec": 51.112,
+          "endSec": 51.84,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "lượng lượng tử,",
+          "startSec": 51.84,
+          "endSec": 52.634,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 49.194,
+          "endSec": 49.26,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 49.26,
+          "endSec": 49.326,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 49.326,
+          "endSec": 49.392,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 49.392,
+          "endSec": 49.459,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 49.459,
+          "endSec": 49.591,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 49.591,
+          "endSec": 49.657,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 49.657,
+          "endSec": 49.723,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 49.723,
+          "endSec": 49.789,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 49.789,
+          "endSec": 49.856,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 49.856,
+          "endSec": 49.922,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 49.922,
+          "endSec": 49.988,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 49.988,
+          "endSec": 50.054,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 50.054,
+          "endSec": 50.142,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 50.142,
+          "endSec": 50.23,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 50.23,
+          "endSec": 50.319,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 50.319,
+          "endSec": 50.418,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 50.418,
+          "endSec": 50.517,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 50.517,
+          "endSec": 50.583,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 50.583,
+          "endSec": 50.649,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 50.649,
+          "endSec": 50.716,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 50.716,
+          "endSec": 50.782,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 50.782,
+          "endSec": 50.848,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 50.848,
+          "endSec": 50.914,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 50.914,
+          "endSec": 50.98,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 50.98,
+          "endSec": 51.046,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 51.046,
+          "endSec": 51.112,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.112,
+          "endSec": 51.179,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 51.179,
+          "endSec": 51.245,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.245,
+          "endSec": 51.311,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 51.311,
+          "endSec": 51.377,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.377,
+          "endSec": 51.443,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 51.443,
+          "endSec": 51.509,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "E",
+          "startSec": 51.509,
+          "endSec": 51.576,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.576,
+          "endSec": 51.664,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 51.664,
+          "endSec": 51.752,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.752,
+          "endSec": 51.84,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 51.84,
+          "endSec": 51.923,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 51.923,
+          "endSec": 52.006,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 52.006,
+          "endSec": 52.088,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 52.088,
+          "endSec": 52.171,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 52.171,
+          "endSec": 52.254,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 52.254,
+          "endSec": 52.336,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 52.336,
+          "endSec": 52.419,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 52.419,
+          "endSec": 52.502,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 52.502,
+          "endSec": 52.568,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 52.568,
+          "endSec": 52.634,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 11,
+      "title": "Cảnh 12: DẪN GIÚP CON TÀU",
+      "narrationText": "phát hiện xung sóng hấp dẫn giúp con tàu xoay trục thoát ly kịp thời!",
+      "startSec": 52.734,
+      "endSec": 56.334,
+      "durationSec": 3.6,
+      "startFrame": 1582,
+      "endFrame": 1690,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 73394
+      },
+      "cameraMove": "dolly_in",
+      "cameraSeed": 12,
+      "featuredCharacterId": "char_3",
+      "secondaryCharacterId": "char_1",
+      "actingCues": [
+        {
+          "characterId": "char_3",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_3",
+          "pose": "pointing",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "worried",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "document",
+        "headline": "DẪN GIÚP CON TÀU",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "foreground"
+      },
+      "sfxCue": {
+        "type": "paper_flip",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "phát hiện xung",
+          "startSec": 52.794,
+          "endSec": 53.558,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "sóng hấp dẫn",
+          "startSec": 53.558,
+          "endSec": 54.195,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "giúp con tàu",
+          "startSec": 54.195,
+          "endSec": 54.833,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "xoay trục thoát",
+          "startSec": 54.833,
+          "endSec": 55.661,
+          "emphasis": false,
+          "speakerId": "char_3"
+        },
+        {
+          "text": "ly kịp thời!",
+          "startSec": 55.661,
+          "endSec": 56.234,
+          "emphasis": true,
+          "speakerId": "char_3"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 52.794,
+          "endSec": 52.858,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 52.858,
+          "endSec": 52.921,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 52.921,
+          "endSec": 52.985,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 52.985,
+          "endSec": 53.049,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 53.049,
+          "endSec": 53.113,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 53.113,
+          "endSec": 53.176,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.176,
+          "endSec": 53.24,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 53.24,
+          "endSec": 53.304,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 53.304,
+          "endSec": 53.431,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 53.431,
+          "endSec": 53.558,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 53.558,
+          "endSec": 53.686,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 53.686,
+          "endSec": 53.813,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 53.813,
+          "endSec": 53.877,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 53.877,
+          "endSec": 53.941,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 53.941,
+          "endSec": 54.004,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 54.004,
+          "endSec": 54.068,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 54.068,
+          "endSec": 54.132,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 54.132,
+          "endSec": 54.195,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 54.195,
+          "endSec": 54.28,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 54.28,
+          "endSec": 54.365,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 54.365,
+          "endSec": 54.45,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 54.45,
+          "endSec": 54.546,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 54.546,
+          "endSec": 54.641,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 54.641,
+          "endSec": 54.705,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 54.705,
+          "endSec": 54.769,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 54.769,
+          "endSec": 54.833,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 54.833,
+          "endSec": 54.917,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 54.917,
+          "endSec": 55.002,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 55.002,
+          "endSec": 55.087,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 55.087,
+          "endSec": 55.215,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "U",
+          "startSec": 55.215,
+          "endSec": 55.342,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 55.342,
+          "endSec": 55.406,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 55.406,
+          "endSec": 55.47,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 55.47,
+          "endSec": 55.533,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "A",
+          "startSec": 55.533,
+          "endSec": 55.597,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 55.597,
+          "endSec": 55.661,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 55.661,
+          "endSec": 55.724,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 55.724,
+          "endSec": 55.788,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 55.788,
+          "endSec": 55.884,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "M",
+          "startSec": 55.884,
+          "endSec": 55.979,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "L",
+          "startSec": 55.979,
+          "endSec": 56.043,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "F",
+          "startSec": 56.043,
+          "endSec": 56.107,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "O",
+          "startSec": 56.107,
+          "endSec": 56.17,
+          "speakerId": "char_3"
+        },
+        {
+          "viseme": "I",
+          "startSec": 56.17,
+          "endSec": 56.234,
+          "speakerId": "char_3"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 12,
+      "title": "Cảnh 13: SÁNG XANH RỰC RỠ",
+      "narrationText": "Động cơ đẩy bùng sáng xanh rực rỡ giữa tinh vân tím thẫm,",
+      "startSec": 56.334,
+      "endSec": 59.934,
+      "durationSec": 3.6,
+      "startFrame": 1690,
+      "endFrame": 1798,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "cosmic_horizon",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + cosmic_horizon",
+        "seed": 73491
+      },
+      "cameraMove": "crane_down",
+      "cameraSeed": 13,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "neutral",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "SÁNG XANH RỰC RỠ",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "midground"
+      },
+      "sfxCue": {
+        "type": "whoosh",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "Động cơ đẩy",
+          "startSec": 56.394,
+          "endSec": 57.098,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "bùng sáng xanh",
+          "startSec": 57.098,
+          "endSec": 58.036,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "rực rỡ giữa",
+          "startSec": 58.036,
+          "endSec": 58.739,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "tinh vân tím",
+          "startSec": 58.739,
+          "endSec": 59.521,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "thẫm,",
+          "startSec": 59.521,
+          "endSec": 59.834,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 56.394,
+          "endSec": 56.498,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 56.498,
+          "endSec": 56.602,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 56.602,
+          "endSec": 56.707,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 56.707,
+          "endSec": 56.863,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 56.863,
+          "endSec": 56.941,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 56.941,
+          "endSec": 57.019,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 57.019,
+          "endSec": 57.098,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 57.098,
+          "endSec": 57.202,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 57.202,
+          "endSec": 57.306,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 57.306,
+          "endSec": 57.41,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 57.41,
+          "endSec": 57.567,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 57.567,
+          "endSec": 57.723,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 57.723,
+          "endSec": 57.827,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 57.827,
+          "endSec": 57.932,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 57.932,
+          "endSec": 58.036,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 58.036,
+          "endSec": 58.27,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 58.27,
+          "endSec": 58.427,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 58.427,
+          "endSec": 58.531,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 58.531,
+          "endSec": 58.635,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 58.635,
+          "endSec": 58.739,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 58.739,
+          "endSec": 58.818,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 58.818,
+          "endSec": 58.896,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 58.896,
+          "endSec": 58.974,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 58.974,
+          "endSec": 59.052,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 59.052,
+          "endSec": 59.13,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 59.13,
+          "endSec": 59.209,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 59.209,
+          "endSec": 59.287,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 59.287,
+          "endSec": 59.365,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 59.365,
+          "endSec": 59.443,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 59.443,
+          "endSec": 59.521,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 59.521,
+          "endSec": 59.599,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 59.599,
+          "endSec": 59.678,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 59.678,
+          "endSec": 59.756,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 59.756,
+          "endSec": 59.834,
+          "speakerId": "char_1"
+        }
+      ]
+    },
+    {
+      "sceneIndex": 13,
+      "title": "Cảnh 14: VƯỢT QUA TỬ THẦN",
+      "narrationText": "đưa cả phi hành đoàn vượt qua tử thần trong sự vỡ òa ngoạn mục.",
+      "startSec": 59.934,
+      "endSec": 63.534,
+      "durationSec": 3.6,
+      "startFrame": 1798,
+      "endFrame": 1906,
+      "worldSpec": {
+        "terrain": "sci_fi_deck",
+        "backdrop": "laboratory_shelves",
+        "stylePalette": "science_vibrant",
+        "eraLabel": "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+        "moodSummary": "science_space · sci_fi_deck + laboratory_shelves",
+        "seed": 73588
+      },
+      "cameraMove": "glide_past_foreground",
+      "cameraSeed": 14,
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "actingCues": [
+        {
+          "characterId": "char_1",
+          "pose": "explaining",
+          "triggerSec": 0.0,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_1",
+          "pose": "celebrating",
+          "triggerSec": 1.008,
+          "leadFrames": 2
+        },
+        {
+          "characterId": "char_2",
+          "pose": "neutral",
+          "triggerSec": 1.26,
+          "leadFrames": 2
+        }
+      ],
+      "propSpec": {
+        "kind": "glowing_artifact",
+        "headline": "VƯỢT QUA TỬ THẦN",
+        "subtitle": "Kỷ Nguyên Không Gian & Khoa Họ",
+        "accentColor": "#38E8FF",
+        "placement": "hero_pedestal"
+      },
+      "sfxCue": {
+        "type": "pop",
+        "offsetSec": 1.008,
+        "volume": 0.55
+      },
+      "captions": [
+        {
+          "text": "đưa cả phi",
+          "startSec": 59.994,
+          "endSec": 60.567,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "hành đoàn vượt",
+          "startSec": 60.567,
+          "endSec": 61.427,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "qua tử thần",
+          "startSec": 61.427,
+          "endSec": 62.072,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "trong sự vỡ",
+          "startSec": 62.072,
+          "endSec": 62.717,
+          "emphasis": false,
+          "speakerId": "char_1"
+        },
+        {
+          "text": "òa ngoạn mục.",
+          "startSec": 62.717,
+          "endSec": 63.434,
+          "emphasis": false,
+          "speakerId": "char_1"
+        }
+      ],
+      "visemes": [
+        {
+          "viseme": "L",
+          "startSec": 59.994,
+          "endSec": 60.066,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 60.066,
+          "endSec": 60.137,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 60.137,
+          "endSec": 60.209,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 60.209,
+          "endSec": 60.352,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 60.352,
+          "endSec": 60.424,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 60.424,
+          "endSec": 60.496,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "I",
+          "startSec": 60.496,
+          "endSec": 60.567,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 60.567,
+          "endSec": 60.639,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 60.639,
+          "endSec": 60.711,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 60.711,
+          "endSec": 60.782,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 60.782,
+          "endSec": 60.854,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 60.854,
+          "endSec": 60.926,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 60.926,
+          "endSec": 60.997,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 60.997,
+          "endSec": 61.069,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 61.069,
+          "endSec": 61.141,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 61.141,
+          "endSec": 61.212,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 61.212,
+          "endSec": 61.284,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 61.284,
+          "endSec": 61.356,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 61.356,
+          "endSec": 61.427,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 61.427,
+          "endSec": 61.535,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 61.535,
+          "endSec": 61.642,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 61.642,
+          "endSec": 61.714,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 61.714,
+          "endSec": 61.786,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 61.786,
+          "endSec": 61.857,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 61.857,
+          "endSec": 61.929,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 61.929,
+          "endSec": 62.001,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 62.001,
+          "endSec": 62.072,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 62.072,
+          "endSec": 62.192,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 62.192,
+          "endSec": 62.311,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 62.311,
+          "endSec": 62.431,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 62.431,
+          "endSec": 62.574,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "F",
+          "startSec": 62.574,
+          "endSec": 62.646,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 62.646,
+          "endSec": 62.717,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 62.717,
+          "endSec": 62.789,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 62.789,
+          "endSec": 62.861,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 62.861,
+          "endSec": 62.95,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "O",
+          "startSec": 62.95,
+          "endSec": 63.04,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "A",
+          "startSec": 63.04,
+          "endSec": 63.129,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "L",
+          "startSec": 63.129,
+          "endSec": 63.219,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "M",
+          "startSec": 63.219,
+          "endSec": 63.327,
+          "speakerId": "char_1"
+        },
+        {
+          "viseme": "U",
+          "startSec": 63.327,
+          "endSec": 63.434,
+          "speakerId": "char_1"
+        }
+      ]
+    }
+  ]
+}

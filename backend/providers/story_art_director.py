@@ -1,0 +1,1100 @@
+"""
+Phase B: AI Story Art-Director (`story_art_director.py`)
+
+Reads ANY Vietnamese script and invents:
+1. A unique `cast` array of parametric `CharacterDNASpec` objects tailored to the script's
+   era, roles, and characters (never recycled generic templates).
+2. A cohesive `stylePalette` and `worldSpec` matching the genre, era, and mood.
+3. An 8–15 scene `Story25DManifest` (55–70s target) with distinct 3D camera moves,
+   9 snappy character poses triggered 2 frames BEFORE key spoken words, dynamic
+   Vietnamese 3D prop headlines, and motivated SFX cues.
+
+Supports configurable LLM generation via `GEMINI_API_KEY`, `OPENAI_API_KEY`, or
+local `OLLAMA_URL` (from `.env` or per-request config), with a rich entity-, era-,
+and genre-aware local Story Art-Director fallback when no API key is configured.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+from pydantic import BaseModel, Field
+
+from backend.core.config import settings
+from backend.providers.audio_mastering import vietnamese_word_to_visemes
+
+logger = logging.getLogger(__name__)
+
+VALID_BODY_BUILDS = ("slim", "average", "stocky", "tall")
+VALID_HAIR_STYLES = ("short", "long", "bun", "bald", "messy", "braid")
+VALID_FACIAL_HAIR = ("none", "mustache", "beard", "stubble")
+VALID_HEADGEARS = (
+    "none",
+    "pith_helmet",
+    "bowler_hat",
+    "crown_turban",
+    "astronaut_visor",
+    "hood",
+    "cap",
+    "glasses",
+)
+VALID_OUTFITS = (
+    "modern_suit",
+    "historical_tunic",
+    "lab_coat",
+    "casual_street",
+    "armor_uniform",
+    "worker_vest",
+)
+VALID_HELD_PROPS = (
+    "none",
+    "scroll",
+    "blueprint",
+    "tablet",
+    "lantern",
+    "sword_hilt",
+    "newspaper",
+    "flask",
+    "briefcase",
+    "bolt",
+)
+VALID_POSES = (
+    "neutral",
+    "explaining",
+    "pointing",
+    "shocked_sweat",
+    "furious_purple_steam",
+    "smug",
+    "worried",
+    "thinking",
+    "celebrating",
+)
+VALID_TERRAINS = (
+    "cobblestone_street",
+    "wooden_hall",
+    "canyon_earth",
+    "marble_palace",
+    "sci_fi_deck",
+    "grass_hill",
+    "water_dock",
+)
+VALID_BACKDROPS = (
+    "historical_pavilion",
+    "city_buildings",
+    "canyon_cliffs",
+    "laboratory_shelves",
+    "dark_forest",
+    "corporate_interior",
+    "cosmic_horizon",
+)
+VALID_PALETTES = (
+    "historical_warm",
+    "mystery_noir",
+    "science_vibrant",
+    "horror_eerie",
+    "drama_golden",
+)
+VALID_CAMERA_MOVES = (
+    "glide_past_foreground",
+    "orbit",
+    "depth_reveal",
+    "dolly_in",
+    "crane_down",
+)
+VALID_PROP_KINDS = (
+    "newspaper",
+    "scroll",
+    "blueprint",
+    "warning_sign",
+    "document",
+    "chest",
+    "glowing_artifact",
+)
+VALID_SFX = ("whoosh", "pop", "impact", "paper_flip", "alarm")
+
+
+class LLMConfig(BaseModel):
+    gemini_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: str = "llama3.1"
+
+
+def _clamp_choice(val: Any, allowed: Tuple[str, ...], default: str) -> str:
+    s = str(val or "").strip().lower()
+    return s if s in allowed else default
+
+
+def _valid_hex(val: Any, default: str) -> str:
+    s = str(val or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", s):
+        return s.upper()
+    return default
+
+
+def _script_hash_int(text: str) -> int:
+    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
+
+
+def _detect_story_domain(script_text: str) -> Dict[str, Any]:
+    """Deep Vietnamese era, genre, and visual-world classifier."""
+    low = script_text.lower()
+
+    domain_keywords = {
+        "historical_ancient": [
+            "triều đại", "hoàng đế", "vua", "tướng quân", "đại việt", "nhà lý", "nhà trần",
+            "nhà lê", "nhà nguyễn", "bạch đằng", "sông như nguyệt", "lý thường kiệt",
+            "trần hưng đạo", "cổ trang", "triều đình", "thành thăng long", "chiếu chỉ",
+            "giặc tống", "mông nguyên", "cung điện", "sứ giả", "kiếm", "chiến thuyền", "cổ đại",
+        ],
+        "historical_modern": [
+            "1954", "điện biên phủ", "đường ray", "kháng chiến", "kỹ sư", "quản đốc",
+            "thế kỷ 19", "thế kỷ 20", "tàu hỏa", "hẻm núi", "thuộc địa", "pháo binh",
+        ],
+        "science_space": [
+            "vũ trụ", "hành tinh", "sao hỏa", "lỗ đen", "phi hành gia", "tàu vũ trụ",
+            "thiên hà", "trọng lực", "ánh sáng", "lượng tử", "thí nghiệm", "phòng thí nghiệm",
+            "tiến sĩ", "nhà khoa học", "trạm không gian", "nasa", "tế bào", "dna", "trí tuệ nhân tạo",
+            "robot", "chip", "thuật toán", "khoa học", "bức xạ",
+        ],
+        "horror_folklore": [
+            "ngôi nhà hoang", "ma", "quỷ", "rùng rợn", "bóng đen", "nghĩa địa", "rừng sâu",
+            "đêm khuya", "lời nguyền", "oan hồn", "bí ẩn rùng rợn", "máu", "rợn gáy", "cấm địa",
+        ],
+        "mystery_noir": [
+            "vụ án", "thám tử", "điều tra", "hiện trường", "nghi phạm", "cảnh sát", "manh mối",
+            "mật mã", "mất tích", "kẻ sát nhân", "phá án", "hồ sơ mật", "gián điệp",
+        ],
+        "business_drama": [
+            "công ty", "giám đốc", "chủ tịch", "startup", "tỷ đô", "phá sản", "cổ phiếu",
+            "ngân hàng", "hợp đồng", "thương vụ", "thị trường", "lạm phát", "kinh doanh",
+            "tập đoàn", "sếp", "nhân viên", "đầu tư", "đời thường", "khởi nghiệp",
+        ],
+    }
+
+    scores = {k: sum(1 for kw in kws if kw in low) for k, kws in domain_keywords.items()}
+    best = max(scores, key=lambda k: scores[k])
+    if scores[best] == 0:
+        best = "business_drama"
+
+    return {"domain": best, "scores": scores}
+
+
+def _extract_vietnamese_character_names(script_text: str, domain: str) -> List[Tuple[str, str]]:
+    """Extracts named characters or prominent Vietnamese story roles directly from the script."""
+    low = script_text.lower()
+    found: List[Tuple[str, str]] = []
+
+    # Check explicit Vietnamese historical/dramatic proper nouns & role pairs (case-sensitive proper names!)
+    role_patterns = [
+        (r"(Lý Thường Kiệt|Trần Hưng Đạo|Lê Lợi|Nguyễn Huệ|Quang Trung|Hai Bà Trưng)", "protagonist", re.IGNORECASE),
+        (r"(Tiến sĩ\s+(?:[A-ZĐÀ-Ỹ][a-zà-ỹ]+\s+){0,2}[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "protagonist", 0),
+        (r"(Giáo sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Phi hành gia\s+(?:trưởng\s+)?[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "mentor", 0),
+        (r"(Thám tử\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thanh tra\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "protagonist", 0),
+        (r"(Giám đốc\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Chủ tịch\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|CEO\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "antagonist", 0),
+    ]
+    for pat, role, flg in role_patterns:
+        for m in re.finditer(pat, script_text, flags=flg):
+            name = m.group(1).strip()
+            if name and all(name.lower() != x[0].lower() for x in found):
+                found.append((name, role))
+
+    # Role-based Vietnamese extraction fallback tailored strictly to domain
+    if domain == "historical_ancient":
+        defaults = [
+            ("Thái úy Lý Thường Kiệt" if "lý thường kiệt" in low else "Đại Tướng Quân", "protagonist"),
+            ("Sứ giả Triều Tống" if "tống" in low else "Đô đốc Đối phương", "antagonist"),
+            ("Quân sư Đại Việt" if "đại việt" in low else "Sử gia Hoàng triều", "mentor"),
+        ]
+    elif domain == "historical_modern":
+        defaults = [
+            ("Kỹ sư Trẻ", "protagonist"),
+            ("Gã Quản đốc", "antagonist"),
+            ("Chỉ huy Công trường", "mentor"),
+        ]
+    elif domain == "science_space":
+        defaults = [
+            ("Tiến sĩ Thiên văn Minh", "protagonist"),
+            ("Phi hành gia Trưởng Lan", "mentor"),
+            ("Giám đốc Trạm Vũ trụ", "antagonist"),
+        ]
+    elif domain == "horror_folklore":
+        defaults = [
+            ("Nhà báo Đêm khuya", "protagonist"),
+            ("Bóng người Giấu mặt", "antagonist"),
+            ("Cụ già Giữ làng", "mentor"),
+        ]
+    elif domain == "mystery_noir":
+        defaults = [
+            ("Thám tử Hoàng", "protagonist"),
+            ("Nghi phạm Áo đen", "antagonist"),
+            ("Phóng viên Điều tra", "mentor"),
+        ]
+    else:
+        defaults = [
+            ("Nhà sáng lập Trẻ", "protagonist"),
+            ("Chủ tịch Tập đoàn", "antagonist"),
+            ("Chuyên gia Tài chính", "mentor"),
+        ]
+
+    for name, role in defaults:
+        if len(found) >= 3:
+            break
+        if all(r != role for _, r in found):
+            found.append((name, role))
+
+    return found[:3]
+
+
+def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
+    """Constructs 3 distinct parametric CharacterDNASpec objects unique to this script."""
+    h = _script_hash_int(script_text)
+    roles = _extract_vietnamese_character_names(script_text, domain)
+
+    skin_tones = ["#F8C69B", "#F0BA8E", "#E8AD84", "#F6C9A5"]
+    hair_colors = ["#231B1E", "#3A2622", "#1B1B26", "#4A3128", "#6B6774"]
+
+    presets_by_domain: Dict[str, List[Dict[str, Any]]] = {
+        "historical_ancient": [
+            {
+                "bodyBuild": "tall",
+                "hairStyle": "bun",
+                "facialHair": "beard",
+                "headgear": "crown_turban",
+                "outfitStyle": "armor_uniform",
+                "primaryColor": "#8C2224",
+                "secondaryColor": "#D9A94C",
+                "accentColor": "#F2C75C",
+                "heldProp": "sword_hilt",
+                "rimLightColor": "#FFD08A",
+            },
+            {
+                "bodyBuild": "stocky",
+                "hairStyle": "bun",
+                "facialHair": "mustache",
+                "headgear": "crown_turban",
+                "outfitStyle": "historical_tunic",
+                "primaryColor": "#2E3B5C",
+                "secondaryColor": "#E8D5A8",
+                "accentColor": "#C83E32",
+                "heldProp": "scroll",
+                "rimLightColor": "#FFD08A",
+            },
+            {
+                "bodyBuild": "slim",
+                "hairStyle": "long",
+                "facialHair": "none",
+                "headgear": "none",
+                "outfitStyle": "historical_tunic",
+                "primaryColor": "#28685B",
+                "secondaryColor": "#F5E4BA",
+                "accentColor": "#D99B38",
+                "heldProp": "scroll",
+                "rimLightColor": "#FFD08A",
+            },
+        ],
+        "historical_modern": [
+            {
+                "bodyBuild": "average",
+                "hairStyle": "short",
+                "facialHair": "none",
+                "headgear": "pith_helmet",
+                "outfitStyle": "worker_vest",
+                "primaryColor": "#4B3A38",
+                "secondaryColor": "#F6EAD5",
+                "accentColor": "#CC5839",
+                "heldProp": "blueprint",
+                "rimLightColor": "#FFD08A",
+            },
+            {
+                "bodyBuild": "stocky",
+                "hairStyle": "short",
+                "facialHair": "mustache",
+                "headgear": "bowler_hat",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#562F3E",
+                "secondaryColor": "#F7EFE2",
+                "accentColor": "#C83232",
+                "heldProp": "briefcase",
+                "rimLightColor": "#FFD08A",
+            },
+            {
+                "bodyBuild": "tall",
+                "hairStyle": "messy",
+                "facialHair": "stubble",
+                "headgear": "cap",
+                "outfitStyle": "worker_vest",
+                "primaryColor": "#3C4E42",
+                "secondaryColor": "#EAE0CC",
+                "accentColor": "#D98A36",
+                "heldProp": "lantern",
+                "rimLightColor": "#FFD08A",
+            },
+        ],
+        "science_space": [
+            {
+                "bodyBuild": "slim",
+                "hairStyle": "messy",
+                "facialHair": "none",
+                "headgear": "glasses",
+                "outfitStyle": "lab_coat",
+                "primaryColor": "#22589E",
+                "secondaryColor": "#EAF4FF",
+                "accentColor": "#38E8FF",
+                "heldProp": "tablet",
+                "rimLightColor": "#7EF4FF",
+            },
+            {
+                "bodyBuild": "tall",
+                "hairStyle": "short",
+                "facialHair": "none",
+                "headgear": "astronaut_visor",
+                "outfitStyle": "armor_uniform",
+                "primaryColor": "#D8E4F2",
+                "secondaryColor": "#2E4474",
+                "accentColor": "#FF7A3D",
+                "heldProp": "flask",
+                "rimLightColor": "#7EF4FF",
+            },
+            {
+                "bodyBuild": "stocky",
+                "hairStyle": "bald",
+                "facialHair": "beard",
+                "headgear": "glasses",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#283254",
+                "secondaryColor": "#EBF2FA",
+                "accentColor": "#B852FF",
+                "heldProp": "tablet",
+                "rimLightColor": "#7EF4FF",
+            },
+        ],
+        "horror_folklore": [
+            {
+                "bodyBuild": "slim",
+                "hairStyle": "messy",
+                "facialHair": "none",
+                "headgear": "hood",
+                "outfitStyle": "casual_street",
+                "primaryColor": "#2B3D46",
+                "secondaryColor": "#D6CEBA",
+                "accentColor": "#E68A3E",
+                "heldProp": "lantern",
+                "rimLightColor": "#9EF5CE",
+            },
+            {
+                "bodyBuild": "tall",
+                "hairStyle": "long",
+                "facialHair": "none",
+                "headgear": "hood",
+                "outfitStyle": "historical_tunic",
+                "primaryColor": "#2B223C",
+                "secondaryColor": "#7E6B8A",
+                "accentColor": "#A8324A",
+                "heldProp": "none",
+                "rimLightColor": "#9EF5CE",
+            },
+            {
+                "bodyBuild": "average",
+                "hairStyle": "bun",
+                "facialHair": "beard",
+                "headgear": "none",
+                "outfitStyle": "historical_tunic",
+                "primaryColor": "#463B32",
+                "secondaryColor": "#C4B49A",
+                "accentColor": "#5E9A7E",
+                "heldProp": "lantern",
+                "rimLightColor": "#9EF5CE",
+            },
+        ],
+        "mystery_noir": [
+            {
+                "bodyBuild": "tall",
+                "hairStyle": "short",
+                "facialHair": "stubble",
+                "headgear": "bowler_hat",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#2D364C",
+                "secondaryColor": "#EAE4D6",
+                "accentColor": "#D9822B",
+                "heldProp": "newspaper",
+                "rimLightColor": "#8CD4FF",
+            },
+            {
+                "bodyBuild": "stocky",
+                "hairStyle": "short",
+                "facialHair": "mustache",
+                "headgear": "cap",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#3C2836",
+                "secondaryColor": "#E5DDD0",
+                "accentColor": "#B8343C",
+                "heldProp": "briefcase",
+                "rimLightColor": "#8CD4FF",
+            },
+            {
+                "bodyBuild": "slim",
+                "hairStyle": "braid",
+                "facialHair": "none",
+                "headgear": "glasses",
+                "outfitStyle": "casual_street",
+                "primaryColor": "#4E3A54",
+                "secondaryColor": "#F2E9DC",
+                "accentColor": "#46B8E6",
+                "heldProp": "newspaper",
+                "rimLightColor": "#8CD4FF",
+            },
+        ],
+        "business_drama": [
+            {
+                "bodyBuild": "average",
+                "hairStyle": "short",
+                "facialHair": "none",
+                "headgear": "glasses",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#23426B",
+                "secondaryColor": "#F8F4EC",
+                "accentColor": "#E69B38",
+                "heldProp": "briefcase",
+                "rimLightColor": "#FFD594",
+            },
+            {
+                "bodyBuild": "stocky",
+                "hairStyle": "bald",
+                "facialHair": "mustache",
+                "headgear": "none",
+                "outfitStyle": "modern_suit",
+                "primaryColor": "#4F2B38",
+                "secondaryColor": "#F7EFE2",
+                "accentColor": "#C93232",
+                "heldProp": "newspaper",
+                "rimLightColor": "#FFD594",
+            },
+            {
+                "bodyBuild": "slim",
+                "hairStyle": "long",
+                "facialHair": "none",
+                "headgear": "none",
+                "outfitStyle": "casual_street",
+                "primaryColor": "#2B6E68",
+                "secondaryColor": "#FAF2E4",
+                "accentColor": "#F0A842",
+                "heldProp": "tablet",
+                "rimLightColor": "#FFD594",
+            },
+        ],
+    }
+
+    # Slight hash-seeded hue shifts so two scripts in the same domain still get distinct color palettes
+    alt_primaries = {
+        "historical_ancient": ["#8C2224", "#6E2842", "#9A3C22", "#344E41"],
+        "science_space": ["#22589E", "#3B389A", "#1B6B7A", "#5A2E8A"],
+        "business_drama": ["#23426B", "#2D5248", "#3B355C", "#5E3A2E"],
+        "mystery_noir": ["#2D364C", "#3A2D46", "#263D42", "#46342C"],
+        "horror_folklore": ["#2B3D46", "#382B42", "#2D3B2E", "#442C32"],
+        "historical_modern": ["#4B3A38", "#3A443C", "#4C362C", "#383B4A"],
+    }
+
+    templates = presets_by_domain.get(domain, presets_by_domain["business_drama"])
+    cast: List[Dict[str, Any]] = []
+    for idx, (name, role) in enumerate(roles):
+        base = dict(templates[idx % len(templates)])
+        if idx == 0:
+            pool = alt_primaries.get(domain, ["#23426B"])
+            base["primaryColor"] = pool[(h + idx) % len(pool)]
+        cast.append(
+            {
+                "id": f"char_{idx + 1}",
+                "name": name,
+                "role": role,
+                "skinTone": skin_tones[(h + idx) % len(skin_tones)],
+                "hairColor": hair_colors[(h + idx * 2) % len(hair_colors)],
+                **base,
+            }
+        )
+    return cast
+
+
+def _split_script_into_scenes(script_text: str, target_scenes: int = 10) -> List[str]:
+    """Splits a Vietnamese script cleanly into 8–15 tight narrative beats (~55–70s total)."""
+    raw_sentences = [
+        s.strip()
+        for s in re.split(r"(?<=[.!?\n])\s+", script_text.strip())
+        if len(s.strip()) > 3
+    ]
+    if not raw_sentences:
+        raw_sentences = [script_text.strip()]
+
+    # Further split very long sentences at commas/semicolons if we have fewer than 8 beats
+    beats: List[str] = []
+    for sent in raw_sentences:
+        if len(sent.split()) > 22:
+            parts = [p.strip() for p in re.split(r"(?<=[,;:])\s+", sent) if len(p.strip()) > 4]
+            beats.extend(parts)
+        else:
+            beats.append(sent)
+
+    # Merge tiny fragments if more than 14 beats
+    while len(beats) > 14:
+        # Find shortest adjacent pair
+        best_i = min(range(len(beats) - 1), key=lambda i: len(beats[i]) + len(beats[i + 1]))
+        beats[best_i] = f"{beats[best_i]} {beats[best_i + 1]}"
+        beats.pop(best_i + 1)
+
+    # Expand gracefully if script is short so storyboard always has 8–12 distinct visual scenes
+    while len(beats) < 8:
+        longest_i = max(range(len(beats)), key=lambda i: len(beats[i].split()))
+        words = beats[longest_i].split()
+        if len(words) < 8:
+            break
+        mid = len(words) // 2
+        beats[longest_i : longest_i + 1] = [" ".join(words[:mid]), " ".join(words[mid:])]
+
+    return beats[:15]
+
+
+def _infer_pose_for_vietnamese_text(text: str, scene_idx: int, total_scenes: int) -> str:
+    low = text.lower()
+    if any(w in low for w in ["nổi điên", "gào thét", "phẫn nộ", "tức giận", "đập bàn", "quát", "phản bội", "xâm lược"]):
+        return "furious_purple_steam"
+    if any(w in low for w in ["kinh hoàng", "sốc", "chấn động", "bất ngờ", "sập", "khủng hoảng", "phá sản", "kinh hãi", "không thể tin"]):
+        return "shocked_sweat"
+    if any(w in low for w in ["mỉm cười", "bí mật", "cao tay", "bẫy", "đã tháo", "lật ngược", "thắng thế", "đột phá"]):
+        return "smug"
+    if any(w in low for w in ["chỉ tay", "nhìn xem", "bằng chứng", "chính là", "ngay tại", "phát hiện", "chốt sắt", "cọc gỗ"]):
+        return "pointing"
+    if any(w in low for w in ["chiến thắng", "toàn thắng", "kỷ lục", "vinh quang", "thành công", "tự hào", "hào hùng"]):
+        return "celebrating"
+    if any(w in low for w in ["lo lắng", "nguy hiểm", "nguy cơ", "cảnh báo", "đe dọa", "rùng rợn", "bóng tối"]):
+        return "worried"
+    if any(w in low for w in ["suy nghĩ", "tính toán", "chiến lược", "tại sao", "bí ẩn", "giả thuyết", "phân tích"]):
+        return "thinking"
+    if any(w in low for w in ["bởi vì", "thực tế", "nguyên lý", "cho thấy", "giải thích", "cách thức"]):
+        return "explaining"
+    if scene_idx == total_scenes - 1:
+        return "celebrating"
+    return ("explaining", "pointing", "thinking", "smug")[scene_idx % 4]
+
+
+def _extract_prop_headline(text: str) -> str:
+    clean = re.sub(r"[^\w\sÀ-ỹà-ỹ0-9]", " ", text).strip()
+    words = [w for w in clean.split() if len(w) > 1]
+    if len(words) <= 4:
+        return " ".join(words).upper() or "BÍ MẬT LỊCH SỬ"
+    # Pick punchy 3-4 word phrase from the middle/climax of the line
+    start = min(max(0, len(words) // 3), len(words) - 4)
+    return " ".join(words[start : start + 4]).upper()
+
+
+def _estimate_scene_captions_and_visemes(
+    text: str, start_sec: float, duration_sec: float, speaker_id: str
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    words = [w for w in re.findall(r"[^\s]+", text.strip()) if w]
+    if not words:
+        return [], []
+    weights = [max(1.0, len(re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words]
+    total_w = sum(weights)
+    usable = max(0.8, duration_sec - 0.16)
+    cursor = start_sec + 0.06
+    timed_words = []
+    visemes = []
+    for w, wt in zip(words, weights):
+        d = usable * (wt / total_w)
+        s = cursor
+        e = cursor + d
+        timed_words.append({"word": w, "start": s, "end": e})
+        vseq = vietnamese_word_to_visemes(w)
+        step = d / max(1, len(vseq))
+        for i, v in enumerate(vseq):
+            visemes.append(
+                {
+                    "viseme": v,
+                    "startSec": round(s + i * step, 3),
+                    "endSec": round(s + (i + 1) * step, 3),
+                    "speakerId": speaker_id,
+                }
+            )
+        cursor = e
+
+    # Group into punchy 2-3 word Vietnamese captions
+    captions: List[Dict[str, Any]] = []
+    buf: List[Dict[str, Any]] = []
+
+    def flush():
+        if not buf:
+            return
+        chunk = " ".join(x["word"] for x in buf)
+        emph = "!" in chunk or any(
+            kw in chunk.lower()
+            for kw in ["chết", "sập", "nổi điên", "bí mật", "tỷ", "thắng", "lỗ đen", "phá sản", "sốc"]
+        )
+        captions.append(
+            {
+                "text": chunk,
+                "startSec": round(buf[0]["start"], 3),
+                "endSec": round(buf[-1]["end"], 3),
+                "emphasis": emph,
+                "speakerId": speaker_id,
+            }
+        )
+        buf.clear()
+
+    for tw in timed_words:
+        buf.append(tw)
+        has_punct = bool(re.search(r"[,!.?:;]$", tw["word"]))
+        if len(buf) >= 3 or (len(buf) >= 2 and has_punct):
+            flush()
+    flush()
+    return captions, visemes
+
+
+def _world_kits_for_domain(domain: str) -> Tuple[str, str, List[Tuple[str, str]], str]:
+    """Returns (eraLabel, stylePalette, list of (terrain, backdrop) scene variations, propKind)."""
+    if domain == "historical_ancient":
+        return (
+            "Đại Việt Cổ Trang · Lịch Sử Hào Hùng",
+            "historical_warm",
+            [
+                ("marble_palace", "historical_pavilion"),
+                ("water_dock", "historical_pavilion"),
+                ("wooden_hall", "historical_pavilion"),
+                ("grass_hill", "canyon_cliffs"),
+            ],
+            "scroll",
+        )
+    if domain == "historical_modern":
+        return (
+            "Thế Kỷ 19–20 · Ký Ức Công Trình & Chiến Dịch",
+            "historical_warm",
+            [
+                ("canyon_earth", "canyon_cliffs"),
+                ("cobblestone_street", "city_buildings"),
+                ("wooden_hall", "historical_pavilion"),
+            ],
+            "blueprint",
+        )
+    if domain == "science_space":
+        return (
+            "Kỷ Nguyên Không Gian & Khoa Học Đột Phá",
+            "science_vibrant",
+            [
+                ("sci_fi_deck", "cosmic_horizon"),
+                ("sci_fi_deck", "laboratory_shelves"),
+                ("marble_palace", "laboratory_shelves"),
+                ("sci_fi_deck", "cosmic_horizon"),
+            ],
+            "glowing_artifact",
+        )
+    if domain == "horror_folklore":
+        return (
+            "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+            "horror_eerie",
+            [
+                ("grass_hill", "dark_forest"),
+                ("wooden_hall", "dark_forest"),
+                ("water_dock", "dark_forest"),
+                ("cobblestone_street", "dark_forest"),
+            ],
+            "warning_sign",
+        )
+    if domain == "mystery_noir":
+        return (
+            "Hồ Sơ Trinh Thám · Đêm Đô Thị Noir",
+            "mystery_noir",
+            [
+                ("cobblestone_street", "city_buildings"),
+                ("wooden_hall", "corporate_interior"),
+                ("water_dock", "city_buildings"),
+            ],
+            "newspaper",
+        )
+    return (
+        "Thương Trường Đương Đại · Drama Kinh Doanh",
+        "drama_golden",
+        [
+            ("wooden_hall", "corporate_interior"),
+            ("cobblestone_street", "city_buildings"),
+            ("marble_palace", "corporate_interior"),
+        ],
+        "newspaper",
+    )
+
+
+async def _try_llm_story_plan(
+    script_text: str, llm_cfg: Optional[LLMConfig]
+) -> Optional[Tuple[Dict[str, Any], str]]:
+    """Attempts LLM JSON Art-Director generation if Gemini / OpenAI / Ollama is configured."""
+    gemini_key = (llm_cfg.gemini_api_key if llm_cfg else None) or settings.GEMINI_API_KEY
+    openai_key = (llm_cfg.openai_api_key if llm_cfg else None) or settings.OPENAI_API_KEY
+    ollama_url = (llm_cfg.ollama_url if llm_cfg else None) or settings.OLLAMA_URL
+    ollama_model = (llm_cfg.ollama_model if llm_cfg else "llama3.1") or "llama3.1"
+
+    if not (gemini_key or openai_key or ollama_url):
+        return None
+
+    system_prompt = (
+        "You are a 2.5D Animation Story Art-Director for @RicksClips3000-style Vietnamese Shorts. "
+        "Given a Vietnamese script, return ONLY valid JSON with keys: "
+        "title, genre, eraLabel, stylePalette (historical_warm|mystery_noir|science_vibrant|horror_eerie|drama_golden), "
+        "cast (array of 2-3 objects: id, name, role, bodyBuild[slim|average|stocky|tall], skinTone[#hex], "
+        "hairStyle[short|long|bun|bald|messy|braid], hairColor[#hex], facialHair[none|mustache|beard|stubble], "
+        "headgear[none|pith_helmet|bowler_hat|crown_turban|astronaut_visor|hood|cap|glasses], "
+        "outfitStyle[modern_suit|historical_tunic|lab_coat|casual_street|armor_uniform|worker_vest], "
+        "primaryColor[#hex], secondaryColor[#hex], accentColor[#hex], "
+        "heldProp[none|scroll|blueprint|tablet|lantern|sword_hilt|newspaper|flask|briefcase|bolt]), "
+        "scenes (array of 8-12 objects covering the whole script: title, narrationText, terrain, backdrop, "
+        "cameraMove[orbit|dolly_in|glide_past_foreground|depth_reveal|crane_down], featuredCharacterId, "
+        "secondaryCharacterId, pose[neutral|explaining|pointing|shocked_sweat|furious_purple_steam|smug|worried|thinking|celebrating], "
+        "propKind[newspaper|scroll|blueprint|warning_sign|document|chest|glowing_artifact], propHeadline, "
+        "sfxType[whoosh|pop|impact|paper_flip|alarm])."
+    )
+    user_prompt = f"Kịch bản tiếng Việt:\n{script_text.strip()}"
+
+    try:
+        async with httpx.AsyncClient(timeout=28.0) as client:
+            if gemini_key:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                resp = await client.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
+                    },
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    raw = data["candidates"][0]["content"]["parts"][0]["text"]
+                    return json.loads(raw), "gemini"
+            if openai_key:
+                resp = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {openai_key}"},
+                    json={
+                        "model": "gpt-4o-mini",
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                )
+                if resp.status_code == 200:
+                    raw = resp.json()["choices"][0]["message"]["content"]
+                    return json.loads(raw), "openai"
+            if ollama_url:
+                resp = await client.post(
+                    f"{ollama_url.rstrip('/')}/api/generate",
+                    json={
+                        "model": ollama_model,
+                        "prompt": f"{system_prompt}\n\n{user_prompt}",
+                        "format": "json",
+                        "stream": False,
+                    },
+                )
+                if resp.status_code == 200:
+                    return json.loads(resp.json()["response"]), "ollama"
+    except Exception as exc:
+        logger.warning("LLM Story Art-Director fallback triggered: %s", exc)
+    return None
+
+
+class StoryArtDirector:
+    """Builds complete, unique Story25DManifest specs for any Vietnamese script."""
+
+    async def generate_story_25d_manifest(
+        self,
+        script_text: str,
+        target_duration_sec: float = 60.0,
+        llm_cfg: Optional[LLMConfig] = None,
+    ) -> Dict[str, Any]:
+        clean_script = (script_text or "").strip()
+        if len(clean_script) < 10:
+            raise ValueError("Kịch bản tiếng Việt phải có ít nhất 10 ký tự.")
+
+        domain_info = _detect_story_domain(clean_script)
+        domain = domain_info["domain"]
+        h = _script_hash_int(clean_script)
+
+        # Attempt LLM art direction if key/Ollama configured
+        llm_result = await _try_llm_story_plan(clean_script, llm_cfg)
+        source_engine = "local_art_director"
+        llm_data: Optional[Dict[str, Any]] = None
+        if llm_result:
+            llm_data, source_engine = llm_result
+
+        era_label, style_palette, world_variations, default_prop_kind = _world_kits_for_domain(domain)
+        cast = _build_unique_cast(clean_script, domain)
+
+        # Merge validated LLM cast & palette if available
+        if llm_data:
+            style_palette = _clamp_choice(llm_data.get("stylePalette"), VALID_PALETTES, style_palette)
+            if llm_data.get("eraLabel"):
+                era_label = str(llm_data["eraLabel"])[:80]
+            llm_cast = llm_data.get("cast")
+            if isinstance(llm_cast, list) and len(llm_cast) >= 2:
+                sanitized_cast = []
+                for i, c in enumerate(llm_cast[:3]):
+                    if not isinstance(c, dict):
+                        continue
+                    fb = cast[i % len(cast)]
+                    sanitized_cast.append(
+                        {
+                            "id": str(c.get("id") or f"char_{i+1}"),
+                            "name": str(c.get("name") or fb["name"])[:40],
+                            "role": str(c.get("role") or fb["role"])[:24],
+                            "bodyBuild": _clamp_choice(c.get("bodyBuild"), VALID_BODY_BUILDS, fb["bodyBuild"]),
+                            "skinTone": _valid_hex(c.get("skinTone"), fb["skinTone"]),
+                            "hairStyle": _clamp_choice(c.get("hairStyle"), VALID_HAIR_STYLES, fb["hairStyle"]),
+                            "hairColor": _valid_hex(c.get("hairColor"), fb["hairColor"]),
+                            "facialHair": _clamp_choice(c.get("facialHair"), VALID_FACIAL_HAIR, fb["facialHair"]),
+                            "headgear": _clamp_choice(c.get("headgear"), VALID_HEADGEARS, fb["headgear"]),
+                            "outfitStyle": _clamp_choice(c.get("outfitStyle"), VALID_OUTFITS, fb["outfitStyle"]),
+                            "primaryColor": _valid_hex(c.get("primaryColor"), fb["primaryColor"]),
+                            "secondaryColor": _valid_hex(c.get("secondaryColor"), fb["secondaryColor"]),
+                            "accentColor": _valid_hex(c.get("accentColor"), fb["accentColor"]),
+                            "heldProp": _clamp_choice(c.get("heldProp"), VALID_HELD_PROPS, fb["heldProp"]),
+                            "rimLightColor": fb.get("rimLightColor", "#FFD08A"),
+                        }
+                    )
+                if len(sanitized_cast) >= 2:
+                    cast = sanitized_cast
+
+        # Build 8–15 scenes
+        beats = _split_script_into_scenes(clean_script, target_scenes=10)
+        if llm_data and isinstance(llm_data.get("scenes"), list) and len(llm_data["scenes"]) >= 6:
+            llm_scenes = [s for s in llm_data["scenes"][:15] if isinstance(s, dict) and s.get("narrationText")]
+        else:
+            llm_scenes = []
+
+        scene_texts = [s["narrationText"] for s in llm_scenes] if llm_scenes else beats
+        n_scenes = len(scene_texts)
+        target_dur = max(30.0, min(70.0, float(target_duration_sec)))
+
+        # Distribute scene durations proportionally by syllable count, bounded to 3.8–8.0s
+        word_counts = [max(6, len(t.split())) for t in scene_texts]
+        total_words = sum(word_counts)
+        fps = 30
+
+        scenes: List[Dict[str, Any]] = []
+        cursor_sec = 0.0
+        cursor_frame = 0
+
+        for idx, text in enumerate(scene_texts):
+            llm_sc = llm_scenes[idx] if idx < len(llm_scenes) else {}
+            est_dur = round(max(3.6, min(8.2, target_dur * (word_counts[idx] / total_words))), 2)
+            frame_count = max(90, int(round(est_dur * fps)))
+            actual_dur = round(frame_count / float(fps), 3)
+            start_sec = round(cursor_sec, 3)
+            end_sec = round(cursor_sec + actual_dur, 3)
+
+            var_terrain, var_backdrop = world_variations[idx % len(world_variations)]
+            terrain = _clamp_choice(llm_sc.get("terrain"), VALID_TERRAINS, var_terrain)
+            backdrop = _clamp_choice(llm_sc.get("backdrop"), VALID_BACKDROPS, var_backdrop)
+
+            camera_move = _clamp_choice(
+                llm_sc.get("cameraMove"),
+                VALID_CAMERA_MOVES,
+                VALID_CAMERA_MOVES[(idx + h) % len(VALID_CAMERA_MOVES)],
+            )
+
+            # Alternate featured cast naturally based on dramatic tone (antagonist on furious/conflict lines!)
+            inferred_pose = _clamp_choice(
+                llm_sc.get("pose"),
+                VALID_POSES,
+                _infer_pose_for_vietnamese_text(text, idx, n_scenes),
+            )
+            if inferred_pose in ("furious_purple_steam", "worried") and len(cast) >= 2:
+                feat_id = cast[1]["id"]
+                sec_id = cast[0]["id"]
+            elif idx % 3 == 2 and len(cast) >= 3:
+                feat_id = cast[2]["id"]
+                sec_id = cast[0]["id"]
+            else:
+                feat_id = cast[0]["id"]
+                sec_id = cast[1]["id"] if len(cast) > 1 else None
+
+            if llm_sc.get("featuredCharacterId") and any(c["id"] == llm_sc["featuredCharacterId"] for c in cast):
+                feat_id = llm_sc["featuredCharacterId"]
+
+            # Build acting cues triggered 2 frames BEFORE dramatic mid-scene beat!
+            mid_trigger = round(actual_dur * 0.28, 3)
+            acting_cues = [
+                {
+                    "characterId": feat_id,
+                    "pose": "neutral" if idx == 0 else "explaining",
+                    "triggerSec": 0.0,
+                    "leadFrames": 2,
+                },
+                {
+                    "characterId": feat_id,
+                    "pose": inferred_pose,
+                    "triggerSec": mid_trigger,
+                    "leadFrames": 2,
+                },
+            ]
+            if sec_id:
+                sec_pose = "furious_purple_steam" if inferred_pose == "smug" else "worried" if inferred_pose == "pointing" else "neutral"
+                acting_cues.append(
+                    {
+                        "characterId": sec_id,
+                        "pose": sec_pose,
+                        "triggerSec": round(actual_dur * 0.35, 3),
+                        "leadFrames": 2,
+                    }
+                )
+
+            # Custom contextual 3D Vietnamese prop tailored to this scene's text
+            prop_kind = _clamp_choice(
+                llm_sc.get("propKind"),
+                VALID_PROP_KINDS,
+                default_prop_kind if idx % 2 == 0 else VALID_PROP_KINDS[(idx + h) % len(VALID_PROP_KINDS)],
+            )
+            prop_headline = str(llm_sc.get("propHeadline") or _extract_prop_headline(text))[:46]
+            prop_spec = {
+                "kind": prop_kind,
+                "headline": prop_headline,
+                "subtitle": era_label[:30],
+                "accentColor": cast[0]["accentColor"],
+                "placement": ("midground", "hero_pedestal", "foreground")[idx % 3],
+            }
+
+            # Motivated SFX trigger
+            sfx_type = _clamp_choice(
+                llm_sc.get("sfxType"),
+                VALID_SFX,
+                "impact"
+                if inferred_pose in ("furious_purple_steam", "shocked_sweat")
+                else "paper_flip"
+                if prop_kind in ("newspaper", "scroll", "document")
+                else "alarm"
+                if prop_kind == "warning_sign"
+                else "pop"
+                if inferred_pose in ("smug", "celebrating")
+                else "whoosh",
+            )
+
+            captions, visemes = _estimate_scene_captions_and_visemes(
+                text, start_sec, actual_dur, feat_id
+            )
+
+            scenes.append(
+                {
+                    "sceneIndex": idx,
+                    "title": str(llm_sc.get("title") or f"Cảnh {idx + 1}: {prop_headline[:26]}"),
+                    "narrationText": text,
+                    "startSec": start_sec,
+                    "endSec": end_sec,
+                    "durationSec": actual_dur,
+                    "startFrame": cursor_frame,
+                    "endFrame": cursor_frame + frame_count,
+                    "worldSpec": {
+                        "terrain": terrain,
+                        "backdrop": backdrop,
+                        "stylePalette": style_palette,
+                        "eraLabel": era_label,
+                        "moodSummary": f"{domain} · {terrain} + {backdrop}",
+                        "seed": (h + idx * 97) % 100000,
+                    },
+                    "cameraMove": camera_move,
+                    "cameraSeed": idx + 1,
+                    "featuredCharacterId": feat_id,
+                    "secondaryCharacterId": sec_id,
+                    "actingCues": acting_cues,
+                    "propSpec": prop_spec,
+                    "sfxCue": {
+                        "type": sfx_type,
+                        "offsetSec": round(mid_trigger, 3),
+                        "volume": 0.55,
+                    },
+                    "captions": captions,
+                    "visemes": visemes,
+                }
+            )
+            cursor_sec = end_sec
+            cursor_frame += frame_count
+
+        first_line = clean_script.split("\n")[0].strip()
+        title = str((llm_data or {}).get("title") or " ".join(first_line.split()[:8]))[:72]
+
+        return {
+            "storyId": f"story25d_{uuid.uuid4().hex[:10]}",
+            "title": title,
+            "genre": domain,
+            "eraLabel": era_label,
+            "stylePalette": style_palette,
+            "sourceEngine": source_engine,
+            "fps": fps,
+            "width": 1080,
+            "height": 1920,
+            "totalDurationSec": round(cursor_sec, 3),
+            "totalFrames": cursor_frame,
+            "audioUrl": None,
+            "cast": cast,
+            "worldSpec": scenes[0]["worldSpec"],
+            "scenes": scenes,
+        }
+
+    def regenerate_scene(
+        self,
+        manifest: Dict[str, Any],
+        scene_index: int,
+        camera_move: Optional[str] = None,
+        pose: Optional[str] = None,
+        terrain: Optional[str] = None,
+        backdrop: Optional[str] = None,
+        prop_headline: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Regenerates ONE individual scene (fresh angle, seed, pose, or world variation)."""
+        scenes = manifest.get("scenes") or []
+        if scene_index < 0 or scene_index >= len(scenes):
+            raise ValueError(f"scene_index {scene_index} out of range (0..{len(scenes)-1})")
+
+        sc = dict(scenes[scene_index])
+        new_seed = int(sc.get("cameraSeed", scene_index + 1)) + 1
+        sc["cameraSeed"] = new_seed
+
+        # Cycle to a fresh camera move unless user picked one explicitly
+        if camera_move and camera_move in VALID_CAMERA_MOVES:
+            sc["cameraMove"] = camera_move
+        else:
+            cur_idx = VALID_CAMERA_MOVES.index(sc.get("cameraMove", "orbit")) if sc.get("cameraMove") in VALID_CAMERA_MOVES else 0
+            sc["cameraMove"] = VALID_CAMERA_MOVES[(cur_idx + 1) % len(VALID_CAMERA_MOVES)]
+
+        ws = dict(sc.get("worldSpec") or manifest.get("worldSpec") or {})
+        ws["seed"] = int(ws.get("seed", 100)) + 31
+        if terrain and terrain in VALID_TERRAINS:
+            ws["terrain"] = terrain
+        if backdrop and backdrop in VALID_BACKDROPS:
+            ws["backdrop"] = backdrop
+        sc["worldSpec"] = ws
+
+        if pose and pose in VALID_POSES:
+            feat_id = sc.get("featuredCharacterId")
+            cues = list(sc.get("actingCues") or [])
+            if cues:
+                cues[-1] = {**cues[-1], "characterId": feat_id, "pose": pose, "leadFrames": 2}
+            else:
+                cues = [{"characterId": feat_id, "pose": pose, "triggerSec": 0.2, "leadFrames": 2}]
+            sc["actingCues"] = cues
+
+        prop = dict(sc.get("propSpec") or {"kind": "document", "headline": "BÍ MẬT", "placement": "midground"})
+        if prop_headline is not None and prop_headline.strip():
+            prop["headline"] = prop_headline.strip().upper()[:46]
+        else:
+            placements = ("foreground", "midground", "hero_pedestal")
+            cur_p = placements.index(prop.get("placement", "midground")) if prop.get("placement") in placements else 0
+            prop["placement"] = placements[(cur_p + 1) % len(placements)]
+        sc["propSpec"] = prop
+
+        updated = dict(manifest)
+        new_scenes = list(scenes)
+        new_scenes[scene_index] = sc
+        updated["scenes"] = new_scenes
+        return updated

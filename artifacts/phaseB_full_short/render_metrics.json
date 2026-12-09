@@ -1,0 +1,31 @@
+{
+  "export": {
+    "ok": true,
+    "size": 58138728,
+    "totalFrames": 1805,
+    "durationSec": 60.166666666666664,
+    "codecUsed": "avc1.64002a",
+    "renderSeconds": 10.47,
+    "peakMemoryMb": 68.9
+  },
+  "audio_meta": {
+    "output_path": "/Users/thienduc/Desktop/Code/ytbshorts/artifacts/phaseB_full_short/script1_historical_60s.m4a",
+    "duration_seconds": 60.167,
+    "total_frames": 1805,
+    "max_pause_sec": 0.18,
+    "target_lufs": -14.0,
+    "scenes_synthesized": 14
+  },
+  "final_mp4_loudness": {
+    "input_i": "-14.11",
+    "input_tp": "-0.83",
+    "input_lra": "1.70",
+    "input_thresh": "-24.11",
+    "output_i": "-14.01",
+    "output_tp": "-1.00",
+    "output_lra": "1.90",
+    "output_thresh": "-24.01",
+    "normalization_type": "dynamic",
+    "target_offset": "0.01"
+  }
+}

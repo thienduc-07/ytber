@@ -39,9 +39,11 @@ class Settings(BaseSettings):
     SUPABASE_JWT_AUDIENCE: str = "authenticated"
     SUPABASE_JWT_ISSUER: Optional[str] = None
 
-    # AI Providers (Free Tiers)
+    # AI Providers (Free Tiers / Optional User-Configured LLM Keys)
     GROQ_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    OLLAMA_URL: str = ""
 
     # Asset Discovery & Storage
     PEXELS_API_KEY: str = ""

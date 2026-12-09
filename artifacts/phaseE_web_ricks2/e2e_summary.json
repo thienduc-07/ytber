@@ -1,0 +1,180 @@
+{
+  "mp4_path": "/Users/thienduc/Desktop/Code/ytbshorts/artifacts/phaseE_web_ricks2/web_exported_ricks2.mp4",
+  "export_meta": {
+    "fileSizeBytes": 44165447,
+    "totalFrames": 1376,
+    "durationSec": 45.86666666666667,
+    "codecUsed": "avc1.64002a",
+    "renderSeconds": 16.55,
+    "peakMemoryMb": 85.9
+  },
+  "audio_meta": {
+    "output_path": "./data/audio/story25d/story25d_c138440277.m4a",
+    "duration_seconds": 45.867,
+    "total_frames": 1376,
+    "pacing_mode": "slow_dread",
+    "max_pause_sec": 0.52,
+    "target_lufs": -14,
+    "integrated_lufs": -14.1,
+    "true_peak_dbtp": -2,
+    "scenes_synthesized": 10,
+    "tts_engine_used": "edge_tts_neural",
+    "locked_voice": "vi-VN-NamMinhNeural",
+    "single_voice_locked": true,
+    "narrator_voice_locked": "vi-VN-NamMinhNeural",
+    "narrator_segments_count": 10,
+    "dialogue_segments_count": 3,
+    "dialogue_voices_used": [
+      "vi-VN-HoaiMyNeural",
+      "vi-VN-NamMinhNeural"
+    ],
+    "edge_tts_scenes": 10,
+    "fallback_scenes": 0,
+    "voices_used": [
+      "vi-VN-NamMinhNeural"
+    ],
+    "ambience_beds_used": [
+      "city_traffic_distant",
+      "eerie_house_drone",
+      "forest_night_crickets",
+      "rain_night_heavy",
+      "warm_hearth"
+    ],
+    "sfx_events_placed": 12,
+    "silence_drops_count": 0,
+    "sfx_log": [
+      {
+        "sceneIndex": 0,
+        "asset": "thunder_distant",
+        "triggerWord": "mưa bão",
+        "timeSec": 0.35,
+        "volume": 0.56,
+        "pan": 0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 1,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 2.283,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 2,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 6.183,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 3,
+        "asset": "match_ignite",
+        "triggerWord": "đèn dầu",
+        "timeSec": 9.396,
+        "volume": 0.58,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 4,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 12.283,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "clock_chime_midnight",
+        "triggerWord": "nửa đêm",
+        "timeSec": 23.088,
+        "volume": 0.62,
+        "pan": 0.28,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "whisper_eerie",
+        "triggerWord": "thì thầm",
+        "timeSec": 19.448,
+        "volume": 0.6,
+        "pan": -0.3,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 6,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 24.383,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "door_creak_heavy",
+        "triggerWord": null,
+        "timeSec": 32.179,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "door_creak_heavy",
+        "triggerWord": "cánh cửa",
+        "timeSec": 32.277,
+        "volume": 0.64,
+        "pan": -0.22,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "match_ignite",
+        "triggerWord": "đèn dầu",
+        "timeSec": 37.157,
+        "volume": 0.58,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 9,
+        "asset": "breath_gasp_fear",
+        "triggerWord": "tái mặt",
+        "timeSec": 40.235,
+        "volume": 0.58,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      }
+    ]
+  },
+  "tts_engine_used": "edge_tts_neural",
+  "mp4_measured_lufs": -14.1,
+  "mp4_measured_peak_dbfs": -2.1,
+  "proof_A": {
+    "sceneIndex": 1,
+    "timeSec": 3.668,
+    "text": "Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật,"
+  },
+  "proof_B": {
+    "sceneIndex": 5,
+    "timeSec": 21.816,
+    "speakerId": "char_1",
+    "viseme": "A",
+    "text": "Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!"
+  },
+  "proof_B2": {
+    "sceneIndex": 6,
+    "timeSec": 29.009,
+    "speakerId": "char_2",
+    "viseme": "A",
+    "text": "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?"
+  },
+  "proof_C1_sec": 0.87,
+  "proof_C2_sec": 37.233
+}

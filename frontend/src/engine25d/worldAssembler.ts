@@ -441,14 +441,26 @@ export function assembleDynamic3DWorld(
       dioramaMode = 'colonial_mansion';
     } else if (
       (spec.stylePalette === 'horror_eerie' || spec.stylePalette === 'mystery_noir') &&
-      spec.terrain === 'wooden_hall'
+      (spec.terrain === 'wooden_hall' || spec.backdrop === 'corporate_interior')
     ) {
       dioramaMode = moodLow.includes('moon') || moodLow.includes('ghost') || moodLow.includes('trăng') || moodLow.includes('cửa sổ')
         ? 'enclosed_moonlight_room'
         : 'enclosed_corridor';
     } else if (
-      (moodLow.includes('biệt thự') || moodLow.includes('mansion') || moodLow.includes('chú hỏa') || moodLow.includes('họ hứa')) &&
+      spec.terrain === 'wooden_hall' &&
+      (spec.backdrop === 'dark_forest' || spec.backdrop === 'historical_pavilion')
+    ) {
+      // Any indoor wooden hall scene automatically gets a full 4-sided ceiling-beamed room (zero sky gaps!)
+      dioramaMode = 'enclosed_corridor';
+    } else if (
+      (moodLow.includes('biệt thự') || moodLow.includes('mansion') || moodLow.includes('chú hỏa') || moodLow.includes('họ hứa') || moodLow.includes('ngôi nhà')) &&
       spec.terrain !== 'wooden_hall'
+    ) {
+      dioramaMode = 'colonial_mansion';
+    } else if (
+      spec.stylePalette === 'horror_eerie' &&
+      spec.terrain === 'cobblestone_street' &&
+      spec.backdrop === 'dark_forest'
     ) {
       dioramaMode = 'colonial_mansion';
     } else {
@@ -1273,8 +1285,8 @@ export function assembleDynamic3DWorld(
   scene.add(group);
 
   // Auto-safe depth-staged character anchors (cleanly inside central 65% of 9:16 frame, strictly forward of back-wall windows!)
-  const primaryAnchor = new THREE.Vector3(-0.18, 0.04, 1.45);
-  const secondaryAnchor = new THREE.Vector3(0.48, 0.04, -1.55);
+  const primaryAnchor = new THREE.Vector3(-0.22, 0.04, 1.42);
+  const secondaryAnchor = new THREE.Vector3(0.56, 0.04, -0.45);
 
   const updateForTime = (timeSec: number) => {
     dioramaHandle?.update(timeSec, isSlowDread);

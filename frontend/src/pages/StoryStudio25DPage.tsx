@@ -22,6 +22,8 @@ import {
   Zap,
   AlertTriangle,
   Volume2,
+  Subtitles,
+  MessageSquareQuote,
 } from 'lucide-react';
 
 export const SCRIPT_PRESETS: Array<{
@@ -32,8 +34,20 @@ export const SCRIPT_PRESETS: Array<{
   script: string;
 }> = [
   {
+    id: 'horror_dialogue_vn',
+    label: 'Đôi Mắt Sau Tấm Ảnh Thờ (Narrator + Dialogue)',
+    badge: 'Ricks 2.0 · Dialogue',
+    defaultPacing: 'slow_dread',
+    script: `Đêm mưa bão năm ấy, Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật, tiếng mưa gõ lộp độp ngoài hiên.
+Trong ánh đèn dầu chập chờn trước bàn thờ cổ, Minh khẽ nhíu mày nhìn tấm ảnh thờ phủ bụi trên vách gỗ.
+Bà Lão hàng xóm bước tới sau lưng, giọng khàn đặc thì thầm: "Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!"
+Minh quay sang, nén nỗi sợ hãi mà hỏi lại: "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?"
+Bỗng tiếng cánh cửa gỗ sau lưng kẹt mở chậm rãi, hơi lạnh ùa vào làm ngọn đèn dầu chao đảo dữ dội.
+Bà Lão tái mặt, run rẩy nói nhỏ: "Chạy ngay đi Minh, nó vừa chớp mắt nhìn cậu rồi!"`,
+  },
+  {
     id: 'horror_vn',
-    label: 'Kinh dị / Truyện Ma Việt Nam (Mới)',
+    label: 'Kinh dị / Truyện Ma Việt Nam',
     badge: 'Slow Dread',
     defaultPacing: 'slow_dread',
     script: `Đêm khuya mưa rơi tí tách bên ngôi nhà hoang cuối làng, không một bóng người qua lại.
@@ -116,8 +130,8 @@ function getShotBadgeStyle(shotType?: ShotType): { label: string; className: str
 }
 
 function buildFreeAiDirectorPrompt(script: string, pacingMode: PacingMode): string {
-  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
-Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng cấu trúc Phase C sau:
+  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Ricks Clips 2.0) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
+Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng cấu trúc Production 2.5D sau:
 
 {
   "title": "Tiêu đề ngắn gọn",
@@ -150,31 +164,36 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
       "title": "Cảnh 1",
       "shotType": "establishing_wide | macro_insert | action_sequence | character_beat",
       "continuity": "fresh | continue_from_prev",
-      "narrationText": "Câu thoại tiếng Việt tự nhiên (kết thúc bằng dấu chấm hoặc dấu chấm than).",
+      "narrationText": "Toàn bộ lời dẫn & thoại của cảnh này.",
+      "speechSegments": [
+        { "kind": "narrator", "speakerCharacterId": null, "text": "Lời người dẫn chuyện ngôi thứ 3 (nhân vật trên hình GIỮ MIỆNG KHÉP KÍN, chỉ diễn bằng mắt & chân mày!)." },
+        { "kind": "dialogue", "speakerCharacterId": "char_1", "text": "Lời thoại trực tiếp trong ngoặc kép — CHỈ nhân vật char_1 mấp máy môi nói!", "voicePitchShift": 0.0 }
+      ],
       "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | water_dock",
       "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon",
       "cameraMove": "glide_past_foreground | orbit | depth_reveal | dolly_in | crane_down",
       "cameraTargetOverride": [0, 1.0, 0],
+      "cameraPunchAtSec": 1.2,
       "featuredCharacterId": "char_1 (hoặc null cho cảnh establishing_wide / macro_insert / action_sequence)",
       "secondaryCharacterId": "char_2 hoặc null",
       "actingCues": [
-        { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "triggerSec": 0.0, "leadFrames": 2 }
+        { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "gazeTarget": "camera | left | right | prop | down", "triggerSec": 0.0, "leadFrames": 2 }
       ],
       "actionActors": [
         {
-          "id": "train_1",
+          "id": "door_1",
           "prefab": "steam_train | buckling_rail_track | wooden_door_frame | sailing_ship | retro_car | rocket_craft | animated_clock_dial | custom_svg_actor",
-          "startPos": [0, 0, -9],
-          "endPos": [0, 0, 1],
+          "startPos": [0, 0, -2.5],
+          "endPos": [0, 0, -2.5],
           "speedCurve": "linear | ease_in | ease_out | ease_in_out",
           "eventType": "none | derail_tilt | buckle_bend | hinge_open | impact_jolt | float_glide | fall_drop | scale_pop",
           "eventAt": 0.45,
-          "shakeIntensity": 0.2,
+          "shakeIntensity": 0.16,
           "customSvg": "<svg ...> (chỉ dùng khi prefab='custom_svg_actor')"
         }
       ],
       "particles": [
-        { "kind": "smoke_puffs | sparks_burst | fire_embers | dust_kickup | rain_streaks | ghost_wisps", "attachToActorId": "train_1", "triggerAt": 0.45, "intensity": 1.4 }
+        { "kind": "smoke_puffs | sparks_burst | fire_embers | dust_kickup | rain_streaks | ghost_wisps", "attachToActorId": "door_1", "triggerAt": 0.45, "intensity": 1.4 }
       ],
       "custom3DBlocks": [
         { "shape": "box | cylinder | cone | sphere | arch | plane", "position": [0, 1.5, -4], "rotation": [0, 0, 0], "scale": [2, 3, 0.5], "color": "#B87A4B", "material": "wood | stone | metal | brick | plaster | water | ice | foliage | organic | glow" }
@@ -189,7 +208,7 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
       "sfxCues": [
         {
           "type": "footsteps_wood_slow | door_creak_heavy | door_rattle_locked | door_slam_heavy | wood_slide_floor | ceramic_bowl_clink | clock_tick_slow | clock_chime_midnight | paper_rustle | match_ignite | water_drip | thunder_distant | thunder_crack | train_chug_real | metal_groan_deep | crash_debris | key_lock_turn | heartbeat_slow | heartbeat_fast | tension_riser_strings | silence_drop_boom | horror_violin_sting | muffled_sobbing_distant | whisper_eerie | whoosh_soft_air | reveal_sub_hit | piano_dissonant_note | breath_gasp_fear",
-          "triggerWord": "từ khóa trong narrationText để đồng bộ đúng thời điểm phát âm (vd: 'đẩy mâm', 'chén cơm', 'lỗ khóa')",
+          "triggerWord": "từ khóa trong lời thoại để đồng bộ đúng thời điểm phát âm (vd: 'cánh cửa', 'mưa', 'lỗ khóa')",
           "offsetSec": 0.0,
           "volume": 0.65,
           "pan": -0.25,
@@ -200,11 +219,13 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
   ]
 }
 
-QUY TẮC QUAN TRỌNG (PHASE C/D1 CINEMATIC ACTION, ANY-TOPIC & FILM FOLEY):
-1. PHỐI HỢP LINH HOẠT 4 LOẠI CÚ MÁY (shotType): Không giữ nhân vật đứng nói liên tục! Hãy cắt sang "establishing_wide" cho bối cảnh mở đầu, "macro_insert" cho cận cảnh cơ chế/chi tiết (khe đường ray, đồng hồ, cánh cửa), "action_sequence" cho xe cộ/tàu hỏa/tên lửa/thuyền/vật thể hành động (kèm "continuity": "continue_from_prev" nếu hành động nối tiếp cảnh trước!), và "character_beat" cho biểu cảm nhân vật.
-2. THIẾT KẾ ÂM THANH ĐIỆN ẢNH (PHASE D1): Mỗi cảnh PHẢI chọn 1 "ambienceBed" nhất quán với bối cảnh (cùng loại ở các cảnh liên tiếp để tiếng mưa/nhà hoang chảy mượt mà không bị ngắt), VÀ đặt 2-4 hiệu ứng "sfxCues" thực tế đồng bộ theo "triggerWord" trong lời thoại (ví dụ: 'mưa' -> thunder_distant, 'hành lang' -> footsteps_wood_slow, 'đẩy mâm' -> wood_slide_floor, 'chén cơm' -> ceramic_bowl_clink, 'tiếng khóc' -> muffled_sobbing_distant, 'lỗ khóa' -> heartbeat_fast + silenceDropBeforeSec: 0.55 trước horror_violin_sting & silence_drop_boom). TUYỆT ĐỐI không lặp tiếng whoosh/pop vô nghĩa ở mọi cảnh!
-3. NẾU CHỦ ĐỀ NGOÀI 7 BỐI CẢNH MẪU (ví dụ: làng quê Việt Nam cổ, bên trong mạch máu người, tàu ngầm, hành tinh lạ, tòa án cổ...): Hãy tự dựng bối cảnh bằng "custom3DBlocks" (tối đa 30 khối/cảnh) kết hợp tối đa 3 lớp "customSvgSceneryLayers" (background / midground / foreground) để tạo chiều sâu pop-up book 3D thật sự!
-4. MỌI thẻ <svg> chỉ dùng path/rect/circle/ellipse/polygon nét mực #1A1614; TUYỆT ĐỐI KHÔNG dùng <script>, onload/onclick, hay link ảnh ngoài.
+QUY TẮC BẮT BUỘC (RICKS CLIPS 2.0 PRODUCTION PIPELINE):
+1. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs LỜI THOẠI NHÂN VẬT ("speechSegments"):
+   - Mọi câu kể chuyện ngôi thứ 3 PHẢI có "kind": "narrator", "speakerCharacterId": null → nhân vật trên màn hình diễn xuất câm (chớp mắt, liếc mắt theo gazeTarget, cau mày, miệng KHÉP KÍN 100%).
+   - Mọi lời thoại trực tiếp trong ngoặc kép PHẢI tách thành "kind": "dialogue", "speakerCharacterId": "<id nhân vật đang nói>" → CHỈ đúng nhân vật đó mấp máy môi nói, nhân vật còn lại lắng nghe im lặng!
+2. PHỐI HỢP LINH HOẠT 4 LOẠI CÚ MÁY (shotType): Luân phiên "establishing_wide" (toàn cảnh bối cảnh), "macro_insert" (cận cảnh chi tiết/lỗ khóa/đồ vật), "action_sequence" (cửa tự mở, tàu chạy, vật thể hành động kèm "continuity": "continue_from_prev"), và "character_beat" (diễn xuất/đối thoại nhân vật).
+3. ÂM THANH ĐIỆN ẢNH FOLEY ĐA LỚP: Chọn 1 "ambienceBed" nhất quán giữa các cảnh cùng không gian (chuyển mượt 0.4s) + đặt 2-4 "sfxCues" thực tế gắn "triggerWord" (tuyệt đối không lặp tiếng whoosh/pop giả tạo). Trong kinh dị, dùng "silenceDropBeforeSec": 0.55 ngay trước "horror_violin_sting" / "silence_drop_boom".
+4. ĐẠO CỤ & BỐI CẢNH ĐẶT VỮNG CHẮC: Không để đạo cụ lơ lửng; với chủ đề ngoài 7 bối cảnh mẫu, dựng thêm "custom3DBlocks" (<=30 khối) + "customSvgSceneryLayers" (<=3 lớp). Mọi <svg> CHỈ dùng nét mực #1A1614, KHÔNG dùng <script>, onclick/onload hay link ảnh ngoài.
 
 KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
 """
@@ -234,6 +255,7 @@ export const StoryStudio25DPage: React.FC = () => {
   const [scriptText, setScriptText] = useState<string>(SCRIPT_PRESETS[0].script);
   const [pacingMode, setPacingMode] = useState<PacingMode>('slow_dread');
   const [synthesizeAudio, setSynthesizeAudio] = useState<boolean>(true);
+  const [showCaptions, setShowCaptions] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'auto' | 'free_bridge'>('auto');
 
   // Optional direct API keys
@@ -249,6 +271,14 @@ export const StoryStudio25DPage: React.FC = () => {
 
   const [manifest, setManifest] = useState<Story25DManifest | null>(null);
   const [ttsEngineUsed, setTtsEngineUsed] = useState<string>('none');
+  const [audioMetaSummary, setAudioMetaSummary] = useState<{
+    lockedVoice?: string;
+    narratorSegments?: number;
+    dialogueSegments?: number;
+    sfxEvents?: number;
+    integratedLufs?: number;
+    truePeakDbtp?: number;
+  } | null>(null);
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
   const [thumbModes, setThumbModes] = useState<Record<number, 'start' | 'peak'>>({});
   const [selectedSceneIdx, setSelectedSceneIdx] = useState<number>(0);
@@ -287,6 +317,19 @@ export const StoryStudio25DPage: React.FC = () => {
     }
     return out;
   }, [manifest?.storyId, manifest?.cast]);
+
+  // Sync Kinetic Captions toggle cleanly into live WebGL preview & export engine!
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setShowCaptions(showCaptions);
+    const cur = latestManifestRef.current;
+    if (cur) {
+      const updated = { ...cur, showCaptions };
+      latestManifestRef.current = updated;
+      engine.renderGlobalFrame(updated, previewFrame);
+    }
+  }, [showCaptions]);
 
   // Mount single reusable Story25DEngine
   useEffect(() => {
@@ -398,9 +441,21 @@ export const StoryStudio25DPage: React.FC = () => {
         throw new Error(`HTTP ${resp.status}: ${err.slice(0, 220)}`);
       }
       const data = await resp.json();
-      const nextManifest: Story25DManifest = data.manifest;
+      const nextManifest: Story25DManifest = { ...data.manifest, showCaptions };
       const usedEngine = data.tts_engine_used || nextManifest.ttsEngineUsed || 'none';
       setTtsEngineUsed(usedEngine);
+      setAudioMetaSummary(
+        data.audio_meta
+          ? {
+              lockedVoice: data.audio_meta.locked_voice || nextManifest.lockedVoice,
+              narratorSegments: data.audio_meta.narrator_segments_count,
+              dialogueSegments: data.audio_meta.dialogue_segments_count,
+              sfxEvents: data.audio_meta.sfx_events_placed,
+              integratedLufs: data.audio_meta.integrated_lufs,
+              truePeakDbtp: data.audio_meta.true_peak_dbtp,
+            }
+          : null
+      );
       setManifest(nextManifest);
       latestManifestRef.current = nextManifest;
       setStatusMessage(
@@ -455,9 +510,21 @@ export const StoryStudio25DPage: React.FC = () => {
         throw new Error(`HTTP ${resp.status}: ${err.slice(0, 240)}`);
       }
       const data = await resp.json();
-      const nextManifest: Story25DManifest = data.manifest;
+      const nextManifest: Story25DManifest = { ...data.manifest, showCaptions };
       const usedEngine = data.tts_engine_used || nextManifest.ttsEngineUsed || 'none';
       setTtsEngineUsed(usedEngine);
+      setAudioMetaSummary(
+        data.audio_meta
+          ? {
+              lockedVoice: data.audio_meta.locked_voice || nextManifest.lockedVoice,
+              narratorSegments: data.audio_meta.narrator_segments_count,
+              dialogueSegments: data.audio_meta.dialogue_segments_count,
+              sfxEvents: data.audio_meta.sfx_events_placed,
+              integratedLufs: data.audio_meta.integrated_lufs,
+              truePeakDbtp: data.audio_meta.true_peak_dbtp,
+            }
+          : null
+      );
       setImportWarnings(data.warnings || []);
       setManifest(nextManifest);
       latestManifestRef.current = nextManifest;
@@ -671,15 +738,27 @@ export const StoryStudio25DPage: React.FC = () => {
     setLastExportInfo('');
 
     try {
-      const res = await engineRef.current.exportStoryMP4(manifest, (ev) => {
+      const exportManifest: Story25DManifest = { ...manifest, showCaptions };
+      engineRef.current.setShowCaptions(showCaptions);
+      const res = await engineRef.current.exportStoryMP4(exportManifest, (ev) => {
         setExportProgress(ev);
       });
+      // Expose last exported MP4 blob URL for live Web E2E download inspection
       const url = URL.createObjectURL(res.blob);
+      (window as any).__LAST_WEB_EXPORTED_MP4__ = {
+        blob: res.blob,
+        url,
+        fileSizeBytes: res.fileSizeBytes,
+        totalFrames: res.totalFrames,
+        durationSec: res.durationSec,
+        codecUsed: res.codecUsed,
+        renderSeconds: res.renderSeconds,
+        peakMemoryMb: res.peakMemoryMb,
+      };
       const a = document.createElement('a');
       a.href = url;
       a.download = `${manifest.storyId}.mp4`;
       a.click();
-      URL.revokeObjectURL(url);
       setLastExportInfo(
         `Xuất thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
       );
@@ -702,10 +781,10 @@ export const StoryStudio25DPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#ffae4a]/20 text-[#ffd08a]">
-                  <Sparkles className="w-3.5 h-3.5" /> Phase C · Cinematic Action & Any-Topic 2.5D
+                  <Sparkles className="w-3.5 h-3.5" /> Ricks Clips 2.0 · Live Web 2.5D Production
                 </span>
                 <h1 className="text-lg font-bold text-white mt-1.5">
-                  Hành Động 3D · Bối Cảnh Mọi Chủ Đề · Free AI Bridge
+                  Diễn Xuất Câm · Lip-Sync Đối Thoại · Foley & Bloom 3D
                 </h1>
               </div>
             </div>
@@ -855,6 +934,7 @@ export const StoryStudio25DPage: React.FC = () => {
                 )}
 
                 <button
+                  data-testid="btn-generate-storyboard"
                   onClick={handleGenerateStoryboard}
                   disabled={isGenerating}
                   className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffae4a] to-[#ff8442] hover:brightness-110 disabled:opacity-50 text-[#1a1614] font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2"
@@ -887,6 +967,7 @@ export const StoryStudio25DPage: React.FC = () => {
                 />
 
                 <button
+                  data-testid="btn-import-director-json"
                   type="button"
                   onClick={handleImportDirectorJson}
                   disabled={isGenerating}
@@ -915,8 +996,11 @@ export const StoryStudio25DPage: React.FC = () => {
                   )}
                   <span>
                     {ttsEngineUsed === 'edge_tts_neural'
-                      ? 'TTS Engine: Neural Edge-TTS (vi-VN Neural ✓)'
-                      : 'Cảnh báo: Đã chuyển sang macOS Fallback (Linh) do Edge-TTS bị gián đoạn!'}
+                      ? `TTS Locked: ${audioMetaSummary?.lockedVoice || manifest?.lockedVoice || 'vi-VN-NamMinhNeural'} ✓` +
+                        (audioMetaSummary?.sfxEvents != null
+                          ? ` · ${audioMetaSummary.narratorSegments ?? 0} Narrator / ${audioMetaSummary.dialogueSegments ?? 0} Dialogue · ${audioMetaSummary.sfxEvents} Foley SFX`
+                          : '')
+                      : 'CẢNH BÁO: Đã chuyển sang macOS Fallback (Linh) do Edge-TTS bị gián đoạn!'}
                   </span>
                 </div>
               )}
@@ -970,6 +1054,25 @@ export const StoryStudio25DPage: React.FC = () => {
                   onChange={(e) => scrubFrame(Number(e.target.value))}
                   className="w-full accent-[#ffae4a] cursor-pointer"
                 />
+                <div className="flex items-center justify-between gap-2 bg-[#131020] border border-[#2f2747] rounded-xl px-3 py-2">
+                  <span className="text-[11px] font-semibold text-[#cfc6e2] flex items-center gap-1.5">
+                    <Subtitles className="w-3.5 h-3.5 text-[#7ee8ff]" />
+                    Kinetic Captions (Narrator vs Dialogue)
+                  </span>
+                  <button
+                    data-testid="btn-toggle-captions"
+                    type="button"
+                    onClick={() => setShowCaptions((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold font-mono transition ${
+                      showCaptions
+                        ? 'bg-[#1a4942] text-[#7ef4c2] border border-[#2ca898]/70'
+                        : 'bg-[#2a223d] text-[#9b8fbf] border border-[#443861]'
+                    }`}
+                  >
+                    {showCaptions ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
                 <div className="flex gap-2">
                   <button
                     onClick={togglePlay}
@@ -979,6 +1082,7 @@ export const StoryStudio25DPage: React.FC = () => {
                     {isPlaying ? 'Tạm dừng' : 'Phát thử'}
                   </button>
                   <button
+                    data-testid="btn-render-mp4"
                     onClick={handleExportMP4}
                     disabled={isExporting}
                     className="flex-[1.5] py-2 rounded-xl bg-[#664db2] hover:bg-[#775cc9] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
@@ -1161,10 +1265,46 @@ export const StoryStudio25DPage: React.FC = () => {
                         </div>
 
                         <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <div className="text-[11px] font-semibold text-white line-clamp-2 leading-snug">
                               {sc.narrationText}
                             </div>
+
+                            {/* Narrator (Silent) vs Dialogue (Lip-Sync: <Name>) badges */}
+                            <div className="flex flex-wrap gap-1">
+                              {(sc.speechSegments && sc.speechSegments.length > 0
+                                ? sc.speechSegments
+                                : [{ kind: 'narrator' as const, speakerCharacterId: null, text: sc.narrationText }]
+                              ).map((seg, segIdx) => {
+                                const spkName = seg.speakerCharacterId
+                                  ? manifest.cast.find((c) => c.id === seg.speakerCharacterId)?.name ||
+                                    seg.speakerCharacterId
+                                  : null;
+                                return seg.kind === 'dialogue' ? (
+                                  <span
+                                    key={segIdx}
+                                    className="inline-flex items-center gap-1 text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143746] text-[#8cf0ff] border border-[#2d88a8]/70"
+                                  >
+                                    <MessageSquareQuote className="w-2.5 h-2.5 flex-shrink-0" />
+                                    DIALOGUE (Lip-Sync: {spkName || 'Char'})
+                                  </span>
+                                ) : (
+                                  <span
+                                    key={segIdx}
+                                    className="inline-flex items-center text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#27203a] text-[#cfc4eb] border border-[#4a3e6b]"
+                                  >
+                                    NARRATOR (Silent)
+                                  </span>
+                                );
+                              })}
+                            </div>
+
+                            {/* Ambience bed + Foley SFX count badge */}
+                            <div className="text-[9px] font-mono text-[#7ef4c2] truncate flex items-center gap-1">
+                              <Volume2 className="w-2.5 h-2.5 flex-shrink-0" />
+                              {sc.ambienceBed || 'eerie_house_drone'} · {(sc.sfxCues?.length ?? (sc.sfxCue ? 1 : 0))} SFX
+                            </div>
+
                             <div className="text-[10px] font-mono text-[#a69bc4] truncate">
                               {sc.worldSpec.terrain} / {sc.worldSpec.backdrop}
                             </div>

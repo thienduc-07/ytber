@@ -176,8 +176,233 @@ VALID_CUSTOM_MATERIALS = (
     "glow",
 )
 VALID_SCENERY_DEPTHS = ("foreground", "midground", "background")
+VALID_SPEECH_KINDS = ("narrator", "dialogue")
+VALID_GAZE_TARGETS = ("camera", "left", "right", "prop", "down")
 MAX_CUSTOM_3D_BLOCKS = 30
 MAX_SVG_SCENERY_LAYERS = 3
+
+
+def _match_speaker_character_id(
+    hint_text: str,
+    cast: List[Dict[str, Any]],
+    featured_id: Optional[str],
+    secondary_id: Optional[str],
+) -> Optional[str]:
+    """Matches a Vietnamese speaker intro or label (e.g. 'Bà Lão thì thầm:', 'Minh:') to a cast character ID."""
+    if not cast:
+        return featured_id
+    low = (hint_text or "").strip().lower()
+    if low:
+        # Direct full-name or significant token match against cast names (prefer longest/exact match)
+        best_id: Optional[str] = None
+        best_score = 0
+        for c in cast:
+            cid = str(c.get("id") or "")
+            cname = str(c.get("name") or "").strip().lower()
+            if not cid or not cname:
+                continue
+            if cname in low:
+                score = len(cname) + 20
+                if score > best_score:
+                    best_score = score
+                    best_id = cid
+                continue
+            # Check meaningful individual tokens (>= 2 chars, e.g. 'minh', 'lão', 'lan', 'hùng')
+            tokens = [t for t in re.findall(r"[a-zà-ỹđ]+", cname) if len(t) >= 2]
+            for tok in tokens:
+                if tok in ("người", "nhà", "đêm", "trẻ", "trưởng"):
+                    continue
+                if re.search(rf"(?<!\w){re.escape(tok)}(?!\w)", low):
+                    score = len(tok) + 5
+                    if score > best_score:
+                        best_score = score
+                        best_id = cid
+        if best_id:
+            return best_id
+
+        # Role / gender / archetype heuristics for Vietnamese storytelling
+        if any(kw in low for kw in ("bà lão", "cụ bà", "bà cụ", "cụ già", "ông lão", "tiểu thư", "cô gái", "ma nữ")):
+            for c in cast:
+                cn = str(c.get("name") or "").lower()
+                if any(k in cn for k in ("bà", "cụ", "lão", "nữ", "tiểu thư", "mentor")) or c.get("role") in ("mentor", "apparition"):
+                    return str(c["id"])
+            if secondary_id:
+                return secondary_id
+        if any(kw in low for kw in ("bóng đen", "ác quỷ", "con ma", "hắn", "gã", "chủ tịch", "quản đốc")):
+            for c in cast:
+                if c.get("role") == "antagonist" or c.get("entityType") in ("shadow_entity", "ghost_apparition"):
+                    return str(c["id"])
+            if secondary_id:
+                return secondary_id
+        if any(kw in low for kw in ("cậu", "anh", "cô ấy", "hỏi", "đáp", "run rẩy", "thét lên")):
+            if featured_id:
+                return featured_id
+
+    return featured_id or str(cast[0]["id"])
+
+
+def parse_vietnamese_speech_segments(
+    narration_text: str,
+    cast: List[Dict[str, Any]],
+    featured_id: Optional[str] = None,
+    secondary_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Parses any Vietnamese scene line into ordered `narrator` vs `dialogue` segments.
+    Supports:
+      - Quoted dialogue: `"..."`, `“...”`, `«...»`
+      - Direct speaker prefix: `Bà Lão: "Đừng nhìn sau tấm ảnh!"` or `Minh: "..."`
+      - Pure third-person narration (returns single `kind: "narrator"`, `speakerCharacterId: None`).
+    """
+    raw = (narration_text or "").strip()
+    if not raw:
+        return []
+
+    # Pattern matches quoted dialogue spans `"..."`, `“...”`, `«...»`
+    quote_pat = re.compile(r'(?:"([^"]+)"|“([^”]+)”|«([^»]+)»)')
+    matches = list(quote_pat.finditer(raw))
+    if not matches:
+        # Check `SpeakerName: Spoken line` without quotes (only when prefix looks like a character name, <= 24 chars)
+        colon_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*(.+)$", raw)
+        if colon_m:
+            prefix, spoken = colon_m.group(1).strip(), colon_m.group(2).strip()
+            matched_id = _match_speaker_character_id(prefix, cast, None, None)
+            if matched_id:
+                return [
+                    {
+                        "kind": "dialogue",
+                        "speakerCharacterId": matched_id,
+                        "text": spoken,
+                    }
+                ]
+        return [
+            {
+                "kind": "narrator",
+                "speakerCharacterId": None,
+                "text": raw,
+            }
+        ]
+
+    segments: List[Dict[str, Any]] = []
+    pos = 0
+    for m in matches:
+        before = raw[pos : m.start()].strip()
+        quote_body = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+
+        # Check if `before` ends with a bare speaker label like `Bà Lão:` (<= 3 words, NO narrative speech verbs!)
+        bare_label_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*$", before)
+        _speech_verbs = (
+            "thì thầm", "nói", "hỏi", "đáp", "gào", "quát", "hét", "kêu",
+            "lẩm bẩm", "nhắc", "bảo", "trả lời", "run", "thở", "khẽ", "cười",
+        )
+        is_bare_label = bool(
+            bare_label_m
+            and len(bare_label_m.group(1).split()) <= 3
+            and not any(v in bare_label_m.group(1).lower() for v in _speech_verbs)
+        )
+        if is_bare_label and bare_label_m:
+            speaker_hint = bare_label_m.group(1).strip()
+        else:
+            speaker_hint = before
+            if before:
+                # Strip trailing colon before quote for cleaner narrator TTS
+                clean_narr = re.sub(r"[:\-\s]+$", "", before).strip()
+                if clean_narr:
+                    if not re.search(r"[.!?…]$", clean_narr):
+                        clean_narr += "."
+                    segments.append(
+                        {
+                            "kind": "narrator",
+                            "speakerCharacterId": None,
+                            "text": clean_narr,
+                        }
+                    )
+
+        if quote_body:
+            # Also peek slightly after the quote for post-quote attribution (e.g. `"...!" — Bà Lão gào lên.`)
+            after_peek = raw[m.end() : m.end() + 48]
+            speaker_id = _match_speaker_character_id(
+                f"{speaker_hint} {after_peek}", cast, featured_id, secondary_id
+            )
+            segments.append(
+                {
+                    "kind": "dialogue",
+                    "speakerCharacterId": speaker_id,
+                    "text": quote_body,
+                }
+            )
+        pos = m.end()
+
+    tail = raw[pos:].strip()
+    # Strip leading em-dash attribution separator if present
+    tail = re.sub(r"^[—–\-,\s]+", "", tail).strip()
+    if tail:
+        segments.append(
+            {
+                "kind": "narrator",
+                "speakerCharacterId": None,
+                "text": tail,
+            }
+        )
+
+    return segments or [{"kind": "narrator", "speakerCharacterId": None, "text": raw}]
+
+
+def sanitize_speech_segments(
+    raw_segments: Any,
+    narration_text: str,
+    cast: List[Dict[str, Any]],
+    featured_id: Optional[str] = None,
+    secondary_id: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Validates explicit `speechSegments` from LLM / Free AI Bridge JSON, or automatically
+    parses legacy `narrationText` into strict `narrator` vs `dialogue` segments.
+    """
+    cast_ids = {str(c.get("id") or "") for c in cast}
+    cleaned: List[Dict[str, Any]] = []
+    if isinstance(raw_segments, list) and len(raw_segments) > 0:
+        for seg in raw_segments[:8]:
+            if not isinstance(seg, dict):
+                continue
+            txt = str(seg.get("text") or "").strip()
+            if not txt:
+                continue
+            kind = _clamp_choice(seg.get("kind"), VALID_SPEECH_KINDS, "narrator")
+            spk_raw = seg.get("speakerCharacterId")
+            if kind == "narrator":
+                spk_id: Optional[str] = None
+            else:
+                spk_str = str(spk_raw).strip() if spk_raw else ""
+                if spk_str in cast_ids:
+                    spk_id = spk_str
+                else:
+                    spk_id = _match_speaker_character_id(spk_str or txt, cast, featured_id, secondary_id)
+            item: Dict[str, Any] = {
+                "kind": kind,
+                "speakerCharacterId": spk_id,
+                "text": txt,
+            }
+            if seg.get("voicePitchShift") is not None:
+                try:
+                    item["voicePitchShift"] = round(max(-8.0, min(8.0, float(seg["voicePitchShift"]))), 2)
+                except (TypeError, ValueError):
+                    pass
+            if seg.get("startSec") is not None:
+                try:
+                    item["startSec"] = round(max(0.0, float(seg["startSec"])), 3)
+                except (TypeError, ValueError):
+                    pass
+            if seg.get("endSec") is not None:
+                try:
+                    item["endSec"] = round(max(0.0, float(seg["endSec"])), 3)
+                except (TypeError, ValueError):
+                    pass
+            cleaned.append(item)
+
+    if cleaned:
+        return cleaned
+    return parse_vietnamese_speech_segments(narration_text, cast, featured_id, secondary_id)
 
 
 def _clamp_vec3(raw: Any, default: List[float], lo: float = -24.0, hi: float = 24.0) -> List[float]:
@@ -696,6 +921,8 @@ def _detect_story_domain(script_text: str) -> Dict[str, Any]:
         "horror_folklore": [
             "ngôi nhà hoang", "ma", "quỷ", "rùng rợn", "bóng đen", "nghĩa địa", "rừng sâu",
             "đêm khuya", "lời nguyền", "oan hồn", "bí ẩn rùng rợn", "máu", "rợn gáy", "cấm địa",
+            "ảnh thờ", "bàn thờ", "đèn dầu", "nửa đêm", "sợ hãi", "tái mặt", "thì thầm",
+            "hơi lạnh", "kẹt mở", "chớp mắt", "bà lão", "nhà gỗ", "đêm mưa bão", "lỗ khóa",
         ],
         "mystery_noir": [
             "vụ án", "thám tử", "điều tra", "hiện trường", "nghi phạm", "cảnh sát", "manh mối",
@@ -728,12 +955,21 @@ def _extract_vietnamese_character_names(script_text: str, domain: str) -> List[T
         (r"(Giáo sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Phi hành gia\s+(?:trưởng\s+)?[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "mentor", 0),
         (r"(Thám tử\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thanh tra\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "protagonist", 0),
         (r"(Giám đốc\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Chủ tịch\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|CEO\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)", "antagonist", 0),
+        (r"\b(Bà Lão|Cụ Bà|Bà Cụ|Ông Lão|Cụ Ông|Cụ Già)\b", "mentor", re.IGNORECASE),
+        (r"\b(Minh|Lan|Hùng|An|Linh|Nam|Tuấn|Hương|Mai|Tâm|Hoàng)\b", "protagonist", 0),
     ]
     for pat, role, flg in role_patterns:
         for m in re.finditer(pat, script_text, flags=flg):
             name = m.group(1).strip()
             if name and all(name.lower() != x[0].lower() for x in found):
                 found.append((name, role))
+
+    # Also detect explicit `SpeakerName: "..."` dialogue prefixes directly in script
+    for dm in re.finditer(r"(?:^|\n)\s*([A-ZĐÀ-Ỹ][A-Za-zÀ-ỹĐđ\s]{1,22}):\s*[\"\u201c«]", script_text):
+        sp_name = dm.group(1).strip()
+        if sp_name and all(sp_name.lower() != x[0].lower() for x in found):
+            sp_role = "mentor" if any(k in sp_name.lower() for k in ("bà", "ông", "cụ", "lão")) else "protagonist"
+            found.append((sp_name, sp_role))
 
     # Role-based Vietnamese extraction fallback tailored strictly to domain
     if domain == "historical_ancient":
@@ -1038,6 +1274,65 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
     cast: List[Dict[str, Any]] = []
     for idx, (name, role) in enumerate(roles):
         base = dict(templates[idx % len(templates)])
+        name_low = name.lower()
+        # Keep explicitly named human characters (e.g., Bà Lão, Cụ Già, Minh, Lan) as expressive humans!
+        if any(k in name_low for k in ("bà lão", "cụ bà", "bà cụ", "cụ già")):
+            base.update(
+                {
+                    "entityType": "human",
+                    "bodyBuild": "slim",
+                    "hairStyle": "bun",
+                    "hairColor": "#C4C6D2",
+                    "facialHair": "none",
+                    "headgear": "none",
+                    "outfitStyle": "historical_tunic",
+                    "primaryColor": "#4A3642",
+                    "secondaryColor": "#D6CEBA",
+                    "accentColor": "#C48A47",
+                    "heldProp": "none",
+                    "rimLightColor": "#FFB454",
+                }
+            )
+        elif any(k in name_low for k in ("ông lão", "cụ ông")):
+            base.update(
+                {
+                    "entityType": "human",
+                    "bodyBuild": "average",
+                    "hairStyle": "short",
+                    "hairColor": "#C4C6D2",
+                    "facialHair": "beard",
+                    "headgear": "none",
+                    "outfitStyle": "historical_tunic",
+                    "primaryColor": "#3C3836",
+                    "secondaryColor": "#DCD2BC",
+                    "accentColor": "#B87A3A",
+                    "heldProp": "lantern",
+                    "rimLightColor": "#FFB454",
+                }
+            )
+        elif any(k in name_low for k in ("minh", "hùng", "nam", "tuấn", "hoàng")):
+            base.update(
+                {
+                    "entityType": "human",
+                    "bodyBuild": "average",
+                    "hairStyle": "short",
+                    "hairColor": "#1C1820",
+                    "facialHair": "none",
+                    "headgear": "none",
+                    "outfitStyle": "casual_street" if domain == "horror_folklore" else base.get("outfitStyle", "casual_street"),
+                    "primaryColor": "#283948",
+                    "secondaryColor": "#DCE0E6",
+                    "accentColor": "#D9863B",
+                    "heldProp": "lantern" if domain == "horror_folklore" else base.get("heldProp", "none"),
+                    "rimLightColor": "#FFB454" if domain == "horror_folklore" else base.get("rimLightColor", "#FFD08A"),
+                }
+            )
+        elif any(k in name_low for k in ("lan", "an", "linh", "hương", "mai")):
+            base["entityType"] = "human"
+            base["hairStyle"] = "long"
+            base["headgear"] = "none"
+            base["rimLightColor"] = "#FFB454" if domain == "horror_folklore" else base.get("rimLightColor", "#FFD08A")
+
         if idx == 0:
             pool = alt_primaries.get(domain, ["#23426B"])
             base["primaryColor"] = pool[(h + idx) % len(pool)]
@@ -1048,7 +1343,7 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
                 "role": role,
                 "entityType": base.get("entityType", "human"),
                 "skinTone": skin_tones[(h + idx) % len(skin_tones)],
-                "hairColor": hair_colors[(h + idx * 2) % len(hair_colors)],
+                "hairColor": base.get("hairColor") or hair_colors[(h + idx * 2) % len(hair_colors)],
                 **base,
             }
         )
@@ -1056,37 +1351,50 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
 
 
 def _split_script_into_scenes(script_text: str, target_scenes: int = 10) -> List[str]:
-    """Splits a Vietnamese script cleanly into 8–15 tight narrative beats (~55–70s total)."""
-    raw_sentences = [
-        s.strip()
-        for s in re.split(r"(?<=[.!?\n])\s+", script_text.strip())
-        if len(s.strip()) > 3
-    ]
+    """
+    Splits a Vietnamese script cleanly into tight narrative beats while STRICTLY
+    preserving quoted dialogue (`"..."`, `“...”`, `«...»`) + speaker intros intact!
+    """
+    # Step 1: Split by non-empty lines first, then split long non-quoted lines on sentence punctuation outside quotes
+    raw_lines = [ln.strip() for ln in script_text.strip().splitlines() if len(ln.strip()) > 3]
+    raw_sentences: List[str] = []
+    for ln in raw_lines:
+        if any(q in ln for q in ('"', "“", "«")):
+            # Keep speaker intro + quoted dialogue together as one cohesive cinematic beat!
+            raw_sentences.append(ln)
+        else:
+            parts = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if len(s.strip()) > 3]
+            raw_sentences.extend(parts or [ln])
+
     if not raw_sentences:
         raw_sentences = [script_text.strip()]
 
-    # Further split very long sentences at commas/semicolons if we have fewer than 8 beats
+    # Step 2: Further split very long non-quoted narrator sentences at commas/semicolons
     beats: List[str] = []
     for sent in raw_sentences:
-        if len(sent.split()) > 22:
+        has_quote = any(q in sent for q in ('"', "“", "«"))
+        if not has_quote and len(sent.split()) > 22:
             parts = [p.strip() for p in re.split(r"(?<=[,;:])\s+", sent) if len(p.strip()) > 4]
             beats.extend(parts)
         else:
             beats.append(sent)
 
-    # Merge tiny fragments if more than 14 beats
+    # Step 3: Merge tiny non-quoted fragments if more than 14 beats
     while len(beats) > 14:
-        # Find shortest adjacent pair
         best_i = min(range(len(beats) - 1), key=lambda i: len(beats[i]) + len(beats[i + 1]))
         beats[best_i] = f"{beats[best_i]} {beats[best_i + 1]}"
         beats.pop(best_i + 1)
 
-    # Expand gracefully if script is short so storyboard always has 8–12 distinct visual scenes
-    while len(beats) < 8:
-        longest_i = max(range(len(beats)), key=lambda i: len(beats[i].split()))
-        words = beats[longest_i].split()
-        if len(words) < 8:
+    # Step 4: Expand gracefully if script is short — NEVER chop through a quoted dialogue beat!
+    while len(beats) < min(8, target_scenes):
+        splittable = [
+            i for i, b in enumerate(beats)
+            if not any(q in b for q in ('"', "“", "«")) and len(b.split()) >= 10
+        ]
+        if not splittable:
             break
+        longest_i = max(splittable, key=lambda i: len(beats[i].split()))
+        words = beats[longest_i].split()
         mid = len(words) // 2
         beats[longest_i : longest_i + 1] = [" ".join(words[:mid]), " ".join(words[mid:])]
 
@@ -1129,64 +1437,107 @@ def _extract_prop_headline(text: str) -> str:
 
 
 def _estimate_scene_captions_and_visemes(
-    text: str, start_sec: float, duration_sec: float, speaker_id: str
+    text: str,
+    start_sec: float,
+    duration_sec: float,
+    speaker_id: str,
+    speech_segments: Optional[List[Dict[str, Any]]] = None,
+    cast: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    words = [w for w in re.findall(r"[^\s]+", text.strip()) if w]
-    if not words:
+    """
+    Builds word-timed Vietnamese captions AND strictly dialogue-gated visemes:
+    - During `kind == "narrator"` segments: ZERO lip-sync visemes are emitted (characters stay closed-mouth).
+    - During `kind == "dialogue"` segments: ONLY `speakerCharacterId` receives snappy 5-shape visemes.
+    Also populates estimated `[startSec, endSec]` directly on each `speech_segments` entry.
+    """
+    cast_name_by_id = {str(c.get("id") or ""): str(c.get("name") or "") for c in (cast or [])}
+    segs = (
+        speech_segments
+        if (isinstance(speech_segments, list) and len(speech_segments) > 0)
+        else [{"kind": "narrator", "speakerCharacterId": None, "text": text}]
+    )
+
+    seg_words: List[Tuple[Dict[str, Any], List[str], List[float]]] = []
+    total_w = 0.0
+    for seg in segs:
+        ws = [w for w in re.findall(r"[^\s]+", str(seg.get("text") or "").strip()) if w]
+        wts = [max(1.0, len(re.sub(r"[^\wÀ-ỹ]", "", w))) for w in ws]
+        total_w += sum(wts)
+        seg_words.append((seg, ws, wts))
+    if total_w <= 0.0:
         return [], []
-    weights = [max(1.0, len(re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words]
-    total_w = sum(weights)
+
     usable = max(0.8, duration_sec - 0.16)
     cursor = start_sec + 0.06
-    timed_words = []
-    visemes = []
-    for w, wt in zip(words, weights):
-        d = usable * (wt / total_w)
-        s = cursor
-        e = cursor + d
-        timed_words.append({"word": w, "start": s, "end": e})
-        vseq = vietnamese_word_to_visemes(w)
-        step = d / max(1, len(vseq))
-        for i, v in enumerate(vseq):
-            visemes.append(
+    captions: List[Dict[str, Any]] = []
+    visemes: List[Dict[str, Any]] = []
+
+    for seg, ws, wts in seg_words:
+        if not ws:
+            continue
+        seg_kind = str(seg.get("kind") or "narrator")
+        seg_spk = seg.get("speakerCharacterId") if seg_kind == "dialogue" else None
+        seg_spk_name = cast_name_by_id.get(str(seg_spk or ""), None) if seg_spk else None
+        seg_start = cursor
+        seg_timed_words: List[Dict[str, Any]] = []
+
+        for w, wt in zip(ws, wts):
+            d = usable * (wt / total_w)
+            s = cursor
+            e = cursor + d
+            seg_timed_words.append({"word": w, "start": s, "end": e})
+            # HARD LIP-SYNC GATE: ONLY emit speech visemes for character DIALOGUE segments!
+            if seg_kind == "dialogue" and seg_spk:
+                vseq = vietnamese_word_to_visemes(w)
+                step = d / max(1, len(vseq))
+                for i, v in enumerate(vseq):
+                    visemes.append(
+                        {
+                            "viseme": v,
+                            "startSec": round(s + i * step, 3),
+                            "endSec": round(s + (i + 1) * step, 3),
+                            "speakerId": str(seg_spk),
+                        }
+                    )
+            cursor = e
+
+        seg["startSec"] = round(seg_start, 3)
+        seg["endSec"] = round(cursor, 3)
+
+        buf: List[Dict[str, Any]] = []
+
+        def flush_seg():
+            if not buf:
+                return
+            chunk = " ".join(x["word"] for x in buf)
+            if seg_kind == "dialogue":
+                display_txt = f'"{chunk}"'
+            else:
+                display_txt = chunk
+            emph = "!" in chunk or seg_kind == "dialogue" or any(
+                kw in chunk.lower()
+                for kw in ["chết", "sập", "nổi điên", "bí mật", "tỷ", "thắng", "lỗ đen", "phá sản", "sốc", "đừng"]
+            )
+            captions.append(
                 {
-                    "viseme": v,
-                    "startSec": round(s + i * step, 3),
-                    "endSec": round(s + (i + 1) * step, 3),
-                    "speakerId": speaker_id,
+                    "text": display_txt,
+                    "startSec": round(buf[0]["start"], 3),
+                    "endSec": round(buf[-1]["end"], 3),
+                    "emphasis": emph,
+                    "speakerId": str(seg_spk) if seg_spk else None,
+                    "kind": seg_kind,
+                    "speakerName": seg_spk_name,
                 }
             )
-        cursor = e
+            buf.clear()
 
-    # Group into punchy 2-3 word Vietnamese captions
-    captions: List[Dict[str, Any]] = []
-    buf: List[Dict[str, Any]] = []
+        for tw in seg_timed_words:
+            buf.append(tw)
+            has_punct = bool(re.search(r"[,!.?:;]$", tw["word"]))
+            if len(buf) >= 3 or (len(buf) >= 2 and has_punct):
+                flush_seg()
+        flush_seg()
 
-    def flush():
-        if not buf:
-            return
-        chunk = " ".join(x["word"] for x in buf)
-        emph = "!" in chunk or any(
-            kw in chunk.lower()
-            for kw in ["chết", "sập", "nổi điên", "bí mật", "tỷ", "thắng", "lỗ đen", "phá sản", "sốc"]
-        )
-        captions.append(
-            {
-                "text": chunk,
-                "startSec": round(buf[0]["start"], 3),
-                "endSec": round(buf[-1]["end"], 3),
-                "emphasis": emph,
-                "speakerId": speaker_id,
-            }
-        )
-        buf.clear()
-
-    for tw in timed_words:
-        buf.append(tw)
-        has_punct = bool(re.search(r"[,!.?:;]$", tw["word"]))
-        if len(buf) >= 3 or (len(buf) >= 2 and has_punct):
-            flush()
-    flush()
     return captions, visemes
 
 
@@ -1232,10 +1583,10 @@ def _world_kits_for_domain(domain: str) -> Tuple[str, str, List[Tuple[str, str]]
             "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
             "horror_eerie",
             [
-                ("grass_hill", "dark_forest"),
+                ("cobblestone_street", "city_buildings"),
                 ("wooden_hall", "dark_forest"),
-                ("water_dock", "dark_forest"),
-                ("cobblestone_street", "dark_forest"),
+                ("wooden_hall", "dark_forest"),
+                ("wooden_hall", "dark_forest"),
             ],
             "warning_sign",
         )
@@ -1488,7 +1839,10 @@ class StoryArtDirector:
                 },
             ]
             if sec_id:
-                sec_pose = "furious_purple_steam" if inferred_pose == "smug" else "worried" if inferred_pose == "pointing" else "neutral"
+                if domain == "horror_folklore" or pacing_mode == "slow_dread":
+                    sec_pose = "terrified_pale" if inferred_pose == "terrified_pale" else "worried" if inferred_pose in ("shocked_sweat", "pointing") else "thinking"
+                else:
+                    sec_pose = "furious_purple_steam" if inferred_pose == "smug" else "worried" if inferred_pose == "pointing" else "neutral"
                 acting_cues.append(
                     {
                         "characterId": sec_id,
@@ -1534,10 +1888,19 @@ class StoryArtDirector:
                 else "whoosh",
             )
 
-            captions, visemes = _estimate_scene_captions_and_visemes(
-                text, start_sec, actual_dur, feat_id
+            # Parse strict narrator vs character dialogue segments (auto-detects Vietnamese quotes!)
+            speech_segments = sanitize_speech_segments(
+                llm_sc.get("speechSegments"),
+                text,
+                cast,
+                feat_id,
+                sec_id,
             )
-            custom_svg = sanitize_custom_svg(llm_sc.get("customSvgProp"))
+            dialogue_speakers = [
+                str(s["speakerCharacterId"])
+                for s in speech_segments
+                if s.get("kind") == "dialogue" and s.get("speakerCharacterId")
+            ]
 
             prev_shot = scenes[-1].get("shotType") if scenes else None
             prev_actors = scenes[-1].get("actionActors") or [] if scenes else []
@@ -1545,6 +1908,38 @@ class StoryArtDirector:
                 text, idx, n_scenes, domain, prev_shot, prev_actors
             )
             shot_type = _clamp_choice(llm_sc.get("shotType"), VALID_SHOT_TYPES, inf_shot)
+            # If a character speaks direct quoted dialogue, ensure we cut to `character_beat` with speaker on screen!
+            if dialogue_speakers and shot_type != "character_beat":
+                shot_type = "character_beat"
+            if dialogue_speakers:
+                primary_spk = dialogue_speakers[0]
+                if primary_spk != feat_id:
+                    sec_id = feat_id
+                    feat_id = primary_spk
+                if len(dialogue_speakers) > 1 and dialogue_speakers[1] != feat_id:
+                    sec_id = dialogue_speakers[1]
+                # Ensure acting cues reference the mounted featured character
+                for ac in acting_cues:
+                    if ac["characterId"] not in (feat_id, sec_id):
+                        ac["characterId"] = feat_id
+
+            # Assign natural directional eye-gaze targets for living silent acting!
+            for ac_i, ac in enumerate(acting_cues):
+                if not ac.get("gazeTarget"):
+                    if dialogue_speakers and sec_id:
+                        ac["gazeTarget"] = "right" if ac["characterId"] == feat_id else "left"
+                    elif ac.get("pose") in ("thinking", "worried"):
+                        ac["gazeTarget"] = "down" if ac_i == 0 else "left"
+                    elif ac.get("pose") in ("pointing", "explaining"):
+                        ac["gazeTarget"] = "prop" if ac_i == 0 else "camera"
+                    else:
+                        ac["gazeTarget"] = "camera"
+
+            captions, visemes = _estimate_scene_captions_and_visemes(
+                text, start_sec, actual_dur, feat_id, speech_segments=speech_segments, cast=cast
+            )
+            custom_svg = sanitize_custom_svg(llm_sc.get("customSvgProp"))
+
             continuity = _clamp_choice(llm_sc.get("continuity"), VALID_CONTINUITY, inf_cont)
             action_actors = sanitize_action_actors(llm_sc.get("actionActors")) or inf_actors
             particles = sanitize_particles(llm_sc.get("particles")) or inf_particles
@@ -1557,7 +1952,7 @@ class StoryArtDirector:
                     custom_svg_layers = auto_layers
                     if auto_extra_actors and not action_actors:
                         action_actors = auto_extra_actors
-                        if shot_type == "character_beat" and idx % 2 == 0:
+                        if shot_type == "character_beat" and idx % 2 == 0 and not dialogue_speakers:
                             shot_type = "action_sequence"
             # Phase D1 contextual multi-SFX & continuous crossfaded ambience bed!
             ambience_bed = _clamp_choice(
@@ -1594,11 +1989,18 @@ class StoryArtDirector:
                 ]
             primary_sfx = sfx_cues[0] if sfx_cues else {"type": "whoosh_soft_air", "offsetSec": round(mid_trigger, 3), "volume": 0.45}
 
+            punch_at = (
+                round(mid_trigger, 3)
+                if inferred_pose in ("terrified_pale", "shocked_sweat", "furious_purple_steam", "pointing")
+                else None
+            )
+
             scenes.append(
                 {
                     "sceneIndex": idx,
                     "title": str(llm_sc.get("title") or f"Cảnh {idx + 1}: {prop_headline[:26]}"),
                     "narrationText": text,
+                    "speechSegments": speech_segments,
                     "startSec": start_sec,
                     "endSec": end_sec,
                     "durationSec": actual_dur,
@@ -1616,6 +2018,7 @@ class StoryArtDirector:
                     "continuity": continuity,
                     "cameraMove": camera_move,
                     "cameraSeed": idx + 1,
+                    "cameraPunchAtSec": punch_at,
                     "featuredCharacterId": feat_id if shot_type == "character_beat" else None,
                     "secondaryCharacterId": sec_id if shot_type == "character_beat" else None,
                     "actingCues": acting_cues,
@@ -1781,7 +2184,7 @@ class StoryArtDirector:
 
             cam_move = _clamp_choice(rs.get("cameraMove"), VALID_CAMERA_MOVES, VALID_CAMERA_MOVES[idx % len(VALID_CAMERA_MOVES)])
 
-            # Parse acting cues (repairing leadFrames = 2)
+            # Parse acting cues (repairing leadFrames = 2 & optional gazeTarget)
             raw_cues = rs.get("actingCues")
             acting_cues: List[Dict[str, Any]] = []
             if isinstance(raw_cues, list) and raw_cues:
@@ -1791,19 +2194,20 @@ class StoryArtDirector:
                     cid = str(cue.get("characterId") or feat_id)
                     if cid not in cast_ids:
                         cid = feat_id
-                    acting_cues.append(
-                        {
-                            "characterId": cid,
-                            "pose": _clamp_choice(cue.get("pose"), VALID_POSES, "neutral"),
-                            "triggerSec": round(max(0.0, float(cue.get("triggerSec") or 0.0)), 3),
-                            "leadFrames": int(cue.get("leadFrames") if cue.get("leadFrames") is not None else 2),
-                        }
-                    )
+                    cue_item: Dict[str, Any] = {
+                        "characterId": cid,
+                        "pose": _clamp_choice(cue.get("pose"), VALID_POSES, "neutral"),
+                        "triggerSec": round(max(0.0, float(cue.get("triggerSec") or 0.0)), 3),
+                        "leadFrames": int(cue.get("leadFrames") if cue.get("leadFrames") is not None else 2),
+                    }
+                    if cue.get("gazeTarget"):
+                        cue_item["gazeTarget"] = _clamp_choice(cue.get("gazeTarget"), VALID_GAZE_TARGETS, "camera")
+                    acting_cues.append(cue_item)
             else:
                 pose_val = _clamp_choice(rs.get("pose"), VALID_POSES, _infer_pose_for_vietnamese_text(narration, idx, len(raw_scenes)))
                 acting_cues = [
-                    {"characterId": feat_id, "pose": "neutral", "triggerSec": 0.0, "leadFrames": 2},
-                    {"characterId": feat_id, "pose": pose_val, "triggerSec": round(actual_dur * 0.28, 3), "leadFrames": 2},
+                    {"characterId": feat_id, "pose": "neutral", "triggerSec": 0.0, "leadFrames": 2, "gazeTarget": "camera"},
+                    {"characterId": feat_id, "pose": pose_val, "triggerSec": round(actual_dur * 0.28, 3), "leadFrames": 2, "gazeTarget": "camera"},
                 ]
 
             # Dynamic 3D prop & sanitized inline customSvgProp
@@ -1871,13 +2275,38 @@ class StoryArtDirector:
             else:
                 feat_id_out = feat_id
 
-            captions, visemes = _estimate_scene_captions_and_visemes(narration, start_sec, actual_dur, feat_id_out or feat_id)
+            speech_segments = sanitize_speech_segments(
+                rs.get("speechSegments"),
+                narration,
+                cast,
+                feat_id_out or feat_id,
+                sec_id,
+            )
+            # Re-hydrate narrationText from speechSegments if JSON provided speechSegments without narrationText
+            if not rs.get("narrationText") and not rs.get("narration") and speech_segments:
+                narration = " ".join(s["text"] for s in speech_segments).strip()
+
+            captions, visemes = _estimate_scene_captions_and_visemes(
+                narration,
+                start_sec,
+                actual_dur,
+                feat_id_out or feat_id,
+                speech_segments=speech_segments,
+                cast=cast,
+            )
+
+            cam_punch_at = (
+                round(max(0.0, float(rs["cameraPunchAtSec"])), 3)
+                if rs.get("cameraPunchAtSec") is not None
+                else None
+            )
 
             scenes.append(
                 {
                     "sceneIndex": idx,
                     "title": str(rs.get("title") or f"Cảnh {idx + 1}")[:64],
                     "narrationText": narration,
+                    "speechSegments": speech_segments,
                     "startSec": start_sec,
                     "endSec": end_sec,
                     "durationSec": actual_dur,
@@ -1896,6 +2325,7 @@ class StoryArtDirector:
                     "cameraMove": cam_move,
                     "cameraSeed": int(rs.get("cameraSeed") or idx + 1),
                     "cameraTargetOverride": cam_target_override,
+                    "cameraPunchAtSec": cam_punch_at,
                     "featuredCharacterId": feat_id_out,
                     "secondaryCharacterId": sec_id if feat_id_out else None,
                     "actingCues": acting_cues,

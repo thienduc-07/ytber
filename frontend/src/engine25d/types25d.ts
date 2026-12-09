@@ -302,11 +302,25 @@ export interface CustomSvgSceneryLayerSpec {
   scale?: number;
 }
 
+export type SpeechSegmentKind = 'narrator' | 'dialogue';
+export type GazeTarget = 'camera' | 'left' | 'right' | 'prop' | 'down';
+
+export interface SpeechSegmentSpec {
+  kind: SpeechSegmentKind;
+  speakerCharacterId: string | null;
+  text: string;
+  startSec?: number;
+  endSec?: number;
+  voicePitchShift?: number;
+  voiceName?: string | null;
+}
+
 export interface ActingCue {
   characterId: string;
   pose: CharacterPose;
   triggerSec: number; // Relative to scene start (or global when flattened)
   leadFrames?: number; // Default 2 frames BEFORE spoken trigger word
+  gazeTarget?: GazeTarget;
 }
 
 export interface CaptionCue25D {
@@ -315,6 +329,8 @@ export interface CaptionCue25D {
   endSec: number;
   emphasis: boolean;
   speakerId?: string;
+  kind?: SpeechSegmentKind;
+  speakerName?: string | null;
 }
 
 export interface VisemeCue25D {
@@ -328,6 +344,7 @@ export interface Scene25DSpec {
   sceneIndex: number;
   title: string;
   narrationText: string;
+  speechSegments?: SpeechSegmentSpec[];
   startSec: number;
   endSec: number;
   durationSec: number;
@@ -339,6 +356,7 @@ export interface Scene25DSpec {
   cameraMove: CameraMoveType;
   cameraSeed: number;
   cameraTargetOverride?: [number, number, number] | null;
+  cameraPunchAtSec?: number | null;
   featuredCharacterId?: string | null;
   secondaryCharacterId?: string | null;
   actingCues: ActingCue[];
@@ -369,6 +387,7 @@ export interface Story25DManifest {
   sourceEngine: string; // 'gemini' | 'openai' | 'ollama' | 'local_art_director' | 'free_ai_bridge_import'
   ttsEngineUsed?: 'edge_tts_neural' | 'macos_fallback' | 'none';
   lockedVoice?: string;
+  showCaptions?: boolean;
   musicMood?: MusicMoodType;
   fps: number;
   width: number;

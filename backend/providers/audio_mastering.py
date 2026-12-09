@@ -566,7 +566,7 @@ async def _synthesize_batch_chunks_locked(
                     combined,
                     voice=locked_voice,
                     rate=rate if att < 4 else None,
-                    timeout_sec=95.0,
+                    timeout_sec=35.0,
                     boundary="SentenceBoundary",
                 )
                 if len(audio_bytes) >= 1024:
@@ -646,6 +646,114 @@ def _synthesize_uniform_macos_fallback(
             raise RuntimeError(f"Emergency uniform fallback failed for scene {idx}: {norm_text}")
         pcms.append(FourBusAudioMaster._decode_to_mono_f32(aiff_path))
     return pcms, "macos_Linh"
+
+
+def _select_dialogue_voice_and_shift(
+    char_spec: Optional[Dict[str, Any]],
+    narrator_voice: str,
+    explicit_pitch_shift: Optional[float] = None,
+) -> Tuple[str, float, str]:
+    """
+    Selects a distinct Neural Vietnamese voice + subtle pitch/EQ separation for a speaking character
+    so quoted dialogue sounds unmistakably distinct from the locked third-person narrator.
+    Returns `(neural_voice, pitch_shift_semitones, eq_profile)`.
+    """
+    name_low = str((char_spec or {}).get("name") or "").lower()
+    role_low = str((char_spec or {}).get("role") or "").lower()
+    ent_low = str((char_spec or {}).get("entityType") or "human").lower()
+    hair_low = str((char_spec or {}).get("hairStyle") or "").lower()
+    facial_low = str((char_spec or {}).get("facialHair") or "none").lower()
+
+    is_female_or_elder_woman = (
+        ent_low == "ghost_apparition"
+        or any(
+            kw in name_low
+            for kw in (
+                "bà", "cụ bà", "mẹ", "cô", "chị", "lan", "linh", "hương", "mai",
+                "tiểu thư", "nữ", "ngọc", "hoa", "trang", "thảo", "vy",
+            )
+        )
+        or (hair_low in ("long", "braid") and facial_low == "none" and not any(k in name_low for k in ("ông", "tướng", "vua")))
+    )
+    is_elder = any(kw in name_low for kw in ("bà lão", "cụ", "ông lão", "già"))
+    is_villain = role_low == "antagonist" or ent_low == "shadow_entity"
+
+    if is_female_or_elder_woman:
+        dlg_voice = "vi-VN-HoaiMyNeural"
+        default_shift = -1.6 if is_elder else (0.6 if ent_low == "ghost_apparition" else 0.0)
+        eq_prof = "elder_warm" if is_elder else ("ethereal" if ent_low == "ghost_apparition" else "dialogue_presence")
+    else:
+        # Male character: if narrator is female use NamMinh directly; if narrator is NamMinh apply subtle vocal distinction!
+        dlg_voice = "vi-VN-NamMinhNeural"
+        if narrator_voice == "vi-VN-NamMinhNeural":
+            default_shift = -2.0 if (is_elder or is_villain) else 1.8
+        else:
+            default_shift = -1.2 if (is_elder or is_villain) else 0.0
+        eq_prof = "elder_warm" if (is_elder or is_villain) else "dialogue_presence"
+
+    shift = float(explicit_pitch_shift) if explicit_pitch_shift is not None else default_shift
+    return dlg_voice, round(max(-6.0, min(6.0, shift)), 2), eq_prof
+
+
+def _apply_dialogue_character_fx(
+    pcm: np.ndarray,
+    sample_rate: int,
+    pitch_shift_semitones: float,
+    eq_profile: str,
+    tmp_dir: str,
+    tag: str,
+) -> np.ndarray:
+    """Applies clean FFmpeg pitch-shift + character presence EQ to a dialogue clip (never alters narrator)."""
+    if len(pcm) < int(0.08 * sample_rate):
+        return pcm
+    if abs(pitch_shift_semitones) < 0.08 and eq_profile == "none":
+        return pcm
+
+    in_raw = os.path.join(tmp_dir, f"dlg_in_{tag}.f32")
+    out_raw = os.path.join(tmp_dir, f"dlg_out_{tag}.f32")
+    pcm.astype(np.float32).tofile(in_raw)
+
+    filters: List[str] = []
+    if abs(pitch_shift_semitones) >= 0.08:
+        factor = 2.0 ** (pitch_shift_semitones / 12.0)
+        new_sr = max(16000, min(96000, int(round(sample_rate * factor))))
+        tempo = max(0.5, min(2.0, 1.0 / factor))
+        filters.append(f"asetrate={new_sr}")
+        filters.append(f"aresample={sample_rate}")
+        filters.append(f"atempo={tempo:.4f}")
+    if eq_profile == "elder_warm":
+        filters.append("highpass=f=110,equalizer=f=320:t=q:w=1.2:g=2.5,equalizer=f=3200:t=q:w=1.4:g=-2.0")
+    elif eq_profile == "ethereal":
+        filters.append("highpass=f=160,equalizer=f=2400:t=q:w=1.2:g=3.0,aecho=0.8:0.75:45:0.25")
+    else:
+        filters.append("highpass=f=100,equalizer=f=2800:t=q:w=1.3:g=2.4")
+
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", in_raw,
+            "-af", ",".join(filters),
+            "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", out_raw,
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=25,
+    )
+    if proc.returncode == 0 and os.path.exists(out_raw) and os.path.getsize(out_raw) > 256:
+        return np.fromfile(out_raw, dtype=np.float32).copy()
+    return pcm
+
+
+def _map_to_five_shape_viseme(raw_v: str) -> str:
+    """Normalizes phoneme viseme code into our snappy 5-shape cartoon set: rest | O | A | E | M."""
+    if raw_v in ("O", "U"):
+        return "O"
+    if raw_v in ("A",):
+        return "A"
+    if raw_v in ("E", "I", "F", "L"):
+        return "E"
+    if raw_v in ("M",):
+        return "M"
+    return "rest"
 
 
 def _apply_silence_drop_notch(
@@ -731,108 +839,216 @@ async def synthesize_and_master_story_25d_audio(
         reveal_pre_pause = 0.16
 
     tmp_dir = tempfile.mkdtemp(prefix="story25d_audio_")
-    norm_texts = [_sanitize_vietnamese_tts_text(sc.get("narrationText") or "", idx) for idx, sc in enumerate(scenes)]
+    cast_list = manifest.get("cast") or []
+    cast_by_id = {str(c.get("id") or ""): c for c in cast_list}
 
-    # --- STEP 1: STRICT SINGLE-VOICE NEURAL EDGE-TTS SYNTHESIS (ZERO GENDER MIXING!) ---
-    # For 6+ scene stories (e.g. 10-scene narrative Shorts), use 2–3 combined SentenceBoundary
-    # chunks FIRST (only 2–3 WebSocket handshakes total, rock-solid under Edge-TTS rate limits
-    # and perfectly uniform prosody!). For shorter scripts, run concurrency=1 per-scene retries
-    # first and fall back to combined-chunk neural recovery if any scene fails.
-    raw_scene_pcms: List[Optional[np.ndarray]] = []
-    failed_indices: List[int] = []
+    # --- STEP 0: ENSURE EVERY SCENE HAS STRICT `speechSegments` (NARRATOR vs DIALOGUE) ---
+    from backend.providers.story_art_director import parse_vietnamese_speech_segments
 
-    if len(scenes) >= 6:
-        batch_first = await _synthesize_batch_chunks_locked(
-            scene_texts=norm_texts,
-            locked_voice=voice,
-            rate=tts_rate,
-            tmp_dir=tmp_dir,
-            sample_rate=sr,
-            num_chunks=3 if len(scenes) >= 8 else 2,
-        )
-        if batch_first is not None and len(batch_first) == len(scenes):
-            raw_scene_pcms = [p for p in batch_first]
-            failed_indices = []
+    scene_segments_list: List[List[Dict[str, Any]]] = []
+    # Flat index tables: (scene_idx, seg_idx, sanitized_text, segment_dict)
+    narrator_jobs: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    dialogue_jobs: List[Tuple[int, int, str, Dict[str, Any]]] = []
+
+    for s_idx, sc in enumerate(scenes):
+        raw_segs = sc.get("speechSegments")
+        if isinstance(raw_segs, list) and len(raw_segs) > 0:
+            segs = [dict(x) for x in raw_segs if isinstance(x, dict) and str(x.get("text") or "").strip()]
         else:
-            raw_scene_pcms = [None] * len(scenes)
-            failed_indices = list(range(len(scenes)))
+            segs = parse_vietnamese_speech_segments(
+                str(sc.get("narrationText") or ""),
+                cast_list,
+                sc.get("featuredCharacterId"),
+                sc.get("secondaryCharacterId"),
+            )
+        if not segs:
+            segs = [{"kind": "narrator", "speakerCharacterId": None, "text": str(sc.get("narrationText") or f"Cảnh {s_idx + 1}.")}]
+        sc["speechSegments"] = segs
+        scene_segments_list.append(segs)
 
-    if not raw_scene_pcms or failed_indices:
-        raw_scene_pcms = []
-        failed_indices = []
-        for idx, norm_text in enumerate(norm_texts):
-            # Concurrency = 1 with polite 0.35s spacing prevents Edge-TTS rate-limiting
-            if idx > 0:
-                await _asyncio.sleep(0.35)
-            pcm = await _synthesize_sentence_edge_tts_locked(
-                norm_text=norm_text,
+        for seg_idx, seg in enumerate(segs):
+            clean_txt = _sanitize_vietnamese_tts_text(str(seg.get("text") or ""), s_idx * 10 + seg_idx)
+            if str(seg.get("kind") or "narrator") == "dialogue" and seg.get("speakerCharacterId"):
+                dialogue_jobs.append((s_idx, seg_idx, clean_txt, seg))
+            else:
+                seg["kind"] = "narrator"
+                seg["speakerCharacterId"] = None
+                narrator_jobs.append((s_idx, seg_idx, clean_txt, seg))
+
+    # --- STEP 1A: STRICT SINGLE-VOICE LOCKED NEURAL EDGE-TTS FOR ALL NARRATOR SEGMENTS ---
+    seg_pcms: Dict[Tuple[int, int], np.ndarray] = {}
+    used_voice_label = voice
+    tts_engine_used = "edge_tts_neural"
+    edge_tts_scenes = 0
+    fallback_scenes = 0
+
+    if narrator_jobs:
+        narr_texts = [job[2] for job in narrator_jobs]
+        raw_narr_pcms: List[Optional[np.ndarray]] = []
+        failed_narr_indices: List[int] = []
+
+        if len(narr_texts) >= 6:
+            batch_first = await _synthesize_batch_chunks_locked(
+                scene_texts=narr_texts,
                 locked_voice=voice,
                 rate=tts_rate,
                 tmp_dir=tmp_dir,
-                scene_idx=idx,
+                sample_rate=sr,
+                num_chunks=3 if len(narr_texts) >= 8 else 2,
+            )
+            if batch_first is not None and len(batch_first) == len(narr_texts):
+                raw_narr_pcms = [p for p in batch_first]
+                failed_narr_indices = []
+            else:
+                raw_narr_pcms = [None] * len(narr_texts)
+                failed_narr_indices = list(range(len(narr_texts)))
+
+        if not raw_narr_pcms or failed_narr_indices:
+            raw_narr_pcms = []
+            failed_narr_indices = []
+            for n_i, n_txt in enumerate(narr_texts):
+                if n_i > 0:
+                    await _asyncio.sleep(0.35)
+                pcm = await _synthesize_sentence_edge_tts_locked(
+                    norm_text=n_txt,
+                    locked_voice=voice,
+                    rate=tts_rate,
+                    tmp_dir=tmp_dir,
+                    scene_idx=n_i,
+                    sample_rate=sr,
+                )
+                raw_narr_pcms.append(pcm)
+                if pcm is None:
+                    failed_narr_indices.append(n_i)
+
+        if failed_narr_indices:
+            batch_recovered = await _synthesize_batch_chunks_locked(
+                scene_texts=narr_texts,
+                locked_voice=voice,
+                rate=tts_rate,
+                tmp_dir=tmp_dir,
+                sample_rate=sr,
+                num_chunks=2 if len(narr_texts) <= 8 else 3,
+            )
+            if batch_recovered is not None and len(batch_recovered) == len(narr_texts):
+                for fi in failed_narr_indices:
+                    raw_narr_pcms[fi] = batch_recovered[fi]
+                failed_narr_indices = []
+                tts_engine_used = "edge_tts_neural"
+                used_voice_label = voice
+            else:
+                # HARD RULE: NEVER mix two narrator voices/genders! Either abort or apply ONE uniform voice to ALL narrator segments!
+                if not allow_uniform_fallback:
+                    raise RuntimeError(
+                        f"Neural Edge-TTS ({voice}) failed on narrator segments {failed_narr_indices} after retries & chunk recovery; "
+                        "aborting rather than mixing voices."
+                    )
+                uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
+                    narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                )
+                raw_narr_pcms = [p for p in uniform_pcms]
+                used_voice_label = fb_voice
+                tts_engine_used = "macos_fallback"
+
+        for job, rpcm in zip(narrator_jobs, raw_narr_pcms):
+            assert rpcm is not None
+            s_i, seg_i, _, seg_dict = job
+            seg_pcms[(s_i, seg_i)] = rpcm
+            seg_dict["voiceName"] = used_voice_label
+
+    # --- STEP 1B: DISTINCT NEURAL CHARACTER DIALOGUE SYNTHESIS ---
+    dialogue_voices_used: List[str] = []
+    dialogue_rate = "-4%" if pacing_mode == "slow_dread" else "+4%"
+    for d_i, (s_i, seg_i, d_txt, seg_dict) in enumerate(dialogue_jobs):
+        if d_i > 0 or narrator_jobs:
+            await _asyncio.sleep(0.32)
+        spk_id = str(seg_dict.get("speakerCharacterId") or "")
+        char_spec = cast_by_id.get(spk_id)
+        dlg_voice, pitch_semi, eq_prof = _select_dialogue_voice_and_shift(
+            char_spec=char_spec,
+            narrator_voice=voice,
+            explicit_pitch_shift=seg_dict.get("voicePitchShift"),
+        )
+        dpcm = await _synthesize_sentence_edge_tts_locked(
+            norm_text=d_txt,
+            locked_voice=dlg_voice,
+            rate=dialogue_rate,
+            tmp_dir=tmp_dir,
+            scene_idx=100 + d_i,
+            sample_rate=sr,
+        )
+        if dpcm is None:
+            # Retry once with narrator neural voice + stronger character pitch separation before emergency fallback
+            dpcm = await _synthesize_sentence_edge_tts_locked(
+                norm_text=d_txt,
+                locked_voice=voice,
+                rate=dialogue_rate,
+                tmp_dir=tmp_dir,
+                scene_idx=200 + d_i,
                 sample_rate=sr,
             )
-            raw_scene_pcms.append(pcm)
-            if pcm is None:
-                failed_indices.append(idx)
-
-    # Combined-chunk neural recovery (2–3 chunks, EXACT SAME locked_voice) if ANY scene failed!
-    used_voice_label = voice
-    tts_engine_used = "edge_tts_neural"
-    edge_tts_scenes = len(scenes) - len(failed_indices)
-    fallback_scenes = 0
-
-    if failed_indices:
-        batch_recovered = await _synthesize_batch_chunks_locked(
-            scene_texts=norm_texts,
-            locked_voice=voice,
-            rate=tts_rate,
-            tmp_dir=tmp_dir,
-            sample_rate=sr,
-            num_chunks=2 if len(scenes) <= 8 else 3,
-        )
-        if batch_recovered is not None and len(batch_recovered) == len(scenes):
-            for fi in failed_indices:
-                raw_scene_pcms[fi] = batch_recovered[fi]
-            failed_indices = []
-            edge_tts_scenes = len(scenes)
-            tts_engine_used = "edge_tts_neural"
-            used_voice_label = voice
-        else:
-            # HARD RULE: NEVER mix two voices/genders! Either abort or apply ONE uniform voice to ALL scenes!
+            if dpcm is not None:
+                dlg_voice = voice
+        if dpcm is None:
             if not allow_uniform_fallback:
-                raise RuntimeError(
-                    f"Neural Edge-TTS ({voice}) failed on scenes {failed_indices} after retries & chunk recovery; "
-                    "aborting rather than mixing voices."
-                )
-            uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
-                norm_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
-            )
-            raw_scene_pcms = [p for p in uniform_pcms]
-            used_voice_label = fb_voice
-            tts_engine_used = "macos_fallback"
-            edge_tts_scenes = 0
-            fallback_scenes = len(scenes)
+                raise RuntimeError(f"Neural Edge-TTS failed on dialogue segment ({s_i}, {seg_i})")
+            fb_pcms, fb_v = _synthesize_uniform_macos_fallback([d_txt], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr)
+            dpcm = fb_pcms[0]
+            dlg_voice = fb_v
+            if not narrator_jobs:
+                tts_engine_used = "macos_fallback"
+                used_voice_label = fb_v
 
-    # Trim silences & gently peak-level every scene's voice PCM
+        dpcm = _apply_dialogue_character_fx(
+            dpcm, sample_rate=sr, pitch_shift_semitones=pitch_semi, eq_profile=eq_prof, tmp_dir=tmp_dir, tag=f"s{s_i}_{seg_i}"
+        )
+        seg_pcms[(s_i, seg_i)] = dpcm
+        seg_dict["voiceName"] = dlg_voice
+        if dlg_voice not in dialogue_voices_used:
+            dialogue_voices_used.append(dlg_voice)
+
+    edge_tts_scenes = len(scenes) if tts_engine_used == "edge_tts_neural" else 0
+    fallback_scenes = 0 if tts_engine_used == "edge_tts_neural" else len(scenes)
+
+    # Trim silences & stitch each scene's speechSegments with exact segment offset spans!
+    seg_gap_sec = 0.16 if pacing_mode == "slow_dread" else 0.11
+    seg_gap_samples = int(round(seg_gap_sec * sr))
     scene_pcms: List[np.ndarray] = []
-    for raw_pcm in raw_scene_pcms:
-        assert raw_pcm is not None
-        trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=internal_max_pause)
-        pk = float(np.max(np.abs(trimmed))) if len(trimmed) else 0.0
-        if pk > 1e-4:
-            trimmed = trimmed * (0.76 / pk)
-        edge_f = min(int(0.01 * sr), len(trimmed) // 6)
-        if edge_f > 4:
-            trimmed[:edge_f] *= np.linspace(0.0, 1.0, edge_f, dtype=np.float32)
-            trimmed[-edge_f:] *= np.linspace(1.0, 0.0, edge_f, dtype=np.float32)
-        scene_pcms.append(trimmed)
+    # For each scene: list of (seg_dict, local_start_sec_within_scene_pcm, seg_pcm_array)
+    scene_stitched_meta: List[List[Tuple[Dict[str, Any], float, np.ndarray]]] = []
 
-    voices_used = [used_voice_label]  # Guaranteed strictly 1 voice across 100% of scenes!
+    for s_i, segs in enumerate(scene_segments_list):
+        parts: List[np.ndarray] = []
+        meta_entries: List[Tuple[Dict[str, Any], float, np.ndarray]] = []
+        local_cursor = 0
+        for seg_i, seg_dict in enumerate(segs):
+            raw_pcm = seg_pcms[(s_i, seg_i)]
+            trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=internal_max_pause)
+            pk = float(np.max(np.abs(trimmed))) if len(trimmed) else 0.0
+            if pk > 1e-4:
+                # Dialogue gets slightly warmer forward presence (+0.04) so quotes pop cleanly!
+                target_pk = 0.80 if seg_dict.get("kind") == "dialogue" else 0.75
+                trimmed = trimmed * (target_pk / pk)
+            edge_f = min(int(0.01 * sr), len(trimmed) // 6)
+            if edge_f > 4:
+                trimmed[:edge_f] *= np.linspace(0.0, 1.0, edge_f, dtype=np.float32)
+                trimmed[-edge_f:] *= np.linspace(1.0, 0.0, edge_f, dtype=np.float32)
+
+            if seg_i > 0 and seg_gap_samples > 0:
+                parts.append(np.zeros(seg_gap_samples, dtype=np.float32))
+                local_cursor += seg_gap_samples
+
+            meta_entries.append((seg_dict, local_cursor / float(sr), trimmed))
+            parts.append(trimmed)
+            local_cursor += len(trimmed)
+
+        stitched = np.concatenate(parts) if parts else np.zeros(int(0.5 * sr), dtype=np.float32)
+        scene_pcms.append(stitched)
+        scene_stitched_meta.append(meta_entries)
+
+    voices_used = [used_voice_label]  # Guaranteed strictly 1 narrator voice across 100% of scenes!
     manifest["ttsEngineUsed"] = tts_engine_used
     manifest["lockedVoice"] = used_voice_label
-
-    cast_by_id = {c.get("id"): c for c in (manifest.get("cast") or [])}
     genre_key = str(manifest.get("genre") or "historical")
 
     def _collect_scene_sfx_list(sc_obj: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -904,60 +1120,92 @@ async def synthesize_and_master_story_25d_audio(
         sc["ambienceBed"] = amb_bed
         scene_ambience_spans.append((int(round(start_sec * sr)), int(round(end_sec * sr)), amb_bed))
 
-        text = str(sc.get("narrationText") or "")
-        feat_id = str(sc.get("featuredCharacterId") or "char_1")
-        words = [w for w in _re.findall(r"[^\s]+", text.strip()) if w]
-        weights = [max(1.0, len(_re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words] or [1.0]
-        total_w = sum(weights)
-        w_cur = speech_start_global
+        # Build exact per-segment timestamps, captions, and STRICTLY DIALOGUE-GATED 5-shape visemes!
         timed_words: List[Dict[str, Any]] = []
         visemes: List[Dict[str, Any]] = []
-        for w, wt in zip(words, weights):
-            wd = speech_sec * (wt / total_w)
-            timed_words.append({"word": w, "start": w_cur, "end": w_cur + wd})
-            vseq = vietnamese_word_to_visemes(w)
-            vstep = wd / max(1, len(vseq))
-            for vi, vv in enumerate(vseq):
-                visemes.append(
-                    {
-                        "viseme": vv,
-                        "startSec": round(w_cur + vi * vstep, 3),
-                        "endSec": round(w_cur + (vi + 1) * vstep, 3),
-                        "speakerId": feat_id,
-                    }
-                )
-            w_cur += wd
-        scene_timed_words.append(timed_words)
+        captions: List[Dict[str, Any]] = []
 
-        captions = []
-        cbuf = []
-        for tw in timed_words:
-            cbuf.append(tw)
-            has_p = bool(_re.search(r"[,!.?:;]$", tw["word"]))
-            if len(cbuf) >= 3 or (len(cbuf) >= 2 and has_p):
-                txt = " ".join(x["word"] for x in cbuf)
+        for seg_dict, local_seg_off, seg_pcm in scene_stitched_meta[idx]:
+            seg_dur = len(seg_pcm) / float(sr)
+            seg_start_g = round(speech_start_global + local_seg_off, 3)
+            seg_end_g = round(seg_start_g + seg_dur, 3)
+            seg_dict["startSec"] = seg_start_g
+            seg_dict["endSec"] = seg_end_g
+
+            seg_kind = str(seg_dict.get("kind") or "narrator")
+            seg_spk = str(seg_dict.get("speakerCharacterId") or "") if seg_kind == "dialogue" else None
+            seg_spk_name = str((cast_by_id.get(seg_spk) or {}).get("name") or "") if seg_spk else None
+
+            seg_text = str(seg_dict.get("text") or "")
+            words = [w for w in _re.findall(r"[^\s]+", seg_text.strip()) if w]
+            weights = [max(1.0, len(_re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words] or [1.0]
+            total_w = sum(weights)
+            w_cur = seg_start_g
+            seg_timed_words: List[Dict[str, Any]] = []
+
+            for w, wt in zip(words, weights):
+                wd = seg_dur * (wt / total_w)
+                tw_entry = {"word": w, "start": w_cur, "end": w_cur + wd}
+                timed_words.append(tw_entry)
+                seg_timed_words.append(tw_entry)
+
+                # HARD LIP-SYNC GATE: ONLY emit speech visemes for DIALOGUE segments!
+                # Check real RMS amplitude envelope inside each phoneme slice so pauses stay closed ('rest').
+                if seg_kind == "dialogue" and seg_spk:
+                    vseq = vietnamese_word_to_visemes(w)
+                    vstep = wd / max(1, len(vseq))
+                    for vi, vv in enumerate(vseq):
+                        vs = w_cur + vi * vstep
+                        ve = w_cur + (vi + 1) * vstep
+                        rel_s0 = max(0, int(round((vs - seg_start_g) * sr)))
+                        rel_s1 = min(len(seg_pcm), max(rel_s0 + 64, int(round((ve - seg_start_g) * sr))))
+                        rms = float(np.sqrt(np.mean(seg_pcm[rel_s0:rel_s1] ** 2))) if rel_s1 > rel_s0 else 0.0
+                        shape_v = _map_to_five_shape_viseme(vv) if rms >= 0.032 else "rest"
+                        visemes.append(
+                            {
+                                "viseme": shape_v,
+                                "startSec": round(vs, 3),
+                                "endSec": round(ve, 3),
+                                "speakerId": seg_spk,
+                            }
+                        )
+                w_cur += wd
+
+            cbuf: List[Dict[str, Any]] = []
+            for tw in seg_timed_words:
+                cbuf.append(tw)
+                has_p = bool(_re.search(r"[,!.?:;]$", tw["word"]))
+                if len(cbuf) >= 3 or (len(cbuf) >= 2 and has_p):
+                    raw_chunk = " ".join(x["word"] for x in cbuf)
+                    disp_txt = f'"{raw_chunk}"' if seg_kind == "dialogue" else raw_chunk
+                    captions.append(
+                        {
+                            "text": disp_txt,
+                            "startSec": round(cbuf[0]["start"], 3),
+                            "endSec": round(cbuf[-1]["end"], 3),
+                            "emphasis": "!" in raw_chunk or seg_kind == "dialogue" or len(captions) % 3 == 1,
+                            "speakerId": seg_spk,
+                            "kind": seg_kind,
+                            "speakerName": seg_spk_name,
+                        }
+                    )
+                    cbuf.clear()
+            if cbuf:
+                raw_chunk = " ".join(x["word"] for x in cbuf)
+                disp_txt = f'"{raw_chunk}"' if seg_kind == "dialogue" else raw_chunk
                 captions.append(
                     {
-                        "text": txt,
+                        "text": disp_txt,
                         "startSec": round(cbuf[0]["start"], 3),
                         "endSec": round(cbuf[-1]["end"], 3),
-                        "emphasis": "!" in txt or len(captions) % 3 == 1,
-                        "speakerId": feat_id,
+                        "emphasis": "!" in raw_chunk or seg_kind == "dialogue",
+                        "speakerId": seg_spk,
+                        "kind": seg_kind,
+                        "speakerName": seg_spk_name,
                     }
                 )
-                cbuf.clear()
-        if cbuf:
-            txt = " ".join(x["word"] for x in cbuf)
-            captions.append(
-                {
-                    "text": txt,
-                    "startSec": round(cbuf[0]["start"], 3),
-                    "endSec": round(cbuf[-1]["end"], 3),
-                    "emphasis": "!" in txt,
-                    "speakerId": feat_id,
-                }
-            )
 
+        scene_timed_words.append(timed_words)
         sc["captions"] = captions
         sc["visemes"] = visemes
 
@@ -1151,6 +1399,10 @@ async def synthesize_and_master_story_25d_audio(
         "tts_engine_used": tts_engine_used,
         "locked_voice": used_voice_label,
         "single_voice_locked": len(set(voices_used)) == 1,
+        "narrator_voice_locked": used_voice_label,
+        "narrator_segments_count": len(narrator_jobs),
+        "dialogue_segments_count": len(dialogue_jobs),
+        "dialogue_voices_used": dialogue_voices_used,
         "edge_tts_scenes": edge_tts_scenes,
         "fallback_scenes": fallback_scenes,
         "voices_used": voices_used,

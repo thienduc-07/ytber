@@ -1,0 +1,2303 @@
+{
+  "manifest": {
+    "storyId": "story25d_c138440277",
+    "title": "Đêm mưa bão năm ấy, Minh bước vào",
+    "genre": "horror_folklore",
+    "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+    "stylePalette": "horror_eerie",
+    "pacingMode": "slow_dread",
+    "sourceEngine": "local_art_director",
+    "ttsEngineUsed": "edge_tts_neural",
+    "fps": 30,
+    "width": 1080,
+    "height": 1920,
+    "totalDurationSec": 45.867,
+    "totalFrames": 1376,
+    "audioUrl": "/api/v1/director/story-25d/audio/story25d_c138440277",
+    "cast": [
+      {
+        "id": "char_1",
+        "name": "Bà Lão",
+        "role": "mentor",
+        "entityType": "human",
+        "skinTone": "#E8AD84",
+        "hairColor": "#C4C6D2",
+        "bodyBuild": "slim",
+        "hairStyle": "bun",
+        "facialHair": "none",
+        "headgear": "none",
+        "outfitStyle": "historical_tunic",
+        "primaryColor": "#2D3B2E",
+        "secondaryColor": "#D6CEBA",
+        "accentColor": "#C48A47",
+        "heldProp": "none",
+        "rimLightColor": "#FFB454"
+      },
+      {
+        "id": "char_2",
+        "name": "Minh",
+        "role": "protagonist",
+        "entityType": "human",
+        "skinTone": "#F6C9A5",
+        "hairColor": "#1C1820",
+        "bodyBuild": "average",
+        "hairStyle": "short",
+        "facialHair": "none",
+        "headgear": "none",
+        "outfitStyle": "casual_street",
+        "primaryColor": "#283948",
+        "secondaryColor": "#DCE0E6",
+        "accentColor": "#D9863B",
+        "heldProp": "lantern",
+        "rimLightColor": "#FFB454"
+      },
+      {
+        "id": "char_3",
+        "name": "Bóng người Giấu mặt",
+        "role": "antagonist",
+        "entityType": "ghost_apparition",
+        "skinTone": "#F8C69B",
+        "hairColor": "#6B6774",
+        "bodyBuild": "slim",
+        "hairStyle": "long",
+        "facialHair": "none",
+        "headgear": "none",
+        "outfitStyle": "historical_tunic",
+        "primaryColor": "#8ECFC6",
+        "secondaryColor": "#D6FAF0",
+        "accentColor": "#72FFE0",
+        "heldProp": "none",
+        "rimLightColor": "#9EF5CE"
+      }
+    ],
+    "worldSpec": {
+      "terrain": "cobblestone_street",
+      "backdrop": "city_buildings",
+      "stylePalette": "horror_eerie",
+      "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+      "moodSummary": "horror_folklore · cobblestone_street + city_buildings",
+      "seed": 56970
+    },
+    "scenes": [
+      {
+        "sceneIndex": 0,
+        "title": "Cảnh 1: MƯA BÃO NĂM ẤY",
+        "narrationText": "Đêm mưa bão năm ấy,",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Đêm mưa bão năm ấy,",
+            "startSec": 0.05,
+            "endSec": 1.45,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 0,
+        "endSec": 1.933,
+        "durationSec": 1.933,
+        "startFrame": 0,
+        "endFrame": 58,
+        "worldSpec": {
+          "terrain": "cobblestone_street",
+          "backdrop": "city_buildings",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · cobblestone_street + city_buildings",
+          "seed": 56970
+        },
+        "shotType": "establishing_wide",
+        "continuity": "fresh",
+        "cameraMove": "glide_past_foreground",
+        "cameraSeed": 1,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "neutral",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0.442,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "thinking",
+            "triggerSec": 1.26,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [
+          {
+            "kind": "rain_streaks",
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "intensity": 1.1,
+            "seed": 5101
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "MƯA BÃO NĂM ẤY",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "midground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "rain_night_heavy",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "thunder_distant",
+            "triggerWord": "mưa bão",
+            "volume": 0.56,
+            "pan": 0.2
+          }
+        ],
+        "sfxCue": {
+          "type": "thunder_distant",
+          "triggerWord": "mưa bão",
+          "volume": 0.56,
+          "pan": 0.2
+        },
+        "captions": [
+          {
+            "text": "Đêm mưa bão",
+            "startSec": 0.05,
+            "endSec": 0.95,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "năm ấy,",
+            "startSec": 0.95,
+            "endSec": 1.45,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 1,
+        "title": "Cảnh 2: GỖ CŨ KỸ CUỐI",
+        "narrationText": "Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật,",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật,",
+            "startSec": 1.983,
+            "endSec": 5.353,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 1.933,
+        "endSec": 5.833,
+        "durationSec": 3.9,
+        "startFrame": 58,
+        "endFrame": 175,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57067
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 2,
+        "cameraPunchAtSec": 1.755,
+        "featuredCharacterId": "char_1",
+        "secondaryCharacterId": "char_2",
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "pointing",
+            "triggerSec": 0.994,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "worried",
+            "triggerSec": 2.193,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "document",
+          "headline": "GỖ CŨ KỸ CUỐI",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "hero_pedestal"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "forest_night_crickets",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "offsetSec": 0.35,
+            "volume": 0.45,
+            "pan": 0
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "Minh bước vào",
+            "startSec": 1.983,
+            "endSec": 2.807,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "gian nhà gỗ",
+            "startSec": 2.807,
+            "endSec": 3.481,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "cũ kỹ cuối",
+            "startSec": 3.481,
+            "endSec": 4.08,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "làng để thu",
+            "startSec": 4.08,
+            "endSec": 4.754,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "dọn di vật,",
+            "startSec": 4.754,
+            "endSec": 5.353,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 2,
+        "title": "Cảnh 3: GÕ LỘP ĐỘP NGOÀI",
+        "narrationText": "tiếng mưa gõ lộp độp ngoài hiên.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "tiếng mưa gõ lộp độp ngoài hiên.",
+            "startSec": 6.483,
+            "endSec": 8.253,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 5.833,
+        "endSec": 8.733,
+        "durationSec": 2.9,
+        "startFrame": 175,
+        "endFrame": 262,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57164
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "depth_reveal",
+        "cameraSeed": 3,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "char_3",
+        "secondaryCharacterId": "char_1",
+        "actingCues": [
+          {
+            "characterId": "char_3",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_3",
+            "pose": "thinking",
+            "triggerSec": 1.146,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "thinking",
+            "triggerSec": 1.26,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "GÕ LỘP ĐỘP NGOÀI",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "foreground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "rain_night_heavy",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "offsetSec": 0.35,
+            "volume": 0.45,
+            "pan": 0
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "tiếng mưa gõ",
+            "startSec": 6.483,
+            "endSec": 7.191,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lộp độp ngoài",
+            "startSec": 7.191,
+            "endSec": 7.97,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "hiên.",
+            "startSec": 7.97,
+            "endSec": 8.253,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 3,
+        "title": "Cảnh 4: DẦU CHẬP CHỜN TRƯỚC",
+        "narrationText": "Trong ánh đèn dầu chập chờn trước bàn thờ cổ,",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Trong ánh đèn dầu chập chờn trước bàn thờ cổ,",
+            "startSec": 8.783,
+            "endSec": 11.463,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 8.733,
+        "endSec": 11.933,
+        "durationSec": 3.2,
+        "startFrame": 262,
+        "endFrame": 358,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57261
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 4,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "char_1",
+        "secondaryCharacterId": "char_2",
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "smug",
+            "triggerSec": 0.8,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "thinking",
+            "triggerSec": 1.458,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "glowing_artifact",
+          "headline": "DẦU CHẬP CHỜN TRƯỚC",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "midground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "warm_hearth",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "match_ignite",
+            "triggerWord": "đèn dầu",
+            "volume": 0.58,
+            "pan": -0.15
+          }
+        ],
+        "sfxCue": {
+          "type": "match_ignite",
+          "triggerWord": "đèn dầu",
+          "volume": 0.58,
+          "pan": -0.15
+        },
+        "captions": [
+          {
+            "text": "Trong ánh đèn",
+            "startSec": 8.783,
+            "endSec": 9.625,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "dầu chập chờn",
+            "startSec": 9.625,
+            "endSec": 10.468,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "trước bàn thờ",
+            "startSec": 10.468,
+            "endSec": 11.31,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "cổ,",
+            "startSec": 11.31,
+            "endSec": 11.463,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 4,
+        "title": "Cảnh 5: NHÌN TẤM ẢNH THỜ",
+        "narrationText": "Minh khẽ nhíu mày nhìn tấm ảnh thờ phủ bụi trên vách gỗ.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Minh khẽ nhíu mày nhìn tấm ảnh thờ phủ bụi trên vách gỗ.",
+            "startSec": 11.983,
+            "endSec": 15.323,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 11.933,
+        "endSec": 15.8,
+        "durationSec": 3.867,
+        "startFrame": 358,
+        "endFrame": 474,
+        "worldSpec": {
+          "terrain": "cobblestone_street",
+          "backdrop": "city_buildings",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · cobblestone_street + city_buildings",
+          "seed": 57358
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "crane_down",
+        "cameraSeed": 5,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "char_1",
+        "secondaryCharacterId": "char_2",
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0.985,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "thinking",
+            "triggerSec": 1.902,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "NHÌN TẤM ẢNH THỜ",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "hero_pedestal"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "city_traffic_distant",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "offsetSec": 0.35,
+            "volume": 0.45,
+            "pan": 0
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "Minh khẽ nhíu",
+            "startSec": 11.983,
+            "endSec": 12.837,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "mày nhìn tấm",
+            "startSec": 12.837,
+            "endSec": 13.614,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "ảnh thờ phủ",
+            "startSec": 13.614,
+            "endSec": 14.313,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "bụi trên vách",
+            "startSec": 14.313,
+            "endSec": 15.168,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "gỗ.",
+            "startSec": 15.168,
+            "endSec": 15.323,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 5,
+        "title": "Cảnh 6: KHÀN ĐẶC THÌ THẦM",
+        "narrationText": "Bà Lão hàng xóm bước tới sau lưng, giọng khàn đặc thì thầm: \"Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!\"",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Bà Lão hàng xóm bước tới sau lưng, giọng khàn đặc thì thầm.",
+            "startSec": 16.45,
+            "endSec": 20,
+            "voiceName": "vi-VN-NamMinhNeural"
+          },
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "char_1",
+            "text": "Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!",
+            "startSec": 20.16,
+            "endSec": 23.55,
+            "voiceName": "vi-VN-HoaiMyNeural"
+          }
+        ],
+        "startSec": 15.8,
+        "endSec": 24.033,
+        "durationSec": 8.233,
+        "startFrame": 474,
+        "endFrame": 721,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57455
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "glide_past_foreground",
+        "cameraSeed": 6,
+        "cameraPunchAtSec": 2.296,
+        "featuredCharacterId": "char_1",
+        "secondaryCharacterId": "char_3",
+        "actingCues": [
+          {
+            "characterId": "char_3",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          },
+          {
+            "characterId": "char_3",
+            "pose": "pointing",
+            "triggerSec": 2.638,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "worried",
+            "triggerSec": 2.87,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "scroll",
+          "headline": "KHÀN ĐẶC THÌ THẦM",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "foreground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "clock_chime_midnight",
+            "triggerWord": "nửa đêm",
+            "volume": 0.62,
+            "pan": 0.28
+          },
+          {
+            "type": "whisper_eerie",
+            "triggerWord": "thì thầm",
+            "volume": 0.6,
+            "pan": -0.3
+          }
+        ],
+        "sfxCue": {
+          "type": "clock_chime_midnight",
+          "triggerWord": "nửa đêm",
+          "volume": 0.62,
+          "pan": 0.28
+        },
+        "captions": [
+          {
+            "text": "Bà Lão hàng",
+            "startSec": 16.45,
+            "endSec": 17.16,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "xóm bước tới",
+            "startSec": 17.16,
+            "endSec": 17.949,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "sau lưng,",
+            "startSec": 17.949,
+            "endSec": 18.501,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "giọng khàn đặc",
+            "startSec": 18.501,
+            "endSec": 19.448,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "thì thầm.",
+            "startSec": 19.448,
+            "endSec": 20,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "\"Đừng bao giờ\"",
+            "startSec": 20.16,
+            "endSec": 20.93,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"nhìn vào đôi\"",
+            "startSec": 20.93,
+            "endSec": 21.701,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"mắt sau tấm\"",
+            "startSec": 21.701,
+            "endSec": 22.394,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"ảnh thờ sau\"",
+            "startSec": 22.394,
+            "endSec": 23.088,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"nửa đêm!\"",
+            "startSec": 23.088,
+            "endSec": 23.55,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 20.16,
+            "endSec": 20.263,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 20.263,
+            "endSec": 20.365,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.365,
+            "endSec": 20.468,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "M",
+            "startSec": 20.468,
+            "endSec": 20.545,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 20.545,
+            "endSec": 20.622,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 20.622,
+            "endSec": 20.699,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.699,
+            "endSec": 20.815,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 20.815,
+            "endSec": 20.93,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 20.93,
+            "endSec": 21.008,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.008,
+            "endSec": 21.085,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.085,
+            "endSec": 21.162,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.162,
+            "endSec": 21.239,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.239,
+            "endSec": 21.316,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.316,
+            "endSec": 21.393,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 21.393,
+            "endSec": 21.47,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.47,
+            "endSec": 21.547,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 21.547,
+            "endSec": 21.624,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.624,
+            "endSec": 21.701,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 21.701,
+            "endSec": 21.778,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.778,
+            "endSec": 21.855,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 21.855,
+            "endSec": 21.932,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 21.932,
+            "endSec": 22.048,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 22.048,
+            "endSec": 22.163,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.163,
+            "endSec": 22.24,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 22.24,
+            "endSec": 22.317,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "M",
+            "startSec": 22.317,
+            "endSec": 22.394,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 22.394,
+            "endSec": 22.471,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.471,
+            "endSec": 22.548,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.548,
+            "endSec": 22.625,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 22.625,
+            "endSec": 22.702,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 22.702,
+            "endSec": 22.78,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 22.78,
+            "endSec": 22.857,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 22.857,
+            "endSec": 22.972,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 22.972,
+            "endSec": 23.088,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.088,
+            "endSec": 23.165,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 23.165,
+            "endSec": 23.242,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 23.242,
+            "endSec": 23.319,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.319,
+            "endSec": 23.396,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 23.396,
+            "endSec": 23.473,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "M",
+            "startSec": 23.473,
+            "endSec": 23.55,
+            "speakerId": "char_1"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 6,
+        "title": "Cảnh 7: HỎI LẠI BÀ ƠI",
+        "narrationText": "Minh quay sang, nén nỗi sợ hãi mà hỏi lại: \"Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?\"",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Minh quay sang, nén nỗi sợ hãi mà hỏi lại.",
+            "startSec": 24.083,
+            "endSec": 27.083,
+            "voiceName": "vi-VN-NamMinhNeural"
+          },
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "char_2",
+            "text": "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?",
+            "startSec": 27.243,
+            "endSec": 30.423,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 24.033,
+        "endSec": 30.9,
+        "durationSec": 6.867,
+        "startFrame": 721,
+        "endFrame": 927,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57552
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "orbit",
+        "cameraSeed": 7,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "char_2",
+        "secondaryCharacterId": "char_1",
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "thinking",
+            "triggerSec": 1.825,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "thinking",
+            "triggerSec": 2.87,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "HỎI LẠI BÀ ƠI",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "midground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "heartbeat_slow",
+            "offsetSec": 0.35,
+            "volume": 0.45,
+            "pan": 0
+          }
+        ],
+        "sfxCue": {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "Minh quay sang,",
+            "startSec": 24.083,
+            "endSec": 25.244,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nén nỗi sợ",
+            "startSec": 25.244,
+            "endSec": 26.018,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "hãi mà hỏi",
+            "startSec": 26.018,
+            "endSec": 26.793,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lại.",
+            "startSec": 26.793,
+            "endSec": 27.083,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "\"Bà ơi,\"",
+            "startSec": 27.243,
+            "endSec": 27.526,
+            "emphasis": true,
+            "speakerId": "char_2",
+            "kind": "dialogue",
+            "speakerName": "Minh"
+          },
+          {
+            "text": "\"rốt cuộc chuyện\"",
+            "startSec": 27.526,
+            "endSec": 28.444,
+            "emphasis": true,
+            "speakerId": "char_2",
+            "kind": "dialogue",
+            "speakerName": "Minh"
+          },
+          {
+            "text": "\"gì đã xảy\"",
+            "startSec": 28.444,
+            "endSec": 28.939,
+            "emphasis": true,
+            "speakerId": "char_2",
+            "kind": "dialogue",
+            "speakerName": "Minh"
+          },
+          {
+            "text": "\"ra trong căn\"",
+            "startSec": 28.939,
+            "endSec": 29.646,
+            "emphasis": true,
+            "speakerId": "char_2",
+            "kind": "dialogue",
+            "speakerName": "Minh"
+          },
+          {
+            "text": "\"phòng này vậy?\"",
+            "startSec": 29.646,
+            "endSec": 30.423,
+            "emphasis": true,
+            "speakerId": "char_2",
+            "kind": "dialogue",
+            "speakerName": "Minh"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "M",
+            "startSec": 27.243,
+            "endSec": 27.314,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 27.314,
+            "endSec": 27.384,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "O",
+            "startSec": 27.384,
+            "endSec": 27.455,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 27.455,
+            "endSec": 27.526,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "O",
+            "startSec": 27.526,
+            "endSec": 27.632,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 27.632,
+            "endSec": 27.738,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 27.738,
+            "endSec": 27.879,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 27.879,
+            "endSec": 28.02,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.02,
+            "endSec": 28.105,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "O",
+            "startSec": 28.105,
+            "endSec": 28.19,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.19,
+            "endSec": 28.275,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.275,
+            "endSec": 28.36,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.36,
+            "endSec": 28.444,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.444,
+            "endSec": 28.586,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.586,
+            "endSec": 28.656,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 28.656,
+            "endSec": 28.727,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 28.727,
+            "endSec": 28.833,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 28.833,
+            "endSec": 28.939,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 28.939,
+            "endSec": 29.08,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.08,
+            "endSec": 29.198,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "O",
+            "startSec": 29.198,
+            "endSec": 29.316,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.316,
+            "endSec": 29.434,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 29.434,
+            "endSec": 29.54,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.54,
+            "endSec": 29.646,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "M",
+            "startSec": 29.646,
+            "endSec": 29.734,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.734,
+            "endSec": 29.822,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "O",
+            "startSec": 29.822,
+            "endSec": 29.911,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.911,
+            "endSec": 29.999,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 29.999,
+            "endSec": 30.07,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 30.07,
+            "endSec": 30.14,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 30.14,
+            "endSec": 30.211,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 30.211,
+            "endSec": 30.282,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "A",
+            "startSec": 30.282,
+            "endSec": 30.352,
+            "speakerId": "char_2"
+          },
+          {
+            "viseme": "E",
+            "startSec": 30.352,
+            "endSec": 30.423,
+            "speakerId": "char_2"
+          }
+        ]
+      },
+      {
+        "sceneIndex": 7,
+        "title": "Cảnh 8: CỬA GỖ SAU LƯNG",
+        "narrationText": "Bỗng tiếng cánh cửa gỗ sau lưng kẹt mở chậm rãi,",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Bỗng tiếng cánh cửa gỗ sau lưng kẹt mở chậm rãi,",
+            "startSec": 31.55,
+            "endSec": 34.54,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 30.9,
+        "endSec": 35.033,
+        "durationSec": 4.133,
+        "startFrame": 927,
+        "endFrame": 1051,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57649
+        },
+        "shotType": "macro_insert",
+        "continuity": "fresh",
+        "cameraMove": "depth_reveal",
+        "cameraSeed": 8,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": null,
+        "secondaryCharacterId": null,
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "smug",
+            "triggerSec": 1.487,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "thinking",
+            "triggerSec": 1.598,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [
+          {
+            "id": "door_1",
+            "prefab": "wooden_door_frame",
+            "startPos": [
+              0,
+              0,
+              -1.6
+            ],
+            "endPos": [
+              0,
+              0,
+              -1.6
+            ],
+            "eventType": "hinge_open",
+            "eventAt": 0.22
+          }
+        ],
+        "particles": [
+          {
+            "kind": "ghost_wisps",
+            "attachToActorId": "door_1",
+            "triggerAt": 0.25,
+            "intensity": 1,
+            "seed": 706
+          }
+        ],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "CỬA GỖ SAU LƯNG",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "hero_pedestal"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "creak",
+            "offsetSec": 1.279,
+            "volume": 0.68,
+            "pan": 0
+          },
+          {
+            "type": "door_creak_heavy",
+            "triggerWord": "cánh cửa",
+            "volume": 0.64,
+            "pan": -0.22
+          }
+        ],
+        "sfxCue": {
+          "type": "creak",
+          "offsetSec": 1.279,
+          "volume": 0.68,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "Bỗng tiếng cánh",
+            "startSec": 31.55,
+            "endSec": 32.601,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "cửa gỗ sau",
+            "startSec": 32.601,
+            "endSec": 33.247,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "lưng kẹt mở",
+            "startSec": 33.247,
+            "endSec": 33.974,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "chậm rãi,",
+            "startSec": 33.974,
+            "endSec": 34.54,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 8,
+        "title": "Cảnh 9: LÀM NGỌN ĐÈN DẦU",
+        "narrationText": "hơi lạnh ùa vào làm ngọn đèn dầu chao đảo dữ dội.",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "hơi lạnh ùa vào làm ngọn đèn dầu chao đảo dữ dội.",
+            "startSec": 35.683,
+            "endSec": 38.553,
+            "voiceName": "vi-VN-NamMinhNeural"
+          }
+        ],
+        "startSec": 35.033,
+        "endSec": 39.033,
+        "durationSec": 4,
+        "startFrame": 1051,
+        "endFrame": 1171,
+        "worldSpec": {
+          "terrain": "cobblestone_street",
+          "backdrop": "city_buildings",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · cobblestone_street + city_buildings",
+          "seed": 57746
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "dolly_in",
+        "cameraSeed": 9,
+        "cameraPunchAtSec": null,
+        "featuredCharacterId": "char_3",
+        "secondaryCharacterId": "char_1",
+        "actingCues": [
+          {
+            "characterId": "char_3",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "prop"
+          },
+          {
+            "characterId": "char_3",
+            "pose": "explaining",
+            "triggerSec": 1.454,
+            "leadFrames": 2,
+            "gazeTarget": "camera"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "thinking",
+            "triggerSec": 1.75,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "warning_sign",
+          "headline": "LÀM NGỌN ĐÈN DẦU",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "foreground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "warm_hearth",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "match_ignite",
+            "triggerWord": "đèn dầu",
+            "volume": 0.58,
+            "pan": -0.15
+          }
+        ],
+        "sfxCue": {
+          "type": "match_ignite",
+          "triggerWord": "đèn dầu",
+          "volume": 0.58,
+          "pan": -0.15
+        },
+        "captions": [
+          {
+            "text": "hơi lạnh ùa",
+            "startSec": 35.683,
+            "endSec": 36.381,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "vào làm ngọn",
+            "startSec": 36.381,
+            "endSec": 37.157,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "đèn dầu chao",
+            "startSec": 37.157,
+            "endSec": 37.932,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "đảo dữ dội.",
+            "startSec": 37.932,
+            "endSec": 38.553,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          }
+        ],
+        "visemes": []
+      },
+      {
+        "sceneIndex": 9,
+        "title": "Cảnh 10: NÓI NHỎ CHẠY NGAY",
+        "narrationText": "Bà Lão tái mặt, run rẩy nói nhỏ: \"Chạy ngay đi Minh, nó vừa chớp mắt nhìn cậu rồi!\"",
+        "speechSegments": [
+          {
+            "kind": "narrator",
+            "speakerCharacterId": null,
+            "text": "Bà Lão tái mặt, run rẩy nói nhỏ.",
+            "startSec": 39.683,
+            "endSec": 42.223,
+            "voiceName": "vi-VN-NamMinhNeural"
+          },
+          {
+            "kind": "dialogue",
+            "speakerCharacterId": "char_1",
+            "text": "Chạy ngay đi Minh, nó vừa chớp mắt nhìn cậu rồi!",
+            "startSec": 42.383,
+            "endSec": 45.373,
+            "voiceName": "vi-VN-HoaiMyNeural"
+          }
+        ],
+        "startSec": 39.033,
+        "endSec": 45.867,
+        "durationSec": 6.833,
+        "startFrame": 1171,
+        "endFrame": 1376,
+        "worldSpec": {
+          "terrain": "wooden_hall",
+          "backdrop": "dark_forest",
+          "stylePalette": "horror_eerie",
+          "eraLabel": "Truyền Thuyết Đêm Khuya · Kinh Dị Dân Gian",
+          "moodSummary": "horror_folklore · wooden_hall + dark_forest",
+          "seed": 57843
+        },
+        "shotType": "character_beat",
+        "continuity": "fresh",
+        "cameraMove": "crane_down",
+        "cameraSeed": 10,
+        "cameraPunchAtSec": 2.221,
+        "featuredCharacterId": "char_1",
+        "secondaryCharacterId": "char_2",
+        "actingCues": [
+          {
+            "characterId": "char_1",
+            "pose": "explaining",
+            "triggerSec": 0,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          },
+          {
+            "characterId": "char_1",
+            "pose": "terrified_pale",
+            "triggerSec": 2.243,
+            "leadFrames": 2,
+            "gazeTarget": "right"
+          },
+          {
+            "characterId": "char_2",
+            "pose": "terrified_pale",
+            "triggerSec": 2.777,
+            "leadFrames": 2,
+            "gazeTarget": "left"
+          }
+        ],
+        "actionActors": [],
+        "particles": [],
+        "custom3DBlocks": [],
+        "customSvgSceneryLayers": [],
+        "propSpec": {
+          "kind": "chest",
+          "headline": "NÓI NHỎ CHẠY NGAY",
+          "subtitle": "Truyền Thuyết Đêm Khuya · Kinh",
+          "accentColor": "#C48A47",
+          "placement": "midground"
+        },
+        "customSvgProp": null,
+        "ambienceBed": "eerie_house_drone",
+        "musicMood": "horror_dread",
+        "sfxCues": [
+          {
+            "type": "breath_gasp_fear",
+            "triggerWord": "tái mặt",
+            "volume": 0.58,
+            "pan": 0
+          }
+        ],
+        "sfxCue": {
+          "type": "breath_gasp_fear",
+          "triggerWord": "tái mặt",
+          "volume": 0.58,
+          "pan": 0
+        },
+        "captions": [
+          {
+            "text": "Bà Lão tái",
+            "startSec": 39.683,
+            "endSec": 40.566,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "mặt, run rẩy",
+            "startSec": 40.566,
+            "endSec": 41.56,
+            "emphasis": true,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "nói nhỏ.",
+            "startSec": 41.56,
+            "endSec": 42.223,
+            "emphasis": false,
+            "speakerId": null,
+            "kind": "narrator",
+            "speakerName": null
+          },
+          {
+            "text": "\"Chạy ngay đi\"",
+            "startSec": 42.383,
+            "endSec": 43.214,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"Minh, nó vừa\"",
+            "startSec": 43.214,
+            "endSec": 43.961,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"chớp mắt nhìn\"",
+            "startSec": 43.961,
+            "endSec": 44.875,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          },
+          {
+            "text": "\"cậu rồi!\"",
+            "startSec": 44.875,
+            "endSec": 45.373,
+            "emphasis": true,
+            "speakerId": "char_1",
+            "kind": "dialogue",
+            "speakerName": "Bà Lão"
+          }
+        ],
+        "visemes": [
+          {
+            "viseme": "E",
+            "startSec": 42.383,
+            "endSec": 42.494,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 42.494,
+            "endSec": 42.604,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 42.604,
+            "endSec": 42.715,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 42.715,
+            "endSec": 42.826,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 42.826,
+            "endSec": 42.937,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 42.937,
+            "endSec": 43.047,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 43.047,
+            "endSec": 43.13,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 43.13,
+            "endSec": 43.214,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "M",
+            "startSec": 43.214,
+            "endSec": 43.297,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 43.297,
+            "endSec": 43.38,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 43.38,
+            "endSec": 43.463,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 43.463,
+            "endSec": 43.546,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 43.546,
+            "endSec": 43.629,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 43.629,
+            "endSec": 43.712,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 43.712,
+            "endSec": 43.795,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 43.795,
+            "endSec": 43.878,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 43.878,
+            "endSec": 43.961,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 43.961,
+            "endSec": 44.072,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 44.072,
+            "endSec": 44.183,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "M",
+            "startSec": 44.183,
+            "endSec": 44.293,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 44.293,
+            "endSec": 44.376,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 44.376,
+            "endSec": 44.459,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "rest",
+            "startSec": 44.459,
+            "endSec": 44.542,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 44.542,
+            "endSec": 44.626,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 44.626,
+            "endSec": 44.709,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 44.709,
+            "endSec": 44.792,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 44.792,
+            "endSec": 44.875,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "A",
+            "startSec": 44.875,
+            "endSec": 44.999,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 44.999,
+            "endSec": 45.124,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "O",
+            "startSec": 45.124,
+            "endSec": 45.248,
+            "speakerId": "char_1"
+          },
+          {
+            "viseme": "E",
+            "startSec": 45.248,
+            "endSec": 45.373,
+            "speakerId": "char_1"
+          }
+        ]
+      }
+    ],
+    "lockedVoice": "vi-VN-NamMinhNeural"
+  },
+  "audio_meta": {
+    "output_path": "./data/audio/story25d/story25d_c138440277.m4a",
+    "duration_seconds": 45.867,
+    "total_frames": 1376,
+    "pacing_mode": "slow_dread",
+    "max_pause_sec": 0.52,
+    "target_lufs": -14,
+    "integrated_lufs": -14.1,
+    "true_peak_dbtp": -2,
+    "scenes_synthesized": 10,
+    "tts_engine_used": "edge_tts_neural",
+    "locked_voice": "vi-VN-NamMinhNeural",
+    "single_voice_locked": true,
+    "narrator_voice_locked": "vi-VN-NamMinhNeural",
+    "narrator_segments_count": 10,
+    "dialogue_segments_count": 3,
+    "dialogue_voices_used": [
+      "vi-VN-HoaiMyNeural",
+      "vi-VN-NamMinhNeural"
+    ],
+    "edge_tts_scenes": 10,
+    "fallback_scenes": 0,
+    "voices_used": [
+      "vi-VN-NamMinhNeural"
+    ],
+    "ambience_beds_used": [
+      "city_traffic_distant",
+      "eerie_house_drone",
+      "forest_night_crickets",
+      "rain_night_heavy",
+      "warm_hearth"
+    ],
+    "sfx_events_placed": 12,
+    "silence_drops_count": 0,
+    "sfx_log": [
+      {
+        "sceneIndex": 0,
+        "asset": "thunder_distant",
+        "triggerWord": "mưa bão",
+        "timeSec": 0.35,
+        "volume": 0.56,
+        "pan": 0.2,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 1,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 2.283,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 2,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 6.183,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 3,
+        "asset": "match_ignite",
+        "triggerWord": "đèn dầu",
+        "timeSec": 9.396,
+        "volume": 0.58,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 4,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 12.283,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "clock_chime_midnight",
+        "triggerWord": "nửa đêm",
+        "timeSec": 23.088,
+        "volume": 0.62,
+        "pan": 0.28,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 5,
+        "asset": "whisper_eerie",
+        "triggerWord": "thì thầm",
+        "timeSec": 19.448,
+        "volume": 0.6,
+        "pan": -0.3,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 6,
+        "asset": "heartbeat_slow",
+        "triggerWord": null,
+        "timeSec": 24.383,
+        "volume": 0.45,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "door_creak_heavy",
+        "triggerWord": null,
+        "timeSec": 32.179,
+        "volume": 0.68,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 7,
+        "asset": "door_creak_heavy",
+        "triggerWord": "cánh cửa",
+        "timeSec": 32.277,
+        "volume": 0.64,
+        "pan": -0.22,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 8,
+        "asset": "match_ignite",
+        "triggerWord": "đèn dầu",
+        "timeSec": 37.157,
+        "volume": 0.58,
+        "pan": -0.15,
+        "silenceDropBeforeSec": 0
+      },
+      {
+        "sceneIndex": 9,
+        "asset": "breath_gasp_fear",
+        "triggerWord": "tái mặt",
+        "timeSec": 40.235,
+        "volume": 0.58,
+        "pan": 0,
+        "silenceDropBeforeSec": 0
+      }
+    ]
+  },
+  "tts_engine_used": "edge_tts_neural"
+}

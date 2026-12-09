@@ -29,9 +29,11 @@ import type {
   CameraMoveType,
   CharacterDNASpec,
   CharacterPose,
+  GazeTarget,
   PacingMode,
   Scene25DSpec,
   ShotType,
+  SpeechSegmentSpec,
   Story25DManifest,
   VisemeCode,
 } from './types25d';
@@ -87,7 +89,8 @@ function computeSceneCamera(
   shockTriggerSec?: number | null,
   focusTargetOverride?: THREE.Vector3 | null,
   actionShake?: CameraShakeOffset | null,
-  hasCameraLensMask = false
+  hasCameraLensMask = false,
+  cameraPunchAtSec?: number | null
 ): void {
   const isSlowDread = pacingMode === 'slow_dread';
   const u = Math.max(0, Math.min(1, isSlowDread && shotType === 'character_beat' ? progress * 0.72 + 0.14 : progress));
@@ -145,61 +148,69 @@ function computeSceneCamera(
     target.set(center.x, center.y + 0.16, center.z);
     fov = 45.5 - 2.2 * eu;
   } else if (move === 'orbit') {
-    // Auto-safe character orbit: keeps featured character strictly inside central 65% of 9:16 frame!
-    const a0 = (-0.24 + angleBias) * flip;
-    const a1 = (0.28 + angleBias) * flip;
+    // Auto-safe character orbit: keeps featured character (and secondary listener when present!) inside central 65-75% of 9:16 frame!
+    const a0 = (hasSecondary ? -0.14 : -0.24 + angleBias) * flip;
+    const a1 = (hasSecondary ? 0.16 : 0.28 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
-    const radius = 3.25 - 0.45 * eu;
+    const radius = (hasSecondary ? 4.15 : 3.25) - 0.42 * eu;
+    const fx = hasSecondary ? primaryAnchor.x * 0.55 + secondaryAnchor.x * 0.45 : primaryAnchor.x;
+    const fz = hasSecondary ? primaryAnchor.z * 0.65 + secondaryAnchor.z * 0.35 : primaryAnchor.z;
     pos.set(
-      primaryAnchor.x + Math.sin(ang) * radius,
+      fx + Math.sin(ang) * radius,
       1.5 + eerieLowY - 0.06 * eu,
-      primaryAnchor.z + Math.cos(ang) * radius
+      fz + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x, 1.32, primaryAnchor.z);
-    fov = 39.5 - 2.0 * eu;
+    target.set(fx, 1.32, fz);
+    fov = (hasSecondary ? 42.0 : 39.5) - 2.0 * eu;
   } else if (move === 'dolly_in') {
-    const a0 = (-0.18 + angleBias) * flip;
-    const a1 = (0.12 + angleBias) * flip;
+    const a0 = (hasSecondary ? -0.1 : -0.18 + angleBias) * flip;
+    const a1 = (hasSecondary ? 0.08 : 0.12 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
-    const radius = 3.75 - 1.15 * eu;
+    const radius = (hasSecondary ? 4.35 : 3.75) - (hasSecondary ? 0.72 : 1.15) * eu;
+    const fx = hasSecondary ? primaryAnchor.x * 0.55 + secondaryAnchor.x * 0.45 : primaryAnchor.x;
+    const fz = hasSecondary ? primaryAnchor.z * 0.65 + secondaryAnchor.z * 0.35 : primaryAnchor.z;
     pos.set(
-      primaryAnchor.x + Math.sin(ang) * radius,
+      fx + Math.sin(ang) * radius,
       1.54 + eerieLowY - 0.1 * eu,
-      primaryAnchor.z + Math.cos(ang) * radius
+      fz + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x, 1.34, primaryAnchor.z);
-    fov = 40.5 - 3.0 * eu;
+    target.set(fx, 1.34, fz);
+    fov = (hasSecondary ? 42.5 : 40.5) - 2.6 * eu;
   } else if (move === 'depth_reveal' && hasSecondary) {
     const focusBlend = easeInOutQuad(Math.min(1, Math.max(0, (u - 0.12) / 0.42)));
-    const focusX = primaryAnchor.x * (1 - focusBlend) + secondaryAnchor.x * focusBlend;
-    const focusZ = primaryAnchor.z * (1 - focusBlend) + secondaryAnchor.z * focusBlend;
+    const focusX = primaryAnchor.x * (0.68 - 0.25 * focusBlend) + secondaryAnchor.x * (0.32 + 0.25 * focusBlend);
+    const focusZ = primaryAnchor.z * (0.72 - 0.22 * focusBlend) + secondaryAnchor.z * (0.28 + 0.22 * focusBlend);
     pos.set(
-      focusX + 0.34 * flip * (1 - eu * 0.5),
+      focusX + 0.24 * flip * (1 - eu * 0.5),
       1.52 + eerieLowY - 0.04 * eu,
-      focusZ + 3.45 - 0.45 * eu
+      focusZ + 4.15 - 0.42 * eu
     );
     target.set(focusX, 1.34 + 0.04 * focusBlend, focusZ);
-    fov = 40.0 - 2.0 * eu;
+    fov = 42.0 - 2.0 * eu;
   } else if (move === 'glide_past_foreground') {
-    // Gentle lateral glide while ALWAYS keeping camera target locked squarely on featured character!
-    const latX = (0.72 - 1.05 * eu) * flip;
+    // Gentle lateral glide while ALWAYS keeping camera target locked squarely on featured character(s)!
+    const latX = (hasSecondary ? 0.42 - 0.65 * eu : 0.72 - 1.05 * eu) * flip;
+    const fx = hasSecondary ? primaryAnchor.x * 0.55 + secondaryAnchor.x * 0.45 : primaryAnchor.x;
+    const fz = hasSecondary ? primaryAnchor.z * 0.65 + secondaryAnchor.z * 0.35 : primaryAnchor.z;
     pos.set(
-      primaryAnchor.x + latX,
+      fx + latX,
       1.56 + eerieLowY - 0.06 * eu,
-      primaryAnchor.z + 3.65 - 0.85 * eu
+      fz + (hasSecondary ? 4.25 : 3.65) - 0.65 * eu
     );
-    target.set(primaryAnchor.x, 1.32, primaryAnchor.z);
-    fov = 40.5 - 1.6 * eu;
+    target.set(fx, 1.32, fz);
+    fov = (hasSecondary ? 42.5 : 40.5) - 1.6 * eu;
   } else {
-    const ang = (0.2 + angleBias) * flip * (1 - eu * 0.55);
-    const radius = 3.55 - 0.65 * eu;
+    const ang = (hasSecondary ? 0.12 : 0.2 + angleBias) * flip * (1 - eu * 0.55);
+    const radius = (hasSecondary ? 4.25 : 3.55) - 0.55 * eu;
+    const fx = hasSecondary ? primaryAnchor.x * 0.55 + secondaryAnchor.x * 0.45 : primaryAnchor.x;
+    const fz = hasSecondary ? primaryAnchor.z * 0.65 + secondaryAnchor.z * 0.35 : primaryAnchor.z;
     pos.set(
-      primaryAnchor.x + Math.sin(ang) * radius,
-      2.28 + eerieLowY - 0.82 * eu,
-      primaryAnchor.z + Math.cos(ang) * radius
+      fx + Math.sin(ang) * radius,
+      2.22 + eerieLowY - 0.76 * eu,
+      fz + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x, 1.32 + 0.04 * eu, primaryAnchor.z);
-    fov = 40.5 - 1.8 * eu;
+    target.set(fx, 1.32 + 0.04 * eu, fz);
+    fov = (hasSecondary ? 42.5 : 40.5) - 1.8 * eu;
   }
 
   if (focusTargetOverride && shotType === 'character_beat') {
@@ -226,6 +237,16 @@ function computeSceneCamera(
   pos.y += driftY + shockY + actY;
   target.x += driftX * 0.35 + shockX * 0.55 + actX * 0.65;
   target.y += driftY * 0.35 + shockY * 0.55 + actY * 0.65;
+
+  // Snappy Ricks-Clips 2.0 `cameraPunch` micro-zoom on dramatic beats/reveals!
+  if (cameraPunchAtSec != null && localSec >= cameraPunchAtSec && localSec < cameraPunchAtSec + 0.34) {
+    const dtPunch = localSec - cameraPunchAtSec;
+    const punchEnv =
+      dtPunch < 0.08
+        ? dtPunch / 0.08
+        : Math.exp(-((dtPunch - 0.08) / 0.14));
+    fov -= 2.8 * punchEnv;
+  }
 
   camera.position.copy(pos);
   camera.fov = fov;
@@ -255,6 +276,7 @@ export class Story25DEngine {
   private activeParticles: ParticleEmitterHandle[] = [];
   private cameraOverlayDisposables: Array<{ mesh: THREE.Mesh; geo: THREE.BufferGeometry; mat: THREE.Material; tex: THREE.Texture }> = [];
   private customTextureCache: Map<string, THREE.CanvasTexture> = new Map();
+  private showCaptions = true;
   private disposed = false;
 
   constructor(targetCanvas?: HTMLCanvasElement, width = 1080, height = 1920) {
@@ -290,6 +312,14 @@ export class Story25DEngine {
     // Add camera to scene so camera-attached screen-space masks (keyhole/vignette frames) render cleanly!
     this.scene.add(this.camera);
     this.postProcessor = new CinemaPostProcessor(this.renderer, this.scene, this.camera, width, height);
+  }
+
+  public setShowCaptions(enabled: boolean): void {
+    this.showCaptions = enabled;
+  }
+
+  public getShowCaptions(): boolean {
+    return this.showCaptions;
   }
 
   private sampleMemoryMb(): number {
@@ -608,28 +638,93 @@ export class Story25DEngine {
     this.activeSceneKey = sceneKey;
   }
 
-  private resolveCharacterPose(sc: Scene25DSpec, charId: string, localSec: number, fps: number): CharacterPose {
+  private resolveCharacterCue(
+    sc: Scene25DSpec,
+    charId: string,
+    localSec: number,
+    fps: number
+  ): { pose: CharacterPose; gazeTarget: GazeTarget } {
     let pose: CharacterPose = 'neutral';
+    let gazeTarget: GazeTarget = 'camera';
     for (const cue of sc.actingCues || []) {
       if (cue.characterId !== charId) continue;
       // Trigger pose 2 frames BEFORE key spoken word (default leadFrames = 2)!
       const leadSec = (cue.leadFrames ?? 2) / Math.max(1, fps);
       if (localSec >= cue.triggerSec - leadSec) {
         pose = cue.pose;
+        if (cue.gazeTarget) gazeTarget = cue.gazeTarget;
       }
     }
-    return pose;
+    return { pose, gazeTarget };
   }
 
-  private resolveViseme(sc: Scene25DSpec, charId: string, globalSec: number, localSec: number): VisemeCode {
+  /**
+   * Resolves the active `SpeechSegmentSpec` (`narrator` vs `dialogue`) at the current timestamp.
+   * Returns null only if the scene has no `speechSegments` array at all.
+   */
+  private resolveActiveSpeechSegment(
+    sc: Scene25DSpec,
+    globalSec: number,
+    localSec: number
+  ): SpeechSegmentSpec | null {
+    const segs = sc.speechSegments;
+    if (!Array.isArray(segs) || segs.length === 0) return null;
+    for (const seg of segs) {
+      if (seg.startSec == null || seg.endSec == null) continue;
+      const inGlobal = globalSec >= seg.startSec - 0.02 && globalSec <= seg.endSec + 0.04;
+      const inLocal =
+        sc.startSec > 0.2 &&
+        seg.endSec <= sc.durationSec + 0.15 &&
+        localSec >= seg.startSec - 0.02 &&
+        localSec <= seg.endSec + 0.04;
+      if (inGlobal || inLocal) return seg;
+    }
+    // Outside timed speech window (e.g., inter-segment pause) -> silent narrator pause!
+    return { kind: 'narrator', speakerCharacterId: null, text: '' };
+  }
+
+  private resolveDialogueLipSync(
+    sc: Scene25DSpec,
+    charId: string,
+    globalSec: number,
+    localSec: number,
+    activeSeg: SpeechSegmentSpec | null
+  ): { isSpeakingDialogue: boolean; viseme: VisemeCode } {
+    // HARD LIP-SYNC GATE:
+    // 1. If `speechSegments` exists on this scene:
+    //    - During `kind === 'narrator'` (or inter-segment silence): ALL characters stay 100% CLOSED-MOUTH!
+    //    - During `kind === 'dialogue'`: ONLY `speakerCharacterId === charId` animates visemes!
+    if (activeSeg !== null) {
+      if (activeSeg.kind !== 'dialogue' || activeSeg.speakerCharacterId !== charId) {
+        return { isSpeakingDialogue: false, viseme: 'rest' };
+      }
+      for (const v of sc.visemes || []) {
+        if (v.speakerId && v.speakerId !== charId) continue;
+        const inRange =
+          (globalSec >= v.startSec && globalSec <= v.endSec) ||
+          (localSec >= v.startSec && localSec <= v.endSec && v.endSec <= sc.durationSec + 0.15);
+        if (inRange) {
+          return { isSpeakingDialogue: true, viseme: v.viseme };
+        }
+      }
+      // Deterministic syllable fallback inside an active dialogue segment if viseme gap occurs
+      const segStart = activeSeg.startSec ?? sc.startSec;
+      const elapsed = Math.max(0, globalSec - segStart);
+      const cycle: VisemeCode[] = ['A', 'E', 'O', 'M', 'A', 'E'];
+      return { isSpeakingDialogue: true, viseme: cycle[Math.floor(elapsed * 9) % cycle.length] };
+    }
+
+    // Legacy manifest without `speechSegments`: keep closed unless viseme explicitly matches speakerId
     for (const v of sc.visemes || []) {
       if (v.speakerId && v.speakerId !== charId) continue;
       const inRange =
         (globalSec >= v.startSec && globalSec <= v.endSec) ||
         (localSec >= v.startSec && localSec <= v.endSec && v.endSec <= sc.durationSec + 0.15);
-      if (inRange) return v.viseme;
+      if (inRange && v.viseme !== 'rest') {
+        return { isSpeakingDialogue: true, viseme: v.viseme };
+      }
     }
-    return 'rest';
+    return { isSpeakingDialogue: false, viseme: 'rest' };
   }
 
   public renderSceneAtTime(manifest: Story25DManifest, sc: Scene25DSpec, localSec: number): void {
@@ -725,6 +820,12 @@ export class Story25DEngine {
       (c) => c.pose === 'terrified_pale' || c.pose === 'shocked_sweat' || c.pose === 'furious_purple_steam'
     );
     const shockSec = shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null;
+    const punchAtSec =
+      sc.cameraPunchAtSec !== undefined
+        ? sc.cameraPunchAtSec
+        : shockCue
+          ? shockCue.triggerSec
+          : null;
     computeSceneCamera(
       this.camera,
       shotType,
@@ -739,7 +840,8 @@ export class Story25DEngine {
       shockSec,
       focusOverride,
       totalShake,
-      hasCameraLensMask
+      hasCameraLensMask,
+      punchAtSec
     );
 
     // Keep any camera-attached lens mask (e.g., keyhole overlay!) scaled to exact full 9:16 frustum coverage
@@ -782,10 +884,31 @@ export class Story25DEngine {
         : 'normal';
 
     const charTint = new THREE.Color(world.palette.characterTintHex);
+    const activeSeg = this.resolveActiveSpeechSegment(sc, globalSec, localSec);
+    const activeDialogueSpeakerId =
+      activeSeg && activeSeg.kind === 'dialogue' ? activeSeg.speakerCharacterId : null;
+
     for (const [cid, ch] of this.activeCharacters.entries()) {
-      const pose = this.resolveCharacterPose(sc, cid, localSec, fps);
-      const viseme = this.resolveViseme(sc, cid, globalSec, localSec);
-      ch.setState(pose, viseme, globalSec, toneMode);
+      const { pose, gazeTarget: cueGaze } = this.resolveCharacterCue(sc, cid, localSec, fps);
+      const { isSpeakingDialogue, viseme } = this.resolveDialogueLipSync(
+        sc,
+        cid,
+        globalSec,
+        localSec,
+        activeSeg
+      );
+
+      // Living silent acting gaze: listener looks toward speaker during dialogue!
+      let gazeTarget: GazeTarget = cueGaze;
+      if (this.activeCharacters.size > 1 && activeDialogueSpeakerId) {
+        gazeTarget = cid === sc.featuredCharacterId ? 'right' : 'left';
+      }
+
+      ch.setState(pose, viseme, globalSec, {
+        toneMode,
+        isSpeakingDialogue,
+        gazeTarget,
+      });
       ch.updateBillboardAndLight(this.camera.position, charTint);
     }
 
@@ -812,9 +935,13 @@ export class Story25DEngine {
       contrast: isHorror ? 1.1 : 1.05,
     });
 
-    // Composite WebGL post-processed output + crisp Vietnamese Shorts captions
+    // Composite WebGL post-processed output + optional toggleable Kinetic Vietnamese Captions
     this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
-    this.drawActiveCaption(sc, globalSec, localSec);
+    const captionsEnabled =
+      manifest.showCaptions !== undefined ? manifest.showCaptions : this.showCaptions;
+    if (captionsEnabled) {
+      this.drawActiveCaption(sc, globalSec, localSec);
+    }
   }
 
   public renderGlobalFrame(manifest: Story25DManifest, frameIndex: number): {
@@ -901,26 +1028,48 @@ export class Story25DEngine {
           : 1.0;
 
     const text = activeCue.text.toUpperCase();
+    const isDialogue = activeCue.kind === 'dialogue';
+    const speakerTag = isDialogue && activeCue.speakerName ? activeCue.speakerName.toUpperCase() : null;
     const x = this.width * 0.5;
-    const y = this.height * 0.805;
+    const y = this.height * 0.835; // Clean lower safe zone (never covers character faces or hero props!)
 
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(popScale, popScale);
-    ctx.font = '900 80px "Montserrat", "Inter", "SF Pro Display", "Helvetica Neue", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    ctx.fillStyle = 'rgba(28, 22, 46, 0.72)';
+    // Visually distinguish quoted Character Dialogue with speaker label pill above caption!
+    if (speakerTag) {
+      ctx.font = '800 34px "Montserrat", "Inter", "SF Pro Display", "Helvetica Neue", Arial, sans-serif';
+      const pillW = Math.min(this.width - 200, ctx.measureText(speakerTag).width + 44);
+      const pillH = 48;
+      const pillY = -74;
+      ctx.fillStyle = 'rgba(20, 16, 36, 0.88)';
+      ctx.strokeStyle = '#7EE8FF';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(-pillW * 0.5, pillY - pillH * 0.5, pillW, pillH, 24);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#8CF0FF';
+      ctx.fillText(speakerTag, 0, pillY + 1, pillW - 24);
+    }
+
+    ctx.font = isDialogue
+      ? 'italic 900 76px "Montserrat", "Inter", "SF Pro Display", "Helvetica Neue", Arial, sans-serif'
+      : '900 78px "Montserrat", "Inter", "SF Pro Display", "Helvetica Neue", Arial, sans-serif';
+
+    ctx.fillStyle = 'rgba(22, 18, 40, 0.78)';
     ctx.fillText(text, 0, 10, this.width - 110);
 
     ctx.strokeStyle = '#1A1614';
     ctx.lineWidth = 21;
     ctx.strokeText(text, 0, 0, this.width - 110);
 
-    ctx.fillStyle = activeCue.emphasis ? '#FFD862' : '#FFFFFF';
+    ctx.fillStyle = isDialogue ? '#98F5FF' : activeCue.emphasis ? '#FFD862' : '#FFFFFF';
     ctx.fillText(text, 0, 0, this.width - 110);
     ctx.restore();
   }

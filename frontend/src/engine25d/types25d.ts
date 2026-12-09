@@ -131,7 +131,26 @@ export type CameraMoveType =
   | 'depth_reveal'
   | 'crane_down';
 
+export type AmbienceBedType =
+  | 'rain_night_heavy'
+  | 'rain_on_window'
+  | 'eerie_house_drone'
+  | 'wind_canyon'
+  | 'city_traffic_distant'
+  | 'lab_hum'
+  | 'warm_hearth'
+  | 'forest_night_crickets';
+
+export type MusicMoodType =
+  | 'none'
+  | 'horror_dread'
+  | 'mystery_tension'
+  | 'historical_epic'
+  | 'science_wonder'
+  | 'drama_cinematic';
+
 export type SfxCueType =
+  // Legacy aliases (mapped automatically to real film Foley WAVs)
   | 'whoosh'
   | 'pop'
   | 'impact'
@@ -142,7 +161,48 @@ export type SfxCueType =
   | 'heartbeat'
   | 'train_chug'
   | 'metal_groan'
-  | 'derail_crash';
+  | 'derail_crash'
+  // Phase D1 Contextual Action Foley
+  | 'footsteps_wood_slow'
+  | 'footsteps_gravel_fast'
+  | 'door_creak_heavy'
+  | 'door_rattle_locked'
+  | 'door_slam_heavy'
+  | 'wood_slide_floor'
+  | 'ceramic_bowl_clink'
+  | 'clock_tick_slow'
+  | 'clock_chime_midnight'
+  | 'paper_rustle'
+  | 'match_ignite'
+  | 'water_drip'
+  | 'thunder_distant'
+  | 'thunder_crack'
+  | 'train_chug_real'
+  | 'metal_groan_deep'
+  | 'crash_debris'
+  | 'cloth_rustle'
+  | 'key_lock_turn'
+  // Phase D1 Emotional / Horror / Dramatic Cues
+  | 'heartbeat_slow'
+  | 'heartbeat_fast'
+  | 'tension_riser_strings'
+  | 'silence_drop_boom'
+  | 'horror_violin_sting'
+  | 'muffled_sobbing_distant'
+  | 'whisper_eerie'
+  | 'whoosh_soft_air'
+  | 'reveal_sub_hit'
+  | 'piano_dissonant_note'
+  | 'breath_gasp_fear';
+
+export interface SfxCueItem {
+  type: SfxCueType;
+  triggerWord?: string | null;
+  offsetSec?: number;
+  volume?: number;
+  pan?: number; // -1.0 (left) .. 0.0 (center) .. +1.0 (right)
+  silenceDropBeforeSec?: number; // e.g. 0.55s total silence before climax horror sting
+}
 
 export type ShotType =
   | 'establishing_wide'
@@ -290,11 +350,10 @@ export interface Scene25DSpec {
   propSpec?: DynamicPropSpec | null;
   customSvgProp?: string | null;
   customPngUrl?: string | null;
-  sfxCue?: {
-    type: SfxCueType;
-    offsetSec: number;
-    volume?: number;
-  } | null;
+  sfxCue?: SfxCueItem | null;
+  sfxCues?: SfxCueItem[];
+  ambienceBed?: AmbienceBedType;
+  musicMood?: MusicMoodType;
   captions: CaptionCue25D[];
   visemes: VisemeCue25D[];
 }
@@ -308,6 +367,8 @@ export interface Story25DManifest {
   pacingMode?: PacingMode;
   sourceEngine: string; // 'gemini' | 'openai' | 'ollama' | 'local_art_director' | 'free_ai_bridge_import'
   ttsEngineUsed?: 'edge_tts_neural' | 'macos_fallback' | 'none';
+  lockedVoice?: string;
+  musicMood?: MusicMoodType;
   fps: number;
   width: number;
   height: number;

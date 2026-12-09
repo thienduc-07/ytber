@@ -29,6 +29,14 @@ from pydantic import BaseModel, Field
 
 from backend.core.config import settings
 from backend.providers.audio_mastering import vietnamese_word_to_visemes
+from backend.providers.sfx_library import (
+    ALL_VALID_SFX_ASSETS,
+    AMBIENCE_BEDS,
+    LEGACY_SFX_ALIASES,
+    MUSIC_MOODS,
+    infer_ambience_bed_for_scene,
+    infer_vietnamese_foley_cues,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,19 +128,9 @@ VALID_PROP_KINDS = (
     "chest",
     "glowing_artifact",
 )
-VALID_SFX = (
-    "whoosh",
-    "pop",
-    "impact",
-    "paper_flip",
-    "alarm",
-    "horror_sting",
-    "creak",
-    "heartbeat",
-    "train_chug",
-    "metal_groan",
-    "derail_crash",
-)
+VALID_SFX = tuple(sorted(set(ALL_VALID_SFX_ASSETS) | set(LEGACY_SFX_ALIASES.keys())))
+VALID_AMBIENCE_BEDS = AMBIENCE_BEDS
+VALID_MUSIC_MOODS = MUSIC_MOODS
 VALID_SHOT_TYPES = ("establishing_wide", "action_sequence", "macro_insert", "character_beat")
 VALID_CONTINUITY = ("fresh", "continue_from_prev")
 VALID_ACTION_PREFABS = (
@@ -312,6 +310,40 @@ def sanitize_particles(raw_particles: Any) -> List[Dict[str, Any]]:
             item["colorHex"] = _valid_hex(p.get("colorHex"), "#FFD884")
         out.append(item)
     return out
+
+
+def sanitize_sfx_cues(raw_cues: Any, fallback_legacy_cue: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """
+    Validates Phase D1 multi-SFX per-scene word-synced `sfxCues` array
+    (backward compatible with legacy single `sfxCue`).
+    """
+    items: List[Dict[str, Any]] = []
+    src = raw_cues if isinstance(raw_cues, list) else []
+    if not src and isinstance(fallback_legacy_cue, dict) and fallback_legacy_cue.get("type"):
+        src = [fallback_legacy_cue]
+
+    for c in src[:6]:
+        if not isinstance(c, dict):
+            continue
+        raw_t = str(c.get("type") or "").strip().lower()
+        if not raw_t:
+            continue
+        sfx_t = _clamp_choice(raw_t, VALID_SFX, "whoosh_soft_air")
+        entry: Dict[str, Any] = {
+            "type": sfx_t,
+            "volume": round(max(0.08, min(1.3, float(c.get("volume") if c.get("volume") is not None else 0.6))), 2),
+            "pan": round(max(-1.0, min(1.0, float(c.get("pan") if c.get("pan") is not None else 0.0))), 2),
+        }
+        if c.get("triggerWord"):
+            entry["triggerWord"] = str(c["triggerWord"]).strip()[:48]
+        if c.get("offsetSec") is not None:
+            entry["offsetSec"] = round(max(-0.5, min(15.0, float(c["offsetSec"]))), 3)
+        if c.get("silenceDropBeforeSec") is not None:
+            sd = float(c["silenceDropBeforeSec"])
+            if sd > 0.05:
+                entry["silenceDropBeforeSec"] = round(max(0.2, min(1.2, sd)), 3)
+        items.append(entry)
+    return items
 
 
 def _infer_phase_c_shot_and_action(
@@ -1527,8 +1559,40 @@ class StoryArtDirector:
                         action_actors = auto_extra_actors
                         if shot_type == "character_beat" and idx % 2 == 0:
                             shot_type = "action_sequence"
-            if inf_sfx and not llm_sc.get("sfxType"):
-                sfx_type = inf_sfx
+            # Phase D1 contextual multi-SFX & continuous crossfaded ambience bed!
+            ambience_bed = _clamp_choice(
+                llm_sc.get("ambienceBed"),
+                VALID_AMBIENCE_BEDS,
+                infer_ambience_bed_for_scene(text, domain, terrain, backdrop),
+            )
+            default_music_mood = (
+                "horror_dread"
+                if (pacing_mode == "slow_dread" or domain == "horror_folklore")
+                else "mystery_tension"
+                if domain == "mystery_noir"
+                else "science_wonder"
+                if domain == "science_space"
+                else "historical_epic"
+                if "historical" in domain
+                else "drama_cinematic"
+            )
+            music_mood = _clamp_choice(llm_sc.get("musicMood"), VALID_MUSIC_MOODS, default_music_mood)
+
+            sfx_cues = sanitize_sfx_cues(llm_sc.get("sfxCues"))
+            if not sfx_cues:
+                sfx_cues = infer_vietnamese_foley_cues(text, domain=domain, pacing_mode=pacing_mode)
+            if inf_sfx and not any(c.get("type") == inf_sfx for c in sfx_cues):
+                sfx_cues.insert(0, {"type": inf_sfx, "offsetSec": round(mid_trigger, 3), "volume": 0.68, "pan": 0.0})
+            if llm_sc.get("sfxType") and not llm_sc.get("sfxCues"):
+                sfx_cues = [
+                    {
+                        "type": _clamp_choice(llm_sc.get("sfxType"), VALID_SFX, "whoosh_soft_air"),
+                        "offsetSec": round(mid_trigger, 3),
+                        "volume": 0.6,
+                        "pan": 0.0,
+                    }
+                ]
+            primary_sfx = sfx_cues[0] if sfx_cues else {"type": "whoosh_soft_air", "offsetSec": round(mid_trigger, 3), "volume": 0.45}
 
             scenes.append(
                 {
@@ -1561,11 +1625,10 @@ class StoryArtDirector:
                     "customSvgSceneryLayers": custom_svg_layers,
                     "propSpec": prop_spec,
                     "customSvgProp": custom_svg,
-                    "sfxCue": {
-                        "type": sfx_type,
-                        "offsetSec": round(mid_trigger, 3),
-                        "volume": 0.55,
-                    },
+                    "ambienceBed": ambience_bed,
+                    "musicMood": music_mood,
+                    "sfxCues": sfx_cues,
+                    "sfxCue": primary_sfx,
                     "captions": captions,
                     "visemes": visemes,
                 }
@@ -1768,17 +1831,26 @@ class StoryArtDirector:
             if raw_svg and not custom_svg:
                 warnings.append(f"Cảnh {idx + 1}: `customSvgProp` bị loại bỏ do không phải thẻ `<svg>` hợp lệ.")
 
-            sfx_in = rs.get("sfxCue") if isinstance(rs.get("sfxCue"), dict) else None
-            sfx_type = _clamp_choice(
-                (sfx_in or {}).get("type") or rs.get("sfxType"),
-                VALID_SFX,
-                "horror_sting" if pacing_mode == "slow_dread" else "whoosh",
+            ambience_bed = _clamp_choice(
+                rs.get("ambienceBed"),
+                VALID_AMBIENCE_BEDS,
+                infer_ambience_bed_for_scene(narration, domain, terrain, backdrop),
             )
-            sfx_cue = {
-                "type": sfx_type,
-                "offsetSec": round(float((sfx_in or {}).get("offsetSec") or actual_dur * 0.25), 3),
-                "volume": float((sfx_in or {}).get("volume") or 0.58),
-            }
+            default_mm = "horror_dread" if (pacing_mode == "slow_dread" or "horror" in domain) else "drama_cinematic"
+            music_mood = _clamp_choice(rs.get("musicMood") or raw_obj.get("musicMood"), VALID_MUSIC_MOODS, default_mm)
+
+            sfx_in = rs.get("sfxCue") if isinstance(rs.get("sfxCue"), dict) else None
+            legacy_cue = None
+            if sfx_in or rs.get("sfxType"):
+                legacy_cue = {
+                    "type": _clamp_choice((sfx_in or {}).get("type") or rs.get("sfxType"), VALID_SFX, "whoosh_soft_air"),
+                    "offsetSec": round(float((sfx_in or {}).get("offsetSec") or actual_dur * 0.25), 3),
+                    "volume": float((sfx_in or {}).get("volume") or 0.58),
+                }
+            sfx_cues = sanitize_sfx_cues(rs.get("sfxCues"), fallback_legacy_cue=legacy_cue)
+            if not sfx_cues:
+                sfx_cues = infer_vietnamese_foley_cues(narration, domain=domain, pacing_mode=pacing_mode)
+            sfx_cue = sfx_cues[0] if sfx_cues else {"type": "whoosh_soft_air", "offsetSec": round(actual_dur * 0.25, 3), "volume": 0.48}
 
             shot_type = _clamp_choice(rs.get("shotType"), VALID_SHOT_TYPES, "character_beat")
             continuity = _clamp_choice(rs.get("continuity"), VALID_CONTINUITY, "fresh")
@@ -1833,6 +1905,9 @@ class StoryArtDirector:
                     "customSvgSceneryLayers": custom_svg_layers,
                     "propSpec": prop_spec,
                     "customSvgProp": custom_svg,
+                    "ambienceBed": ambience_bed,
+                    "musicMood": music_mood,
+                    "sfxCues": sfx_cues,
                     "sfxCue": sfx_cue,
                     "captions": captions,
                     "visemes": visemes,

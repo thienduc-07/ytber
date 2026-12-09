@@ -184,15 +184,27 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
       ],
       "propSpec": { "kind": "newspaper | scroll | blueprint | warning_sign | document | chest | glowing_artifact", "headline": "TIÊU ĐỀ NGẮN", "placement": "midground" },
       "customSvgProp": "<svg ...> hoặc null",
-      "sfxCue": { "type": "whoosh | pop | impact | paper_flip | alarm | horror_sting | creak | heartbeat | train_chug | metal_groan | derail_crash", "offsetSec": 0.8, "volume": 0.65 }
+      "ambienceBed": "rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | lab_hum | warm_hearth | forest_night_crickets",
+      "musicMood": "none | horror_dread | mystery_tension | historical_epic | science_wonder | drama_cinematic",
+      "sfxCues": [
+        {
+          "type": "footsteps_wood_slow | door_creak_heavy | door_rattle_locked | door_slam_heavy | wood_slide_floor | ceramic_bowl_clink | clock_tick_slow | clock_chime_midnight | paper_rustle | match_ignite | water_drip | thunder_distant | thunder_crack | train_chug_real | metal_groan_deep | crash_debris | key_lock_turn | heartbeat_slow | heartbeat_fast | tension_riser_strings | silence_drop_boom | horror_violin_sting | muffled_sobbing_distant | whisper_eerie | whoosh_soft_air | reveal_sub_hit | piano_dissonant_note | breath_gasp_fear",
+          "triggerWord": "từ khóa trong narrationText để đồng bộ đúng thời điểm phát âm (vd: 'đẩy mâm', 'chén cơm', 'lỗ khóa')",
+          "offsetSec": 0.0,
+          "volume": 0.65,
+          "pan": -0.25,
+          "silenceDropBeforeSec": 0.55
+        }
+      ]
     }
   ]
 }
 
-QUY TẮC QUAN TRỌNG (PHASE C CINEMATIC ACTION & ANY-TOPIC):
+QUY TẮC QUAN TRỌNG (PHASE C/D1 CINEMATIC ACTION, ANY-TOPIC & FILM FOLEY):
 1. PHỐI HỢP LINH HOẠT 4 LOẠI CÚ MÁY (shotType): Không giữ nhân vật đứng nói liên tục! Hãy cắt sang "establishing_wide" cho bối cảnh mở đầu, "macro_insert" cho cận cảnh cơ chế/chi tiết (khe đường ray, đồng hồ, cánh cửa), "action_sequence" cho xe cộ/tàu hỏa/tên lửa/thuyền/vật thể hành động (kèm "continuity": "continue_from_prev" nếu hành động nối tiếp cảnh trước!), và "character_beat" cho biểu cảm nhân vật.
-2. NẾU CHỦ ĐỀ NGOÀI 7 BỐI CẢNH MẪU (ví dụ: làng quê Việt Nam cổ, bên trong mạch máu người, tàu ngầm, hành tinh lạ, tòa án cổ...): Hãy tự dựng bối cảnh bằng "custom3DBlocks" (tối đa 30 khối/cảnh) kết hợp tối đa 3 lớp "customSvgSceneryLayers" (background / midground / foreground) để tạo chiều sâu pop-up book 3D thật sự!
-3. MỌI thẻ <svg> chỉ dùng path/rect/circle/ellipse/polygon nét mực #1A1614; TUYỆT ĐỐI KHÔNG dùng <script>, onload/onclick, hay link ảnh ngoài.
+2. THIẾT KẾ ÂM THANH ĐIỆN ẢNH (PHASE D1): Mỗi cảnh PHẢI chọn 1 "ambienceBed" nhất quán với bối cảnh (cùng loại ở các cảnh liên tiếp để tiếng mưa/nhà hoang chảy mượt mà không bị ngắt), VÀ đặt 2-4 hiệu ứng "sfxCues" thực tế đồng bộ theo "triggerWord" trong lời thoại (ví dụ: 'mưa' -> thunder_distant, 'hành lang' -> footsteps_wood_slow, 'đẩy mâm' -> wood_slide_floor, 'chén cơm' -> ceramic_bowl_clink, 'tiếng khóc' -> muffled_sobbing_distant, 'lỗ khóa' -> heartbeat_fast + silenceDropBeforeSec: 0.55 trước horror_violin_sting & silence_drop_boom). TUYỆT ĐỐI không lặp tiếng whoosh/pop vô nghĩa ở mọi cảnh!
+3. NẾU CHỦ ĐỀ NGOÀI 7 BỐI CẢNH MẪU (ví dụ: làng quê Việt Nam cổ, bên trong mạch máu người, tàu ngầm, hành tinh lạ, tòa án cổ...): Hãy tự dựng bối cảnh bằng "custom3DBlocks" (tối đa 30 khối/cảnh) kết hợp tối đa 3 lớp "customSvgSceneryLayers" (background / midground / foreground) để tạo chiều sâu pop-up book 3D thật sự!
+4. MỌI thẻ <svg> chỉ dùng path/rect/circle/ellipse/polygon nét mực #1A1614; TUYỆT ĐỐI KHÔNG dùng <script>, onload/onclick, hay link ảnh ngoài.
 
 KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
 """

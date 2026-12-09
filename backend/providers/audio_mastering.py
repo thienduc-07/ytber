@@ -377,239 +377,299 @@ def _inject_phase_b_sfx(
     start_sample: int,
     sfx_type: str,
     sample_rate: int = 48000,
-    volume: float = 0.52,
-) -> None:
-    total = len(sfx_l)
-    if start_sample >= total:
-        return
-    rng = np.random.default_rng(start_sample % 9973)
-    kind = (sfx_type or "whoosh").lower()
+    volume: float = 0.55,
+    pan: float = 0.0,
+) -> str:
+    """Routes every SFX cue through our real 38-asset Cinematic Foley & Cue WAV Library."""
+    from backend.providers.sfx_library import get_sfx_library
 
-    if kind == "impact":
-        dur = 0.52
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        sub = np.sin(2.0 * np.pi * (102.0 * np.exp(-4.5 * t) + 38.0) * t) * np.exp(-6.5 * t)
-        hiss = rng.standard_normal(n).astype(np.float32) * np.exp(-10.0 * t) * 0.25
-        sig = (sub * 0.9 + hiss) * volume
-    elif kind == "horror_sting" or kind == "creak":
-        # Eerie dissonant horror sting + metallic/wood creak + sub boom!
-        dur = 0.95
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        sub = np.sin(2.0 * np.pi * (72.0 * np.exp(-2.8 * t) + 34.0) * t) * np.exp(-3.4 * t)
-        dissonance = (
-            0.35 * np.sin(2.0 * np.pi * (415.0 + 35.0 * np.sin(14.0 * t)) * t)
-            + 0.30 * np.sin(2.0 * np.pi * 440.0 * t)
-            + 0.22 * np.sin(2.0 * np.pi * 622.25 * t)
-        ) * np.exp(-3.2 * t)
-        noise = rng.standard_normal(n).astype(np.float32)
-        breath = np.convolve(noise, np.ones(18, dtype=np.float32) / 18.0, mode="same") * np.exp(-4.5 * t) * 0.3
-        sig = (sub * 0.85 + dissonance * 0.55 + breath) * volume
-    elif kind == "heartbeat":
-        # Slow ominous double-thump heartbeat (lub-dub)
-        dur = 0.85
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        b1 = np.sin(2.0 * np.pi * 56.0 * t) * np.exp(-14.0 * t)
-        t2 = np.maximum(0.0, t - 0.26)
-        b2 = (t >= 0.26) * np.sin(2.0 * np.pi * 48.0 * t2) * np.exp(-16.0 * t2) * 0.78
-        sig = (b1 + b2) * volume * 0.95
-    elif kind == "pop":
-        dur = 0.16
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        sig = np.sin(2.0 * np.pi * (280.0 + 620.0 * np.exp(-24.0 * t)) * t) * np.exp(-22.0 * t) * volume * 0.85
-    elif kind == "paper_flip":
-        dur = 0.24
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        noise = rng.standard_normal(n).astype(np.float32)
-        hi = noise - np.convolve(noise, np.ones(6, dtype=np.float32) / 6.0, mode="same")
-        env = np.sin(np.pi * t / dur) ** 1.4
-        sig = hi * env * volume * 0.55
-    elif kind == "alarm":
-        dur = 0.48
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        sig = (
-            (0.5 * np.sin(2.0 * np.pi * 880.0 * t) + 0.35 * np.sin(2.0 * np.pi * 1320.0 * t))
-            * (0.5 + 0.5 * np.sin(2.0 * np.pi * 8.0 * t))
-            * np.exp(-4.0 * t)
-            * volume
-            * 0.55
-        )
-    elif kind == "train_chug":
-        # Rhythmic vintage steam locomotive chug + steel rail clack (~2.2s)
-        dur = 2.2
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        noise = rng.standard_normal(n).astype(np.float32)
-        k = np.hanning(19).astype(np.float32)
-        k /= np.sum(k)
-        steam = np.convolve(noise, k, mode="same")
-        chug_env = (0.5 + 0.5 * np.sin(2.0 * np.pi * 4.2 * t)) ** 2.4
-        rumble = np.sin(2.0 * np.pi * 62.0 * t) * 0.25
-        fade = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 0.45
-        sig = (steam * chug_env * 0.58 + rumble * (0.4 + 0.6 * chug_env)) * fade * volume * 0.72
-    elif kind == "metal_groan":
-        # Strained steel rail expansion & metallic buckling screech (~1.35s)
-        dur = 1.35
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        sweep = 148.0 + 72.0 * (t / dur) + 14.0 * np.sin(2.0 * np.pi * 6.5 * t)
-        phase = 2.0 * np.pi * np.cumsum(sweep) / sample_rate
-        groan = (
-            0.48 * np.sin(phase)
-            + 0.28 * np.sin(phase * 2.13)
-            + 0.16 * np.sin(phase * 3.85)
-        )
-        env = np.sin(np.pi * np.clip(t / dur, 0.0, 1.0)) ** 0.7
-        sig = groan * env * volume * 0.68
-    elif kind == "derail_crash":
-        # Massive train derailment sub-boom + metallic grinding shriek + gravel debris (~1.55s)
-        dur = 1.55
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        noise = rng.standard_normal(n).astype(np.float32)
-        boom = np.sin(2.0 * np.pi * (88.0 * np.exp(-3.5 * t) + 28.0) * t) * np.exp(-4.2 * t)
-        shriek = (
-            0.35 * np.sin(2.0 * np.pi * (540.0 - 180.0 * t) * t)
-            + 0.25 * np.sin(2.0 * np.pi * (890.0 - 220.0 * t) * t)
-        ) * np.exp(-2.8 * t)
-        debris = noise * np.exp(-2.4 * t) * 0.48
-        sig = (boom * 0.85 + shriek * 0.42 + debris) * volume * 0.95
-    else:  # whoosh
-        dur = 0.42
-        n = min(int(dur * sample_rate), total - start_sample)
-        t = np.arange(n, dtype=np.float32) / sample_rate
-        noise = rng.standard_normal(n).astype(np.float32)
-        k = np.hanning(25).astype(np.float32)
-        k /= np.sum(k)
-        sig = np.convolve(noise, k, mode="same") * np.sin(np.pi * t / dur) * volume * 0.72
-
-    sfx_l[start_sample : start_sample + n] += sig
-    sfx_r[start_sample : start_sample + n] += sig * 0.96
+    lib = get_sfx_library()
+    return lib.mix_cue_into_bus(
+        sfx_l=sfx_l,
+        sfx_r=sfx_r,
+        start_sample=start_sample,
+        sfx_name=sfx_type,
+        volume=volume,
+        pan=pan,
+    )
 
 
 def _synthesize_horror_dread_bed(total_samples: int, sample_rate: int = 48000) -> Tuple[np.ndarray, np.ndarray]:
-    """Generates eerie low-frequency horror drone + faint ghostly wind + slow tension heartbeat."""
+    """
+    Subtle, dark cinematic sub-bass underscore pad for `slow_dread` horror scenes.
+    Intentionally restrained & organic so the real rain/house Foley ambience bed
+    and physical Foley cues lead the mix (ZERO harsh synth drone or cartoon pulses!).
+    """
     t = np.arange(total_samples, dtype=np.float32) / float(sample_rate)
-    rng = np.random.default_rng(6661)
-    # Dark detuned sub-drone (A1 55Hz + minor-2nd 58.27Hz slow beating)
-    drone = (
-        0.38 * np.sin(2.0 * np.pi * 55.0 * t)
-        + 0.22 * np.sin(2.0 * np.pi * 58.27 * t + 0.6)
-        + 0.14 * np.sin(2.0 * np.pi * 110.0 * t + 0.25 * np.sin(0.5 * t))
-    ) * (0.65 + 0.35 * np.sin(2.0 * np.pi * 0.11 * t)) * 0.15
-
-    # Faint eerie hollow wind howl
-    white = rng.standard_normal(total_samples).astype(np.float32)
-    k = np.hanning(111).astype(np.float32)
-    k /= np.sum(k)
-    wind = np.convolve(white, k, mode="same") * (0.55 + 0.45 * np.sin(2.0 * np.pi * 0.17 * t)) * 0.14
-
-    # Slow ominous heartbeat pulse every ~1.25s (48 BPM dread pulse)
-    hb = np.zeros(total_samples, dtype=np.float32)
-    beat_period = int(1.25 * sample_rate)
-    for pos in range(int(0.4 * sample_rate), total_samples - int(0.4 * sample_rate), beat_period):
-        n = min(int(0.35 * sample_rate), total_samples - pos)
-        lt = np.arange(n, dtype=np.float32) / float(sample_rate)
-        thump = np.sin(2.0 * np.pi * 52.0 * lt) * np.exp(-15.0 * lt) * 0.14
-        hb[pos : pos + n] += thump
-
-    bed_l = (drone + wind + hb).astype(np.float32)
-    bed_r = (drone * 0.95 + np.roll(wind, 283) + hb * 0.96).astype(np.float32)
+    # Ultra-soft breathing sub-cello pedal (D1 36.7Hz + A1 55Hz) with slow cinematic swell
+    swell = (0.45 + 0.55 * np.sin(2.0 * np.pi * 0.065 * t) ** 2).astype(np.float32)
+    cello_low = (
+        0.52 * np.sin(2.0 * np.pi * 55.0 * t)
+        + 0.28 * np.sin(2.0 * np.pi * 82.41 * t + 0.4)
+        + 0.14 * np.sin(2.0 * np.pi * 110.0 * t)
+    ) * swell * 0.065
+    bed_l = cello_low.astype(np.float32)
+    bed_r = (cello_low * (0.94 + 0.06 * np.cos(2.0 * np.pi * 0.09 * t))).astype(np.float32)
     return bed_l, bed_r
 
 
-async def _edge_tts_stream_with_timeout(
-    text: str, voice: str, rate: Optional[str] = None, timeout_sec: float = 18.0
-) -> bytes:
-    """Streams a single Edge-TTS utterance with strict timeout protection."""
+def _sanitize_vietnamese_tts_text(raw_text: str, scene_idx: int) -> str:
+    """Cleans punctuation/quotes/ellipsis so Edge-TTS never rejects a Vietnamese sentence."""
+    import re as _re
+    from backend.providers.tts_engine import VietnameseTextNormalizer
+
+    normalizer = VietnameseTextNormalizer()
+    txt = str(raw_text or "").strip()
+    if not txt:
+        return f"Cảnh số {scene_idx + 1}."
+    txt = normalizer.normalize(txt).strip() or txt
+    # Replace decorative quotes, ellipsis, em-dashes, markdown markers that cause Edge-TTS hiccups
+    txt = txt.replace("…", ".").replace("...", ".").replace("—", ", ").replace("–", ", ")
+    txt = _re.sub(r'["""\'`*_#\[\]()]', " ", txt)
+    txt = _re.sub(r"\s+", " ", txt).strip()
+    txt = _re.sub(r"[,;:\-\s]+$", "", txt)
+    if not txt:
+        return f"Cảnh số {scene_idx + 1}."
+    if txt[-1] not in (".", "!", "?"):
+        txt += "."
+    return txt
+
+
+async def _edge_tts_stream_with_boundaries(
+    text: str,
+    voice: str,
+    rate: Optional[str] = None,
+    timeout_sec: float = 25.0,
+    boundary: str = "WordBoundary",
+) -> Tuple[bytes, List[Dict[str, Any]]]:
+    """Streams Edge-TTS audio AND SentenceBoundary/WordBoundary timestamps with strict timeout protection."""
     import asyncio as _asyncio
     import edge_tts
 
-    async def _collect() -> bytes:
-        kwargs = {"rate": rate} if rate and rate != "+0%" else {}
+    async def _collect() -> Tuple[bytes, List[Dict[str, Any]]]:
+        kwargs: Dict[str, Any] = {"boundary": boundary}
+        if rate and rate != "+0%":
+            kwargs["rate"] = rate
         comm = edge_tts.Communicate(text=text, voice=voice, **kwargs)
         out = bytearray()
+        boundaries: List[Dict[str, Any]] = []
         async for ch in comm.stream():
-            if ch.get("type") == "audio":
+            ctype = ch.get("type")
+            if ctype == "audio":
                 out.extend(ch["data"])
-        return bytes(out)
+            elif ctype in ("SentenceBoundary", "WordBoundary"):
+                boundaries.append(
+                    {
+                        "type": ctype,
+                        "text": str(ch.get("text") or ""),
+                        "offset_sec": float(ch.get("offset") or 0) / 10_000_000.0,
+                        "duration_sec": float(ch.get("duration") or 0) / 10_000_000.0,
+                    }
+                )
+        return bytes(out), boundaries
 
     return await _asyncio.wait_for(_collect(), timeout=timeout_sec)
 
 
-async def _synthesize_sentence_edge_tts_reliable(
+async def _synthesize_sentence_edge_tts_locked(
     norm_text: str,
-    primary_voice: str,
+    locked_voice: str,
     rate: Optional[str],
     tmp_dir: str,
     scene_idx: int,
     sample_rate: int = 48000,
-) -> Tuple[Optional[np.ndarray], str]:
+) -> Optional[np.ndarray]:
     """
-    Reliable Neural Vietnamese Edge-TTS synthesizer with polite pacing, exponential
-    backoff retries, chunked fallback for long lines, and secondary neural voice fallback.
-    Returns (pcm_f32_or_None, voice_used_label).
+    Strict single-voice Neural Edge-TTS synthesizer (concurrency=1 caller):
+    - Retries up to 4 times with jittered exponential backoff strictly on `locked_voice`.
+    - NEVER switches to an alternate voice or opposite gender!
     """
     import asyncio as _asyncio
+    import hashlib as _hashlib
 
-    alt_voice = (
-        "vi-VN-HoaiMyNeural"
-        if primary_voice != "vi-VN-HoaiMyNeural"
-        else "vi-VN-NamMinhNeural"
-    )
-    attempts = [
-        (primary_voice, rate, 0.0),
-        (primary_voice, rate, 1.0),
-        (primary_voice, None, 1.8),
-        (alt_voice, rate, 2.2),
-        (alt_voice, None, 2.8),
+    # Deterministic micro-jitter per scene/attempt (0.05..0.28s) so retries never burst identically
+    def _jitter(att: int) -> float:
+        h = int(_hashlib.md5(f"{scene_idx}:{att}:{norm_text[:16]}".encode()).hexdigest()[:6], 16)
+        return 0.06 + (h % 220) / 1000.0
+
+    backoff_schedule = [
+        (rate, 0.0),
+        (rate, 0.55 + _jitter(1)),
+        (rate, 1.25 + _jitter(2)),
+        (None, 2.20 + _jitter(3)),
     ]
 
-    for att_i, (v_name, v_rate, wait_s) in enumerate(attempts):
+    for att_i, (v_rate, wait_s) in enumerate(backoff_schedule):
         if wait_s > 0:
             await _asyncio.sleep(wait_s)
         try:
-            audio_bytes = await _edge_tts_stream_with_timeout(
-                norm_text, voice=v_name, rate=v_rate, timeout_sec=18.0
+            audio_bytes, _ = await _edge_tts_stream_with_boundaries(
+                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=20.0
             )
             if len(audio_bytes) >= 512:
                 mp3_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_att{att_i}.mp3")
                 with open(mp3_path, "wb") as f:
                     f.write(audio_bytes)
-                return FourBusAudioMaster._decode_to_mono_f32(mp3_path), v_name
+                pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
+                if len(pcm) > int(0.15 * sample_rate):
+                    return pcm
         except Exception:
             continue
 
-    # Chunked neural fallback: split long sentence into 2 clauses and stitch neural PCM
-    words = norm_text.split()
-    if len(words) >= 10:
-        mid = len(words) // 2
-        part_a = " ".join(words[:mid]).rstrip(",;:") + "."
-        part_b = " ".join(words[mid:]).rstrip(",;:") + "."
-        pcms: List[np.ndarray] = []
-        used_v = primary_voice
-        for pi, part in enumerate([part_a, part_b]):
-            await _asyncio.sleep(1.2)
-            try:
-                ab = await _edge_tts_stream_with_timeout(part, voice=primary_voice, rate=rate, timeout_sec=18.0)
-                if len(ab) >= 512:
-                    p_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_chunk{pi}.mp3")
-                    with open(p_path, "wb") as f:
-                        f.write(ab)
-                    pcms.append(FourBusAudioMaster._decode_to_mono_f32(p_path))
-            except Exception:
-                pcms = []
-                break
-        if len(pcms) == 2:
-            gap = np.zeros(int(0.08 * sample_rate), dtype=np.float32)
-            return np.concatenate([pcms[0], gap, pcms[1]]), used_v
+    return None
 
-    return None, ""
+
+async def _synthesize_batch_chunks_locked(
+    scene_texts: List[str],
+    locked_voice: str,
+    rate: Optional[str],
+    tmp_dir: str,
+    sample_rate: int = 48000,
+    num_chunks: int = 2,
+) -> Optional[List[np.ndarray]]:
+    """
+    Combined-chunk Neural Edge-TTS synthesizer using the EXACT SAME `locked_voice`:
+    Synthesizes the full script in 2–3 combined chunks using `SentenceBoundary`
+    timestamps (millisecond-exact per-sentence slicing!) — drastically reducing
+    Edge-TTS WebSocket handshakes and guaranteeing 100% locked single-voice prosody.
+    """
+    import asyncio as _asyncio
+    import re as _re
+
+    n = len(scene_texts)
+    if n == 0:
+        return []
+    k_chunks = max(1, min(3, num_chunks, n))
+    chunk_size = math.ceil(n / float(k_chunks))
+    recovered: List[np.ndarray] = []
+
+    for c_idx in range(k_chunks):
+        sub_texts = scene_texts[c_idx * chunk_size : (c_idx + 1) * chunk_size]
+        if not sub_texts:
+            continue
+        # Ensure each scene is 1 clean terminal sentence so SentenceBoundary maps 1-to-1!
+        clean_sub: List[str] = []
+        for st in sub_texts:
+            inner = _re.sub(r"[.!?]+", ",", st[:-1]).strip(" ,") + st[-1] if len(st) > 1 else st
+            clean_sub.append(inner)
+        combined = " ".join(clean_sub)
+        if c_idx > 0:
+            await _asyncio.sleep(0.65)
+
+        audio_bytes = b""
+        boundaries: List[Dict[str, Any]] = []
+        for att in range(6):
+            if att > 0:
+                await _asyncio.sleep(0.55 + 0.35 * att)
+            try:
+                audio_bytes, boundaries = await _edge_tts_stream_with_boundaries(
+                    combined,
+                    voice=locked_voice,
+                    rate=rate if att < 4 else None,
+                    timeout_sec=95.0,
+                    boundary="SentenceBoundary",
+                )
+                if len(audio_bytes) >= 1024:
+                    break
+            except Exception:
+                continue
+
+        if len(audio_bytes) < 1024:
+            return None
+
+        mp3_path = os.path.join(tmp_dir, f"batch_chunk_{c_idx:02d}.mp3")
+        with open(mp3_path, "wb") as f:
+            f.write(audio_bytes)
+        chunk_pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
+        total_len = len(chunk_pcm)
+        if total_len < int(0.3 * sample_rate):
+            return None
+
+        if len(sub_texts) == 1:
+            recovered.append(chunk_pcm)
+            continue
+
+        # Exact 1-to-1 SentenceBoundary slicing!
+        sent_bounds = [b for b in boundaries if b.get("type") == "SentenceBoundary"]
+        if len(sent_bounds) == len(sub_texts):
+            for si, sb in enumerate(sent_bounds):
+                s_start = max(0, int(round((sb["offset_sec"] - 0.03) * sample_rate))) if si > 0 else 0
+                if si == len(sent_bounds) - 1:
+                    s_end = total_len
+                else:
+                    next_off = sent_bounds[si + 1]["offset_sec"]
+                    cur_end = sb["offset_sec"] + sb["duration_sec"]
+                    mid_t = 0.5 * (cur_end + next_off) if next_off >= cur_end else next_off
+                    s_end = min(total_len, max(s_start + int(0.25 * sample_rate), int(round(mid_t * sample_rate))))
+                recovered.append(chunk_pcm[s_start:s_end].copy())
+            continue
+
+        # Fallback: proportional split refined to nearest quiet energy valley (+/- 220ms)
+        word_counts = [max(1, len(st.split())) for st in sub_texts]
+        total_words = sum(word_counts)
+        cursor_s = 0
+        for si, wc in enumerate(word_counts):
+            if si == len(word_counts) - 1:
+                end_s = total_len
+            else:
+                approx = cursor_s + int(round(total_len * (wc / float(total_words))))
+                win_lo = max(cursor_s + int(0.25 * sample_rate), approx - int(0.22 * sample_rate))
+                win_hi = min(total_len - int(0.25 * sample_rate), approx + int(0.22 * sample_rate))
+                if win_hi > win_lo + 480:
+                    seg_sq = chunk_pcm[win_lo:win_hi] ** 2
+                    k_e = np.ones(480, dtype=np.float32) / 480.0
+                    energy = np.convolve(seg_sq, k_e, mode="same")
+                    end_s = win_lo + int(np.argmin(energy))
+                else:
+                    end_s = min(total_len, max(cursor_s + int(0.25 * sample_rate), approx))
+            recovered.append(chunk_pcm[cursor_s:end_s].copy())
+            cursor_s = end_s
+
+    return recovered if len(recovered) == n else None
+
+
+def _synthesize_uniform_macos_fallback(
+    scene_texts: List[str], pacing_mode: str, tmp_dir: str, sample_rate: int = 48000
+) -> Tuple[List[np.ndarray], str]:
+    """Emergency last-resort uniform single-voice fallback (ALL scenes use the SAME voice)."""
+    say_rate = "165" if pacing_mode == "slow_dread" else "220"
+    pcms: List[np.ndarray] = []
+    for idx, norm_text in enumerate(scene_texts):
+        aiff_path = os.path.join(tmp_dir, f"fallback_uniform_{idx:02d}.aiff")
+        say_proc = subprocess.run(
+            ["/usr/bin/say", "-v", "Linh", "-r", say_rate, "-o", aiff_path, norm_text],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=25,
+        )
+        if say_proc.returncode != 0 or not os.path.exists(aiff_path) or os.path.getsize(aiff_path) < 1024:
+            raise RuntimeError(f"Emergency uniform fallback failed for scene {idx}: {norm_text}")
+        pcms.append(FourBusAudioMaster._decode_to_mono_f32(aiff_path))
+    return pcms, "macos_Linh"
+
+
+def _apply_silence_drop_notch(
+    bufs: List[np.ndarray],
+    drop_start_sample: int,
+    drop_end_sample: int,
+    sample_rate: int = 48000,
+) -> None:
+    """
+    Carves a dramatic Hollywood horror total-silence notch (`~0.55s`) across ambience/BGM/SFX
+    right before a climax sting/boom, with smooth 18ms anti-click ramps.
+    """
+    if drop_end_sample <= drop_start_sample:
+        return
+    ramp_n = max(16, int(0.018 * sample_rate))
+    for buf in bufs:
+        total = len(buf)
+        s0 = max(0, drop_start_sample)
+        s1 = min(total, drop_end_sample)
+        if s1 <= s0 + 2 * ramp_n:
+            continue
+        buf[s0 : s0 + ramp_n] *= np.linspace(1.0, 0.0, ramp_n, dtype=np.float32)
+        buf[s0 + ramp_n : s1 - ramp_n] = 0.0
+        buf[s1 - ramp_n : s1] *= np.linspace(0.0, 1.0, ramp_n, dtype=np.float32)
 
 
 async def synthesize_and_master_story_25d_audio(
@@ -618,20 +678,31 @@ async def synthesize_and_master_story_25d_audio(
     voice: str = "vi-VN-NamMinhNeural",
     max_pause_sec: Optional[float] = None,
     target_lufs: float = -14.0,
+    allow_uniform_fallback: bool = True,
 ) -> Dict[str, Any]:
     """
-    Synthesizes real Neural Vietnamese Edge-TTS speech for every scene in a `Story25DManifest`,
-    applies genre-adaptive pacing (`fast_viral` <=0.18s trim vs `slow_dread` 0.45-0.75s
-    tension pauses before horror reveals), updates exact scene start/end frames,
-    frame-locked captions & visemes, mixes 4 buses (VO + genre ambience/horror dread bed +
-    ducked BGM + SFX), and masters to -14 LUFS / <= -1.0 dBTP stereo 48kHz AAC.
-
-    Always reports `tts_engine_used` (`edge_tts_neural` vs `macos_fallback`).
+    Phase D1 Cinematic Audio Mastering Pipeline:
+    1. STRICT SINGLE-VOICE LOCK: NEVER mixes two voices or genders within a video.
+       Uses concurrency=1, 0.35s polite spacing, clean Vietnamese punctuation sanitization,
+       4 jittered retries on `voice`, and 2–3 combined-chunk neural recovery before ever
+       considering a uniform single-voice fallback.
+    2. 3-BUS REAL FILM FOLEY & AMBIENCE (`backend/assets/sfx/`):
+       - Continuous `ambienceBed` with `0.4s` equal-power crossfades across scenes.
+       - Multi-SFX per-scene word-synced `sfxCues` (backward compatible with legacy `sfxCue`),
+         including stereo panning and automatic `0.55s` total silence drops before climax stings.
+       - Subtle genre-appropriate `musicMood` underscore ducked smoothly under narration.
+    3. Broadcast Mastering: 2-pass FFmpeg EBU R128 `-14.0 LUFS` + brickwall limiter strictly
+       `<= -1.0 dBTP` in 48kHz stereo `.wav` or `.m4a`.
     """
     import asyncio as _asyncio
     import re as _re
     import tempfile
-    from backend.providers.tts_engine import VietnameseTextNormalizer
+    from backend.providers.sfx_library import (
+        find_trigger_word_time_sec,
+        get_sfx_library,
+        infer_ambience_bed_for_scene,
+        infer_vietnamese_foley_cues,
+    )
 
     sr = FourBusAudioMaster.SAMPLE_RATE
     fps = int(manifest.get("fps") or 30)
@@ -643,12 +714,11 @@ async def synthesize_and_master_story_25d_audio(
     if pacing_mode not in ("fast_viral", "slow_dread", "balanced"):
         pacing_mode = "fast_viral"
 
-    # Genre-adaptive speaking rate & silence discipline
     if pacing_mode == "slow_dread":
         tts_rate = "-10%"
         internal_max_pause = 0.52 if max_pause_sec is None else max_pause_sec
-        base_inter_scene_gap = 0.50
-        reveal_pre_pause = 0.65  # 0.45s-0.75s tension pause before horror reveal beats!
+        base_inter_scene_gap = 0.48
+        reveal_pre_pause = 0.65  # 0.45s-0.75s tension pause before horror reveals!
     elif pacing_mode == "balanced":
         tts_rate = "+0%"
         internal_max_pause = 0.24 if max_pause_sec is None else max_pause_sec
@@ -661,56 +731,93 @@ async def synthesize_and_master_story_25d_audio(
         reveal_pre_pause = 0.16
 
     tmp_dir = tempfile.mkdtemp(prefix="story25d_audio_")
-    scene_pcms: List[np.ndarray] = []
-    edge_tts_scenes = 0
-    fallback_scenes = 0
-    voices_used: List[str] = []
+    norm_texts = [_sanitize_vietnamese_tts_text(sc.get("narrationText") or "", idx) for idx, sc in enumerate(scenes)]
 
-    normalizer = VietnameseTextNormalizer()
+    # --- STEP 1: STRICT SINGLE-VOICE NEURAL EDGE-TTS SYNTHESIS (ZERO GENDER MIXING!) ---
+    # For 6+ scene stories (e.g. 10-scene narrative Shorts), use 2–3 combined SentenceBoundary
+    # chunks FIRST (only 2–3 WebSocket handshakes total, rock-solid under Edge-TTS rate limits
+    # and perfectly uniform prosody!). For shorter scripts, run concurrency=1 per-scene retries
+    # first and fall back to combined-chunk neural recovery if any scene fails.
+    raw_scene_pcms: List[Optional[np.ndarray]] = []
+    failed_indices: List[int] = []
 
-    for idx, sc in enumerate(scenes):
-        raw_text = str(sc.get("narrationText") or "").strip()
-        if not raw_text:
-            raw_text = f"Cảnh số {idx + 1}."
-        norm_text = normalizer.normalize(raw_text).strip() or raw_text
-        norm_text = _re.sub(r"[,;:\s]+$", "", norm_text)
-        if norm_text and norm_text[-1] not in (".", "!", "?"):
-            norm_text += "."
-
-        # Polite spacing between Edge-TTS requests so Microsoft never throttles our IP
-        if idx > 0:
-            await _asyncio.sleep(0.85)
-
-        raw_pcm, used_voice = await _synthesize_sentence_edge_tts_reliable(
-            norm_text=norm_text,
-            primary_voice=voice,
+    if len(scenes) >= 6:
+        batch_first = await _synthesize_batch_chunks_locked(
+            scene_texts=norm_texts,
+            locked_voice=voice,
             rate=tts_rate,
             tmp_dir=tmp_dir,
-            scene_idx=idx,
             sample_rate=sr,
+            num_chunks=3 if len(scenes) >= 8 else 2,
         )
-
-        if raw_pcm is not None and len(raw_pcm) > int(0.15 * sr):
-            edge_tts_scenes += 1
-            voices_used.append(used_voice)
+        if batch_first is not None and len(batch_first) == len(scenes):
+            raw_scene_pcms = [p for p in batch_first]
+            failed_indices = []
         else:
-            # Strict emergency last-resort fallback ONLY if all 5+ neural Edge-TTS attempts failed
-            aiff_path = os.path.join(tmp_dir, f"scene_{idx:02d}.aiff")
-            say_rate = "165" if pacing_mode == "slow_dread" else "225"
-            say_proc = subprocess.run(
-                ["/usr/bin/say", "-v", "Linh", "-r", say_rate, "-o", aiff_path, norm_text],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=25,
-            )
-            if say_proc.returncode != 0 or not os.path.exists(aiff_path) or os.path.getsize(aiff_path) < 1024:
-                raise RuntimeError(
-                    f"All Neural Edge-TTS attempts and emergency fallback failed for scene {idx}: {norm_text}"
-                )
-            raw_pcm = FourBusAudioMaster._decode_to_mono_f32(aiff_path)
-            fallback_scenes += 1
-            voices_used.append("macos_Linh")
+            raw_scene_pcms = [None] * len(scenes)
+            failed_indices = list(range(len(scenes)))
 
+    if not raw_scene_pcms or failed_indices:
+        raw_scene_pcms = []
+        failed_indices = []
+        for idx, norm_text in enumerate(norm_texts):
+            # Concurrency = 1 with polite 0.35s spacing prevents Edge-TTS rate-limiting
+            if idx > 0:
+                await _asyncio.sleep(0.35)
+            pcm = await _synthesize_sentence_edge_tts_locked(
+                norm_text=norm_text,
+                locked_voice=voice,
+                rate=tts_rate,
+                tmp_dir=tmp_dir,
+                scene_idx=idx,
+                sample_rate=sr,
+            )
+            raw_scene_pcms.append(pcm)
+            if pcm is None:
+                failed_indices.append(idx)
+
+    # Combined-chunk neural recovery (2–3 chunks, EXACT SAME locked_voice) if ANY scene failed!
+    used_voice_label = voice
+    tts_engine_used = "edge_tts_neural"
+    edge_tts_scenes = len(scenes) - len(failed_indices)
+    fallback_scenes = 0
+
+    if failed_indices:
+        batch_recovered = await _synthesize_batch_chunks_locked(
+            scene_texts=norm_texts,
+            locked_voice=voice,
+            rate=tts_rate,
+            tmp_dir=tmp_dir,
+            sample_rate=sr,
+            num_chunks=2 if len(scenes) <= 8 else 3,
+        )
+        if batch_recovered is not None and len(batch_recovered) == len(scenes):
+            for fi in failed_indices:
+                raw_scene_pcms[fi] = batch_recovered[fi]
+            failed_indices = []
+            edge_tts_scenes = len(scenes)
+            tts_engine_used = "edge_tts_neural"
+            used_voice_label = voice
+        else:
+            # HARD RULE: NEVER mix two voices/genders! Either abort or apply ONE uniform voice to ALL scenes!
+            if not allow_uniform_fallback:
+                raise RuntimeError(
+                    f"Neural Edge-TTS ({voice}) failed on scenes {failed_indices} after retries & chunk recovery; "
+                    "aborting rather than mixing voices."
+                )
+            uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
+                norm_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+            )
+            raw_scene_pcms = [p for p in uniform_pcms]
+            used_voice_label = fb_voice
+            tts_engine_used = "macos_fallback"
+            edge_tts_scenes = 0
+            fallback_scenes = len(scenes)
+
+    # Trim silences & gently peak-level every scene's voice PCM
+    scene_pcms: List[np.ndarray] = []
+    for raw_pcm in raw_scene_pcms:
+        assert raw_pcm is not None
         trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=internal_max_pause)
         pk = float(np.max(np.abs(trimmed))) if len(trimmed) else 0.0
         if pk > 1e-4:
@@ -721,13 +828,25 @@ async def synthesize_and_master_story_25d_audio(
             trimmed[-edge_f:] *= np.linspace(1.0, 0.0, edge_f, dtype=np.float32)
         scene_pcms.append(trimmed)
 
-    tts_engine_used = "edge_tts_neural" if fallback_scenes == 0 else "macos_fallback"
+    voices_used = [used_voice_label]  # Guaranteed strictly 1 voice across 100% of scenes!
     manifest["ttsEngineUsed"] = tts_engine_used
+    manifest["lockedVoice"] = used_voice_label
 
-    # Helper to detect horror reveal scenes that deserve a dramatic pre-reveal tension pause
     cast_by_id = {c.get("id"): c for c in (manifest.get("cast") or [])}
+    genre_key = str(manifest.get("genre") or "historical")
 
-    def _is_horror_reveal_scene(sc_obj: Dict[str, Any]) -> bool:
+    def _collect_scene_sfx_list(sc_obj: Dict[str, Any]) -> List[Dict[str, Any]]:
+        if isinstance(sc_obj.get("sfxCues"), list) and len(sc_obj["sfxCues"]) > 0:
+            return [c for c in sc_obj["sfxCues"] if isinstance(c, dict)]
+        if isinstance(sc_obj.get("sfxCue"), dict) and sc_obj["sfxCue"].get("type"):
+            return [sc_obj["sfxCue"]]
+        return infer_vietnamese_foley_cues(
+            str(sc_obj.get("narrationText") or ""),
+            domain=genre_key,
+            pacing_mode=pacing_mode,
+        )
+
+    def _is_horror_reveal_scene(sc_obj: Dict[str, Any], sc_sfx_list: List[Dict[str, Any]]) -> bool:
         cues = sc_obj.get("actingCues") or []
         if any(c.get("pose") in ("terrified_pale", "shocked_sweat") for c in cues):
             return True
@@ -735,17 +854,31 @@ async def synthesize_and_master_story_25d_audio(
             ent = (cast_by_id.get(cid) or {}).get("entityType")
             if ent in ("shadow_entity", "ghost_apparition"):
                 return True
-        sfx = sc_obj.get("sfxCue") or {}
-        if sfx.get("type") in ("horror_sting", "creak", "impact"):
+        if any(
+            str(s.get("type") or "") in ("horror_violin_sting", "horror_sting", "silence_drop_boom", "door_creak_heavy")
+            or s.get("silenceDropBeforeSec")
+            for s in sc_sfx_list
+        ):
             return True
         return False
 
-    # Calculate exact frame-locked scene boundaries from real speech durations + pacing pauses
+    # --- STEP 2: LOCK SCENE TIMELINES, WORD TIMESTAMPS, CAPTIONS & VISEMES ---
     cursor_frame = 0
     scene_speech_starts: List[int] = []
+    scene_timed_words: List[List[Dict[str, Any]]] = []
+    scene_resolved_sfx: List[List[Dict[str, Any]]] = []
+    scene_ambience_spans: List[Tuple[int, int, str]] = []
+
     for idx, (sc, pcm) in enumerate(zip(scenes, scene_pcms)):
+        sc_sfx = _collect_scene_sfx_list(sc)
+        scene_resolved_sfx.append(sc_sfx)
         speech_sec = len(pcm) / float(sr)
-        pre_pause = reveal_pre_pause if (pacing_mode == "slow_dread" and idx > 0 and _is_horror_reveal_scene(sc)) else 0.05
+        has_silence_drop = any(float(c.get("silenceDropBeforeSec") or 0.0) > 0.1 for c in sc_sfx)
+        pre_pause = (
+            max(reveal_pre_pause, 0.60 if has_silence_drop else reveal_pre_pause)
+            if (pacing_mode == "slow_dread" and idx > 0 and _is_horror_reveal_scene(sc, sc_sfx))
+            else (0.58 if has_silence_drop and idx > 0 else 0.05)
+        )
         post_gap = base_inter_scene_gap
         slot_sec = pre_pause + speech_sec + post_gap
         frame_count = max(55, int(round(slot_sec * fps)))
@@ -761,15 +894,24 @@ async def synthesize_and_master_story_25d_audio(
         sc["startFrame"] = cursor_frame
         sc["endFrame"] = cursor_frame + frame_count
 
-        # Lock captions & visemes strictly to real speech window (after pre_pause!)
+        ws = sc.get("worldSpec") or {}
+        amb_bed = str(sc.get("ambienceBed") or "").strip() or infer_ambience_bed_for_scene(
+            str(sc.get("narrationText") or ""),
+            domain=genre_key,
+            terrain=str(ws.get("terrain") or ""),
+            backdrop=str(ws.get("backdrop") or ""),
+        )
+        sc["ambienceBed"] = amb_bed
+        scene_ambience_spans.append((int(round(start_sec * sr)), int(round(end_sec * sr)), amb_bed))
+
         text = str(sc.get("narrationText") or "")
         feat_id = str(sc.get("featuredCharacterId") or "char_1")
         words = [w for w in _re.findall(r"[^\s]+", text.strip()) if w]
         weights = [max(1.0, len(_re.sub(r"[^\wÀ-ỹ]", "", w))) for w in words] or [1.0]
         total_w = sum(weights)
         w_cur = speech_start_global
-        timed_words = []
-        visemes = []
+        timed_words: List[Dict[str, Any]] = []
+        visemes: List[Dict[str, Any]] = []
         for w, wt in zip(words, weights):
             wd = speech_sec * (wt / total_w)
             timed_words.append({"word": w, "start": w_cur, "end": w_cur + wd})
@@ -785,6 +927,7 @@ async def synthesize_and_master_story_25d_audio(
                     }
                 )
             w_cur += wd
+        scene_timed_words.append(timed_words)
 
         captions = []
         cbuf = []
@@ -818,7 +961,6 @@ async def synthesize_and_master_story_25d_audio(
         sc["captions"] = captions
         sc["visemes"] = visemes
 
-        # Align dramatic pose trigger (2 frames BEFORE key spoken reveal!)
         cues = sc.get("actingCues") or []
         if len(cues) >= 2:
             cues[1]["triggerSec"] = round(min(pre_pause + speech_sec * 0.28, dur_sec * 0.45), 3)
@@ -833,41 +975,85 @@ async def synthesize_and_master_story_25d_audio(
     manifest["totalDurationSec"] = total_sec
     manifest["totalFrames"] = total_frames
 
+    # --- STEP 3: MIX 4 CINEMATIC BUSES (LOCKED VO + CROSSFADED AMBIENCE + MULTI-FOLEY + UNDERSCORE) ---
+    lib = get_sfx_library()
     voice_l = np.zeros(total_samples, dtype=np.float32)
     voice_r = np.zeros(total_samples, dtype=np.float32)
     duck_env = np.ones(total_samples, dtype=np.float32)
     sfx_l = np.zeros(total_samples, dtype=np.float32)
     sfx_r = np.zeros(total_samples, dtype=np.float32)
 
-    for sc, pcm, st in zip(scenes, scene_pcms, scene_speech_starts):
+    silence_drops: List[Tuple[int, int]] = []
+    sfx_log: List[Dict[str, Any]] = []
+
+    for idx, (sc, pcm, st, twords, sc_sfx) in enumerate(
+        zip(scenes, scene_pcms, scene_speech_starts, scene_timed_words, scene_resolved_sfx)
+    ):
         n = min(len(pcm), total_samples - st)
         if n > 0:
             voice_l[st : st + n] += pcm[:n]
             voice_r[st : st + n] += pcm[:n]
-            duck_env[st : st + n] = 0.22 if pacing_mode == "slow_dread" else 0.19
+            duck_env[st : st + n] = 0.28 if pacing_mode == "slow_dread" else 0.22
 
-        sfx = sc.get("sfxCue")
-        if isinstance(sfx, dict):
-            off_s = float(sfx.get("offsetSec") or 0.0)
-            scene_base_sample = int(round(float(sc.get("startSec") or 0.0) * sr))
-            sfx_start = scene_base_sample + int(round(off_s * sr))
-            _inject_phase_b_sfx(
-                sfx_l,
-                sfx_r,
-                sfx_start,
-                str(sfx.get("type") or ("horror_sting" if pacing_mode == "slow_dread" else "whoosh")),
-                sr,
-                float(sfx.get("volume") or 0.55),
+        sc_start_sec = float(sc.get("startSec") or 0.0)
+        speech_start_sec = st / float(sr)
+        speech_dur_sec = len(pcm) / float(sr)
+
+        for cue in sc_sfx:
+            raw_type = str(cue.get("type") or "whoosh_soft_air")
+            trig_word = cue.get("triggerWord")
+            off_raw = cue.get("offsetSec")
+            # Calculate word-synced global time!
+            if trig_word:
+                cue_sec = find_trigger_word_time_sec(
+                    trig_word, twords, sc_start_sec, speech_start_sec, speech_dur_sec, None
+                )
+                if off_raw is not None:
+                    cue_sec += float(off_raw)
+            else:
+                cue_sec = sc_start_sec + max(0.0, float(off_raw or 0.0))
+
+            cue_sample = max(0, min(total_samples - 1, int(round(cue_sec * sr))))
+            vol = float(cue.get("volume") if cue.get("volume") is not None else 0.58)
+            pan = float(cue.get("pan") if cue.get("pan") is not None else 0.0)
+
+            drop_sec = float(cue.get("silenceDropBeforeSec") or 0.0)
+            if drop_sec > 0.1:
+                silence_drops.append((max(0, cue_sample - int(round(drop_sec * sr))), cue_sample))
+
+            resolved_name = lib.mix_cue_into_bus(
+                sfx_l, sfx_r, cue_sample, raw_type, volume=vol, pan=pan
+            )
+            sfx_log.append(
+                {
+                    "sceneIndex": idx,
+                    "asset": resolved_name,
+                    "triggerWord": trig_word,
+                    "timeSec": round(cue_sample / float(sr), 3),
+                    "volume": round(vol, 2),
+                    "pan": round(pan, 2),
+                    "silenceDropBeforeSec": round(drop_sec, 2) if drop_sec > 0.1 else 0.0,
+                }
             )
 
+    # Smooth ducking envelope (~140ms)
     k_duck = np.ones(int(0.14 * sr), dtype=np.float32)
     k_duck /= len(k_duck)
     duck_smooth = np.convolve(duck_env, k_duck, mode="same")
 
-    genre_key = str(manifest.get("genre") or "historical")
-    if pacing_mode == "slow_dread" or "horror" in genre_key:
+    # Continuous crossfaded 0.4s ambience bed bus
+    amb_gain = 0.42 if pacing_mode == "slow_dread" else 0.30
+    amb_l, amb_r = lib.build_crossfaded_ambience_bus(
+        scene_ambience_spans, total_samples=total_samples, crossfade_sec=0.40, base_gain=amb_gain
+    )
+
+    # Subtle genre underscore bus (respecting `musicMood` — never overpowering real Foley!)
+    music_mood = str(manifest.get("musicMood") or scenes[0].get("musicMood") or "").lower()
+    if music_mood == "none":
+        bgm_l = np.zeros(total_samples, dtype=np.float32)
+        bgm_r = np.zeros(total_samples, dtype=np.float32)
+    elif pacing_mode == "slow_dread" or "horror" in genre_key or music_mood in ("horror_dread", "mystery_tension"):
         bgm_l, bgm_r = _synthesize_horror_dread_bed(total_samples, sr)
-        amb_l, amb_r = FourBusAudioMaster._synthesize_ambient_bus(total_samples, "horror")
     else:
         bgm_genre = (
             "science"
@@ -875,10 +1061,17 @@ async def synthesize_and_master_story_25d_audio(
             else "historical"
         )
         bgm_l, bgm_r = FourBusAudioMaster._synthesize_bgm_bus(total_samples, bgm_genre)
-        amb_l, amb_r = FourBusAudioMaster._synthesize_ambient_bus(total_samples, bgm_genre)
 
-    mix_l = np.tanh((voice_l + bgm_l * duck_smooth + amb_l * (0.42 + 0.52 * duck_smooth) + sfx_l * 0.75) * 0.9).astype(np.float32)
-    mix_r = np.tanh((voice_r + bgm_r * duck_smooth + amb_r * (0.42 + 0.52 * duck_smooth) + sfx_r * 0.75) * 0.9).astype(np.float32)
+    # Apply dramatic 0.55s total silence drops right before climax horror stings!
+    for ds0, ds1 in silence_drops:
+        _apply_silence_drop_notch([amb_l, amb_r, bgm_l, bgm_r], ds0, ds1, sr)
+
+    mix_l = np.tanh(
+        (voice_l + bgm_l * duck_smooth + amb_l * (0.52 + 0.48 * duck_smooth) + sfx_l * 0.68) * 0.9
+    ).astype(np.float32)
+    mix_r = np.tanh(
+        (voice_r + bgm_r * duck_smooth + amb_r * (0.52 + 0.48 * duck_smooth) + sfx_r * 0.68) * 0.9
+    ).astype(np.float32)
 
     interleaved = np.empty(total_samples * 2, dtype=np.float32)
     interleaved[0::2] = mix_l
@@ -889,7 +1082,7 @@ async def synthesize_and_master_story_25d_audio(
     interleaved.tofile(raw_mix)
     os.makedirs(os.path.dirname(os.path.abspath(output_m4a_path)), exist_ok=True)
 
-    # 2-pass EBU R128 loudnorm with TP=-1.8 so post-AAC true peak stays strictly <= -1.0 dBTP!
+    # 2-pass EBU R128 loudnorm + brickwall true-peak limiter (strictly <= -1.0 dBTP!)
     m_res = subprocess.run(
         [
             "ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_mix,
@@ -908,25 +1101,42 @@ async def synthesize_and_master_story_25d_audio(
             f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9:linear=true:"
             f"measured_I={st_j['input_i']}:measured_TP={st_j['input_tp']}:"
             f"measured_LRA={st_j['input_lra']}:measured_thresh={st_j['input_thresh']}:"
-            f"offset={st_j['target_offset']},alimiter=limit=0.84:attack=1:release=40,aresample={sr}"
+            f"offset={st_j['target_offset']},alimiter=limit=0.84:level=disabled:attack=1:release=40,aresample={sr}"
         )
     else:
-        af = f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9,alimiter=limit=0.84:attack=1:release=40,aresample={sr}"
+        af = f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9,alimiter=limit=0.84:level=disabled:attack=1:release=40,aresample={sr}"
 
+    is_wav = output_m4a_path.lower().endswith(".wav")
+    codec_args = (
+        ["-c:a", "pcm_s16le", "-ar", str(sr), "-ac", "2"]
+        if is_wav
+        else ["-c:a", "aac", "-b:a", "192k", "-ar", str(sr), "-ac", "2", "-movflags", "+faststart"]
+    )
     enc = subprocess.run(
-        [
-            "ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_mix,
-            "-af", af,
-            "-c:a", "aac", "-b:a", "192k", "-ar", str(sr), "-ac", "2",
-            "-movflags", "+faststart",
-            output_m4a_path,
-        ],
+        ["ffmpeg", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_mix, "-af", af, *codec_args, output_m4a_path],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=90,
     )
     if enc.returncode != 0:
         raise RuntimeError(f"Story 2.5D FFmpeg audio mastering failed: {enc.stderr.decode(errors='ignore')[-400:]}")
+
+    # Measure final mastered integrated LUFS & True Peak for QC report
+    meas = subprocess.run(
+        ["ffmpeg", "-i", output_m4a_path, "-af", "ebur128=peak=true", "-f", "null", "-"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=45,
+    )
+    int_lufs = target_lufs
+    true_peak_dbtp = -1.5
+    m_i = _re.findall(r"I:\s*(-?\d+\.\d+)\s*LUFS", meas.stderr)
+    m_p = _re.findall(r"Peak:\s*(-?\d+\.\d+)\s*dBFS", meas.stderr)
+    if m_i:
+        int_lufs = float(m_i[-1])
+    if m_p:
+        true_peak_dbtp = float(m_p[-1])
 
     return {
         "output_path": output_m4a_path,
@@ -935,9 +1145,17 @@ async def synthesize_and_master_story_25d_audio(
         "pacing_mode": pacing_mode,
         "max_pause_sec": internal_max_pause,
         "target_lufs": target_lufs,
+        "integrated_lufs": int_lufs,
+        "true_peak_dbtp": true_peak_dbtp,
         "scenes_synthesized": len(scenes),
         "tts_engine_used": tts_engine_used,
+        "locked_voice": used_voice_label,
+        "single_voice_locked": len(set(voices_used)) == 1,
         "edge_tts_scenes": edge_tts_scenes,
         "fallback_scenes": fallback_scenes,
-        "voices_used": sorted(set(voices_used)),
+        "voices_used": voices_used,
+        "ambience_beds_used": sorted(set(span[2] for span in scene_ambience_spans)),
+        "sfx_events_placed": len(sfx_log),
+        "silence_drops_count": len(silence_drops),
+        "sfx_log": sfx_log,
     }

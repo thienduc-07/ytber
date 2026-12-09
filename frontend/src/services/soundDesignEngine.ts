@@ -143,8 +143,13 @@ export class SoundDesignEngine {
       const sceneDurSec = scene.duration_seconds;
       const desc = ((scene.visual_description || '') + ' ' + (scene.narration_text || '')).toLowerCase();
 
-      // Synchronize character footsteps with walking cycle (2.2Hz step frequency)
-      const isWalking = !desc.includes('infographic') && !desc.includes('biểu đồ') && (desc.includes('đi') || desc.includes('bước') || desc.includes('hành quân') || desc.includes('rừng') || true);
+      // Synchronize character footsteps ONLY when scene actually involves walking/marching/footsteps
+      const isWalking =
+        !desc.includes('infographic') &&
+        !desc.includes('biểu đồ') &&
+        !desc.includes('giải phẫu') &&
+        !desc.includes('vũ trụ') &&
+        (desc.includes('đi bộ') || desc.includes('bước chân') || desc.includes('hành quân') || desc.includes('bước vào') || desc.includes('chạy') || scene.animation_instructions?.character_action === 'walk' || scene.animation_instructions?.character_action === 'run');
       if (isWalking) {
         const stepIntervalSamples = Math.round(sampleRate * 0.45); // ~450ms per step
         const sceneTotalSamples = Math.round(sceneDurSec * sampleRate);

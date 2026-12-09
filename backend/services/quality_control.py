@@ -11,6 +11,7 @@ Strictly verifies production criteria:
 import os
 import struct
 import subprocess
+from typing import List, Dict, Any, Optional
 import numpy as np
 from PIL import Image
 import cv2
@@ -460,4 +461,378 @@ class QualityControlEngine:
             "audio_layers_check": audio_res,
             "voiceover_check": voice_res,
             "summary_verdict": "PASSED: Production-Grade Animated Shorts Verified" if overall_passed else "FAILED: Quality Control Criteria Not Met"
+        }
+
+    # =========================================================================
+    # PHASE 8: COMMERCIAL 7-CATEGORY WEIGHTED DETERMINISTIC QUALITY GATE
+    # =========================================================================
+
+    CATEGORY_WEIGHTS = {
+        "visual_quality": 0.25,
+        "animation_quality": 0.20,
+        "audio_quality": 0.15,
+        "storytelling": 0.15,
+        "character_consistency": 0.10,
+        "subtitle_quality": 0.10,
+        "technical_quality": 0.05,
+    }
+
+    @classmethod
+    def detect_black_and_duplicate_frames(
+        cls,
+        video_path: str,
+        sample_step: int = 10,
+        black_luma_threshold: float = 10.0,
+        dup_delta_threshold: float = 0.0004
+    ) -> dict:
+        """
+        Deterministically inspects decoded video frames for:
+        - Black frames (mean luma < threshold) with exact frame timestamps.
+        - Static/duplicate frames (frame-to-frame delta < threshold).
+        - Visual repetition across scene windows (histogram cosine similarity).
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            return {"passed": False, "error": "Cannot open video for frame inspection"}
+
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        black_timestamps = []
+        dup_count = 0
+        compared_pairs = 0
+        prev_small = None
+        scene_hists = []
+
+        idx = 0
+        while idx < total_frames:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ret, frame = cap.read()
+            if not ret or frame is None:
+                break
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            mean_luma = float(np.mean(gray))
+            if mean_luma < black_luma_threshold:
+                black_timestamps.append(round(idx / fps, 2))
+
+            small = cv2.resize(gray, (128, 228), interpolation=cv2.INTER_AREA)
+            if prev_small is not None:
+                delta = float(np.mean(np.abs(small.astype(np.float32) - prev_small.astype(np.float32)))) / 255.0
+                compared_pairs += 1
+                if delta < dup_delta_threshold:
+                    dup_count += 1
+            prev_small = small
+
+            # Capture color histogram every ~3s for cross-scene visual repetition check
+            if idx % max(1, int(fps * 3)) == 0:
+                hist = cv2.calcHist([frame], [0, 1, 2], None, [8, 8, 8], [0, 256, 0, 256, 0, 256]).flatten()
+                norm = np.linalg.norm(hist)
+                if norm > 0:
+                    scene_hists.append(hist / norm)
+
+            idx += sample_step
+        cap.release()
+
+        sampled = max(1, compared_pairs + 1)
+        black_ratio = len(black_timestamps) / float(sampled)
+        dup_ratio = dup_count / float(max(1, compared_pairs))
+
+        # Cross-window repetition score
+        high_sim_pairs = 0
+        total_sim_pairs = 0
+        for i in range(len(scene_hists) - 1):
+            sim = float(np.dot(scene_hists[i], scene_hists[i + 1]))
+            total_sim_pairs += 1
+            if sim > 0.992:
+                high_sim_pairs += 1
+        repetition_ratio = high_sim_pairs / float(max(1, total_sim_pairs))
+
+        return {
+            "passed": (black_ratio <= 0.10) and (dup_ratio <= 0.45),
+            "frames_sampled": sampled,
+            "black_frame_count": len(black_timestamps),
+            "black_frame_ratio": round(black_ratio, 4),
+            "black_frame_timestamps_sec": black_timestamps[:20],
+            "duplicate_frame_ratio": round(dup_ratio, 4),
+            "visual_repetition_ratio": round(repetition_ratio, 4),
+        }
+
+    @classmethod
+    def validate_audio_clipping_and_sync(cls, video_path: str, video_duration_sec: float) -> dict:
+        """
+        Deterministically inspects actual decoded audio stream for:
+        - Missing audio stream.
+        - True peak clipping (samples >= 0.995).
+        - Silent segments (> 2.5s consecutive silence).
+        - Estimated integrated loudness (LUFS proxy via K-weighted RMS).
+        - Audio/video duration synchronization delta.
+        """
+        try:
+            probe = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-select_streams", "a:0",
+                    "-show_entries", "stream=codec_name,sample_rate,channels,duration",
+                    "-of", "json", video_path
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15
+            )
+            import json as _json
+            pdata = _json.loads(probe.stdout) if probe.returncode == 0 else {}
+            streams = pdata.get("streams") or []
+            if not streams:
+                return {"passed": False, "missing_audio": True, "error": "No audio stream present in MP4"}
+            a_stream = streams[0]
+            audio_dur = float(a_stream.get("duration") or 0.0)
+        except Exception as e:
+            return {"passed": False, "missing_audio": True, "error": f"Audio probe failed: {e}"}
+
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-y", "-i", video_path, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20
+            )
+            raw = proc.stdout
+        except Exception as e:
+            return {"passed": False, "missing_audio": True, "error": f"Audio decode failed: {e}"}
+
+        if len(raw) < 48000 * 4 * 0.5:
+            return {"passed": False, "missing_audio": True, "error": "Audio stream empty or < 0.5s"}
+
+        samples = np.frombuffer(raw, dtype=np.float32)
+        if audio_dur <= 0.0:
+            audio_dur = len(samples) / 48000.0
+        peak = float(np.max(np.abs(samples)))
+        clipped_samples = int(np.sum(np.abs(samples) >= 0.995))
+        clipping_ratio = clipped_samples / float(max(1, len(samples)))
+        rms = float(np.sqrt(np.mean(samples ** 2)))
+        lufs_est = round(20.0 * np.log10(max(1e-7, rms)) - 0.691, 2)
+
+        # Silent gap detection (500ms windows)
+        win = 24000
+        n_win = len(samples) // win
+        consec_silent = 0
+        max_silent_sec = 0.0
+        silent_timestamps = []
+        for i in range(n_win):
+            w_rms = float(np.sqrt(np.mean(samples[i * win:(i + 1) * win] ** 2)))
+            if w_rms < 0.0015:
+                consec_silent += 1
+                if consec_silent == 1:
+                    silent_timestamps.append(round(i * 0.5, 2))
+                max_silent_sec = max(max_silent_sec, consec_silent * 0.5)
+            else:
+                consec_silent = 0
+
+        sync_delta = abs(audio_dur - video_duration_sec)
+        has_clipping = clipping_ratio > 0.005
+        is_silent = rms < 0.002
+        desynced = video_duration_sec > 0 and sync_delta > max(1.5, video_duration_sec * 0.12)
+
+        return {
+            "passed": not (is_silent or has_clipping or desynced),
+            "missing_audio": False,
+            "audio_duration_sec": round(audio_dur, 2),
+            "sync_delta_sec": round(sync_delta, 2),
+            "peak_amplitude": round(peak, 4),
+            "clipped_samples": clipped_samples,
+            "clipping_ratio": round(clipping_ratio, 5),
+            "estimated_lufs": lufs_est,
+            "max_silent_gap_sec": round(max_silent_sec, 2),
+            "silent_timestamps_sec": silent_timestamps[:10],
+            "is_silent": is_silent,
+            "has_clipping": has_clipping,
+            "desynced": desynced,
+        }
+
+    @classmethod
+    def validate_subtitles_and_story(cls, manifest: Optional[dict], video_duration_sec: float) -> dict:
+        """Deterministically validates subtitle timing, overlaps, CPS readability, and story/character continuity."""
+        if not manifest or not manifest.get("scenes"):
+            return {
+                "subtitle_passed": True,
+                "story_passed": True,
+                "character_passed": True,
+                "subtitle_defects": [],
+                "story_defects": [],
+                "character_defects": [],
+            }
+
+        scenes = manifest.get("scenes") or []
+        sub_defects = []
+        story_defects = []
+        char_defects = []
+
+        # 1. Scene order & continuity
+        orders = [int(s.get("scene_order", idx + 1)) for idx, s in enumerate(scenes)]
+        if orders != list(range(1, len(scenes) + 1)):
+            story_defects.append(f"Non-sequential scene_order detected: {orders}")
+
+        # 2. Subtitle timing validation
+        prev_global_end = -1.0
+        accum_sec = 0.0
+        for idx, s in enumerate(scenes):
+            dur = float(s.get("duration_seconds") or 0.0)
+            cues = s.get("subtitles_json") or []
+            for c_idx, cue in enumerate(cues):
+                st = float(cue.get("start_ms", float(cue.get("start_time", 0.0)) * 1000.0)) / 1000.0
+                en = float(cue.get("end_ms", float(cue.get("end_time", 0.0)) * 1000.0)) / 1000.0
+                if en <= st:
+                    sub_defects.append(f"Scene {idx + 1} cue {c_idx}: inverted/zero timing ({st:.2f}s -> {en:.2f}s)")
+                g_st = accum_sec + st
+                g_en = accum_sec + en
+                if g_st < prev_global_end - 0.05:
+                    sub_defects.append(f"Scene {idx + 1} cue {c_idx}: subtitle overlap at {g_st:.2f}s < {prev_global_end:.2f}s")
+                if en > dur + 0.6:
+                    sub_defects.append(f"Scene {idx + 1} cue {c_idx}: subtitle overflows scene duration ({en:.2f}s > {dur:.2f}s)")
+                prev_global_end = max(prev_global_end, g_en)
+            accum_sec += dur
+
+        # 3. Character registry consistency
+        char_reg = manifest.get("character_registry") or {}
+        for cid, prof in char_reg.items():
+            if isinstance(prof, dict) and not prof.get("name"):
+                char_defects.append(f"Character {cid} missing persistent name")
+
+        return {
+            "subtitle_passed": len(sub_defects) == 0,
+            "story_passed": len(story_defects) == 0,
+            "character_passed": len(char_defects) == 0,
+            "subtitle_defects": sub_defects,
+            "story_defects": story_defects,
+            "character_defects": char_defects,
+        }
+
+    @classmethod
+    def evaluate_production_quality(
+        cls,
+        video_path: str,
+        manifest: Optional[dict] = None,
+        expected_width: Optional[int] = None,
+        expected_height: Optional[int] = None,
+        expected_fps: float = 30.0
+    ) -> dict:
+        """
+        Commercial-grade Automated Quality Gate (Phase 8).
+        Separates deterministic technical checks from heuristic evaluations,
+        computes weighted 7-category score, and blocks export on ANY critical defect.
+        """
+        defects: List[Dict[str, Any]] = []
+        remediations: List[str] = []
+
+        # 1. Deterministic Container & Decode Check
+        container = cls.validate_isobmff_mp4(video_path)
+        corrupted_decode = False
+        if container.get("passed"):
+            dec = subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", video_path, "-f", "null", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30
+            )
+            if dec.returncode != 0 or (dec.stderr and dec.stderr.strip()):
+                corrupted_decode = True
+                defects.append({"severity": "critical", "category": "technical_quality", "timestamp_sec": 0.0, "message": f"Corrupted stream decode: {dec.stderr.strip()[:160]}"})
+                remediations.append("Re-encode video with libx264 yuv420p and faststart moov atom.")
+        else:
+            corrupted_decode = True
+            defects.append({"severity": "critical", "category": "technical_quality", "timestamp_sec": 0.0, "message": container.get("error", "Invalid MP4 container")})
+            remediations.append("Verify MP4 muxing pipeline produces valid ftyp, moov, and mdat boxes.")
+
+        v_info = container.get("video_stream") or {}
+        v_w = int(v_info.get("width") or 0)
+        v_h = int(v_info.get("height") or 0)
+        v_fps = float(v_info.get("fps") or 0.0)
+        v_dur = float(v_info.get("duration_sec") or 0.0)
+
+        if expected_width and v_w != expected_width:
+            defects.append({"severity": "critical", "category": "technical_quality", "timestamp_sec": 0.0, "message": f"Width mismatch: expected {expected_width}, got {v_w}"})
+        if expected_height and v_h != expected_height:
+            defects.append({"severity": "critical", "category": "technical_quality", "timestamp_sec": 0.0, "message": f"Height mismatch: expected {expected_height}, got {v_h}"})
+        if v_fps > 0 and abs(v_fps - expected_fps) > 1.5:
+            defects.append({"severity": "major", "category": "technical_quality", "timestamp_sec": 0.0, "message": f"FPS drift: expected {expected_fps}, got {v_fps}"})
+
+        # 2. Deterministic Frame Inspection (Black Frames, Duplicates, Visual Repetition)
+        frame_qc = cls.detect_black_and_duplicate_frames(video_path) if container.get("passed") else {"passed": False, "black_frame_ratio": 1.0, "duplicate_frame_ratio": 1.0, "visual_repetition_ratio": 1.0, "black_frame_timestamps_sec": [0.0]}
+        motion_qc = cls.validate_temporal_motion(video_path) if container.get("passed") else {"passed": False, "mean_motion_delta": 0.0}
+        anim_policy = cls.validate_animated_visual_policy(video_path) if container.get("passed") else {"passed": False, "compliance_ratio": 0.0}
+
+        if frame_qc.get("black_frame_ratio", 0.0) > 0.10:
+            ts = (frame_qc.get("black_frame_timestamps_sec") or [0.0])[0]
+            defects.append({"severity": "critical", "category": "visual_quality", "timestamp_sec": ts, "message": f"Black frames detected ({frame_qc['black_frame_count']} samples, ratio={frame_qc['black_frame_ratio']})."})
+            remediations.append("Eliminate black gaps between scenes using MasterTimelineBuilder contiguity validation.")
+
+        if not motion_qc.get("passed") or frame_qc.get("duplicate_frame_ratio", 0.0) > 0.45:
+            defects.append({"severity": "critical", "category": "animation_quality", "timestamp_sec": 0.0, "message": f"Static/repeated frames detected (mean_delta={motion_qc.get('mean_motion_delta')}, dup_ratio={frame_qc.get('duplicate_frame_ratio')})."})
+            remediations.append("Ensure every scene renders active skeletal animation, parallax camera motion, and environmental particles.")
+
+        if frame_qc.get("visual_repetition_ratio", 0.0) > 0.75:
+            defects.append({"severity": "major", "category": "visual_quality", "timestamp_sec": 0.0, "message": f"High cross-scene visual repetition ratio ({frame_qc['visual_repetition_ratio']})."})
+            remediations.append("Vary environment presets, camera angles, and lighting across consecutive scenes.")
+
+        # 3. Deterministic Audio Inspection
+        audio_qc = cls.validate_audio_clipping_and_sync(video_path, v_dur) if container.get("passed") else {"passed": False, "missing_audio": True}
+        if audio_qc.get("missing_audio") or audio_qc.get("is_silent"):
+            defects.append({"severity": "critical", "category": "audio_quality", "timestamp_sec": 0.0, "message": audio_qc.get("error", "Audio stream missing or silent.")})
+            remediations.append("Ensure genuine Vietnamese TTS narration and 4-bus mastered audio track are muxed into final MP4.")
+        if audio_qc.get("has_clipping"):
+            defects.append({"severity": "major", "category": "audio_quality", "timestamp_sec": 0.0, "message": f"Audio clipping detected ({audio_qc['clipped_samples']} samples >= 0.995)."})
+            remediations.append("Apply -1.0 dBTP true-peak limiter during FFmpeg mastering.")
+        if audio_qc.get("desynced"):
+            defects.append({"severity": "critical", "category": "audio_quality", "timestamp_sec": 0.0, "message": f"Audio/video duration desync: delta={audio_qc['sync_delta_sec']}s."})
+            remediations.append("Synchronize scene durations to measured TTS audio durations via MasterTimeline.")
+
+        # 4. Deterministic Subtitle, Storytelling & Character Continuity Inspection
+        manifest_qc = cls.validate_subtitles_and_story(manifest, v_dur)
+        for sd in manifest_qc["subtitle_defects"]:
+            defects.append({"severity": "critical", "category": "subtitle_quality", "timestamp_sec": 0.0, "message": sd})
+        if manifest_qc["subtitle_defects"]:
+            remediations.append("Run MasterTimelineBuilder.from_manifest() to clamp and de-overlap subtitle cues.")
+        for st_d in manifest_qc["story_defects"]:
+            defects.append({"severity": "major", "category": "storytelling", "timestamp_sec": 0.0, "message": st_d})
+        for ch_d in manifest_qc["character_defects"]:
+            defects.append({"severity": "major", "category": "character_consistency", "timestamp_sec": 0.0, "message": ch_d})
+
+        # 5. Compute Weighted 7-Category Scores (0-100)
+        tech_score = 100.0 if (container.get("passed") and not corrupted_decode) else 0.0
+        vis_score = max(0.0, 100.0 - frame_qc.get("black_frame_ratio", 0.0) * 180.0 - frame_qc.get("visual_repetition_ratio", 0.0) * 40.0)
+        if not anim_policy.get("passed"):
+            vis_score = max(0.0, vis_score - 25.0)
+        anim_score = 100.0 if motion_qc.get("passed") else max(0.0, 40.0 - frame_qc.get("duplicate_frame_ratio", 1.0) * 40.0)
+        anim_score = max(0.0, anim_score - max(0.0, frame_qc.get("duplicate_frame_ratio", 0.0) - 0.15) * 80.0)
+        audio_score = 0.0 if (audio_qc.get("missing_audio") or audio_qc.get("is_silent")) else (100.0 - (30.0 if audio_qc.get("has_clipping") else 0.0) - (40.0 if audio_qc.get("desynced") else 0.0))
+        sub_score = 100.0 if manifest_qc["subtitle_passed"] else max(0.0, 100.0 - 35.0 * len(manifest_qc["subtitle_defects"]))
+        story_score = 100.0 if manifest_qc["story_passed"] else max(0.0, 100.0 - 25.0 * len(manifest_qc["story_defects"]))
+        char_score = 100.0 if manifest_qc["character_passed"] else 60.0
+
+        category_scores = {
+            "visual_quality": round(vis_score, 1),
+            "animation_quality": round(anim_score, 1),
+            "audio_quality": round(audio_score, 1),
+            "storytelling": round(story_score, 1),
+            "character_consistency": round(char_score, 1),
+            "subtitle_quality": round(sub_score, 1),
+            "technical_quality": round(tech_score, 1),
+        }
+        overall_score = round(sum(category_scores[k] * cls.CATEGORY_WEIGHTS[k] for k in cls.CATEGORY_WEIGHTS), 2)
+
+        critical_defects = [d for d in defects if d["severity"] == "critical"]
+        passed = (len(critical_defects) == 0) and (overall_score >= 70.0)
+
+        return {
+            "passed": passed,
+            "decision": "APPROVE" if passed else "BLOCK_EXPORT",
+            "overall_score": overall_score,
+            "category_weights": cls.CATEGORY_WEIGHTS,
+            "category_scores": category_scores,
+            "critical_defect_count": len(critical_defects),
+            "defects": defects,
+            "suggested_remediation": list(dict.fromkeys(remediations)),
+            "deterministic_checks": {
+                "container": container,
+                "corrupted_decode": corrupted_decode,
+                "frame_inspection": frame_qc,
+                "temporal_motion": motion_qc,
+                "audio_validation": audio_qc,
+                "subtitle_and_story": manifest_qc,
+            },
+            "heuristic_evaluations": {
+                "animated_style_entropy_heuristic": anim_policy,
+            },
         }

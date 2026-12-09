@@ -58,4 +58,11 @@ class Settings(BaseSettings):
     RENDER_INACTIVITY_TIMEOUT_SECONDS: float = 90.0
     RENDER_LOW_MEMORY_MODE: bool = True
 
+    # Commercial SaaS Security, Billing & Storage (All secrets sourced from env vars)
+    SAAS_JWT_SECRET: str = ""
+    PAYMENT_WEBHOOK_SECRET: str = ""
+    STORAGE_BACKEND: str = "local"  # local | s3
+    RETENTION_DAYS_FREE: int = 7
+    RETENTION_DAYS_PAID: int = 90
+
 settings = Settings()

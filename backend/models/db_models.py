@@ -225,3 +225,77 @@ class AssetModel(Base):
             "file_size_bytes": self.file_size_bytes,
             "created_at": self.created_at,
         }
+
+
+# =============================================================================
+# PHASE 10: COMMERCIAL MULTI-USER SAAS MODELS (NON-DESTRUCTIVE ADDITIVE SCHEMA)
+# =============================================================================
+
+class UserAccountModel(Base):
+    __tablename__ = "user_accounts"
+
+    id = Column(String(64), primary_key=True)
+    email = Column(String(255), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    display_name = Column(String(128), default="")
+    role = Column(String(32), default="user")
+    is_active = Column(Boolean, default=True)
+    reset_token_hash = Column(String(128), nullable=True)
+    reset_token_expires_at = Column(String(32), nullable=True)
+    created_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")
+    updated_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")
+
+
+class SubscriptionModel(Base):
+    __tablename__ = "subscriptions"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    plan_tier = Column(String(32), default="free", nullable=False)  # free, starter, pro, business
+    status = Column(String(32), default="active", nullable=False)   # active, past_due, cancelled, expired
+    external_customer_id = Column(String(128), nullable=True)
+    external_subscription_id = Column(String(128), nullable=True, index=True)
+    current_period_start = Column(String(32), nullable=False)
+    current_period_end = Column(String(32), nullable=False)
+    cancel_at_period_end = Column(Boolean, default=False)
+    updated_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")
+
+
+class UsageRecordModel(Base):
+    __tablename__ = "usage_records"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    billing_period = Column(String(16), nullable=False, index=True)  # YYYY-MM
+    generations_used = Column(Integer, default=0)
+    render_seconds_used = Column(Float, default=0.0)
+    storage_bytes_used = Column(Integer, default=0)
+    updated_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")
+
+    __table_args__ = (
+        Index("idx_usage_user_period", "user_id", "billing_period", unique=True),
+    )
+
+
+class InvoiceModel(Base):
+    __tablename__ = "invoices"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    subscription_id = Column(String(36), nullable=True)
+    external_invoice_id = Column(String(128), nullable=False, unique=True)
+    amount_cents = Column(Integer, default=0)
+    currency = Column(String(12), default="usd")
+    status = Column(String(32), default="paid")  # paid, open, void, failed
+    plan_tier = Column(String(32), default="starter")
+    created_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")
+
+
+class WebhookEventModel(Base):
+    __tablename__ = "webhook_events"
+
+    id = Column(String(36), primary_key=True)
+    provider = Column(String(32), default="stripe")
+    event_id = Column(String(128), nullable=False, unique=True, index=True)
+    event_type = Column(String(64), nullable=False)
+    processed_at = Column(String(32), default=lambda: datetime.utcnow().isoformat() + "Z")

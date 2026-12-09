@@ -11,6 +11,8 @@ export interface RenderProgressEvent {
   effectiveFps: number;
   estimatedRemainingSec: number;
   statusText: string;
+  peakMemoryMb?: number;
+  encodeQueueDepth?: number;
 }
 
 export interface RenderResult {
@@ -19,56 +21,120 @@ export interface RenderResult {
   effectiveFps: number;
   totalFrames: number;
   fileSizeBytes: number;
+  peakMemoryMb?: number;
+  renderDurationSec?: number;
+  outputBitrateBps?: number;
+  codecUsed?: string;
+}
+
+export interface WebCodecsOptions {
+  bitrate?: number;
+  maxVideoQueueSize?: number;
+  maxAudioQueueSize?: number;
+  fallbackToBackend?: boolean;
 }
 
 export class WebCodecsRenderer {
   private cancelled: boolean = false;
+  private peakMemoryMb: number = 0;
 
   public cancel() {
     this.cancelled = true;
   }
 
   /**
-   * Preloads and decodes image assets with createImageBitmap
+   * Samples browser JS heap memory (when available on Chromium) for M3 8GB RAM monitoring.
    */
-  private async preloadSceneAssets(
-    manifest: SceneManifest,
-    onProgress?: (status: string) => void
-  ): Promise<Map<number, ImageBitmap | null>> {
-    const bitmaps = new Map<number, ImageBitmap | null>();
+  private sampleMemoryMb(): number {
+    const perfAny = performance as any;
+    if (perfAny && perfAny.memory && typeof perfAny.memory.usedJSHeapSize === 'number') {
+      const mb = Math.round((perfAny.memory.usedJSHeapSize / (1024 * 1024)) * 10) / 10;
+      if (mb > this.peakMemoryMb) this.peakMemoryMb = mb;
+      return mb;
+    }
+    return this.peakMemoryMb;
+  }
 
-    for (let i = 0; i < manifest.scenes.length; i++) {
-      if (this.cancelled) break;
-      const scene = manifest.scenes[i];
-      const assetUrl =
-        scene.assets?.[0]?.local_url ||
-        scene.assets?.[0]?.source_url ||
-        scene.assets?.[0]?.preview_url ||
-        scene.visual_config?.imageUrl;
+  /**
+   * Streaming single-scene ImageBitmap loader so we never hold all scene bitmaps in RAM at once
+   * (critical for MacBook Air M3 8GB RAM during 60s+ 1080x1920 exports).
+   */
+  private async loadSceneBitmap(scene: SceneItem): Promise<ImageBitmap | null> {
+    const assetUrl =
+      scene.assets?.[0]?.local_url ||
+      scene.assets?.[0]?.source_url ||
+      scene.assets?.[0]?.preview_url ||
+      scene.visual_config?.imageUrl;
 
-      if (assetUrl) {
-        if (onProgress) {
-          onProgress(`Đang tải và giải mã hình ảnh cảnh ${i + 1}/${manifest.scenes.length}...`);
-        }
-        try {
-          const res = await fetch(assetUrl, { mode: 'cors' });
-          if (res.ok) {
-            const blob = await res.blob();
-            // Verify blob is an image
-            if (blob.type.startsWith('image/') || blob.size > 0) {
-              const bmp = await createImageBitmap(blob);
-              bitmaps.set(i, bmp);
-              continue;
-            }
-          }
-        } catch (err) {
-          console.warn(`Could not preload asset image for scene ${i + 1} (${assetUrl}):`, err);
+    if (!assetUrl || assetUrl.startsWith('procedural://')) {
+      return null;
+    }
+    try {
+      const res = await fetch(assetUrl, { mode: 'cors' });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.type.startsWith('image/') || blob.size > 0) {
+          return await createImageBitmap(blob);
         }
       }
-      bitmaps.set(i, null);
+    } catch (err) {
+      console.warn(`Could not load asset bitmap (${assetUrl}):`, err);
     }
+    return null;
+  }
 
-    return bitmaps;
+  private disposeBitmap(bmp: ImageBitmap | null | undefined) {
+    if (bmp) {
+      try {
+        bmp.close();
+      } catch {
+        // ignore already closed
+      }
+    }
+  }
+
+  /**
+   * Bounded backpressure wait preventing encoder queue memory growth on 8GB RAM machines.
+   */
+  private async waitForEncoderQueue(encoder: any, maxQueue: number): Promise<void> {
+    let spins = 0;
+    while (encoder && encoder.state === 'configured' && encoder.encodeQueueSize > maxQueue) {
+      if (this.cancelled) throw new Error('Video rendering was cancelled');
+      await new Promise((r) => setTimeout(r, 4));
+      spins++;
+      if (spins > 2500) {
+        throw new Error('Encoder backpressure timeout: hardware/software encoder stalled');
+      }
+    }
+  }
+
+  /**
+   * Detects WebCodecs support & selects best H.264 configuration (hardware -> software fallback).
+   */
+  private async resolveVideoEncoderConfig(
+    width: number,
+    height: number,
+    fps: number,
+    bitrate: number
+  ): Promise<any> {
+    const candidates = [
+      { codec: 'avc1.4d002a', width, height, bitrate, framerate: fps, hardwareAcceleration: 'prefer-hardware' as const },
+      { codec: 'avc1.42002a', width, height, bitrate, framerate: fps, hardwareAcceleration: 'prefer-hardware' as const },
+      { codec: 'avc1.4d002a', width, height, bitrate, framerate: fps, hardwareAcceleration: 'prefer-software' as const },
+      { codec: 'avc1.42001f', width, height, bitrate, framerate: fps, hardwareAcceleration: 'no-preference' as const },
+    ];
+    const VideoEncoderCtor = (window as any).VideoEncoder;
+    if (typeof VideoEncoderCtor.isConfigSupported === 'function') {
+      for (const cfg of candidates) {
+        try {
+          const sup = await VideoEncoderCtor.isConfigSupported(cfg);
+          if (sup && sup.supported) return cfg;
+        } catch {
+          // try next codec profile
+        }
+      }
+    }
+    return candidates[0];
   }
 
   /**
@@ -136,12 +202,20 @@ export class WebCodecsRenderer {
 
   public async renderVideo(
     manifest: SceneManifest,
-    onProgress?: (event: RenderProgressEvent) => void
+    onProgress?: (event: RenderProgressEvent) => void,
+    options?: WebCodecsOptions
   ): Promise<RenderResult> {
     this.cancelled = false;
+    this.peakMemoryMb = 0;
+
+    const maxVideoQueue = options?.maxVideoQueueSize ?? 4;
+    const maxAudioQueue = options?.maxAudioQueueSize ?? 4;
+    const targetBitrate = options?.bitrate ?? 5_500_000;
 
     if (typeof window === 'undefined' || !('VideoEncoder' in window) || !('AudioEncoder' in window)) {
-      throw new Error('WebCodecs is not supported in this environment. Please use a modern Chromium-based browser.');
+      throw new Error(
+        'WEBCODECS_UNAVAILABLE: Browser does not support WebCodecs VideoEncoder/AudioEncoder. Use backend HyperFrames render fallback (/api/v1/render/start).'
+      );
     }
 
     const width = manifest.video_specs?.width ?? 1080;
@@ -152,21 +226,20 @@ export class WebCodecsRenderer {
       throw new Error(`Invalid video specifications: ${width}x${height}@${fps}fps. Dimensions and frame rate must be positive numbers.`);
     }
 
-    // Calculate exact frame counts per scene and total frames
+    // Calculate exact integer frame counts per scene and total frames
     const sceneFrameCounts = manifest.scenes.map((s) => Math.max(1, Math.round(s.duration_seconds * fps)));
     const totalFrames = Math.max(90, sceneFrameCounts.reduce((acc, count) => acc + count, 0));
     const exactDurationSec = totalFrames / fps;
     const sampleRate = 48000;
     const totalAudioSamples = Math.round(exactDurationSec * sampleRate);
 
-    // Setup Canvas
+    // Reuse a single offscreen/2D canvas across the entire export (zero per-frame canvas allocations)
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!ctx) throw new Error('Could not acquire 2D canvas context');
 
-    // Preload Real Media Assets and Audio
     if (onProgress) {
       onProgress({
         percent: 2,
@@ -174,24 +247,12 @@ export class WebCodecsRenderer {
         totalFrames: totalFrames,
         effectiveFps: 0,
         estimatedRemainingSec: 0,
-        statusText: 'Đang chuẩn bị và nạp trước tư liệu hình ảnh...',
+        peakMemoryMb: this.sampleMemoryMb(),
+        statusText: 'Đang chuẩn bị bộ mã hóa WebCodecs tối ưu RAM 8GB...',
       });
     }
 
-    const preloadedBitmaps = await this.preloadSceneAssets(manifest, (statusText) => {
-      if (onProgress) {
-        onProgress({
-          percent: 5,
-          currentFrame: 0,
-          totalFrames: totalFrames,
-          effectiveFps: 0,
-          estimatedRemainingSec: 0,
-          statusText,
-        });
-      }
-    });
-
-    // Audio Context for PCM decoding
+    // Audio Context for PCM decoding (released immediately after synthesis)
     let audioCtx: AudioContext | null = null;
     let preloadedAudios = new Map<number, AudioBuffer | null>();
     try {
@@ -201,11 +262,12 @@ export class WebCodecsRenderer {
         preloadedAudios = await this.preloadAudioBuffers(manifest, audioCtx, (statusText) => {
           if (onProgress) {
             onProgress({
-              percent: 8,
+              percent: 6,
               currentFrame: 0,
               totalFrames: totalFrames,
               effectiveFps: 0,
               estimatedRemainingSec: 0,
+              peakMemoryMb: this.sampleMemoryMb(),
               statusText,
             });
           }
@@ -215,7 +277,7 @@ export class WebCodecsRenderer {
       console.warn('Web Audio Context initialization warning:', e);
     }
 
-    // Setup MP4 Muxer with Fast Start (in-memory) for video & audio tracks
+    // Setup MP4 Muxer with Fast Start (moov before mdat) for video & audio tracks
     const muxer = new Muxer({
       target: new ArrayBufferTarget(),
       video: {
@@ -237,18 +299,13 @@ export class WebCodecsRenderer {
     let videoChunksCount = 0;
     let audioChunksCount = 0;
 
-    // Setup VideoEncoder configuration
-    const videoConfig = {
-      codec: 'avc1.4d002a', // H.264 Main Profile Level 4.2
-      width: width,
-      height: height,
-      bitrate: 7_500_000,
-      framerate: fps,
-      hardwareAcceleration: 'prefer-hardware' as const,
-    };
+    // Resolve H.264 encoder config with automatic hardware -> software fallback
+    const videoConfig = await this.resolveVideoEncoderConfig(width, height, fps, targetBitrate);
 
     let videoEncoder: any = null;
     let audioEncoder: any = null;
+    let currentBmp: ImageBitmap | null = null;
+    let nextBmp: ImageBitmap | null = null;
 
     try {
       videoEncoder = new (window as any).VideoEncoder({
@@ -307,19 +364,20 @@ export class WebCodecsRenderer {
       });
       audioEncoder.configure(audioConfig);
 
-      // 1. Synthesize Complete 3-Layer Audio (Narration Speech + Dynamic BGM Bed + SFX Cues)
+      // 1. Synthesize Complete 4-Bus Audio (Narration Speech + Dynamic BGM Bed + Ambience + SFX)
       if (onProgress) {
         onProgress({
-          percent: 5,
+          percent: 8,
           currentFrame: 0,
           totalFrames: totalFrames,
           effectiveFps: 0,
           estimatedRemainingSec: 0,
-          statusText: 'Đang phối âm 3 lớp (Thuyết minh + Nhạc nền BGM + Hiệu ứng SFX)...',
+          peakMemoryMb: this.sampleMemoryMb(),
+          statusText: 'Đang phối âm đa lớp (Thuyết minh + BGM + Môi trường + SFX)...',
         });
       }
 
-      const interleavedAudio = await SoundDesignEngine.synthesizeCompleteAudio(
+      let interleavedAudio: Float32Array | null = await SoundDesignEngine.synthesizeCompleteAudio(
         manifest,
         preloadedAudios,
         totalAudioSamples,
@@ -327,22 +385,36 @@ export class WebCodecsRenderer {
         (p) => {
           if (onProgress) {
             onProgress({
-              percent: Math.round(5 + (p.percent / 100) * 10),
+              percent: Math.round(8 + (p.percent / 100) * 10),
               currentFrame: 0,
               totalFrames: totalFrames,
               effectiveFps: 0,
               estimatedRemainingSec: 0,
+              peakMemoryMb: this.sampleMemoryMb(),
               statusText: p.status,
             });
           }
         }
       );
 
-      // Encode audio chunks (48000 stereo sample frames at a time)
+      // Free decoded AudioBuffers immediately to reduce RAM footprint before video frame encoding
+      preloadedAudios.clear();
+      if (audioCtx && audioCtx.state !== 'closed') {
+        try {
+          await audioCtx.close();
+        } catch {
+          // ignore
+        }
+        audioCtx = null;
+      }
+
+      // Encode audio chunks with bounded backpressure queue (48000 stereo sample frames at a time)
       let samplesProcessed = 0;
       while (samplesProcessed < totalAudioSamples) {
         if (this.cancelled) throw new Error('Video rendering was cancelled');
         if (encodingError) throw encodingError;
+
+        await this.waitForEncoderQueue(audioEncoder, maxAudioQueue);
 
         const chunkSize = Math.min(48000, totalAudioSamples - samplesProcessed);
         const pcmInterleaved = interleavedAudio.subarray(samplesProcessed * 2, (samplesProcessed + chunkSize) * 2);
@@ -363,15 +435,25 @@ export class WebCodecsRenderer {
         samplesProcessed += chunkSize;
       }
 
+      await audioEncoder.flush();
+      // Release large PCM buffer before frame encoding starts
+      interleavedAudio = null;
+      this.sampleMemoryMb();
+
       const startTime = performance.now();
 
-      // 2. Render & Encode Visual Frames with 100% Animated Visuals & Synchronized Subtitles
+      // 2. Streaming Per-Scene Frame Render & Encode (At most 2 ImageBitmaps alive in RAM at once)
       let sceneStartFrame = 0;
+      if (manifest.scenes.length > 0) {
+        currentBmp = await this.loadSceneBitmap(manifest.scenes[0]);
+      }
+
       for (let sIdx = 0; sIdx < manifest.scenes.length; sIdx++) {
         const scene = manifest.scenes[sIdx];
         const sceneFrames = sceneFrameCounts[sIdx];
-        const currentBmp = preloadedBitmaps.get(sIdx);
-        const nextBmp = sIdx + 1 < manifest.scenes.length ? preloadedBitmaps.get(sIdx + 1) : null;
+        nextBmp = sIdx + 1 < manifest.scenes.length
+          ? await this.loadSceneBitmap(manifest.scenes[sIdx + 1])
+          : null;
 
         for (let f = 0; f < sceneFrames; f++) {
           if (this.cancelled) {
@@ -385,7 +467,6 @@ export class WebCodecsRenderer {
           const globalT = globalFrame / fps;
           const localT = f / sceneFrames;
 
-          // Render 100% Animated Visuals (Parallax, Characters, Maps, Infographics, Particles)
           const isSpeaking = this.isSpeechActiveAt(scene, localT);
           AnimationEngine.renderScene(
             ctx,
@@ -421,20 +502,17 @@ export class WebCodecsRenderer {
             ctx.restore();
           }
 
-          // Render Animated Vietnamese Karaoke Subtitles (Synced with Phase 2 Word Boundaries)
           this.renderSubtitles(ctx, width, height, scene, localT);
 
-          // Create and encode VideoFrame
+          // Strict bounded backpressure before allocating VideoFrame
+          await this.waitForEncoderQueue(videoEncoder, maxVideoQueue);
+
           const timestampMicro = Math.round((globalFrame * 1_000_000) / fps);
           const durationMicro = Math.round(1_000_000 / fps);
           const frame = new (window as any).VideoFrame(canvas, {
             timestamp: timestampMicro,
             duration: durationMicro,
           });
-
-          if (videoEncoder.encodeQueueSize > 5) {
-            await new Promise((r) => setTimeout(r, 4));
-          }
 
           if (this.cancelled) {
             frame.close();
@@ -448,7 +526,7 @@ export class WebCodecsRenderer {
           videoEncoder.encode(frame, { keyFrame: globalFrame % 60 === 0 });
           frame.close();
 
-          // Progress telemetry
+          // Progress & Memory telemetry
           if (onProgress && globalFrame % 10 === 0) {
             const elapsedSec = (performance.now() - startTime) / 1000;
             const currentFps = (globalFrame + 1) / Math.max(0.1, elapsedSec);
@@ -456,20 +534,26 @@ export class WebCodecsRenderer {
             const estRemaining = remainingFrames / Math.max(1, currentFps);
 
             onProgress({
-              percent: Math.min(99, Math.round(((globalFrame + 1) / totalFrames) * 100)),
+              percent: Math.min(99, Math.round(18 + ((globalFrame + 1) / totalFrames) * 81)),
               currentFrame: globalFrame + 1,
               totalFrames: totalFrames,
               effectiveFps: Math.round(currentFps),
               estimatedRemainingSec: Math.round(estRemaining),
-              statusText: `Đang kết xuất hoạt hình ${globalFrame + 1}/${totalFrames} (Cảnh ${scene.scene_order}: ${scene.visual_method || 'Hoạt hình 2D'})`,
+              peakMemoryMb: this.sampleMemoryMb(),
+              encodeQueueDepth: videoEncoder.encodeQueueSize,
+              statusText: `Đang kết xuất hoạt hình ${globalFrame + 1}/${totalFrames} (Cảnh ${scene.scene_order})`,
             });
           }
         }
+
+        // Immediately dispose finished scene bitmap to free GPU/RAM memory on M3 8GB
+        this.disposeBitmap(currentBmp);
+        currentBmp = nextBmp;
+        nextBmp = null;
         sceneStartFrame += sceneFrames;
       }
 
       await videoEncoder.flush();
-      await audioEncoder.flush();
 
       if (this.cancelled) {
         throw new Error('Video rendering was cancelled');
@@ -485,7 +569,7 @@ export class WebCodecsRenderer {
         throw new Error('No audio chunks were encoded');
       }
 
-      // Finalize MP4 muxer into standard MP4 container
+      // Finalize Fast-Start MP4 muxer
       muxer.finalize();
       const { buffer } = muxer.target;
       const outputBlob = new Blob([buffer], { type: 'video/mp4' });
@@ -497,6 +581,8 @@ export class WebCodecsRenderer {
       const endTime = performance.now();
       const renderDurationSec = (endTime - startTime) / 1000;
       const finalFps = totalFrames / Math.max(0.1, renderDurationSec);
+      const outputBitrateBps = Math.round((outputBlob.size * 8) / Math.max(0.1, exactDurationSec));
+      this.sampleMemoryMb();
 
       if (onProgress) {
         onProgress({
@@ -505,7 +591,9 @@ export class WebCodecsRenderer {
           totalFrames: totalFrames,
           effectiveFps: Math.round(finalFps),
           estimatedRemainingSec: 0,
-          statusText: 'Hoàn tất kết xuất video MP4 với hình ảnh và âm thanh thực!',
+          peakMemoryMb: this.peakMemoryMb,
+          encodeQueueDepth: 0,
+          statusText: 'Hoàn tất kết xuất video MP4 chuẩn Fast-Start!',
         });
       }
 
@@ -515,18 +603,15 @@ export class WebCodecsRenderer {
         effectiveFps: Math.round(finalFps * 10) / 10,
         totalFrames: totalFrames,
         fileSizeBytes: outputBlob.size,
+        peakMemoryMb: this.peakMemoryMb,
+        renderDurationSec: Math.round(renderDurationSec * 100) / 100,
+        outputBitrateBps,
+        codecUsed: videoConfig.codec,
       };
     } finally {
-      // Clean up ImageBitmap resources to prevent memory leaks
-      preloadedBitmaps.forEach((bmp) => {
-        if (bmp) {
-          try {
-            bmp.close();
-          } catch {
-            // ignore
-          }
-        }
-      });
+      this.disposeBitmap(currentBmp);
+      this.disposeBitmap(nextBmp);
+      preloadedAudios.clear();
       if (audioCtx && audioCtx.state !== 'closed') {
         try {
           audioCtx.close();

@@ -1069,8 +1069,10 @@ function buildCustomSvgActor(texture: THREE.CanvasTexture | null): ActionPrefabH
       mesh.position.y = -c * c * 1.4;
       mesh.rotation.z = c * 0.45;
     } else if (eventType === 'scale_pop' && c > 0) {
-      const s = 1 + Math.sin(Math.min(1, c * 2.2) * Math.PI) * 0.32;
+      const s = 1 + Math.sin(Math.min(1, c * 2.2) * Math.PI) * 0.28;
       mesh.scale.set(s, s, 1);
+      // Keep scale_pop anchored around the plane center (y = 0.68) so macro cutouts stay centered!
+      mesh.position.y = -(s - 1) * 0.68;
     } else if (eventType === 'impact_jolt' && c > 0) {
       const damp = Math.exp(-c * 5.0);
       mesh.rotation.z = Math.sin(c * 32) * 0.25 * damp;

@@ -6,6 +6,12 @@ import {
   type DynamicPropHandle,
 } from './propBuilder';
 import { evaluateHorrorLightFlicker } from './lightingRig';
+import {
+  addInkContourEdges,
+  buildColonialMansionExteriorDiorama,
+  buildEnclosedInteriorDiorama,
+  type DioramaDynamicHandles,
+} from './architecturalSets';
 import type {
   Custom3DBlockMaterial,
   Custom3DBlockShape,
@@ -115,23 +121,23 @@ export const STYLE_PALETTES: Record<StylePaletteId, StylePaletteConfig> = {
   },
   horror_eerie: {
     id: 'horror_eerie',
-    skyTop: '#101D26',
-    skyMid: '#1E3C3C',
-    skyHorizon: '#5E9886',
+    skyTop: '#070B18',
+    skyMid: '#0D1326',
+    skyHorizon: '#1D2F4A',
     skyMood: 'horror',
-    fogColor: 0x213c3d,
-    fogDensity: 0.03,
-    keyLightColor: 0x9ef0cf,
-    keyIntensity: 2.1,
-    hemiSkyColor: 0x78c8b0,
-    shadowTintColor: 0x261f47,
-    hemiIntensity: 1.05,
-    rimLightColor: 0xd4ff9a,
-    rimIntensity: 1.3,
-    practicalColor: 0xff9448,
-    characterRimHex: '#9EF5CE',
-    characterTintHex: 0xdcf4eb,
-    vignetteRgba: 'rgba(18, 30, 42, 0.48)',
+    fogColor: 0x0d1326, // Deep midnight indigo-teal shadows (NEVER flat muddy green!)
+    fogDensity: 0.022,
+    keyLightColor: 0xffb454, // Warm amber golden key light pools carving dramatic contrast!
+    keyIntensity: 2.35,
+    hemiSkyColor: 0x6296c8,
+    shadowTintColor: 0x0d1326,
+    hemiIntensity: 0.92,
+    rimLightColor: 0x7bc8ff, // Crisp cool moonlight cyan-blue rim!
+    rimIntensity: 1.55,
+    practicalColor: 0xffb454,
+    characterRimHex: '#FFB454',
+    characterTintHex: 0xdce6f5,
+    vignetteRgba: 'rgba(13, 19, 38, 0.52)',
   },
   drama_golden: {
     id: 'drama_golden',
@@ -168,6 +174,10 @@ export interface WorldAssemblyExtras {
   suppressStaticCanyonTrack?: boolean;
   /** Suppresses foreground framing props during wide/macro/custom-scenery shots so lens stays unobstructed. */
   suppressForegroundFraming?: boolean;
+  /** When true, skips mounting `foreground` SVG layers in world space because `Story25DEngine` attaches them to camera lens space. */
+  detachForegroundSvgToCamera?: boolean;
+  /** Optional explicit architectural diorama hint (`colonial_mansion` | `enclosed_corridor` | `enclosed_moonlight_room`). */
+  dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
 }
 
 export interface AssembledWorldHandle {
@@ -414,8 +424,38 @@ export function assembleDynamic3DWorld(
   const rand = seededRand(seed);
   const customBlocks = (extras?.custom3DBlocks ?? []).slice(0, 30);
   const svgLayers = (extras?.customSvgSceneryLayers ?? []).slice(0, 3);
+  const worldSvgLayers = extras?.detachForegroundSvgToCamera
+    ? svgLayers.filter((l) => l.spec.depth !== 'foreground')
+    : svgLayers;
   const hasCustomScenery =
-    customBlocks.length >= 3 || svgLayers.length > 0 || Boolean(extras?.customBackdropTexture);
+    customBlocks.length >= 3 || worldSvgLayers.length > 0 || Boolean(extras?.customBackdropTexture);
+
+  // Detect automatic high-detail architectural diorama mode (colonial mansion exterior vs enclosed 4-sided interior!)
+  const moodLow = `${spec.eraLabel || ''} ${spec.moodSummary || ''}`.toLowerCase();
+  let dioramaMode = extras?.dioramaMode ?? 'auto';
+  if (dioramaMode === 'auto' && !hasCustomScenery) {
+    if (
+      (spec.stylePalette === 'horror_eerie' || spec.stylePalette === 'mystery_noir') &&
+      spec.terrain === 'cobblestone_street'
+    ) {
+      dioramaMode = 'colonial_mansion';
+    } else if (
+      (spec.stylePalette === 'horror_eerie' || spec.stylePalette === 'mystery_noir') &&
+      spec.terrain === 'wooden_hall'
+    ) {
+      dioramaMode = moodLow.includes('moon') || moodLow.includes('ghost') || moodLow.includes('trăng') || moodLow.includes('cửa sổ')
+        ? 'enclosed_moonlight_room'
+        : 'enclosed_corridor';
+    } else if (
+      (moodLow.includes('biệt thự') || moodLow.includes('mansion') || moodLow.includes('chú hỏa') || moodLow.includes('họ hứa')) &&
+      spec.terrain !== 'wooden_hall'
+    ) {
+      dioramaMode = 'colonial_mansion';
+    } else {
+      dioramaMode = 'none';
+    }
+  }
+  const usesArchitecturalDiorama = dioramaMode !== 'none' && dioramaMode !== 'auto';
 
   const group = new THREE.Group();
   group.name = `World_${spec.terrain}_${spec.backdrop}`;
@@ -494,17 +534,18 @@ export function assembleDynamic3DWorld(
       : spec.backdrop === 'historical_pavilion'
         ? 'lantern'
         : 'streetlamp';
-  const lampHalo = hasCustomScenery
-    ? null
-    : addGlowingPracticalLamp(
-        group,
-        new THREE.Vector3(-2.15, 0.0, 2.15),
-        palette.practicalColor,
-        lampStyle,
-        geometries,
-        materials,
-        extraTextures
-      );
+  const lampHalo =
+    hasCustomScenery || usesArchitecturalDiorama
+      ? null
+      : addGlowingPracticalLamp(
+          group,
+          new THREE.Vector3(-2.15, 0.0, 2.15),
+          palette.practicalColor,
+          lampStyle,
+          geometries,
+          materials,
+          extraTextures
+        );
 
   // --- 2. TERRAIN / FLOOR MODULE (7 distinct painterly 3D terrains) ---
   const floorGeo = new THREE.PlaneGeometry(44, 56, 36, 44);
@@ -706,10 +747,36 @@ export function assembleDynamic3DWorld(
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // --- 3. BACKDROP & ARCHITECTURE MODULE (7 distinct 3D world kits — bypassed when custom any-topic scenery owns the set!) ---
+  // --- 3. BACKDROP & ARCHITECTURE MODULE (High-detail Dioramas OR 7 preset kits — bypassed when custom any-topic scenery owns the set!) ---
   let orbitingPlanet: THREE.Mesh | null = null;
+  let dioramaHandle: DioramaDynamicHandles | null = null;
 
-  if (hasCustomScenery) {
+  if (usesArchitecturalDiorama) {
+    if (dioramaMode === 'colonial_mansion') {
+      dioramaHandle = buildColonialMansionExteriorDiorama(
+        group,
+        texLib,
+        geometries,
+        materials,
+        extraTextures,
+        seed + 201
+      );
+    } else {
+      dioramaHandle = buildEnclosedInteriorDiorama(
+        group,
+        texLib,
+        geometries,
+        materials,
+        extraTextures,
+        seed + 202,
+        {
+          withMoonlightWindow: dioramaMode === 'enclosed_moonlight_room',
+          withLockedDoor: dioramaMode !== 'enclosed_moonlight_room',
+          tiledFloor: seed % 2 === 0,
+        }
+      );
+    }
+  } else if (hasCustomScenery) {
     // Suppress preset backdrop geometry so bespoke `custom3DBlocks`, `customSvgSceneryLayers`,
     // or user-uploaded curved cyclorama backdrop owns the stage cleanly without occlusion!
   } else if (spec.backdrop === 'historical_pavilion') {
@@ -1023,6 +1090,10 @@ export function assembleDynamic3DWorld(
       );
       mesh.castShadow = blk.castShadow !== false && matKind !== 'glow';
       mesh.receiveShadow = matKind !== 'glow';
+      // Subtle dark ink contour edges harmonize custom 3D blocks with 2D ink-outlined characters!
+      if (shape !== 'sphere' && shape !== 'plane' && matKind !== 'glow' && matKind !== 'water') {
+        addInkContourEdges(mesh, geometries, materials, 38, 0.48);
+      }
       group.add(mesh);
 
       // If `glow` material, add a soft local point light / additive halo so lanterns/cells actually illuminate!
@@ -1035,14 +1106,14 @@ export function assembleDynamic3DWorld(
     });
   }
 
-  if (svgLayers.length > 0) {
+  if (worldSvgLayers.length > 0) {
     // 2.5D Pop-Up Book Layers placed at authentic 3D Z-depths for parallax during camera orbits!
     const depthConfig: Record<'foreground' | 'midground' | 'background', { z: number; size: number; yBase: number }> = {
       background: { z: -10.8, size: 11.6, yBase: 3.4 },
       midground: { z: -3.2, size: 6.4, yBase: 2.3 },
       foreground: { z: 2.35, size: 3.8, yBase: 1.5 },
     };
-    for (const layer of svgLayers) {
+    for (const layer of worldSvgLayers) {
       const cfg = depthConfig[layer.spec.depth] ?? depthConfig.midground;
       const sc = clampNum(layer.spec.scale ?? 1.0, 0.3, 2.4, 1.0);
       const yOff = clampNum(layer.spec.yOffset ?? 0, -4, 6, 0);
@@ -1079,6 +1150,7 @@ export function assembleDynamic3DWorld(
     }
     const cycMat = new THREE.MeshBasicMaterial({
       map: extras.customBackdropTexture,
+      color: new THREE.Color(palette.characterTintHex), // Subtle scene atmospheric tint integration!
       side: THREE.BackSide,
       fog: true,
     });
@@ -1091,7 +1163,7 @@ export function assembleDynamic3DWorld(
   }
 
   // --- 4. FOREGROUND DEPTH FRAMING PROPS (Creates strong 3D parallax across camera moves!) ---
-  if (!extras?.suppressForegroundFraming && !hasCustomScenery) {
+  if (!extras?.suppressForegroundFraming && !hasCustomScenery && !usesArchitecturalDiorama) {
     const fgMat = new THREE.MeshStandardMaterial({
       color: palette.shadowTintColor,
       roughness: 0.88,
@@ -1153,22 +1225,43 @@ export function assembleDynamic3DWorld(
   materials.push(moteMat);
   group.add(new THREE.Points(moteGeo, moteMat));
 
-  // --- 6. DYNAMIC CONTEXTUAL VIETNAMESE 3D PROP OR CUSTOM SVG/PNG BILLBOARD CUTOUT ---
-  // For custom SVG / uploaded PNG props, place cleanly inside the 9:16 vertical portrait
-  // frame right beside/above the featured character's right shoulder (`x = -0.18, y = 1.05, z = 1.55`)!
-  const propAnchor =
-    customPropTexture
-      ? new THREE.Vector3(-0.34, 1.18, 1.18)
-      : propSpec?.placement === 'foreground'
-        ? new THREE.Vector3(1.95, 0.02, 1.35)
-        : propSpec?.placement === 'hero_pedestal'
-          ? new THREE.Vector3(1.42, 0.02, 0.45)
-          : new THREE.Vector3(1.65, 0.02, -0.35);
+  // --- 6. STRICTLY GROUNDED DYNAMIC PROP OR CUSTOM SVG/PNG CUTOUT (NEVER FLOATING MID-AIR!) ---
+  const groundedPropAnchor = dioramaHandle
+    ? new THREE.Vector3(dioramaHandle.tableAnchor.x, dioramaHandle.tableAnchor.y, dioramaHandle.tableAnchor.z)
+    : new THREE.Vector3(0.72, 0.84, 0.45);
+
+  const propAnchor = customPropTexture
+    ? groundedPropAnchor
+    : propSpec?.placement === 'foreground'
+      ? new THREE.Vector3(1.55, 0.02, 1.05)
+      : propSpec?.placement === 'hero_pedestal'
+        ? new THREE.Vector3(1.15, 0.02, 0.35)
+        : new THREE.Vector3(1.38, 0.02, -0.35);
 
   let dynamicProp: DynamicPropHandle | null = null;
   let customPropGroup: THREE.Group | null = null;
   if (customPropTexture) {
-    dynamicProp = buildCustomCutoutBillboardProp(customPropTexture, propAnchor, 0.9);
+    // If not already placed on an architectural diorama table, build a real grounded wooden side-table underneath!
+    if (!dioramaHandle) {
+      const standMat = new THREE.MeshStandardMaterial({ color: 0x4b2f24, roughness: 0.82 });
+      const topGeo = new THREE.BoxGeometry(0.92, 0.08, 0.56);
+      const legGeo = new THREE.BoxGeometry(0.07, 0.82, 0.07);
+      geometries.push(topGeo, legGeo);
+      materials.push(standMat);
+      const standTop = new THREE.Mesh(topGeo, standMat);
+      standTop.position.set(propAnchor.x, propAnchor.y - 0.04, propAnchor.z);
+      standTop.castShadow = true;
+      standTop.receiveShadow = true;
+      addInkContourEdges(standTop, geometries, materials, 35, 0.55);
+      group.add(standTop);
+      for (const [lx, lz] of [[-0.38, -0.2], [0.38, -0.2], [-0.38, 0.2], [0.38, 0.2]]) {
+        const lg = new THREE.Mesh(legGeo, standMat);
+        lg.position.set(propAnchor.x + lx, (propAnchor.y - 0.04) * 0.5, propAnchor.z + lz);
+        lg.castShadow = true;
+        group.add(lg);
+      }
+    }
+    dynamicProp = buildCustomCutoutBillboardProp(customPropTexture, propAnchor, 0.86);
     customPropGroup = dynamicProp.group;
     group.add(dynamicProp.group);
   } else if (propSpec) {
@@ -1179,11 +1272,12 @@ export function assembleDynamic3DWorld(
 
   scene.add(group);
 
-  // Depth-staged character anchors (foreground-midground + deeper midground — NEVER awkwardly side-by-side!)
-  const primaryAnchor = new THREE.Vector3(-0.78, 0.04, 2.15);
-  const secondaryAnchor = new THREE.Vector3(1.12, 0.04, -1.65);
+  // Auto-safe depth-staged character anchors (cleanly inside central 65% of 9:16 frame, strictly forward of back-wall windows!)
+  const primaryAnchor = new THREE.Vector3(-0.18, 0.04, 1.45);
+  const secondaryAnchor = new THREE.Vector3(0.48, 0.04, -1.55);
 
   const updateForTime = (timeSec: number) => {
+    dioramaHandle?.update(timeSec, isSlowDread);
     if (isSlowDread) {
       // Haunted warm-orange / cold-blue practical light flicker curve!
       const flick = evaluateHorrorLightFlicker(timeSec);

@@ -140,14 +140,18 @@ function drawInkHatch(
   ctx.restore();
 }
 
+export type ActingToneMode = 'normal' | 'horror' | 'noir';
+
 function drawCartoonMouth(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   viseme: VisemeCode,
   pose: CharacterPose,
-  scale = 1.0
+  scale = 1.0,
+  toneMode: ActingToneMode = 'normal'
 ): void {
+  const isSeriousTone = toneMode === 'horror' || toneMode === 'noir';
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
@@ -251,7 +255,11 @@ function drawCartoonMouth(
 
   if (viseme === 'rest' || viseme === 'M') {
     ctx.beginPath();
-    if (pose === 'smug' || pose === 'pointing') {
+    if (isSeriousTone) {
+      // Horror / Noir tone lock: NEVER cheerful smiles — taut solemn / tense mouth!
+      ctx.moveTo(-19, 6);
+      ctx.quadraticCurveTo(0, 1, 19, 6);
+    } else if (pose === 'smug' || pose === 'pointing') {
       ctx.moveTo(-23, 5);
       ctx.quadraticCurveTo(4, 14, 27, -7);
     } else if (pose === 'explaining') {
@@ -274,14 +282,20 @@ function drawCartoonMouth(
     ctx.strokeRect(-16, -2, 32, 9);
     ctx.beginPath();
     ctx.moveTo(-20, 9);
-    ctx.quadraticCurveTo(0, 13, 20, 8);
+    ctx.quadraticCurveTo(0, isSeriousTone ? 6 : 13, 20, 8);
     ctx.stroke();
   } else {
     const w = viseme === 'E' || viseme === 'I' ? 27 : 23;
     const h = viseme === 'A' ? 22 : 15;
-    ctx.fillStyle = '#5A1B2A';
+    ctx.fillStyle = isSeriousTone ? '#381624' : '#5A1B2A';
     ctx.beginPath();
-    if (pose === 'smug' || pose === 'pointing') {
+    if (isSeriousTone) {
+      // Tense serious speaking mouth (slight downward corners — NEVER happy grin!)
+      ctx.moveTo(-w * 0.9, 5);
+      ctx.quadraticCurveTo(0, -3, w * 0.9, 5);
+      ctx.quadraticCurveTo(w * 0.72, h + 4, 0, h + 1);
+      ctx.quadraticCurveTo(-w * 0.72, h + 4, -w * 0.9, 5);
+    } else if (pose === 'smug' || pose === 'pointing') {
       ctx.moveTo(-w, 1);
       ctx.quadraticCurveTo(4, -4, w + 4, -7);
       ctx.quadraticCurveTo(w, h + 2, 0, h);
@@ -832,7 +846,8 @@ export function renderCharacterFromDNA(
   ctx: CanvasRenderingContext2D,
   dna: CharacterDNASpec,
   pose: CharacterPose,
-  viseme: VisemeCode
+  viseme: VisemeCode,
+  toneMode: ActingToneMode = 'normal'
 ): void {
   if (dna.entityType === 'shadow_entity') {
     renderShadowEntityCanvas(ctx, dna, pose);
@@ -842,6 +857,8 @@ export function renderCharacterFromDNA(
     renderGhostApparitionCanvas(ctx, dna, pose);
     return;
   }
+
+  const isSeriousTone = toneMode === 'horror' || toneMode === 'noir';
 
   ctx.clearRect(0, 0, TEX_W, TEX_H);
   ctx.save();
@@ -1835,27 +1852,29 @@ export function renderCharacterFromDNA(
     ctx.stroke();
   }
 
-  // Terrified dark under-eye dread shadows + comic shiver lines
-  if (isTerrified) {
-    ctx.strokeStyle = 'rgba(42, 48, 82, 0.55)';
-    ctx.lineWidth = 3.5;
+  // Terrified / Horror tense dark under-eye dread shadows
+  if (isTerrified || (isSeriousTone && (isWorried || isShocked || isThinking))) {
+    ctx.strokeStyle = 'rgba(28, 34, 66, 0.58)';
+    ctx.lineWidth = 3.6;
     for (const ex of [cx - eyeSpread, cx + eyeSpread]) {
       ctx.beginPath();
       ctx.arc(ex, eyeY + 14, 15, 0.2, Math.PI - 0.2);
       ctx.stroke();
     }
-    ctx.strokeStyle = '#9ED8FF';
-    ctx.lineWidth = 4.5;
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
-      ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
-      ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
-      ctx.stroke();
+    if (isTerrified) {
+      ctx.strokeStyle = '#9ED8FF';
+      ctx.lineWidth = 4.2;
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
+        ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
+        ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
+        ctx.stroke();
+      }
     }
   }
 
-  // Expressive Eyebrows
+  // Expressive Eyebrows (furrowed & serious in horror/noir — never goofy!)
   ctx.strokeStyle = dna.hairColor;
   ctx.lineWidth = isFurious ? 12 : 8;
   ctx.beginPath();
@@ -1864,11 +1883,11 @@ export function renderCharacterFromDNA(
     ctx.lineTo(cx - 8, eyeY - 8);
     ctx.moveTo(cx + eyeSpread + 28, eyeY - 34);
     ctx.lineTo(cx + 8, eyeY - 8);
-  } else if (isWorried) {
-    ctx.moveTo(cx - eyeSpread - 24, eyeY - 20);
-    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 32, cx - 12, eyeY - 36);
-    ctx.moveTo(cx + eyeSpread + 24, eyeY - 20);
-    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 32, cx + 12, eyeY - 36);
+  } else if (isWorried || (isSeriousTone && (isThinking || pose === 'neutral' || isExplaining))) {
+    ctx.moveTo(cx - eyeSpread - 24, eyeY - 22);
+    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 32, cx - 10, eyeY - 34);
+    ctx.moveTo(cx + eyeSpread + 24, eyeY - 22);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 32, cx + 10, eyeY - 34);
   } else if (isSmug || isThinking) {
     ctx.moveTo(cx - eyeSpread - 24, eyeY - 28);
     ctx.lineTo(cx - eyeSpread + 22, eyeY - 24);
@@ -1916,8 +1935,8 @@ export function renderCharacterFromDNA(
     ctx.fill();
   }
 
-  // Snappy viseme mouth
-  drawCartoonMouth(ctx, cx, hY + 66, viseme, pose, isFurious ? 1.12 : 1.0);
+  // Snappy viseme mouth (strictly genre-locked in horror/noir!)
+  drawCartoonMouth(ctx, cx, hY + 66, viseme, pose, isFurious ? 1.12 : 1.0, toneMode);
 
   // Mustache (drawn over top of mouth/beard)
   if (dna.facialHair === 'mustache' || dna.facialHair === 'beard') {
@@ -1964,7 +1983,9 @@ export function renderCharacterFromDNA(
     ctx.quadraticCurveTo(sx - 18, sy + 32, sx, sy);
     ctx.fill();
     ctx.stroke();
-  } else if (isThinking) {
+  } else if (isThinking && !isSeriousTone) {
+    // Only draw comic thought bubbles in non-horror / light explainer tones!
+    // In horror/noir, `thinking` relies purely on furrowed brows & tense expression (ZERO comic bubbles!).
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.5;
@@ -2023,6 +2044,7 @@ export class CutoutBillboardCharacter {
 
   private currentPose: CharacterPose = 'neutral';
   private currentViseme: VisemeCode = 'rest';
+  private currentToneMode: ActingToneMode = 'normal';
   private dirty = true;
 
   private readonly baseWidth: number;
@@ -2091,6 +2113,8 @@ export class CutoutBillboardCharacter {
     this.billboardMesh.castShadow = true;
     this.billboardMesh.receiveShadow = false;
     this.billboardMesh.customDepthMaterial = this.depthMaterial;
+    // Render cleanly after background architecture/volumetric shafts so zero window bars ever bleed through!
+    this.billboardMesh.renderOrder = isGhost ? 25 : 15;
     this.group.add(this.billboardMesh);
 
     const shCanvas = document.createElement('canvas');
@@ -2125,7 +2149,16 @@ export class CutoutBillboardCharacter {
     this.redrawIfDirty();
   }
 
-  public setState(pose: CharacterPose, viseme: VisemeCode, timeSec: number): void {
+  public setState(
+    pose: CharacterPose,
+    viseme: VisemeCode,
+    timeSec: number,
+    toneMode: ActingToneMode = 'normal'
+  ): void {
+    if (toneMode !== this.currentToneMode) {
+      this.currentToneMode = toneMode;
+      this.dirty = true;
+    }
     if (pose !== this.currentPose) {
       this.currentPose = pose;
       this.poseSwapTime = timeSec;
@@ -2156,7 +2189,13 @@ export class CutoutBillboardCharacter {
 
   private redrawIfDirty(): void {
     if (!this.dirty) return;
-    renderCharacterFromDNA(this.ctx, this.dna, this.currentPose, this.currentViseme);
+    renderCharacterFromDNA(
+      this.ctx,
+      this.dna,
+      this.currentPose,
+      this.currentViseme,
+      this.currentToneMode
+    );
     this.texture.needsUpdate = true;
     this.dirty = false;
   }

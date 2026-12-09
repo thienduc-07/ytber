@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { CutoutBillboardCharacter } from './cutoutCharacter';
+import { CutoutBillboardCharacter, type ActingToneMode } from './cutoutCharacter';
 import {
   assembleDynamic3DWorld,
   type AssembledWorldHandle,
@@ -23,6 +23,7 @@ import {
   createDeterministicParticleEmitter,
   type ParticleEmitterHandle,
 } from './particleSystem';
+import { CinemaPostProcessor } from './postProcessing';
 import type {
   ActionActorSpec,
   CameraMoveType,
@@ -85,111 +86,120 @@ function computeSceneCamera(
   pacingMode: PacingMode = 'fast_viral',
   shockTriggerSec?: number | null,
   focusTargetOverride?: THREE.Vector3 | null,
-  actionShake?: CameraShakeOffset | null
+  actionShake?: CameraShakeOffset | null,
+  hasCameraLensMask = false
 ): void {
   const isSlowDread = pacingMode === 'slow_dread';
-  // Slow eerie creeping progression in `slow_dread` horror mode!
   const u = Math.max(0, Math.min(1, isSlowDread && shotType === 'character_beat' ? progress * 0.72 + 0.14 : progress));
   const eu = easeInOutQuad(u);
   const flip = seed % 2 === 0 ? 1 : -1;
-  const angleBias = ((seed % 5) - 2) * 0.14;
-  const eerieLowY = isSlowDread ? -0.14 : 0;
+  const angleBias = ((seed % 3) - 1) * 0.08;
+  const eerieLowY = isSlowDread ? -0.1 : 0;
 
-  const target = new THREE.Vector3(primaryAnchor.x + 0.1, 1.38, primaryAnchor.z);
+  const target = new THREE.Vector3(primaryAnchor.x, 1.38, primaryAnchor.z);
   const pos = new THREE.Vector3();
   let fov = 40;
 
   if (shotType === 'establishing_wide') {
-    // Sweeping panoramic vista introducing the 3D location (high-to-medium cinematic glide)
-    const center = focusTargetOverride ?? new THREE.Vector3(0, 1.45, -3.2);
-    const sweepAng = (-0.34 + 0.68 * eu) * flip;
-    const radius = 9.4 - 2.1 * eu;
+    // Sweeping panoramic vista framing full 3-story architecture + gate + streetlamps cleanly in 9:16!
+    const center = focusTargetOverride ?? new THREE.Vector3(0, 3.3, -6.5);
+    const sweepAng = (-0.16 + 0.32 * eu) * flip;
+    const radius = 12.6 - 1.6 * eu;
     pos.set(
       center.x + Math.sin(sweepAng) * radius,
-      3.85 - 1.15 * eu,
-      center.z + Math.cos(sweepAng) * radius + 1.8
+      3.8 - 0.65 * eu,
+      center.z + Math.cos(sweepAng) * radius + 1.4
     );
     target.copy(center);
-    fov = 46.5 - 3.2 * eu;
+    fov = 50.0 - 2.2 * eu;
   } else if (shotType === 'macro_insert') {
-    // Extreme close-up on an animated story detail (rail joint, clock face, creaking hinge)
-    const center = focusTargetOverride ?? new THREE.Vector3(0, 0.35, 0);
-    const ang = (-0.42 + 0.56 * eu) * flip;
-    const radius = 1.92 - 0.44 * eu;
-    pos.set(
-      center.x + Math.sin(ang) * radius,
-      center.y + 0.88 - 0.24 * eu,
-      center.z + Math.cos(ang) * radius
-    );
-    target.copy(center);
-    fov = 35.5 - 3.0 * eu;
+    // Extreme close-up locked dead-on to the primary action actor (keyhole pale eye or sliding rice tray!)
+    const center = focusTargetOverride ?? new THREE.Vector3(0, 0.75, 0);
+    if (hasCameraLensMask) {
+      // Dead-on lens-aligned push-in so the subject fills the exact center of a keyhole / peephole mask!
+      const radius = 2.05 - 0.38 * eu;
+      pos.set(center.x, center.y, center.z + radius);
+      target.copy(center);
+      fov = 38.0 - 3.5 * eu;
+    } else {
+      const ang = (-0.22 + 0.36 * eu) * flip;
+      const radius = 2.55 - 0.42 * eu;
+      pos.set(
+        center.x + Math.sin(ang) * radius,
+        center.y + 0.54 - 0.16 * eu,
+        center.z + Math.cos(ang) * radius
+      );
+      target.copy(center);
+      fov = 37.5 - 2.5 * eu;
+    }
   } else if (shotType === 'action_sequence') {
     // Heroic 3/4 diagonal dynamic tracking shot framed generously for 9:16 vertical Shorts
     const center = focusTargetOverride ?? new THREE.Vector3(0, 1.05, 0.2);
-    const ang = (0.58 - 0.44 * eu) * flip;
-    const radius = 7.45 - 1.15 * eu;
+    const ang = (0.48 - 0.36 * eu) * flip;
+    const radius = 6.8 - 1.05 * eu;
     pos.set(
       center.x + Math.sin(ang) * radius,
-      center.y + 1.55 - 0.28 * eu,
+      center.y + 1.48 - 0.26 * eu,
       center.z + Math.cos(ang) * radius
     );
-    target.set(center.x, center.y + 0.18, center.z);
-    fov = 46.0 - 2.2 * eu;
+    target.set(center.x, center.y + 0.16, center.z);
+    fov = 45.5 - 2.2 * eu;
   } else if (move === 'orbit') {
-    const a0 = (-0.36 + angleBias) * flip;
-    const a1 = (0.42 + angleBias) * flip;
+    // Auto-safe character orbit: keeps featured character strictly inside central 65% of 9:16 frame!
+    const a0 = (-0.24 + angleBias) * flip;
+    const a1 = (0.28 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
-    const radius = 3.25 - 0.58 * eu;
+    const radius = 3.25 - 0.45 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      1.52 + eerieLowY - 0.08 * eu,
+      1.5 + eerieLowY - 0.06 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x + 0.06 * flip, 1.38, primaryAnchor.z);
-    fov = 39.5 - 2.2 * eu;
+    target.set(primaryAnchor.x, 1.32, primaryAnchor.z);
+    fov = 39.5 - 2.0 * eu;
   } else if (move === 'dolly_in') {
-    const a0 = (-0.28 + angleBias) * flip;
-    const a1 = (0.14 + angleBias) * flip;
+    const a0 = (-0.18 + angleBias) * flip;
+    const a1 = (0.12 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
-    const radius = 3.95 - 1.55 * eu;
+    const radius = 3.75 - 1.15 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      1.58 + eerieLowY - 0.12 * eu,
+      1.54 + eerieLowY - 0.1 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x + 0.05, 1.4, primaryAnchor.z);
-    fov = 41 - 3.5 * eu;
+    target.set(primaryAnchor.x, 1.34, primaryAnchor.z);
+    fov = 40.5 - 3.0 * eu;
   } else if (move === 'depth_reveal' && hasSecondary) {
-    const focusBlend = easeInOutQuad(Math.min(1, Math.max(0, (u - 0.1) / 0.38)));
+    const focusBlend = easeInOutQuad(Math.min(1, Math.max(0, (u - 0.12) / 0.42)));
+    const focusX = primaryAnchor.x * (1 - focusBlend) + secondaryAnchor.x * focusBlend;
+    const focusZ = primaryAnchor.z * (1 - focusBlend) + secondaryAnchor.z * focusBlend;
     pos.set(
-      0.38 + 0.42 * flip * eu,
-      1.54 + eerieLowY - 0.04 * eu,
-      4.85 - 3.25 * eu
+      focusX + 0.34 * flip * (1 - eu * 0.5),
+      1.52 + eerieLowY - 0.04 * eu,
+      focusZ + 3.45 - 0.45 * eu
     );
-    target.set(
-      primaryAnchor.x * (1 - focusBlend) + secondaryAnchor.x * focusBlend,
-      1.38 + 0.06 * focusBlend,
-      primaryAnchor.z * (1 - focusBlend) + secondaryAnchor.z * focusBlend
-    );
-    fov = 40.5 - 2.2 * eu;
+    target.set(focusX, 1.34 + 0.04 * focusBlend, focusZ);
+    fov = 40.0 - 2.0 * eu;
   } else if (move === 'glide_past_foreground') {
+    // Gentle lateral glide while ALWAYS keeping camera target locked squarely on featured character!
+    const latX = (0.72 - 1.05 * eu) * flip;
     pos.set(
-      primaryAnchor.x + 1.35 * flip - 1.45 * flip * eu,
-      1.62 + eerieLowY - 0.08 * eu,
-      primaryAnchor.z + 4.25 - 1.35 * eu
+      primaryAnchor.x + latX,
+      1.56 + eerieLowY - 0.06 * eu,
+      primaryAnchor.z + 3.65 - 0.85 * eu
     );
-    target.set(primaryAnchor.x + 0.08 * flip, 1.36, primaryAnchor.z);
-    fov = 41.5 - 1.8 * eu;
+    target.set(primaryAnchor.x, 1.32, primaryAnchor.z);
+    fov = 40.5 - 1.6 * eu;
   } else {
-    const ang = (0.28 + angleBias) * flip * (1 - eu * 0.55);
-    const radius = 3.6 - 0.75 * eu;
+    const ang = (0.2 + angleBias) * flip * (1 - eu * 0.55);
+    const radius = 3.55 - 0.65 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      2.48 + eerieLowY - 1.02 * eu,
+      2.28 + eerieLowY - 0.82 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
-    target.set(primaryAnchor.x + 0.12, 1.32 + 0.08 * eu, primaryAnchor.z);
-    fov = 41 - 2.0 * eu;
+    target.set(primaryAnchor.x, 1.32 + 0.04 * eu, primaryAnchor.z);
+    fov = 40.5 - 1.8 * eu;
   }
 
   if (focusTargetOverride && shotType === 'character_beat') {
@@ -198,24 +208,24 @@ function computeSceneCamera(
 
   // Creeping micro-drift (+ subtle shock shake on horror reveal + physical impact shake on action events!)
   const driftFreq = isSlowDread ? 0.75 : 1.4;
-  const driftScale = shotType === 'macro_insert' ? 0.45 : 1.0;
-  const driftX = (isSlowDread ? 0.022 : 0.016) * driftScale * Math.sin(localSec * driftFreq + seed);
-  const driftY = (isSlowDread ? 0.018 : 0.012) * driftScale * Math.cos(localSec * (driftFreq * 0.82) + seed * 0.7);
+  const driftScale = shotType === 'macro_insert' ? (hasCameraLensMask ? 0.25 : 0.45) : 1.0;
+  const driftX = (isSlowDread ? 0.018 : 0.014) * driftScale * Math.sin(localSec * driftFreq + seed);
+  const driftY = (isSlowDread ? 0.014 : 0.01) * driftScale * Math.cos(localSec * (driftFreq * 0.82) + seed * 0.7);
   let shockX = 0;
   let shockY = 0;
   if (isSlowDread && shockTriggerSec != null && localSec >= shockTriggerSec && localSec < shockTriggerSec + 0.42) {
     const dt = localSec - shockTriggerSec;
     const damp = Math.exp(-dt * 9.0);
-    shockX = Math.sin(dt * 48.0) * 0.048 * damp;
-    shockY = Math.cos(dt * 42.0) * 0.036 * damp;
+    shockX = Math.sin(dt * 48.0) * 0.042 * damp;
+    shockY = Math.cos(dt * 42.0) * 0.032 * damp;
   }
   const actX = actionShake?.x ?? 0;
   const actY = actionShake?.y ?? 0;
 
   pos.x += driftX + shockX + actX;
   pos.y += driftY + shockY + actY;
-  target.x += driftX * 0.4 + shockX * 0.65 + actX * 0.7;
-  target.y += driftY * 0.4 + shockY * 0.65 + actY * 0.7;
+  target.x += driftX * 0.35 + shockX * 0.55 + actX * 0.65;
+  target.y += driftY * 0.35 + shockY * 0.55 + actY * 0.65;
 
   camera.position.copy(pos);
   camera.fov = fov;
@@ -236,12 +246,14 @@ export class Story25DEngine {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly postProcessor: CinemaPostProcessor;
 
   private activeSceneKey: string | null = null;
   private activeWorld: AssembledWorldHandle | null = null;
   private activeCharacters: Map<string, CutoutBillboardCharacter> = new Map();
   private activeActors: Map<string, { spec: ActionActorSpec; handle: ActionPrefabHandle }> = new Map();
   private activeParticles: ParticleEmitterHandle[] = [];
+  private cameraOverlayDisposables: Array<{ mesh: THREE.Mesh; geo: THREE.BufferGeometry; mat: THREE.Material; tex: THREE.Texture }> = [];
   private customTextureCache: Map<string, THREE.CanvasTexture> = new Map();
   private disposed = false;
 
@@ -275,6 +287,9 @@ export class Story25DEngine {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.12, 140);
+    // Add camera to scene so camera-attached screen-space masks (keyhole/vignette frames) render cleanly!
+    this.scene.add(this.camera);
+    this.postProcessor = new CinemaPostProcessor(this.renderer, this.scene, this.camera, width, height);
   }
 
   private sampleMemoryMb(): number {
@@ -305,6 +320,13 @@ export class Story25DEngine {
       pt.dispose();
     }
     this.activeParticles = [];
+    for (const ov of this.cameraOverlayDisposables) {
+      this.camera.remove(ov.mesh);
+      ov.geo.dispose();
+      ov.mat.dispose();
+      ov.tex.dispose();
+    }
+    this.cameraOverlayDisposables = [];
     if (this.activeWorld) {
       this.activeWorld.dispose();
       this.activeWorld = null;
@@ -347,6 +369,14 @@ export class Story25DEngine {
       }
     }
 
+    if (sc.customForegroundUrl) {
+      const fgKey = this.getForegroundKey(sc);
+      if (fgKey && !this.customTextureCache.has(fgKey)) {
+        const fgTex = await rasterizePngUrlToCanvasTexture(sc.customForegroundUrl);
+        if (fgTex) this.customTextureCache.set(fgKey, fgTex);
+      }
+    }
+
     for (let i = 0; i < (sc.customSvgSceneryLayers?.length ?? 0) && i < 3; i++) {
       const layer = sc.customSvgSceneryLayers![i];
       const lKey = this.getSceneryLayerKey(sc, i, layer.svg);
@@ -382,6 +412,11 @@ export class Story25DEngine {
   private getBackdropKey(sc: Scene25DSpec): string | null {
     if (!sc.customBackdropUrl) return null;
     return `bg:${sc.sceneIndex}:${sc.customBackdropUrl}`;
+  }
+
+  private getForegroundKey(sc: Scene25DSpec): string | null {
+    if (!sc.customForegroundUrl) return null;
+    return `fg:${sc.sceneIndex}:${sc.customForegroundUrl}`;
   }
 
   private getSceneryLayerKey(sc: Scene25DSpec, idx: number, svg: string): string | null {
@@ -423,11 +458,12 @@ export class Story25DEngine {
   private ensureSceneMounted(manifest: Story25DManifest, sc: Scene25DSpec): void {
     const customKey = this.getCustomPropKey(sc);
     const bgKey = this.getBackdropKey(sc);
+    const fgKey = this.getForegroundKey(sc);
     const shotType: ShotType = sc.shotType ?? 'character_beat';
     const actorSig = (sc.actionActors ?? []).map((a) => `${a.id}:${a.prefab}`).join(',');
     const blockCount = sc.custom3DBlocks?.length ?? 0;
     const layerCount = sc.customSvgSceneryLayers?.length ?? 0;
-    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${shotType}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}_${bgKey ?? ''}_${actorSig}_${blockCount}_${layerCount}`;
+    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${shotType}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}_${bgKey ?? ''}_${fgKey ?? ''}_${actorSig}_${blockCount}_${layerCount}`;
     if (this.activeSceneKey === sceneKey && this.activeWorld) {
       return;
     }
@@ -436,11 +472,19 @@ export class Story25DEngine {
 
     const propTex = this.cloneCachedTexture(customKey);
     const backdropTex = this.cloneCachedTexture(bgKey);
+    const fgPngTex = this.cloneCachedTexture(fgKey);
     const sceneryLayers: SceneryLayerInput[] = [];
+    const cameraMaskLayers: SceneryLayerInput[] = [];
+
     for (let i = 0; i < (sc.customSvgSceneryLayers?.length ?? 0) && i < 3; i++) {
       const layer = sc.customSvgSceneryLayers![i];
       const tex = this.cloneCachedTexture(this.getSceneryLayerKey(sc, i, layer.svg));
-      if (tex) sceneryLayers.push({ spec: layer, texture: tex });
+      if (!tex) continue;
+      if (shotType === 'macro_insert' && layer.depth === 'foreground') {
+        cameraMaskLayers.push({ spec: layer, texture: tex });
+      } else {
+        sceneryLayers.push({ spec: layer, texture: tex });
+      }
     }
 
     const hasBucklingTrack = (sc.actionActors ?? []).some(
@@ -450,6 +494,16 @@ export class Story25DEngine {
       shotType === 'establishing_wide' ||
       shotType === 'macro_insert' ||
       shotType === 'action_sequence';
+
+    // Detect if a ghost character is present so enclosed interior mounts recessed moonlight window cleanly behind them!
+    const hasGhostInScene = [sc.featuredCharacterId, sc.secondaryCharacterId].some((id) => {
+      const c = manifest.cast.find((x) => x.id === id);
+      return c?.entityType === 'ghost_apparition' || c?.entityType === 'shadow_entity';
+    });
+    const autoDioramaHint =
+      hasGhostInScene && sc.worldSpec.terrain === 'wooden_hall'
+        ? ('enclosed_moonlight_room' as const)
+        : ('auto' as const);
 
     const world = assembleDynamic3DWorld(
       this.scene,
@@ -463,9 +517,36 @@ export class Story25DEngine {
         customBackdropTexture: backdropTex,
         suppressStaticCanyonTrack: hasBucklingTrack,
         suppressForegroundFraming: suppressFraming,
+        detachForegroundSvgToCamera: cameraMaskLayers.length > 0,
+        dioramaMode: autoDioramaHint,
       }
     );
     this.activeWorld = world;
+
+    // Mount any macro `foreground` SVG lens mask (e.g., brass-rimmed keyhole!) OR uploaded foreground PNG
+    // directly onto `this.camera` so it ALWAYS frames the exact center of the 9:16 lens!
+    const mountCameraMask = (tex: THREE.CanvasTexture, isLensMask: boolean) => {
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+        color: isLensMask ? 0xffffff : new THREE.Color(world.palette.characterTintHex),
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(0, 0, -0.45);
+      mesh.renderOrder = isLensMask ? 999 : 950;
+      this.camera.add(mesh);
+      this.cameraOverlayDisposables.push({ mesh, geo, mat, tex });
+    };
+    for (const cm of cameraMaskLayers) {
+      mountCameraMask(cm.texture, true);
+    }
+    if (fgPngTex) {
+      mountCameraMask(fgPngTex, false);
+    }
 
     // Mount 2D cutout characters ONLY on `character_beat` (or on `action_sequence` if explicitly named)
     const shouldMountCharacters =
@@ -586,9 +667,17 @@ export class Story25DEngine {
       entry.handle.group.updateMatrixWorld(true);
 
       if (!heroActionTarget && entry.spec.prefab !== 'buckling_rail_track') {
+        const yOff =
+          entry.spec.prefab === 'custom_svg_actor'
+            ? 0.68 * (entry.spec.scale ?? 1.0)
+            : entry.spec.prefab === 'wooden_door_frame'
+              ? 1.25 * (entry.spec.scale ?? 1.0)
+              : entry.spec.prefab === 'animated_clock_dial'
+                ? 1.1 * (entry.spec.scale ?? 1.0)
+                : 0.95 * (entry.spec.scale ?? 1.0);
         heroActionTarget = new THREE.Vector3(
           entry.handle.group.position.x,
-          entry.handle.group.position.y + 0.95,
+          entry.handle.group.position.y + yOff,
           entry.handle.group.position.z
         );
       }
@@ -598,7 +687,7 @@ export class Story25DEngine {
       const first = this.activeActors.values().next().value!;
       heroActionTarget = new THREE.Vector3(
         first.handle.group.position.x,
-        first.handle.group.position.y + 0.32,
+        first.handle.group.position.y + 0.25,
         first.handle.group.position.z
       );
     }
@@ -617,20 +706,25 @@ export class Story25DEngine {
       emitter.updateForTime(localSec, sc.durationSec, anchorPos);
     }
 
-    // 3. Position cinematic camera for the active shotType + apply impact shake
-    const focusOverride = sc.cameraTargetOverride
-      ? new THREE.Vector3(
-          sc.cameraTargetOverride[0],
-          sc.cameraTargetOverride[1],
-          sc.cameraTargetOverride[2]
-        )
-      : shotType === 'action_sequence' || shotType === 'macro_insert'
+    // 3. Position cinematic camera for the active shotType + apply impact shake + sync camera lens masks!
+    const hasCameraLensMask = this.cameraOverlayDisposables.length > 0;
+    const focusOverride =
+      shotType === 'macro_insert' && heroActionTarget
         ? heroActionTarget
-        : null;
+        : sc.cameraTargetOverride
+          ? new THREE.Vector3(
+              sc.cameraTargetOverride[0],
+              sc.cameraTargetOverride[1],
+              sc.cameraTargetOverride[2]
+            )
+          : shotType === 'action_sequence' || shotType === 'macro_insert'
+            ? heroActionTarget
+            : null;
 
     const shockCue = (sc.actingCues || []).find(
       (c) => c.pose === 'terrified_pale' || c.pose === 'shocked_sweat' || c.pose === 'furious_purple_steam'
     );
+    const shockSec = shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null;
     computeSceneCamera(
       this.camera,
       shotType,
@@ -642,10 +736,27 @@ export class Story25DEngine {
       world.secondaryAnchor,
       this.activeCharacters.size > 1,
       manifest.pacingMode ?? 'fast_viral',
-      shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null,
+      shockSec,
       focusOverride,
-      totalShake
+      totalShake,
+      hasCameraLensMask
     );
+
+    // Keep any camera-attached lens mask (e.g., keyhole overlay!) scaled to exact full 9:16 frustum coverage
+    if (this.cameraOverlayDisposables.length > 0) {
+      const dist = 0.45;
+      const vH = 2.0 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * dist;
+      const vW = vH * this.camera.aspect;
+      // Cover full vertical + horizontal lens cleanly (scale slightly >1 so micro-drift never exposes edges)
+      const maskSize = Math.max(vW, vH) * 1.04;
+      for (const ov of this.cameraOverlayDisposables) {
+        ov.mesh.scale.set(vW * 1.04, vH * 1.04, 1);
+        // For square 1:1 SVG lens masks like keyhole, keep aspect clean while covering entire 9:16 frame
+        if (ov.mesh.renderOrder >= 999) {
+          ov.mesh.scale.set(maskSize, maskSize, 1);
+        }
+      }
+    }
 
     // Orient any billboarded custom SVG action actors cleanly toward camera on Y-axis
     for (const entry of this.activeActors.values()) {
@@ -659,19 +770,50 @@ export class Story25DEngine {
       world.customPropGroup.rotation.y = Math.atan2(dx, dz);
     }
 
+    // Genre-locked acting tone: NEVER cheerful smiles or comic thought bubbles in horror / noir!
+    const isHorror =
+      sc.worldSpec.stylePalette === 'horror_eerie' ||
+      manifest.pacingMode === 'slow_dread' ||
+      (manifest.genre || '').toLowerCase().includes('horror');
+    const toneMode: ActingToneMode = isHorror
+      ? 'horror'
+      : sc.worldSpec.stylePalette === 'mystery_noir'
+        ? 'noir'
+        : 'normal';
+
     const charTint = new THREE.Color(world.palette.characterTintHex);
     for (const [cid, ch] of this.activeCharacters.entries()) {
       const pose = this.resolveCharacterPose(sc, cid, localSec, fps);
       const viseme = this.resolveViseme(sc, cid, globalSec, localSec);
-      ch.setState(pose, viseme, globalSec);
+      ch.setState(pose, viseme, globalSec, toneMode);
       ch.updateBillboardAndLight(this.camera.position, charTint);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // Compute chromatic aberration burst on horror shock or physical crash impact!
+    let chroma = isHorror ? 0.0014 : 0.0;
+    const shakeMag = Math.hypot(totalShake.x, totalShake.y);
+    if (shakeMag > 0.02) {
+      chroma = Math.max(chroma, Math.min(0.016, shakeMag * 0.08));
+    }
+    if (isHorror && shockSec != null && localSec >= shockSec && localSec < shockSec + 0.65) {
+      chroma = Math.max(chroma, 0.012 * Math.exp(-(localSec - shockSec) * 5.2));
+    }
 
-    // Composite WebGL output + colored cinema vignette + crisp Vietnamese Shorts captions
+    // Render through Cinematic Post-Processing Pipeline (EffectComposer + UnrealBloom + Film Grade!)
+    this.postProcessor.render({
+      timeSec: globalSec,
+      bloomStrength: isHorror || sc.worldSpec.stylePalette === 'science_vibrant' ? 0.42 : 0.28,
+      bloomThreshold: isHorror ? 0.72 : 0.82,
+      chromaticAberration: chroma,
+      vignetteStrength: hasCameraLensMask ? 0.12 : isHorror ? 0.44 : 0.34,
+      shadowTintHex: isHorror ? '#0D1326' : '#1E1A36',
+      highlightTintHex: world.palette.characterRimHex || '#FFD296',
+      splitToneMix: isHorror ? 0.22 : 0.14,
+      contrast: isHorror ? 1.1 : 1.05,
+    });
+
+    // Composite WebGL post-processed output + crisp Vietnamese Shorts captions
     this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
-    this.drawVignette(world.palette.vignetteRgba);
     this.drawActiveCaption(sc, globalSec, localSec);
   }
 
@@ -727,18 +869,6 @@ export class Story25DEngine {
     const tctx = thumb.getContext('2d')!;
     tctx.drawImage(this.outputCanvas, 0, 0, this.width, this.height, 0, 0, 360, 640);
     return thumb.toDataURL('image/jpeg', 0.88);
-  }
-
-  private drawVignette(edgeRgba: string): void {
-    const ctx = this.outCtx;
-    const cx = this.width * 0.5;
-    const cy = this.height * 0.45;
-    const grad = ctx.createRadialGradient(cx, cy, this.width * 0.34, cx, cy, this.height * 0.68);
-    grad.addColorStop(0.0, 'rgba(255, 224, 175, 0.02)');
-    grad.addColorStop(0.6, 'rgba(32, 26, 56, 0.0)');
-    grad.addColorStop(1.0, edgeRgba);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, this.width, this.height);
   }
 
   private drawActiveCaption(sc: Scene25DSpec, globalSec: number, localSec: number): void {
@@ -1027,6 +1157,7 @@ export class Story25DEngine {
     this.disposed = true;
     this.clearActiveScene();
     this.disposeCustomTextureCache();
+    this.postProcessor.dispose();
     this.renderer.dispose();
   }
 }

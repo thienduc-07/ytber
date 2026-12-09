@@ -518,6 +518,29 @@ export const StoryStudio25DPage: React.FC = () => {
     setStatusMessage(`Đã gắn phông nền 3D Cyclorama "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
   };
 
+  const handleUploadForegroundPng = async (sceneIndex: number, file: File | null) => {
+    if (!file || !manifest || !engineRef.current) return;
+    const objUrl = URL.createObjectURL(file);
+    uploadedPngUrlsRef.current.push(objUrl);
+
+    const updatedScenes = manifest.scenes.map((sc) =>
+      sc.sceneIndex === sceneIndex ? { ...sc, customForegroundUrl: objUrl } : sc
+    );
+    const updatedManifest: Story25DManifest = { ...manifest, scenes: updatedScenes };
+    setManifest(updatedManifest);
+    latestManifestRef.current = updatedManifest;
+
+    await engineRef.current.prepareSceneCustomProp(updatedScenes[sceneIndex]);
+    const thumb = engineRef.current.renderSceneThumbnail(updatedManifest, sceneIndex);
+    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
+    const sc = updatedScenes[sceneIndex];
+    const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
+    setSelectedSceneIdx(sceneIndex);
+    setPreviewFrame(midFrame);
+    engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
+    setStatusMessage(`Đã gắn lớp Tiền cảnh 2.5D "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
+  };
+
   const handleToggleActionPreview = (sceneIndex: number) => {
     if (!manifest || !engineRef.current) return;
     const nextMode: 'start' | 'peak' = thumbModes[sceneIndex] === 'peak' ? 'start' : 'peak';
@@ -547,11 +570,12 @@ export const StoryStudio25DPage: React.FC = () => {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
       const updated: Story25DManifest = data.manifest;
-      // Preserve any local session PNG / Backdrop ObjectURLs
+      // Preserve any local session PNG / Backdrop / Foreground ObjectURLs
       updated.scenes = updated.scenes.map((sc, i) => ({
         ...sc,
         customPngUrl: manifest.scenes[i]?.customPngUrl ?? sc.customPngUrl,
         customBackdropUrl: manifest.scenes[i]?.customBackdropUrl ?? sc.customBackdropUrl,
+        customForegroundUrl: manifest.scenes[i]?.customForegroundUrl ?? sc.customForegroundUrl,
       }));
       setManifest(updated);
       latestManifestRef.current = updated;
@@ -1128,6 +1152,11 @@ export const StoryStudio25DPage: React.FC = () => {
                                 3D Backdrop
                               </span>
                             )}
+                            {sc.customForegroundUrl && (
+                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#3b1c4a]/90 text-[#eeb8ff] border border-[#a85ce0]/50">
+                                FG Layer
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1176,13 +1205,14 @@ export const StoryStudio25DPage: React.FC = () => {
                               Regenerate Scene
                             </button>
 
-                            <div className="grid grid-cols-2 gap-1.5">
+                            <div className="grid grid-cols-3 gap-1">
                               <label
                                 onClick={(e) => e.stopPropagation()}
-                                className="py-1.5 px-1 rounded-lg bg-[#1c2b36] hover:bg-[#243948] border border-[#2d4a5c] text-[9.5px] font-bold text-[#9be8ff] flex items-center justify-center gap-1 transition cursor-pointer"
+                                title="Upload PNG Prop gắn trên bàn/sàn"
+                                className="py-1.5 px-1 rounded-lg bg-[#1c2b36] hover:bg-[#243948] border border-[#2d4a5c] text-[9px] font-bold text-[#9be8ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
                               >
-                                <Upload className="w-3 h-3 flex-shrink-0" />
-                                <span className="truncate">PNG Prop</span>
+                                <Upload className="w-2.5 h-2.5 flex-shrink-0" />
+                                <span className="truncate">Prop</span>
                                 <input
                                   type="file"
                                   accept="image/png"
@@ -1195,16 +1225,34 @@ export const StoryStudio25DPage: React.FC = () => {
 
                               <label
                                 onClick={(e) => e.stopPropagation()}
-                                className="py-1.5 px-1 rounded-lg bg-[#23203d] hover:bg-[#2f2b52] border border-[#48407a] text-[9.5px] font-bold text-[#d0c4ff] flex items-center justify-center gap-1 transition cursor-pointer"
+                                title="Upload Hậu cảnh 3D Cyclorama (Illustrated Backdrop)"
+                                className="py-1.5 px-1 rounded-lg bg-[#23203d] hover:bg-[#2f2b52] border border-[#48407a] text-[9px] font-bold text-[#d0c4ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
                               >
-                                <ImageIcon className="w-3 h-3 flex-shrink-0" />
-                                <span className="truncate">Backdrop</span>
+                                <ImageIcon className="w-2.5 h-2.5 flex-shrink-0" />
+                                <span className="truncate">BG</span>
                                 <input
                                   type="file"
                                   accept="image/png,image/jpeg,image/webp"
                                   className="hidden"
                                   onChange={(e) =>
                                     handleUploadBackdropImage(sc.sceneIndex, e.target.files?.[0] ?? null)
+                                  }
+                                />
+                              </label>
+
+                              <label
+                                onClick={(e) => e.stopPropagation()}
+                                title="Upload Tiền cảnh 2.5D (Foreground Overlay PNG)"
+                                className="py-1.5 px-1 rounded-lg bg-[#301e3b] hover:bg-[#412852] border border-[#673e82] text-[9px] font-bold text-[#f0c4ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
+                              >
+                                <Layers className="w-2.5 h-2.5 flex-shrink-0" />
+                                <span className="truncate">FG</span>
+                                <input
+                                  type="file"
+                                  accept="image/png"
+                                  className="hidden"
+                                  onChange={(e) =>
+                                    handleUploadForegroundPng(sc.sceneIndex, e.target.files?.[0] ?? null)
                                   }
                                 />
                               </label>

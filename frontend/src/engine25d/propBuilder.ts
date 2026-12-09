@@ -577,7 +577,8 @@ export function buildCustomCutoutBillboardProp(
   group.position.copy(anchorPos);
 
   const geo = new THREE.PlaneGeometry(sizeMeters, sizeMeters);
-  geo.translate(0, sizeMeters * 0.56, 0);
+  // Bottom edge rests cleanly at y = 0 (directly on top of table/pedestal — NEVER floating!)
+  geo.translate(0, sizeMeters * 0.48, 0);
 
   // MeshLambertMaterial with subtle emissive ensures the custom SVG/PNG cutout receives
   // motivated scene lights AND dense fog while staying crisp and readable!
@@ -597,9 +598,9 @@ export function buildCustomCutoutBillboardProp(
   mesh.castShadow = true;
   group.add(mesh);
 
-  const updateForTime = (t: number) => {
-    // Gentle eerie/magical float if hanging talisman/artifact prop
-    mesh.position.y = Math.sin(t * 1.8) * 0.035;
+  const updateForTime = (_t: number) => {
+    // Strictly grounded on table/pedestal — zero mid-air bobbing!
+    mesh.position.y = 0;
   };
 
   const dispose = () => {

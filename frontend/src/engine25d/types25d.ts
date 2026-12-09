@@ -347,6 +347,7 @@ export interface Scene25DSpec {
   custom3DBlocks?: Custom3DBlockSpec[];
   customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
   customBackdropUrl?: string | null;
+  customForegroundUrl?: string | null;
   propSpec?: DynamicPropSpec | null;
   customSvgProp?: string | null;
   customPngUrl?: string | null;

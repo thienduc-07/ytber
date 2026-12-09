@@ -26,15 +26,15 @@
             "nal_length_size": "4",
             "id": "0x1",
             "r_frame_rate": "30/1",
-            "avg_frame_rate": "39628800/1320947",
+            "avg_frame_rate": "21196800/706553",
             "time_base": "1/57600",
             "start_pts": 0,
             "start_time": "0.000000",
-            "duration_ts": 2641894,
-            "duration": "45.866215",
-            "bit_rate": "7526153",
+            "duration_ts": 2826212,
+            "duration": "49.066181",
+            "bit_rate": "7545274",
             "bits_per_raw_sample": "8",
-            "nb_frames": "1376",
+            "nb_frames": "1472",
             "extradata_size": 35,
             "disposition": {
                 "default": 1,
@@ -58,7 +58,7 @@
                 "multilayer": 0
             },
             "tags": {
-                "creation_time": "2026-12-09T17:23:57.000000Z",
+                "creation_time": "2026-12-09T18:00:06.000000Z",
                 "language": "und",
                 "handler_name": "mp4-muxer-hdlr"
             }
@@ -84,10 +84,10 @@
             "time_base": "1/48000",
             "start_pts": 0,
             "start_time": "0.000000",
-            "duration_ts": 2204672,
-            "duration": "45.930667",
-            "bit_rate": "174065",
-            "nb_frames": "2153",
+            "duration_ts": 2358272,
+            "duration": "49.130667",
+            "bit_rate": "178369",
+            "nb_frames": "2303",
             "extradata_size": 2,
             "disposition": {
                 "default": 1,
@@ -111,7 +111,7 @@
                 "multilayer": 0
             },
             "tags": {
-                "creation_time": "2026-12-09T17:23:57.000000Z",
+                "creation_time": "2026-12-09T18:00:06.000000Z",
                 "language": "und",
                 "handler_name": "mp4-muxer-hdlr"
             }
@@ -125,15 +125,15 @@
         "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
         "format_long_name": "QuickTime / MOV",
         "start_time": "0.000000",
-        "duration": "45.930667",
-        "size": "44165447",
-        "bit_rate": "7692541",
+        "duration": "49.130667",
+        "size": "47390292",
+        "bit_rate": "7716612",
         "probe_score": 100,
         "tags": {
             "major_brand": "isom",
             "minor_version": "512",
             "compatible_brands": "isomavc1mp41",
-            "creation_time": "2026-12-09T17:23:57.000000Z"
+            "creation_time": "2026-12-09T18:00:06.000000Z"
         }
     }
 }

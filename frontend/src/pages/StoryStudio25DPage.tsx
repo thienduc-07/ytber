@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/layout/Header';
 import { Story25DEngine, type StoryRenderProgress } from '../engine25d/Story25DEngine';
 import { renderCharacterPortraitDataURL } from '../engine25d/cutoutCharacter';
-import type { PacingMode, ShotType, Story25DManifest } from '../engine25d/types25d';
+import type { FramingPreset, PacingMode, ShotType, Story25DManifest } from '../engine25d/types25d';
 import {
   Sparkles,
   RefreshCw,
@@ -129,9 +129,33 @@ function getShotBadgeStyle(shotType?: ShotType): { label: string; className: str
   }
 }
 
+function getFramingBadgeStyle(framing?: FramingPreset, shotType?: ShotType): { label: string; className: string } {
+  if (framing) {
+    switch (framing) {
+      case 'wide_establishing':
+        return { label: 'WIDE', className: 'bg-[#193b52]/90 text-[#8ce4ff] border border-[#3aa8d8]/60' };
+      case 'medium_chest':
+        return { label: 'CHEST', className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60' };
+      case 'closeup_face':
+        return { label: 'CLOSEUP', className: 'bg-[#4b234d]/90 text-[#ffb5f4] border border-[#cc5ec7]/60' };
+      case 'extreme_eyes':
+        return { label: 'EYES', className: 'bg-[#5c162b]/90 text-[#ff9bb5] border border-[#e64572]/70' };
+      case 'over_shoulder':
+        return { label: 'OTS', className: 'bg-[#1b3d3b]/90 text-[#8cffea] border border-[#35b8a4]/60' };
+      case 'low_angle_hero':
+        return { label: 'LOW', className: 'bg-[#4f3415]/90 text-[#ffd58a] border border-[#e89d3c]/70' };
+      case 'dutch_tilt':
+        return { label: 'DUTCH', className: 'bg-[#5c2618]/90 text-[#ffb878] border border-[#f2783d]/70' };
+      case 'macro_prop':
+        return { label: 'MACRO', className: 'bg-[#3d2057]/90 text-[#dcb8ff] border border-[#9a5ce6]/60' };
+    }
+  }
+  return getShotBadgeStyle(shotType);
+}
+
 function buildFreeAiDirectorPrompt(script: string, pacingMode: PacingMode): string {
-  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Ricks Clips 2.0) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
-Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng cấu trúc Production 2.5D sau:
+  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Phase E.2 High-Density Multi-Camera) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
+Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng kiến trúc \`locations[]\` + \`shots[]\` + \`microBeats[]\` sau:
 
 {
   "title": "Tiêu đề ngắn gọn",
@@ -156,76 +180,62 @@ Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NH
       "secondaryColor": "#D6CEBA",
       "accentColor": "#E68A3E",
       "heldProp": "none | scroll | blueprint | tablet | lantern | sword_hilt | newspaper | flask | briefcase | bolt",
-      "rimLightColor": "#FFD08A"
+      "rimLightColor": "#FFB454"
     }
   ],
-  "scenes": [
+  "locations": [
     {
-      "title": "Cảnh 1",
-      "shotType": "establishing_wide | macro_insert | action_sequence | character_beat",
-      "continuity": "fresh | continue_from_prev",
-      "narrationText": "Toàn bộ lời dẫn & thoại của cảnh này.",
-      "speechSegments": [
-        { "kind": "narrator", "speakerCharacterId": null, "text": "Lời người dẫn chuyện ngôi thứ 3 (nhân vật trên hình GIỮ MIỆNG KHÉP KÍN, chỉ diễn bằng mắt & chân mày!)." },
-        { "kind": "dialogue", "speakerCharacterId": "char_1", "text": "Lời thoại trực tiếp trong ngoặc kép — CHỈ nhân vật char_1 mấp máy môi nói!", "voicePitchShift": 0.0 }
-      ],
+      "id": "loc_1",
+      "name": "Tên bối cảnh 3D tái sử dụng (tạo 3–5 locations giàu chi tiết cho toàn bộ phim)",
       "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | water_dock",
       "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon",
+      "dioramaMode": "auto | colonial_mansion | enclosed_corridor | enclosed_moonlight_room | none",
+      "foregroundFrameStyle": "none | doorframe | curtain | pillar",
+      "ambienceBed": "rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | lab_hum | warm_hearth | forest_night_crickets",
+      "custom3DBlocks": [],
+      "customSvgSceneryLayers": []
+    }
+  ],
+  "shots": [
+    {
+      "title": "Shot 1",
+      "locationId": "loc_1",
+      "shotType": "establishing_wide | macro_insert | action_sequence | character_beat",
+      "framingPreset": "wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop",
+      "continuity": "fresh | continue_from_prev",
+      "narrationText": "Nhịp ngắn 6–11 từ (1.8–3.2 giây, tối đa mềm 3.5 giây/shot!).",
+      "speechSegments": [
+        { "kind": "narrator", "speakerCharacterId": null, "text": "Lời người dẫn chuyện ngôi thứ 3 (nhân vật GIỮ MIỆNG KHÉP KÍN 100%, diễn bằng mắt & chân mày!)." },
+        { "kind": "dialogue", "speakerCharacterId": "char_1", "text": "Lời thoại trực tiếp trong ngoặc kép — CHỈ char_1 mấp máy môi nói!", "voicePitchShift": 0.0 }
+      ],
       "cameraMove": "glide_past_foreground | orbit | depth_reveal | dolly_in | crane_down",
-      "cameraTargetOverride": [0, 1.0, 0],
-      "cameraPunchAtSec": 1.2,
-      "featuredCharacterId": "char_1 (hoặc null cho cảnh establishing_wide / macro_insert / action_sequence)",
+      "featuredCharacterId": "char_1 (hoặc null cho wide_establishing / macro_prop)",
       "secondaryCharacterId": "char_2 hoặc null",
       "actingCues": [
         { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "gazeTarget": "camera | left | right | prop | down", "triggerSec": 0.0, "leadFrames": 2 }
       ],
-      "actionActors": [
-        {
-          "id": "door_1",
-          "prefab": "steam_train | buckling_rail_track | wooden_door_frame | sailing_ship | retro_car | rocket_craft | animated_clock_dial | custom_svg_actor",
-          "startPos": [0, 0, -2.5],
-          "endPos": [0, 0, -2.5],
-          "speedCurve": "linear | ease_in | ease_out | ease_in_out",
-          "eventType": "none | derail_tilt | buckle_bend | hinge_open | impact_jolt | float_glide | fall_drop | scale_pop",
-          "eventAt": 0.45,
-          "shakeIntensity": 0.16,
-          "customSvg": "<svg ...> (chỉ dùng khi prefab='custom_svg_actor')"
-        }
+      "microBeats": [
+        { "triggerAt": 0.35, "action": "camera_punch | pose_snap | light_flicker | gaze_shift | callout_pop", "gazeTarget": "camera", "calloutText": "CHỚP MẮT!", "intensity": 1.1 }
       ],
-      "particles": [
-        { "kind": "smoke_puffs | sparks_burst | fire_embers | dust_kickup | rain_streaks | ghost_wisps", "attachToActorId": "door_1", "triggerAt": 0.45, "intensity": 1.4 }
-      ],
-      "custom3DBlocks": [
-        { "shape": "box | cylinder | cone | sphere | arch | plane", "position": [0, 1.5, -4], "rotation": [0, 0, 0], "scale": [2, 3, 0.5], "color": "#B87A4B", "material": "wood | stone | metal | brick | plaster | water | ice | foliage | organic | glow" }
-      ],
-      "customSvgSceneryLayers": [
-        { "depth": "background | midground | foreground", "svg": "<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 512 512\\">...</svg>", "yOffset": 0, "scale": 1.0 }
-      ],
-      "propSpec": { "kind": "newspaper | scroll | blueprint | warning_sign | document | chest | glowing_artifact", "headline": "TIÊU ĐỀ NGẮN", "placement": "midground" },
-      "customSvgProp": "<svg ...> hoặc null",
-      "ambienceBed": "rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | lab_hum | warm_hearth | forest_night_crickets",
-      "musicMood": "none | horror_dread | mystery_tension | historical_epic | science_wonder | drama_cinematic",
+      "actionActors": [],
+      "particles": [],
+      "ambienceBed": "rain_night_heavy",
+      "musicMood": "horror_dread | mystery_tension | historical_epic | science_wonder | drama_cinematic | none",
       "sfxCues": [
-        {
-          "type": "footsteps_wood_slow | door_creak_heavy | door_rattle_locked | door_slam_heavy | wood_slide_floor | ceramic_bowl_clink | clock_tick_slow | clock_chime_midnight | paper_rustle | match_ignite | water_drip | thunder_distant | thunder_crack | train_chug_real | metal_groan_deep | crash_debris | key_lock_turn | heartbeat_slow | heartbeat_fast | tension_riser_strings | silence_drop_boom | horror_violin_sting | muffled_sobbing_distant | whisper_eerie | whoosh_soft_air | reveal_sub_hit | piano_dissonant_note | breath_gasp_fear",
-          "triggerWord": "từ khóa trong lời thoại để đồng bộ đúng thời điểm phát âm (vd: 'cánh cửa', 'mưa', 'lỗ khóa')",
-          "offsetSec": 0.0,
-          "volume": 0.65,
-          "pan": -0.25,
-          "silenceDropBeforeSec": 0.55
-        }
+        { "type": "footsteps_wood_slow | door_creak_heavy | thunder_distant | match_ignite | clock_chime_midnight | whisper_eerie | heartbeat_fast | horror_violin_sting | silence_drop_boom | breath_gasp_fear", "triggerWord": "từ khóa trong lời thoại", "offsetSec": 0.0, "volume": 0.65, "pan": 0.0 }
       ]
     }
   ]
 }
 
-QUY TẮC BẮT BUỘC (RICKS CLIPS 2.0 PRODUCTION PIPELINE):
-1. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs LỜI THOẠI NHÂN VẬT ("speechSegments"):
-   - Mọi câu kể chuyện ngôi thứ 3 PHẢI có "kind": "narrator", "speakerCharacterId": null → nhân vật trên màn hình diễn xuất câm (chớp mắt, liếc mắt theo gazeTarget, cau mày, miệng KHÉP KÍN 100%).
-   - Mọi lời thoại trực tiếp trong ngoặc kép PHẢI tách thành "kind": "dialogue", "speakerCharacterId": "<id nhân vật đang nói>" → CHỈ đúng nhân vật đó mấp máy môi nói, nhân vật còn lại lắng nghe im lặng!
-2. PHỐI HỢP LINH HOẠT 4 LOẠI CÚ MÁY (shotType): Luân phiên "establishing_wide" (toàn cảnh bối cảnh), "macro_insert" (cận cảnh chi tiết/lỗ khóa/đồ vật), "action_sequence" (cửa tự mở, tàu chạy, vật thể hành động kèm "continuity": "continue_from_prev"), và "character_beat" (diễn xuất/đối thoại nhân vật).
-3. ÂM THANH ĐIỆN ẢNH FOLEY ĐA LỚP: Chọn 1 "ambienceBed" nhất quán giữa các cảnh cùng không gian (chuyển mượt 0.4s) + đặt 2-4 "sfxCues" thực tế gắn "triggerWord" (tuyệt đối không lặp tiếng whoosh/pop giả tạo). Trong kinh dị, dùng "silenceDropBeforeSec": 0.55 ngay trước "horror_violin_sting" / "silence_drop_boom".
-4. ĐẠO CỤ & BỐI CẢNH ĐẶT VỮNG CHẮC: Không để đạo cụ lơ lửng; với chủ đề ngoài 7 bối cảnh mẫu, dựng thêm "custom3DBlocks" (<=30 khối) + "customSvgSceneryLayers" (<=3 lớp). Mọi <svg> CHỈ dùng nét mực #1A1614, KHÔNG dùng <script>, onclick/onload hay link ảnh ngoài.
+QUY TẮC BẮT BUỘC (PHASE E.2 — @RICKSCLIPS3000 HIGH-DENSITY MULTI-CAMERA):
+1. MẬT ĐỘ CẮT CẢNH NHANH (20–32 SHOTS / 60 GIÂY, TRUNG BÌNH 1.8–3.0s/SHOT, TỐI ĐA MỀM 3.5s):
+   - Cấm làm cảnh dài 7–10 giây đứng im! Câu dài PHẢI tách qua 2–3 shot liên tiếp đổi góc máy tương phản (vd: \`wide_establishing\` -> \`medium_chest\` -> \`macro_prop\` -> \`closeup_face\` -> \`over_shoulder\` -> \`extreme_eyes\` / \`dutch_tilt\`).
+   - KHÔNG lặp cùng một \`framingPreset\` ở 2 shot kề nhau!
+2. TÁI SỬ DỤNG 3–5 \`locations[]\` GIÀU CHI TIẾT: Nhóm 3–6 shot liên tiếp dùng chung \`locationId\` để giữ bối cảnh 3D mượt mà không phải dựng lại phòng, tận dụng \`foregroundFrameStyle\` (\`doorframe\` / \`curtain\` / \`pillar\`) tạo chiều sâu tiền cảnh.
+3. NHỊP VI MÔ \`microBeats[]\`: Mỗi shot đặt 1–2 \`microBeats\` (\`camera_punch\`, \`pose_snap\`, \`light_flicker\`, \`gaze_shift\`, \`callout_pop\`) đúng từ khóa cao trào.
+4. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs ĐỐI THOẠI (\`speechSegments\`): \`kind: "narrator"\` (miệng KHÉP KÍN 100%) vs \`kind: "dialogue"\` (CHỈ \`speakerCharacterId\` mấp máy môi, người nghe khép miệng).
+5. ÂM THANH FOLEY THỰC TẾ: \`ambienceBed\` nhất quán theo \`locationId\` + 1–3 \`sfxCues\` gắn \`triggerWord\`. Mọi \`<svg>\` chỉ dùng nét mực \`#1A1614\`, cấm \`<script>\` hoặc link ngoài.
 
 KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
 """
@@ -754,13 +764,15 @@ export const StoryStudio25DPage: React.FC = () => {
         codecUsed: res.codecUsed,
         renderSeconds: res.renderSeconds,
         peakMemoryMb: res.peakMemoryMb,
+        totalShots: res.totalShots,
+        locationBuilds: res.locationBuilds,
       };
       const a = document.createElement('a');
       a.href = url;
       a.download = `${manifest.storyId}.mp4`;
       a.click();
       setLastExportInfo(
-        `Xuất thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
+        `Xuất thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalShots} shots / ${res.locationBuilds} location builds · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
       );
     } catch (err: any) {
       setLastExportInfo(`Lỗi xuất MP4: ${err?.message || String(err)}`);
@@ -1193,12 +1205,47 @@ export const StoryStudio25DPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Phase E.2 Reusable 3D Locations Strip (Zero-Rebuild Cache) */}
+              {manifest.locations && manifest.locations.length > 0 && (
+                <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-2.5 shadow-xl">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[#7ef4c2]" />
+                      Bối Cảnh 3D Tái Sử Dụng ({manifest.locations.length} Locations · Zero-Rebuild Cache)
+                    </h2>
+                    <span className="text-[11px] font-mono text-[#a69bc4]">
+                      Avg {(manifest.totalDurationSec / Math.max(1, manifest.scenes.length)).toFixed(2)}s / shot · {manifest.scenes.length} rapid cuts
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {manifest.locations.map((loc) => {
+                      const count = manifest.scenes.filter((s) => s.locationId === loc.id).length;
+                      return (
+                        <div
+                          key={loc.id}
+                          className="bg-[#131020] border border-[#2f2747] rounded-xl px-3 py-2 text-xs flex items-center gap-2"
+                        >
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a]">
+                            {loc.id}
+                          </span>
+                          <span className="font-semibold text-white">{loc.name}</span>
+                          <span className="text-[10px] font-mono text-[#ffd08a]">({count} shots)</span>
+                          {loc.foregroundFrameStyle && loc.foregroundFrameStyle !== 'none' && (
+                            <span className="text-[9px] font-mono text-[#9d92bf]">fg:{loc.foregroundFrameStyle}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* 1-Frame WebGL Storyboard Grid */}
               <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h2 className="text-base font-bold text-white flex items-center gap-2">
                     <Layers className="w-4 h-4 text-[#ffae4a]" />
-                    Bảng Phân Cảnh WebGL 3D ({manifest.scenes.length} cảnh · {manifest.totalDurationSec.toFixed(1)}s)
+                    Bảng Phân Cảnh Multi-Camera ({manifest.scenes.length} shots · {manifest.totalDurationSec.toFixed(1)}s)
                   </h2>
                   <span className="text-xs text-[#b8aed0]">
                     Nhấn cảnh để xem trước · Regenerate Scene hoặc Upload Custom PNG trực tiếp vào cảnh
@@ -1209,7 +1256,7 @@ export const StoryStudio25DPage: React.FC = () => {
                   {manifest.scenes.map((sc) => {
                     const active = sc.sceneIndex === selectedSceneIdx;
                     const primaryPose = sc.actingCues[sc.actingCues.length - 1]?.pose || 'neutral';
-                    const shotBadge = getShotBadgeStyle(sc.shotType);
+                    const shotBadge = getFramingBadgeStyle(sc.framingPreset, sc.shotType);
                     const hasAction = (sc.actionActors?.length ?? 0) > 0;
                     const currentThumbMode = thumbModes[sc.sceneIndex] ?? 'peak';
                     return (
@@ -1299,10 +1346,12 @@ export const StoryStudio25DPage: React.FC = () => {
                               })}
                             </div>
 
-                            {/* Ambience bed + Foley SFX count badge */}
+                            {/* Location ID + Ambience bed + Foley SFX + microBeats badges */}
                             <div className="text-[9px] font-mono text-[#7ef4c2] truncate flex items-center gap-1">
                               <Volume2 className="w-2.5 h-2.5 flex-shrink-0" />
+                              {sc.locationId ? `${sc.locationId} · ` : ''}
                               {sc.ambienceBed || 'eerie_house_drone'} · {(sc.sfxCues?.length ?? (sc.sfxCue ? 1 : 0))} SFX
+                              {(sc.microBeats?.length ?? 0) > 0 ? ` · ${sc.microBeats!.length}µB` : ''}
                             </div>
 
                             <div className="text-[10px] font-mono text-[#a69bc4] truncate">

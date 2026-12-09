@@ -494,9 +494,8 @@ async def _synthesize_sentence_edge_tts_locked(
 
     backoff_schedule = [
         (rate, 0.0),
-        (rate, 0.55 + _jitter(1)),
-        (rate, 1.25 + _jitter(2)),
-        (None, 2.20 + _jitter(3)),
+        (rate, 0.45 + _jitter(1)),
+        (None, 0.95 + _jitter(2)),
     ]
 
     for att_i, (v_rate, wait_s) in enumerate(backoff_schedule):
@@ -504,7 +503,7 @@ async def _synthesize_sentence_edge_tts_locked(
             await _asyncio.sleep(wait_s)
         try:
             audio_bytes, _ = await _edge_tts_stream_with_boundaries(
-                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=20.0
+                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=12.0
             )
             if len(audio_bytes) >= 512:
                 mp3_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_att{att_i}.mp3")
@@ -539,7 +538,7 @@ async def _synthesize_batch_chunks_locked(
     n = len(scene_texts)
     if n == 0:
         return []
-    k_chunks = max(1, min(3, num_chunks, n))
+    k_chunks = max(1, min(5, num_chunks, n))
     chunk_size = math.ceil(n / float(k_chunks))
     recovered: List[np.ndarray] = []
 
@@ -894,7 +893,7 @@ async def synthesize_and_master_story_25d_audio(
                 rate=tts_rate,
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
-                num_chunks=3 if len(narr_texts) >= 8 else 2,
+                num_chunks=3 if len(narr_texts) >= 25 else 2,
             )
             if batch_first is not None and len(batch_first) == len(narr_texts):
                 raw_narr_pcms = [p for p in batch_first]
@@ -928,7 +927,7 @@ async def synthesize_and_master_story_25d_audio(
                 rate=tts_rate,
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
-                num_chunks=2 if len(narr_texts) <= 8 else 3,
+                num_chunks=3 if len(narr_texts) >= 25 else 2,
             )
             if batch_recovered is not None and len(batch_recovered) == len(narr_texts):
                 for fi in failed_narr_indices:
@@ -956,12 +955,12 @@ async def synthesize_and_master_story_25d_audio(
             seg_pcms[(s_i, seg_i)] = rpcm
             seg_dict["voiceName"] = used_voice_label
 
-    # --- STEP 1B: DISTINCT NEURAL CHARACTER DIALOGUE SYNTHESIS ---
+    # --- STEP 1B: DISTINCT NEURAL CHARACTER DIALOGUE SYNTHESIS (BATCHED BY VOICE FOR RAPID 20–32 SHOT SPEED!) ---
     dialogue_voices_used: List[str] = []
     dialogue_rate = "-4%" if pacing_mode == "slow_dread" else "+4%"
+    dlg_meta_list: List[Tuple[int, int, str, Dict[str, Any], str, float, str]] = []
+    dlg_by_voice: Dict[str, List[int]] = {}
     for d_i, (s_i, seg_i, d_txt, seg_dict) in enumerate(dialogue_jobs):
-        if d_i > 0 or narrator_jobs:
-            await _asyncio.sleep(0.32)
         spk_id = str(seg_dict.get("speakerCharacterId") or "")
         char_spec = cast_by_id.get(spk_id)
         dlg_voice, pitch_semi, eq_prof = _select_dialogue_voice_and_shift(
@@ -969,16 +968,41 @@ async def synthesize_and_master_story_25d_audio(
             narrator_voice=voice,
             explicit_pitch_shift=seg_dict.get("voicePitchShift"),
         )
-        dpcm = await _synthesize_sentence_edge_tts_locked(
-            norm_text=d_txt,
-            locked_voice=dlg_voice,
-            rate=dialogue_rate,
-            tmp_dir=tmp_dir,
-            scene_idx=100 + d_i,
-            sample_rate=sr,
-        )
+        dlg_meta_list.append((s_i, seg_i, d_txt, seg_dict, dlg_voice, pitch_semi, eq_prof))
+        dlg_by_voice.setdefault(dlg_voice, []).append(d_i)
+
+    batched_dlg_pcms: Dict[int, np.ndarray] = {}
+    for dv_name, d_indices in dlg_by_voice.items():
+        if len(d_indices) >= 2:
+            if narrator_jobs or batched_dlg_pcms:
+                await _asyncio.sleep(0.45)
+            dv_texts = [dlg_meta_list[di][2] for di in d_indices]
+            dv_batch = await _synthesize_batch_chunks_locked(
+                scene_texts=dv_texts,
+                locked_voice=dv_name,
+                rate=dialogue_rate,
+                tmp_dir=tmp_dir,
+                sample_rate=sr,
+                num_chunks=1,
+            )
+            if dv_batch is not None and len(dv_batch) == len(d_indices):
+                for di, dp in zip(d_indices, dv_batch):
+                    batched_dlg_pcms[di] = dp
+
+    for d_i, (s_i, seg_i, d_txt, seg_dict, dlg_voice, pitch_semi, eq_prof) in enumerate(dlg_meta_list):
+        dpcm = batched_dlg_pcms.get(d_i)
         if dpcm is None:
-            # Retry once with narrator neural voice + stronger character pitch separation before emergency fallback
+            if d_i > 0 or narrator_jobs:
+                await _asyncio.sleep(0.32)
+            dpcm = await _synthesize_sentence_edge_tts_locked(
+                norm_text=d_txt,
+                locked_voice=dlg_voice,
+                rate=dialogue_rate,
+                tmp_dir=tmp_dir,
+                scene_idx=100 + d_i,
+                sample_rate=sr,
+            )
+        if dpcm is None:
             dpcm = await _synthesize_sentence_edge_tts_locked(
                 norm_text=d_txt,
                 locked_voice=voice,
@@ -1090,14 +1114,19 @@ async def synthesize_and_master_story_25d_audio(
         scene_resolved_sfx.append(sc_sfx)
         speech_sec = len(pcm) / float(sr)
         has_silence_drop = any(float(c.get("silenceDropBeforeSec") or 0.0) > 0.1 for c in sc_sfx)
+        same_loc_as_prev = (
+            idx > 0
+            and sc.get("locationId") is not None
+            and sc.get("locationId") == scenes[idx - 1].get("locationId")
+        )
         pre_pause = (
             max(reveal_pre_pause, 0.60 if has_silence_drop else reveal_pre_pause)
-            if (pacing_mode == "slow_dread" and idx > 0 and _is_horror_reveal_scene(sc, sc_sfx))
-            else (0.58 if has_silence_drop and idx > 0 else 0.05)
+            if (pacing_mode == "slow_dread" and idx > 0 and not same_loc_as_prev and _is_horror_reveal_scene(sc, sc_sfx))
+            else (0.58 if has_silence_drop and idx > 0 else (0.04 if same_loc_as_prev else 0.06))
         )
-        post_gap = base_inter_scene_gap
+        post_gap = (0.16 if pacing_mode == "slow_dread" else 0.08) if same_loc_as_prev else base_inter_scene_gap
         slot_sec = pre_pause + speech_sec + post_gap
-        frame_count = max(55, int(round(slot_sec * fps)))
+        frame_count = max(42, int(round(slot_sec * fps)))
         dur_sec = round(frame_count / float(fps), 3)
         start_sec = round(cursor_frame / float(fps), 3)
         end_sec = round((cursor_frame + frame_count) / float(fps), 3)
@@ -1222,6 +1251,7 @@ async def synthesize_and_master_story_25d_audio(
 
     manifest["totalDurationSec"] = total_sec
     manifest["totalFrames"] = total_frames
+    manifest["shots"] = scenes
 
     # --- STEP 3: MIX 4 CINEMATIC BUSES (LOCKED VO + CROSSFADED AMBIENCE + MULTI-FOLEY + UNDERSCORE) ---
     lib = get_sfx_library()

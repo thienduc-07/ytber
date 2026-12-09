@@ -223,3 +223,140 @@ def test_select_dialogue_voice_separates_female_elder_and_male_characters():
     assert v_minh == "vi-VN-NamMinhNeural"
     assert shift_minh > 0.0  # Distinct pitch separation from deep narrator voice!
     assert eq_minh == "dialogue_presence"
+
+
+def test_phase_e2_high_density_rapid_shots_locations_and_micro_beats():
+    """Phase E.2: Auto-splits script into rapid 1.8–3.5s shots referencing 3–5 reusable locations + contrasting framings + microBeats."""
+    director = StoryArtDirector()
+    script = (
+        "Đêm mưa bão năm ấy, Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật, tiếng mưa gõ lộp độp ngoài hiên.\n"
+        "Trong ánh đèn dầu chập chờn trước bàn thờ cổ, Minh khẽ nhíu mày nhìn tấm ảnh thờ phủ bụi trên vách gỗ.\n"
+        'Bà Lão hàng xóm bước tới sau lưng, giọng khàn đặc thì thầm: "Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!"\n'
+        'Minh quay sang, nén nỗi sợ hãi mà hỏi lại: "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?"\n'
+        "Bỗng tiếng cánh cửa gỗ sau lưng kẹt mở chậm rãi, hơi lạnh ùa vào làm ngọn đèn dầu chao đảo dữ dội.\n"
+        'Bà Lão tái mặt, run rẩy nói nhỏ: "Chạy ngay đi Minh, nó vừa chớp mắt nhìn cậu rồi!"'
+    )
+    m = asyncio.run(
+        director.generate_story_25d_manifest(
+            script_text=script,
+            target_duration_sec=48.0,
+            pacing_mode_override="slow_dread",
+        )
+    )
+
+    assert "locations" in m and 3 <= len(m["locations"]) <= 5
+    assert "shots" in m and len(m["shots"]) == len(m["scenes"])
+    # High-density rapid cuts (~16–26 shots for 48s => ~20–32 shots/min!)
+    assert len(m["shots"]) >= 14
+    avg_dur = m["totalDurationSec"] / float(len(m["shots"]))
+    assert 1.5 <= avg_dur <= 3.5
+
+    loc_ids = {loc["id"] for loc in m["locations"]}
+    framings = set()
+    prev_f = None
+    repeated_consecutive = 0
+    for sh in m["shots"]:
+        assert sh["locationId"] in loc_ids
+        assert sh["framingPreset"] in (
+            "wide_establishing",
+            "medium_chest",
+            "closeup_face",
+            "extreme_eyes",
+            "over_shoulder",
+            "low_angle_hero",
+            "dutch_tilt",
+            "macro_prop",
+        )
+        assert sh["durationSec"] <= 3.6
+        assert isinstance(sh.get("microBeats"), list) and len(sh["microBeats"]) >= 1
+        framings.add(sh["framingPreset"])
+        if prev_f is not None and sh["framingPreset"] == prev_f:
+            repeated_consecutive += 1
+        prev_f = sh["framingPreset"]
+
+    # Must actively mix contrasting framing presets (at least 4 distinct framings, minimal consecutive repeats)
+    assert len(framings) >= 4
+    assert repeated_consecutive <= 1
+
+
+def test_phase_e2_import_json_supports_new_locations_shots_schema():
+    """Phase E.2: Free AI Bridge importer accepts `{ locations[], shots[] }` with framingPreset & microBeats."""
+    director = StoryArtDirector()
+    payload = {
+        "title": "High-Density Multi-Camera Import",
+        "genre": "horror_folklore",
+        "stylePalette": "horror_eerie",
+        "pacingMode": "slow_dread",
+        "cast": [
+            {"id": "c_minh", "name": "Minh", "role": "protagonist"},
+            {"id": "c_ba", "name": "Bà Lão", "role": "mentor"},
+        ],
+        "locations": [
+            {
+                "id": "loc_hall",
+                "name": "Hành Lang Cổ",
+                "terrain": "wooden_hall",
+                "backdrop": "dark_forest",
+                "dioramaMode": "enclosed_corridor",
+                "foregroundFrameStyle": "doorframe",
+                "ambienceBed": "eerie_house_drone",
+            },
+            {
+                "id": "loc_ext",
+                "name": "Mặt Tiền Mưa",
+                "terrain": "cobblestone_street",
+                "backdrop": "city_buildings",
+                "dioramaMode": "colonial_mansion",
+                "foregroundFrameStyle": "pillar",
+                "ambienceBed": "rain_night_heavy",
+            },
+        ],
+        "shots": [
+            {
+                "title": "Shot 1 Wide",
+                "locationId": "loc_ext",
+                "shotType": "establishing_wide",
+                "framingPreset": "wide_establishing",
+                "durationSec": 2.2,
+                "narrationText": "Đêm mưa bão ập xuống ngôi nhà cổ.",
+                "microBeats": [{"triggerAt": 0.4, "action": "light_flicker", "intensity": 1.1}],
+            },
+            {
+                "title": "Shot 2 Chest",
+                "locationId": "loc_hall",
+                "shotType": "character_beat",
+                "framingPreset": "medium_chest",
+                "durationSec": 2.4,
+                "featuredCharacterId": "c_minh",
+                "secondaryCharacterId": "c_ba",
+                "narrationText": "Minh bước chầm chậm dọc hành lang gỗ.",
+                "microBeats": [{"triggerAt": 0.5, "action": "gaze_shift", "gazeTarget": "left"}],
+            },
+            {
+                "title": "Shot 3 Eyes",
+                "locationId": "loc_hall",
+                "shotType": "character_beat",
+                "framingPreset": "extreme_eyes",
+                "durationSec": 2.1,
+                "featuredCharacterId": "c_ba",
+                "speechSegments": [{"kind": "dialogue", "speakerCharacterId": "c_ba", "text": "Đừng nhìn lên!"}],
+                "microBeats": [
+                    {"triggerAt": 0.35, "action": "camera_punch", "intensity": 1.2},
+                    {"triggerAt": 0.6, "action": "callout_pop", "calloutText": "ĐỪNG NHÌN!"},
+                ],
+            },
+        ],
+    }
+    manifest, warnings = director.import_and_repair_director_json(json.dumps(payload, ensure_ascii=False))
+    assert len(manifest["locations"]) == 2
+    assert manifest["locations"][0]["foregroundFrameStyle"] == "doorframe"
+    assert len(manifest["shots"]) == 3
+    assert len(manifest["scenes"]) == 3
+    assert manifest["shots"][0]["framingPreset"] == "wide_establishing"
+    assert manifest["shots"][1]["locationId"] == "loc_hall"
+    assert manifest["shots"][2]["locationId"] == "loc_hall"
+    assert manifest["shots"][2]["framingPreset"] == "extreme_eyes"
+    assert manifest["shots"][2]["microBeats"][1]["action"] == "callout_pop"
+    assert manifest["shots"][2]["microBeats"][1]["calloutText"] == "ĐỪNG NHÌN!"
+    assert warnings == []
+

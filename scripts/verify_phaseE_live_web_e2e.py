@@ -298,6 +298,8 @@ async def run_live_web_e2e(frontend_url: str) -> dict:
                             codecUsed: x.codecUsed,
                             renderSeconds: x.renderSeconds,
                             peakMemoryMb: x.peakMemoryMb,
+                            totalShots: x.totalShots,
+                            locationBuilds: x.locationBuilds,
                           };
                         })()
                         """,
@@ -316,6 +318,7 @@ async def run_live_web_e2e(frontend_url: str) -> dict:
             print(
                 f"      Browser MP4 exported: {export_meta['fileSizeBytes'] / (1024 * 1024):.2f} MB · "
                 f"{export_meta['totalFrames']} frames ({export_meta['durationSec']:.2f}s) · "
+                f"shots={export_meta.get('totalShots')} · locBuilds={export_meta.get('locationBuilds')} · "
                 f"codec={export_meta['codecUsed']} · render={export_meta['renderSeconds']}s · "
                 f"peakRAM={export_meta['peakMemoryMb']} MB"
             )
@@ -510,9 +513,21 @@ def main() -> None:
     proof_c2_sec = act_sc["startSec"] + act_sc["durationSec"] * 0.55
     extract_frame_from_mp4(OUT_MP4, proof_c2_sec, OUT_DIR / "proof_C2_enclosed_interior.png")
 
-    # Extract 1 frame per scene + build horizontal contact sheet directly from web_exported_ricks2.mp4
+    # Proof E2: Close-up face / Extreme eyes / Over-the-shoulder contrasting cuts!
+    for fp_key, out_name in (
+        ("closeup_face", "proof_E2_closeup_face.png"),
+        ("extreme_eyes", "proof_E2_extreme_eyes.png"),
+        ("over_shoulder", "proof_E2_over_shoulder.png"),
+        ("dutch_tilt", "proof_E2_dutch_tilt.png"),
+    ):
+        match_sc = next((s for s in scenes if s.get("framingPreset") == fp_key), None)
+        if match_sc:
+            extract_frame_from_mp4(OUT_MP4, match_sc["startSec"] + match_sc["durationSec"] * 0.55, OUT_DIR / out_name)
+
+    # Extract up to 16 evenly distributed frames for a crisp 4x4 rapid-cut contact sheet directly from web_exported_ricks2.mp4
+    sample_scenes = scenes if len(scenes) <= 16 else [scenes[int(round(i * (len(scenes) - 1) / 15.0))] for i in range(16)]
     scene_pngs = []
-    for sc in scenes:
+    for sc in sample_scenes:
         t_mid = sc["startSec"] + sc["durationSec"] * 0.55
         sp = OUT_DIR / f"web_scene_{sc['sceneIndex'] + 1:02d}.png"
         extract_frame_from_mp4(OUT_MP4, t_mid, sp)

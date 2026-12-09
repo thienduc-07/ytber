@@ -210,6 +210,47 @@ export type ShotType =
   | 'macro_insert'
   | 'character_beat';
 
+export type FramingPreset =
+  | 'wide_establishing'
+  | 'medium_chest'
+  | 'closeup_face'
+  | 'extreme_eyes'
+  | 'over_shoulder'
+  | 'low_angle_hero'
+  | 'dutch_tilt'
+  | 'macro_prop';
+
+export type ForegroundFrameStyle = 'none' | 'doorframe' | 'curtain' | 'pillar';
+
+export type MicroBeatAction =
+  | 'camera_punch'
+  | 'pose_snap'
+  | 'light_flicker'
+  | 'gaze_shift'
+  | 'callout_pop';
+
+export interface MicroBeatSpec {
+  triggerAt: number; // Normalized 0.0..1.0 within shot
+  action: MicroBeatAction;
+  pose?: CharacterPose;
+  gazeTarget?: GazeTarget;
+  calloutText?: string;
+  intensity?: number;
+}
+
+export interface LocationSpec {
+  id: string;
+  name: string;
+  worldSpec: WorldDesignSpec;
+  ambienceBed?: AmbienceBedType;
+  musicMood?: MusicMoodType;
+  custom3DBlocks?: Custom3DBlockSpec[];
+  customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
+  customBackdropUrl?: string | null;
+  dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
+  foregroundFrameStyle?: ForegroundFrameStyle;
+}
+
 export type ContinuityMode = 'fresh' | 'continue_from_prev';
 
 export type ActionPrefabKind =
@@ -350,6 +391,9 @@ export interface Scene25DSpec {
   durationSec: number;
   startFrame: number;
   endFrame: number;
+  locationId?: string | null;
+  framingPreset?: FramingPreset;
+  microBeats?: MicroBeatSpec[];
   worldSpec: WorldDesignSpec;
   shotType?: ShotType;
   continuity?: ContinuityMode;
@@ -397,5 +441,7 @@ export interface Story25DManifest {
   audioUrl?: string | null;
   cast: CharacterDNASpec[];
   worldSpec: WorldDesignSpec;
+  locations?: LocationSpec[];
+  shots?: Scene25DSpec[];
   scenes: Scene25DSpec[];
 }

@@ -178,8 +178,29 @@ VALID_CUSTOM_MATERIALS = (
 VALID_SCENERY_DEPTHS = ("foreground", "midground", "background")
 VALID_SPEECH_KINDS = ("narrator", "dialogue")
 VALID_GAZE_TARGETS = ("camera", "left", "right", "prop", "down")
+VALID_FRAMING_PRESETS = (
+    "wide_establishing",
+    "medium_chest",
+    "closeup_face",
+    "extreme_eyes",
+    "over_shoulder",
+    "low_angle_hero",
+    "dutch_tilt",
+    "macro_prop",
+)
+VALID_MICRO_BEAT_ACTIONS = (
+    "camera_punch",
+    "pose_snap",
+    "light_flicker",
+    "gaze_shift",
+    "callout_pop",
+)
+VALID_FOREGROUND_FRAME_STYLES = ("none", "doorframe", "curtain", "pillar")
+VALID_DIORAMA_MODES = ("auto", "colonial_mansion", "enclosed_corridor", "enclosed_moonlight_room", "none")
 MAX_CUSTOM_3D_BLOCKS = 30
 MAX_SVG_SCENERY_LAYERS = 3
+MAX_RAPID_SHOTS = 40
+SOFT_MAX_SHOT_SEC = 3.5
 
 
 def _match_speaker_character_id(
@@ -1350,6 +1371,392 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
     return cast
 
 
+def _split_script_into_rapid_shots(
+    script_text: str,
+    target_duration_sec: float = 60.0,
+    pacing_mode: str = "fast_viral",
+) -> List[Dict[str, Any]]:
+    """
+    Phase E.2 High-Density Auto-Beat Shot Splitter (20–32 visual cuts/min, <= 3.5s soft max per shot!):
+    - Splits long sentences into tight 6–11 word visual cuts (~1.8–3.2s each).
+    - Cleanly splits narrator intros from quoted dialogue (`"..."`, `“...”`, `«...»`) into
+      contrasting back-to-back shots (Shot A: silent narrator setup -> Shot B: lip-synced dialogue!).
+    - Preserves speaker attribution on split dialogue clauses so camera can cut from
+      `medium_chest` -> `closeup_face` mid-speech without losing who is speaking!
+    Returns list of `{"text": str, "speakerHint": Optional[str], "isDialogueBeat": bool}`.
+    """
+    max_words = 10 if pacing_mode == "slow_dread" else 11
+    quote_pat = re.compile(r'(?:"([^"]+)"|“([^”]+)”|«([^»]+)»)')
+
+    def _split_clause_to_chunks(clause: str, limit: int) -> List[str]:
+        words = clause.split()
+        if len(words) <= limit:
+            return [clause.strip()] if clause.strip() else []
+        # Prefer natural punctuation split points (comma, semicolon, dash)
+        sub_parts = [p.strip() for p in re.split(r"(?<=[,;—–])\s+", clause) if p.strip()]
+        if len(sub_parts) > 1:
+            merged: List[str] = []
+            for sp in sub_parts:
+                if merged and len(merged[-1].split()) + len(sp.split()) <= limit:
+                    merged[-1] = f"{merged[-1]} {sp}"
+                elif len(sp.split()) > limit:
+                    merged.extend(_split_clause_to_chunks(sp, limit))
+                else:
+                    merged.append(sp)
+            if len(merged) > 1 or len(merged[0].split()) <= limit:
+                return merged
+        # Balanced midpoint split
+        n_chunks = max(2, int((len(words) + limit - 1) // limit))
+        step = max(4, int((len(words) + n_chunks - 1) // n_chunks))
+        return [" ".join(words[i : i + step]).strip() for i in range(0, len(words), step) if words[i : i + step]]
+
+    raw_lines = [ln.strip() for ln in script_text.strip().splitlines() if len(ln.strip()) > 3]
+    atoms: List[Dict[str, Any]] = []
+
+    for ln in raw_lines:
+        matches = list(quote_pat.finditer(ln))
+        if not matches:
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if len(s.strip()) > 3]
+            for sent in sents or [ln]:
+                for chunk in _split_clause_to_chunks(sent, max_words):
+                    atoms.append({"text": chunk, "speakerHint": None, "isDialogueBeat": False})
+            continue
+
+        pos = 0
+        for m in matches:
+            before = ln[pos : m.start()].strip()
+            quote_body = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            after_peek = ln[m.end() : m.end() + 48]
+
+            bare_label_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*$", before)
+            _verbs = ("thì thầm", "nói", "hỏi", "đáp", "gào", "quát", "hét", "kêu", "lẩm bẩm", "nhắc", "bảo", "trả lời", "run", "thở", "khẽ", "cười")
+            is_bare = bool(bare_label_m and len(bare_label_m.group(1).split()) <= 3 and not any(v in bare_label_m.group(1).lower() for v in _verbs))
+
+            speaker_hint = (bare_label_m.group(1).strip() if (is_bare and bare_label_m) else f"{before} {after_peek}").strip()
+
+            if before and not is_bare:
+                clean_narr = re.sub(r"[:\-\s]+$", "", before).strip()
+                if clean_narr:
+                    if not re.search(r"[.!?…]$", clean_narr):
+                        clean_narr += "."
+                    for chunk in _split_clause_to_chunks(clean_narr, max_words):
+                        atoms.append({"text": chunk, "speakerHint": speaker_hint, "isDialogueBeat": False})
+
+            if quote_body:
+                for q_chunk in _split_clause_to_chunks(quote_body, max_words + 1):
+                    atoms.append({"text": f'"{q_chunk}"', "speakerHint": speaker_hint, "isDialogueBeat": True})
+            pos = m.end()
+
+        tail = re.sub(r"^[—–\-,\s]+", "", ln[pos:].strip()).strip()
+        if tail:
+            for chunk in _split_clause_to_chunks(tail, max_words):
+                atoms.append({"text": chunk, "speakerHint": None, "isDialogueBeat": False})
+
+    if not atoms:
+        atoms = [{"text": script_text.strip(), "speakerHint": None, "isDialogueBeat": False}]
+
+    # Merge ultra-tiny pure-narrator fragments (< 4 words) with neighbors when same type
+    merged_atoms: List[Dict[str, Any]] = []
+    for a in atoms:
+        if (
+            merged_atoms
+            and not a["isDialogueBeat"]
+            and not merged_atoms[-1]["isDialogueBeat"]
+            and len(a["text"].split()) <= 3
+            and len(merged_atoms[-1]["text"].split()) + len(a["text"].split()) <= max_words + 1
+        ):
+            merged_atoms[-1]["text"] = f"{merged_atoms[-1]['text']} {a['text']}"
+        else:
+            merged_atoms.append(a)
+
+    # Ensure vibrant rapid-cut density (at least ~12–24 shots depending on script length, capped at MAX_RAPID_SHOTS)
+    min_target = max(10, min(22, int(round(max(24.0, target_duration_sec) / 2.9))))
+    while len(merged_atoms) < min_target:
+        splittable = [
+            i for i, a in enumerate(merged_atoms)
+            if not a["isDialogueBeat"] and len(a["text"].split()) >= 8
+        ]
+        if not splittable:
+            break
+        li = max(splittable, key=lambda i: len(merged_atoms[i]["text"].split()))
+        ws = merged_atoms[li]["text"].split()
+        mid = len(ws) // 2
+        base_a = merged_atoms[li]
+        merged_atoms[li : li + 1] = [
+            {"text": " ".join(ws[:mid]), "speakerHint": base_a["speakerHint"], "isDialogueBeat": False},
+            {"text": " ".join(ws[mid:]), "speakerHint": base_a["speakerHint"], "isDialogueBeat": False},
+        ]
+
+    return merged_atoms[:MAX_RAPID_SHOTS]
+
+
+def _build_reusable_locations(
+    domain: str,
+    style_palette: str,
+    era_label: str,
+    world_variations: List[Tuple[str, str]],
+    seed_base: int,
+) -> List[Dict[str, Any]]:
+    """Builds 3–5 richly detailed reusable `LocationSpec` entries for Zero-Rebuild Location Caching."""
+    if domain == "horror_folklore":
+        specs = [
+            ("loc_mansion_ext", "Mặt Tiền Nhà Cổ Đêm Mưa", "cobblestone_street", "city_buildings", "colonial_mansion", "rain_night_heavy", "pillar"),
+            ("loc_altar_hall", "Gian Nhà Gỗ & Bàn Thờ Cổ", "wooden_hall", "dark_forest", "enclosed_corridor", "warm_hearth", "curtain"),
+            ("loc_corridor_dark", "Hành Lang Gỗ Chập Chờn", "wooden_hall", "dark_forest", "enclosed_corridor", "eerie_house_drone", "doorframe"),
+            ("loc_moonlight_room", "Phòng Ánh Trăng U Ám", "wooden_hall", "dark_forest", "enclosed_moonlight_room", "eerie_house_drone", "curtain"),
+        ]
+    elif domain == "historical_ancient":
+        specs = [
+            ("loc_palace_court", "Điện Triều Đại Việt", "marble_palace", "historical_pavilion", "auto", "warm_hearth", "pillar"),
+            ("loc_river_dock", "Bến Sông Chiến Thuyền", "water_dock", "historical_pavilion", "auto", "wind_canyon", "none"),
+            ("loc_war_hall", "Lầu Son Bàn Chiến Lược", "wooden_hall", "historical_pavilion", "enclosed_corridor", "warm_hearth", "doorframe"),
+            ("loc_frontier_hill", "Đồi Cao Tiền Tuyến", "grass_hill", "canyon_cliffs", "auto", "wind_canyon", "none"),
+        ]
+    elif domain == "historical_modern":
+        specs = [
+            ("loc_canyon_rail", "Công Trường Đường Ray Hẻm Núi", "canyon_earth", "canyon_cliffs", "auto", "wind_canyon", "none"),
+            ("loc_colonial_st", "Phố Cổ Thuộc Địa", "cobblestone_street", "city_buildings", "colonial_mansion", "city_traffic_distant", "pillar"),
+            ("loc_office_wood", "Phòng Chỉ Huy Gỗ Cổ", "wooden_hall", "historical_pavilion", "enclosed_corridor", "eerie_house_drone", "doorframe"),
+        ]
+    elif domain == "science_space":
+        specs = [
+            ("loc_orbital_deck", "Khoang Quan Sát Vũ Trụ", "sci_fi_deck", "cosmic_horizon", "auto", "lab_hum", "pillar"),
+            ("loc_quantum_lab", "Phòng Thí Nghiệm Lượng Tử", "sci_fi_deck", "laboratory_shelves", "auto", "lab_hum", "doorframe"),
+            ("loc_command_bridge", "Đài Chỉ Huy Trạm Không Gian", "marble_palace", "laboratory_shelves", "auto", "lab_hum", "pillar"),
+        ]
+    elif domain == "mystery_noir":
+        specs = [
+            ("loc_noir_street", "Phố Đêm Đô Thị Mưa", "cobblestone_street", "city_buildings", "colonial_mansion", "rain_night_heavy", "pillar"),
+            ("loc_detective_office", "Văn Phòng Thám Tử", "wooden_hall", "corporate_interior", "enclosed_corridor", "rain_on_window", "doorframe"),
+            ("loc_harbor_dock", "Bến Cảng Đêm Sương", "water_dock", "city_buildings", "auto", "rain_night_heavy", "none"),
+        ]
+    else:
+        specs = [
+            ("loc_boardroom", "Phòng Họp Tập Đoàn", "wooden_hall", "corporate_interior", "auto", "lab_hum", "pillar"),
+            ("loc_city_plaza", "Đại Lộ Tài Chính", "cobblestone_street", "city_buildings", "auto", "city_traffic_distant", "none"),
+            ("loc_exec_hall", "Sảnh Đá Cẩm Thạch", "marble_palace", "corporate_interior", "auto", "warm_hearth", "doorframe"),
+        ]
+
+    locations: List[Dict[str, Any]] = []
+    for li, (loc_id, loc_name, terr, bdrop, dmode, amb, fg_style) in enumerate(specs):
+        locations.append(
+            {
+                "id": loc_id,
+                "name": loc_name,
+                "worldSpec": {
+                    "terrain": terr,
+                    "backdrop": bdrop,
+                    "stylePalette": style_palette,
+                    "eraLabel": era_label,
+                    "moodSummary": f"{domain} · {dmode} · {terr} + {bdrop}",
+                    "seed": (seed_base + li * 211) % 100000,
+                },
+                "ambienceBed": amb,
+                "dioramaMode": dmode,
+                "foregroundFrameStyle": fg_style,
+            }
+        )
+    return locations
+
+
+def sanitize_locations(
+    raw_locations: Any,
+    fallback_locations: List[Dict[str, Any]],
+    style_palette: str,
+    era_label: str,
+    warnings: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Validates Phase E.2 reusable `locations[]` (3–6 entries max, strictly sanitized blocks/SVGs)."""
+    if not isinstance(raw_locations, list) or len(raw_locations) == 0:
+        return fallback_locations
+
+    out: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for li, raw_loc in enumerate(raw_locations[:8]):
+        if not isinstance(raw_loc, dict):
+            continue
+        fb = fallback_locations[li % len(fallback_locations)]
+        loc_id = str(raw_loc.get("id") or f"loc_{li + 1}")[:32]
+        if loc_id in seen_ids:
+            loc_id = f"{loc_id}_{li + 1}"
+        seen_ids.add(loc_id)
+
+        ws_in = raw_loc.get("worldSpec") if isinstance(raw_loc.get("worldSpec"), dict) else {}
+        fb_ws = fb["worldSpec"]
+        terr = _clamp_choice(ws_in.get("terrain") or raw_loc.get("terrain"), VALID_TERRAINS, fb_ws["terrain"])
+        bdrop = _clamp_choice(ws_in.get("backdrop") or raw_loc.get("backdrop"), VALID_BACKDROPS, fb_ws["backdrop"])
+        pal = _clamp_choice(ws_in.get("stylePalette") or raw_loc.get("stylePalette"), VALID_PALETTES, style_palette)
+        dmode = _clamp_choice(raw_loc.get("dioramaMode"), VALID_DIORAMA_MODES, fb.get("dioramaMode", "auto"))
+        fg_style = _clamp_choice(raw_loc.get("foregroundFrameStyle"), VALID_FOREGROUND_FRAME_STYLES, fb.get("foregroundFrameStyle", "none"))
+        amb = _clamp_choice(raw_loc.get("ambienceBed"), VALID_AMBIENCE_BEDS, fb.get("ambienceBed", "eerie_house_drone"))
+
+        loc_item: Dict[str, Any] = {
+            "id": loc_id,
+            "name": str(raw_loc.get("name") or fb["name"])[:60],
+            "worldSpec": {
+                "terrain": terr,
+                "backdrop": bdrop,
+                "stylePalette": pal,
+                "eraLabel": str(ws_in.get("eraLabel") or era_label)[:80],
+                "moodSummary": str(ws_in.get("moodSummary") or f"{dmode} · {terr} + {bdrop}")[:80],
+                "seed": int(ws_in.get("seed") or fb_ws.get("seed", 101 + li * 97)),
+            },
+            "ambienceBed": amb,
+            "dioramaMode": dmode,
+            "foregroundFrameStyle": fg_style,
+        }
+        blocks = sanitize_custom_3d_blocks(raw_loc.get("custom3DBlocks"), warnings)
+        layers = sanitize_custom_svg_scenery_layers(raw_loc.get("customSvgSceneryLayers"), warnings)
+        if blocks:
+            loc_item["custom3DBlocks"] = blocks
+        if layers:
+            loc_item["customSvgSceneryLayers"] = layers
+        out.append(loc_item)
+
+    return out or fallback_locations
+
+
+def sanitize_micro_beats(raw_beats: Any) -> List[Dict[str, Any]]:
+    """Validates Phase E.2 in-shot `microBeats[]` (up to 4 kinetic punctuation cues per shot)."""
+    if not isinstance(raw_beats, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for mb in raw_beats[:4]:
+        if not isinstance(mb, dict):
+            continue
+        act = _clamp_choice(mb.get("action"), VALID_MICRO_BEAT_ACTIONS, "camera_punch")
+        trig = round(max(0.05, min(0.95, float(mb.get("triggerAt") if mb.get("triggerAt") is not None else 0.45))), 3)
+        item: Dict[str, Any] = {
+            "triggerAt": trig,
+            "action": act,
+            "intensity": round(max(0.3, min(1.5, float(mb.get("intensity") if mb.get("intensity") is not None else 1.0))), 2),
+        }
+        if mb.get("pose"):
+            item["pose"] = _clamp_choice(mb.get("pose"), VALID_POSES, "neutral")
+        if mb.get("gazeTarget"):
+            item["gazeTarget"] = _clamp_choice(mb.get("gazeTarget"), VALID_GAZE_TARGETS, "camera")
+        if mb.get("calloutText"):
+            item["calloutText"] = str(mb["calloutText"]).strip().upper()[:24]
+        out.append(item)
+    return out
+
+
+def _pick_contrasting_framing_preset(
+    shot_type: str,
+    text: str,
+    pose: str,
+    has_dialogue: bool,
+    has_secondary: bool,
+    idx: int,
+    prev_framing: Optional[str],
+    domain: str,
+) -> str:
+    """Chooses a dynamic `@RicksClips3000` framingPreset that contrasts with the previous shot!"""
+    low = text.lower()
+    if shot_type == "establishing_wide":
+        return "wide_establishing"
+    if shot_type == "macro_insert":
+        return "macro_prop"
+    if shot_type == "action_sequence":
+        return "dutch_tilt" if (domain == "horror_folklore" and prev_framing != "dutch_tilt") else "macro_prop"
+
+    # Expressive character cuts — avoid repeating consecutive identical framings!
+    candidates: List[str] = []
+    if any(k in low for k in ("đôi mắt", "chớp mắt", "lỗ khóa", "trừng mắt", "nhìn thẳng")):
+        candidates.extend(["extreme_eyes", "closeup_face", "dutch_tilt"])
+    elif pose in ("terrified_pale", "shocked_sweat"):
+        candidates.extend(["dutch_tilt", "extreme_eyes", "closeup_face"])
+    elif pose == "furious_purple_steam" or any(k in low for k in ("thái úy", "chủ tịch", "tướng quân", "bóng đen")):
+        candidates.extend(["low_angle_hero", "closeup_face", "medium_chest"])
+    elif has_dialogue and has_secondary:
+        candidates.extend(
+            ["closeup_face", "over_shoulder", "medium_chest"]
+            if idx % 2 == 0
+            else ["over_shoulder", "closeup_face", "medium_chest"]
+        )
+    elif has_dialogue:
+        candidates.extend(["closeup_face", "medium_chest", "low_angle_hero"])
+    else:
+        cycle = ["medium_chest", "over_shoulder", "closeup_face", "low_angle_hero", "dutch_tilt"]
+        rot = idx % len(cycle)
+        candidates.extend(cycle[rot:] + cycle[:rot])
+
+    for c in candidates:
+        if c != prev_framing:
+            return c
+    return candidates[0] if candidates else "medium_chest"
+
+
+def _build_shot_micro_beats(
+    text: str,
+    pose: str,
+    framing: str,
+    is_horror: bool,
+    has_dialogue: bool,
+    idx: int,
+) -> List[Dict[str, Any]]:
+    """Generates 1–2 crisp deterministic in-shot `microBeats[]` for kinetic pacing."""
+    low = text.lower()
+    beats: List[Dict[str, Any]] = []
+
+    if pose in ("terrified_pale", "shocked_sweat", "furious_purple_steam") or "!" in text:
+        beats.append({"triggerAt": 0.34, "action": "camera_punch", "intensity": 1.15})
+        if is_horror:
+            beats.append({"triggerAt": 0.58, "action": "light_flicker", "intensity": 1.1})
+    elif has_dialogue:
+        beats.append({"triggerAt": 0.25, "action": "pose_snap", "pose": pose, "intensity": 1.0})
+        beats.append({"triggerAt": 0.62, "action": "gaze_shift", "gazeTarget": "camera" if framing == "closeup_face" else "right", "intensity": 0.9})
+    elif framing in ("extreme_eyes", "dutch_tilt"):
+        beats.append({"triggerAt": 0.42, "action": "camera_punch", "intensity": 1.1})
+        beats.append({"triggerAt": 0.66, "action": "gaze_shift", "gazeTarget": "camera", "intensity": 1.0})
+    elif any(k in low for k in ("cánh cửa", "kẹt mở", "chớp mắt", "bỗng", "bất ngờ", "bí mật")):
+        callout = "KẸT MỞ!" if "cửa" in low else ("CHỚP MẮT!" if "mắt" in low else "BẤT NGỜ!")
+        beats.append({"triggerAt": 0.45, "action": "callout_pop", "calloutText": callout, "intensity": 1.05})
+        if is_horror:
+            beats.append({"triggerAt": 0.52, "action": "light_flicker", "intensity": 1.0})
+    else:
+        gaze = "down" if idx % 3 == 0 else ("left" if idx % 2 == 0 else "right")
+        beats.append({"triggerAt": 0.48, "action": "gaze_shift", "gazeTarget": gaze, "intensity": 0.85})
+
+    return beats[:2]
+
+
+def _assign_location_for_shot(
+    text: str,
+    idx: int,
+    total_shots: int,
+    locations: List[Dict[str, Any]],
+    prev_location_id: Optional[str],
+    domain: str,
+) -> Dict[str, Any]:
+    """
+    Assigns shots in natural 3–6 shot narrative clusters to reusable `locations[]`
+    so consecutive shots share the same `locationId` (Zero-Rebuild Location Caching!).
+    """
+    if not locations:
+        raise ValueError("locations cannot be empty")
+    low = text.lower()
+
+    # Shot 0 opening establishing vista uses location 0 (exterior/primary)
+    if idx == 0:
+        return locations[0]
+
+    # Explicit spatial cues jump to matching location
+    if domain == "horror_folklore" and len(locations) >= 4:
+        if any(k in low for k in ("ngoài hiên", "mưa bão", "cuối làng", "biệt thự", "cổng")):
+            return locations[0]
+        if any(k in low for k in ("bàn thờ", "ảnh thờ", "di vật", "gian nhà")):
+            return locations[1]
+        if any(k in low for k in ("ánh trăng", "hồn ma", "tiếng khóc", "cửa sổ", "chớp mắt")):
+            return locations[3]
+        if any(k in low for k in ("cánh cửa", "hành lang", "đèn dầu", "bước tới", "hơi lạnh")):
+            return locations[2]
+
+    # Otherwise cluster 4–5 consecutive shots in the same interior/location for smooth continuity & cache hits!
+    cluster_idx = min(len(locations) - 1, 1 + ((idx - 1) // 4) % max(1, len(locations) - 1)) if len(locations) > 1 else 0
+    return locations[cluster_idx]
+
+
 def _split_script_into_scenes(script_text: str, target_scenes: int = 10) -> List[str]:
     """
     Splits a Vietnamese script cleanly into tight narrative beats while STRICTLY
@@ -1730,6 +2137,8 @@ class StoryArtDirector:
 
         era_label, style_palette, world_variations, default_prop_kind = _world_kits_for_domain(domain)
         cast = _build_unique_cast(clean_script, domain)
+        locations = _build_reusable_locations(domain, style_palette, era_label, world_variations, h)
+        locations_by_id = {loc["id"]: loc for loc in locations}
 
         # Merge validated LLM cast & palette if available
         if llm_data:
@@ -1765,37 +2174,56 @@ class StoryArtDirector:
                 if len(sanitized_cast) >= 2:
                     cast = sanitized_cast
 
-        # Build 8–15 scenes
-        beats = _split_script_into_scenes(clean_script, target_scenes=10)
-        if llm_data and isinstance(llm_data.get("scenes"), list) and len(llm_data["scenes"]) >= 6:
-            llm_scenes = [s for s in llm_data["scenes"][:15] if isinstance(s, dict) and s.get("narrationText")]
-        else:
-            llm_scenes = []
+        # Phase E.2 High-Density Rapid Shots (20–32 visual cuts/min, <= 3.5s soft max per shot!)
+        target_dur = max(24.0, min(70.0, float(target_duration_sec)))
+        llm_raw_shots = (
+            llm_data.get("shots")
+            if (llm_data and isinstance(llm_data.get("shots"), list) and len(llm_data["shots"]) >= 6)
+            else (llm_data.get("scenes") if (llm_data and isinstance(llm_data.get("scenes"), list) and len(llm_data["scenes"]) >= 6) else [])
+        )
+        llm_scenes = [s for s in llm_raw_shots[:MAX_RAPID_SHOTS] if isinstance(s, dict) and (s.get("narrationText") or s.get("speechSegments"))]
+        if llm_data and isinstance(llm_data.get("locations"), list) and len(llm_data["locations"]) >= 1:
+            locations = sanitize_locations(llm_data["locations"], locations, style_palette, era_label)
+            locations_by_id = {loc["id"]: loc for loc in locations}
 
-        scene_texts = [s["narrationText"] for s in llm_scenes] if llm_scenes else beats
+        rapid_atoms = (
+            [{"text": str(s.get("narrationText") or " ".join(seg.get("text", "") for seg in (s.get("speechSegments") or []))), "speakerHint": None, "isDialogueBeat": False} for s in llm_scenes]
+            if llm_scenes
+            else _split_script_into_rapid_shots(clean_script, target_duration_sec=target_dur, pacing_mode=pacing_mode)
+        )
+        scene_texts = [a["text"] for a in rapid_atoms]
         n_scenes = len(scene_texts)
-        target_dur = max(30.0, min(70.0, float(target_duration_sec)))
 
-        # Distribute scene durations proportionally by syllable count, bounded to 3.8–8.0s
-        word_counts = [max(6, len(t.split())) for t in scene_texts]
+        # Distribute shot durations proportionally with 1.8–3.5s rapid-cut soft cap!
+        word_counts = [max(4, len(t.split())) for t in scene_texts]
         total_words = sum(word_counts)
         fps = 30
 
         scenes: List[Dict[str, Any]] = []
         cursor_sec = 0.0
         cursor_frame = 0
+        prev_location_id: Optional[str] = None
+        prev_framing: Optional[str] = None
 
-        for idx, text in enumerate(scene_texts):
+        for idx, atom in enumerate(rapid_atoms):
+            text = atom["text"]
             llm_sc = llm_scenes[idx] if idx < len(llm_scenes) else {}
-            est_dur = round(max(3.6, min(8.2, target_dur * (word_counts[idx] / total_words))), 2)
-            frame_count = max(90, int(round(est_dur * fps)))
+            est_dur = round(max(1.8, min(SOFT_MAX_SHOT_SEC, target_dur * (word_counts[idx] / total_words))), 2)
+            frame_count = max(54, int(round(est_dur * fps)))
             actual_dur = round(frame_count / float(fps), 3)
             start_sec = round(cursor_sec, 3)
             end_sec = round(cursor_sec + actual_dur, 3)
 
-            var_terrain, var_backdrop = world_variations[idx % len(world_variations)]
-            terrain = _clamp_choice(llm_sc.get("terrain"), VALID_TERRAINS, var_terrain)
-            backdrop = _clamp_choice(llm_sc.get("backdrop"), VALID_BACKDROPS, var_backdrop)
+            # Resolve reusable LocationSpec (enabling Zero-Rebuild Location Caching across consecutive shots!)
+            req_loc_id = llm_sc.get("locationId")
+            if req_loc_id and str(req_loc_id) in locations_by_id:
+                loc_obj = locations_by_id[str(req_loc_id)]
+            else:
+                loc_obj = _assign_location_for_shot(text, idx, n_scenes, locations, prev_location_id, domain)
+            loc_id = loc_obj["id"]
+            loc_ws = loc_obj["worldSpec"]
+            terrain = _clamp_choice(llm_sc.get("terrain"), VALID_TERRAINS, loc_ws["terrain"])
+            backdrop = _clamp_choice(llm_sc.get("backdrop"), VALID_BACKDROPS, loc_ws["backdrop"])
 
             camera_move = _clamp_choice(
                 llm_sc.get("cameraMove"),
@@ -1803,7 +2231,7 @@ class StoryArtDirector:
                 VALID_CAMERA_MOVES[(idx + h) % len(VALID_CAMERA_MOVES)],
             )
 
-            # Alternate featured cast naturally based on dramatic tone (antagonist on furious/conflict lines!)
+            # Alternate featured cast naturally based on dramatic tone
             inferred_pose = _clamp_choice(
                 llm_sc.get("pose"),
                 VALID_POSES,
@@ -1812,7 +2240,7 @@ class StoryArtDirector:
             if inferred_pose in ("furious_purple_steam", "worried") and len(cast) >= 2:
                 feat_id = cast[1]["id"]
                 sec_id = cast[0]["id"]
-            elif idx % 3 == 2 and len(cast) >= 3:
+            elif idx % 4 == 3 and len(cast) >= 3:
                 feat_id = cast[2]["id"]
                 sec_id = cast[0]["id"]
             else:
@@ -1822,12 +2250,20 @@ class StoryArtDirector:
             if llm_sc.get("featuredCharacterId") and any(c["id"] == llm_sc["featuredCharacterId"] for c in cast):
                 feat_id = llm_sc["featuredCharacterId"]
 
-            # Build acting cues triggered 2 frames BEFORE dramatic mid-scene beat!
+            # Use speakerHint from rapid dialogue splitter so split dialogue clauses keep exact speaker!
+            if atom.get("isDialogueBeat") and atom.get("speakerHint"):
+                matched_spk = _match_speaker_character_id(str(atom["speakerHint"]), cast, feat_id, sec_id)
+                if matched_spk:
+                    if matched_spk != feat_id:
+                        sec_id = feat_id
+                        feat_id = matched_spk
+
+            # Build acting cues triggered 2 frames BEFORE dramatic mid-shot beat!
             mid_trigger = round(actual_dur * 0.28, 3)
             acting_cues = [
                 {
                     "characterId": feat_id,
-                    "pose": "neutral" if idx == 0 else "explaining",
+                    "pose": "neutral" if idx == 0 else ("worried" if domain == "horror_folklore" else "explaining"),
                     "triggerSec": 0.0,
                     "leadFrames": 2,
                 },
@@ -1852,7 +2288,7 @@ class StoryArtDirector:
                     }
                 )
 
-            # Custom contextual 3D Vietnamese prop tailored to this scene's text
+            # Custom contextual 3D Vietnamese prop tailored to this shot's text
             prop_kind = _clamp_choice(
                 llm_sc.get("propKind"),
                 VALID_PROP_KINDS,
@@ -1867,27 +2303,6 @@ class StoryArtDirector:
                 "placement": ("midground", "hero_pedestal", "foreground")[idx % 3],
             }
 
-            # Motivated SFX trigger
-            sfx_type = _clamp_choice(
-                llm_sc.get("sfxType"),
-                VALID_SFX,
-                "horror_sting"
-                if (pacing_mode == "slow_dread" and inferred_pose in ("terrified_pale", "shocked_sweat"))
-                else "creak"
-                if (pacing_mode == "slow_dread" and idx % 2 == 0)
-                else "heartbeat"
-                if pacing_mode == "slow_dread"
-                else "impact"
-                if inferred_pose in ("furious_purple_steam", "shocked_sweat")
-                else "paper_flip"
-                if prop_kind in ("newspaper", "scroll", "document")
-                else "alarm"
-                if prop_kind == "warning_sign"
-                else "pop"
-                if inferred_pose in ("smug", "celebrating")
-                else "whoosh",
-            )
-
             # Parse strict narrator vs character dialogue segments (auto-detects Vietnamese quotes!)
             speech_segments = sanitize_speech_segments(
                 llm_sc.get("speechSegments"),
@@ -1896,6 +2311,13 @@ class StoryArtDirector:
                 feat_id,
                 sec_id,
             )
+            # If atom was split from a quoted dialogue clause, ensure speakerCharacterId stays locked to matched speaker!
+            if atom.get("isDialogueBeat") and atom.get("speakerHint"):
+                matched_spk = _match_speaker_character_id(str(atom["speakerHint"]), cast, feat_id, sec_id)
+                for seg in speech_segments:
+                    if seg.get("kind") == "dialogue" and matched_spk:
+                        seg["speakerCharacterId"] = matched_spk
+
             dialogue_speakers = [
                 str(s["speakerCharacterId"])
                 for s in speech_segments
@@ -1908,7 +2330,6 @@ class StoryArtDirector:
                 text, idx, n_scenes, domain, prev_shot, prev_actors
             )
             shot_type = _clamp_choice(llm_sc.get("shotType"), VALID_SHOT_TYPES, inf_shot)
-            # If a character speaks direct quoted dialogue, ensure we cut to `character_beat` with speaker on screen!
             if dialogue_speakers and shot_type != "character_beat":
                 shot_type = "character_beat"
             if dialogue_speakers:
@@ -1918,10 +2339,34 @@ class StoryArtDirector:
                     feat_id = primary_spk
                 if len(dialogue_speakers) > 1 and dialogue_speakers[1] != feat_id:
                     sec_id = dialogue_speakers[1]
-                # Ensure acting cues reference the mounted featured character
                 for ac in acting_cues:
                     if ac["characterId"] not in (feat_id, sec_id):
                         ac["characterId"] = feat_id
+
+            # Pick dynamic contrasting `framingPreset` (wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop)
+            framing_preset = _clamp_choice(
+                llm_sc.get("framingPreset"),
+                VALID_FRAMING_PRESETS,
+                _pick_contrasting_framing_preset(
+                    shot_type=shot_type,
+                    text=text,
+                    pose=inferred_pose,
+                    has_dialogue=bool(dialogue_speakers),
+                    has_secondary=bool(sec_id),
+                    idx=idx,
+                    prev_framing=prev_framing,
+                    domain=domain,
+                ),
+            )
+            # Build in-shot kinetic `microBeats[]`
+            micro_beats = sanitize_micro_beats(llm_sc.get("microBeats")) or _build_shot_micro_beats(
+                text=text,
+                pose=inferred_pose,
+                framing=framing_preset,
+                is_horror=(domain == "horror_folklore" or pacing_mode == "slow_dread"),
+                has_dialogue=bool(dialogue_speakers),
+                idx=idx,
+            )
 
             # Assign natural directional eye-gaze targets for living silent acting!
             for ac_i, ac in enumerate(acting_cues):
@@ -1954,11 +2399,11 @@ class StoryArtDirector:
                         action_actors = auto_extra_actors
                         if shot_type == "character_beat" and idx % 2 == 0 and not dialogue_speakers:
                             shot_type = "action_sequence"
-            # Phase D1 contextual multi-SFX & continuous crossfaded ambience bed!
+            # Phase D1/E.2 consistent location ambience bed!
             ambience_bed = _clamp_choice(
                 llm_sc.get("ambienceBed"),
                 VALID_AMBIENCE_BEDS,
-                infer_ambience_bed_for_scene(text, domain, terrain, backdrop),
+                loc_obj.get("ambienceBed") or infer_ambience_bed_for_scene(text, domain, terrain, backdrop),
             )
             default_music_mood = (
                 "horror_dread"
@@ -1995,10 +2440,11 @@ class StoryArtDirector:
                 else None
             )
 
+            # Reuse exact LocationSpec worldSpec seed so Zero-Rebuild Location Caching hits cleanly!
             scenes.append(
                 {
                     "sceneIndex": idx,
-                    "title": str(llm_sc.get("title") or f"Cảnh {idx + 1}: {prop_headline[:26]}"),
+                    "title": str(llm_sc.get("title") or f"Shot {idx + 1}: {prop_headline[:24]}"),
                     "narrationText": text,
                     "speechSegments": speech_segments,
                     "startSec": start_sec,
@@ -2006,13 +2452,16 @@ class StoryArtDirector:
                     "durationSec": actual_dur,
                     "startFrame": cursor_frame,
                     "endFrame": cursor_frame + frame_count,
+                    "locationId": loc_id,
+                    "framingPreset": framing_preset,
+                    "microBeats": micro_beats,
                     "worldSpec": {
                         "terrain": terrain,
                         "backdrop": backdrop,
                         "stylePalette": style_palette,
                         "eraLabel": era_label,
-                        "moodSummary": f"{domain} · {terrain} + {backdrop}",
-                        "seed": (h + idx * 97) % 100000,
+                        "moodSummary": loc_ws["moodSummary"],
+                        "seed": loc_ws["seed"],
                     },
                     "shotType": shot_type,
                     "continuity": continuity,
@@ -2036,6 +2485,8 @@ class StoryArtDirector:
                     "visemes": visemes,
                 }
             )
+            prev_location_id = loc_id
+            prev_framing = framing_preset
             cursor_sec = end_sec
             cursor_frame += frame_count
 
@@ -2059,6 +2510,8 @@ class StoryArtDirector:
             "audioUrl": None,
             "cast": cast,
             "worldSpec": scenes[0]["worldSpec"],
+            "locations": locations,
+            "shots": scenes,
             "scenes": scenes,
         }
 
@@ -2104,12 +2557,17 @@ class StoryArtDirector:
         if not isinstance(raw_obj, dict):
             raise ValueError("JSON gốc phải là một object `{...}`.")
 
-        raw_scenes = raw_obj.get("scenes")
+        # Phase E.2: Accept BOTH new `{ locations[], shots[] }` AND legacy `{ scenes[] }`!
+        raw_scenes = raw_obj.get("shots") if (isinstance(raw_obj.get("shots"), list) and len(raw_obj["shots"]) > 0) else raw_obj.get("scenes")
         if not isinstance(raw_scenes, list) or len(raw_scenes) == 0:
-            raise ValueError("JSON thiếu mảng `scenes` hoặc danh sách cảnh rỗng.")
+            raise ValueError("JSON thiếu mảng `shots` hoặc `scenes` (danh sách cảnh rỗng).")
 
         # Detect fallback domain from combined scene narration
-        combined_text = " ".join(str(s.get("narrationText") or s.get("narration") or "") for s in raw_scenes if isinstance(s, dict))
+        combined_text = " ".join(
+            str(s.get("narrationText") or s.get("narration") or " ".join(str(seg.get("text") or "") for seg in (s.get("speechSegments") or []) if isinstance(seg, dict)))
+            for s in raw_scenes
+            if isinstance(s, dict)
+        )
         domain = str(raw_obj.get("genre") or _detect_story_domain(combined_text)["domain"])
         era_default, pal_default, world_vars, prop_default = _world_kits_for_domain(domain)
 
@@ -2121,6 +2579,13 @@ class StoryArtDirector:
             VALID_PACING_MODES,
             default_pacing,
         )
+
+        # Build / sanitize reusable Phase E.2 `locations[]`
+        fb_locations = _build_reusable_locations(
+            domain, style_palette, era_label, world_vars, _script_hash_int(combined_text or era_label)
+        )
+        locations = sanitize_locations(raw_obj.get("locations"), fb_locations, style_palette, era_label, warnings)
+        locations_by_id = {loc["id"]: loc for loc in locations}
 
         # Validate & repair cast
         fallback_cast = _build_unique_cast(combined_text or era_label, domain if domain in ("historical_ancient", "historical_modern", "science_space", "horror_folklore", "mystery_noir", "business_drama") else "horror_folklore")
@@ -2159,21 +2624,31 @@ class StoryArtDirector:
         fps = 30
         cursor_frame = 0
         scenes: List[Dict[str, Any]] = []
+        prev_framing_imp: Optional[str] = None
+        prev_loc_imp: Optional[str] = None
 
-        for idx, rs in enumerate(raw_scenes[:18]):
+        for idx, rs in enumerate(raw_scenes[:MAX_RAPID_SHOTS]):
             if not isinstance(rs, dict):
                 continue
             narration = str(rs.get("narrationText") or rs.get("narration") or f"Cảnh {idx + 1}.").strip()
-            dur_raw = float(rs.get("durationSec") or max(3.5, min(7.5, len(narration.split()) * 0.34)))
-            frame_count = max(75, int(round(dur_raw * fps)))
+            dur_raw = float(rs.get("durationSec") or max(1.8, min(6.5, len(narration.split()) * 0.30)))
+            frame_count = max(54, int(round(dur_raw * fps)))
             actual_dur = round(frame_count / float(fps), 3)
             start_sec = round(cursor_frame / float(fps), 3)
             end_sec = round((cursor_frame + frame_count) / float(fps), 3)
 
+            # Resolve Phase E.2 reusable `locationId` (if provided) or map to a consistent location!
+            req_loc = rs.get("locationId")
+            if req_loc and str(req_loc) in locations_by_id:
+                loc_obj = locations_by_id[str(req_loc)]
+            else:
+                loc_obj = _assign_location_for_shot(narration, idx, len(raw_scenes), locations, prev_loc_imp, domain)
+            loc_id = loc_obj["id"]
+            loc_ws = loc_obj["worldSpec"]
+
             ws_in = rs.get("worldSpec") if isinstance(rs.get("worldSpec"), dict) else {}
-            vt, vb = world_vars[idx % len(world_vars)]
-            terrain = _clamp_choice(ws_in.get("terrain") or rs.get("terrain"), VALID_TERRAINS, vt)
-            backdrop = _clamp_choice(ws_in.get("backdrop") or rs.get("backdrop"), VALID_BACKDROPS, vb)
+            terrain = _clamp_choice(ws_in.get("terrain") or rs.get("terrain"), VALID_TERRAINS, loc_ws["terrain"])
+            backdrop = _clamp_choice(ws_in.get("backdrop") or rs.get("backdrop"), VALID_BACKDROPS, loc_ws["backdrop"])
             sc_pal = _clamp_choice(ws_in.get("stylePalette") or rs.get("stylePalette"), VALID_PALETTES, style_palette)
 
             feat_id = str(rs.get("featuredCharacterId") or cast_ids[0])
@@ -2301,10 +2776,39 @@ class StoryArtDirector:
                 else None
             )
 
+            has_dlg = any(s.get("kind") == "dialogue" for s in speech_segments)
+            primary_pose_imp = acting_cues[-1]["pose"] if acting_cues else "neutral"
+            framing_preset = _clamp_choice(
+                rs.get("framingPreset"),
+                VALID_FRAMING_PRESETS,
+                _pick_contrasting_framing_preset(
+                    shot_type=shot_type,
+                    text=narration,
+                    pose=primary_pose_imp,
+                    has_dialogue=has_dlg,
+                    has_secondary=bool(sec_id and feat_id_out),
+                    idx=idx,
+                    prev_framing=prev_framing_imp,
+                    domain=domain,
+                ),
+            )
+            micro_beats = sanitize_micro_beats(rs.get("microBeats")) or _build_shot_micro_beats(
+                text=narration,
+                pose=primary_pose_imp,
+                framing=framing_preset,
+                is_horror=(pacing_mode == "slow_dread" or "horror" in domain),
+                has_dialogue=has_dlg,
+                idx=idx,
+            )
+
+            # Inherit location-level custom blocks/layers if shot itself didn't override them
+            effective_blocks = custom_3d_blocks or loc_obj.get("custom3DBlocks") or []
+            effective_layers = custom_svg_layers or loc_obj.get("customSvgSceneryLayers") or []
+
             scenes.append(
                 {
                     "sceneIndex": idx,
-                    "title": str(rs.get("title") or f"Cảnh {idx + 1}")[:64],
+                    "title": str(rs.get("title") or f"Shot {idx + 1}")[:64],
                     "narrationText": narration,
                     "speechSegments": speech_segments,
                     "startSec": start_sec,
@@ -2312,13 +2816,16 @@ class StoryArtDirector:
                     "durationSec": actual_dur,
                     "startFrame": cursor_frame,
                     "endFrame": cursor_frame + frame_count,
+                    "locationId": loc_id,
+                    "framingPreset": framing_preset,
+                    "microBeats": micro_beats,
                     "worldSpec": {
                         "terrain": terrain,
                         "backdrop": backdrop,
                         "stylePalette": sc_pal,
                         "eraLabel": era_label,
-                        "moodSummary": str(ws_in.get("moodSummary") or f"{domain} · {terrain} + {backdrop}")[:80],
-                        "seed": int(ws_in.get("seed") or (idx + 1) * 137),
+                        "moodSummary": str(ws_in.get("moodSummary") or loc_ws.get("moodSummary") or f"{domain} · {terrain} + {backdrop}")[:80],
+                        "seed": int(ws_in.get("seed") or loc_ws.get("seed") or (idx + 1) * 137),
                     },
                     "shotType": shot_type,
                     "continuity": continuity,
@@ -2331,8 +2838,8 @@ class StoryArtDirector:
                     "actingCues": acting_cues,
                     "actionActors": action_actors,
                     "particles": particles,
-                    "custom3DBlocks": custom_3d_blocks,
-                    "customSvgSceneryLayers": custom_svg_layers,
+                    "custom3DBlocks": effective_blocks,
+                    "customSvgSceneryLayers": effective_layers,
                     "propSpec": prop_spec,
                     "customSvgProp": custom_svg,
                     "ambienceBed": ambience_bed,
@@ -2343,6 +2850,8 @@ class StoryArtDirector:
                     "visemes": visemes,
                 }
             )
+            prev_framing_imp = framing_preset
+            prev_loc_imp = loc_id
             cursor_frame += frame_count
 
         if not scenes:
@@ -2365,6 +2874,8 @@ class StoryArtDirector:
             "audioUrl": None,
             "cast": cast,
             "worldSpec": scenes[0]["worldSpec"],
+            "locations": locations,
+            "shots": scenes,
             "scenes": scenes,
         }
         return manifest, warnings

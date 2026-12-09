@@ -28,6 +28,8 @@ export type CharacterId = 'engineer' | 'boss';
 const INK = '#1A1614';
 const TEX_W = 512;
 const TEX_H = 1024;
+/** 1.5x supersampled texture (`768×1536`) so `medium_chest`, `closeup_face`, and `extreme_eyes` stay razor-sharp! */
+const TEX_SCALE = 1.5;
 
 // Built-in Phase A presets so `/preview-25d` continues working seamlessly
 export const LEGACY_PHASE_A_DNA: Record<CharacterId, CharacterDNASpec> = {
@@ -151,6 +153,8 @@ export interface CharacterActingOptions {
   gazeTarget?: GazeTarget;
   /** Deterministic periodic eye-blink closed state (4-frame blink every ~3.8s). */
   blinkClosed?: boolean;
+  /** Distance-aware ink weight factor (`0.84` on extreme close-ups, `1.0` default). */
+  inkScale?: number;
 }
 
 function drawCartoonMouth(
@@ -1858,17 +1862,29 @@ export function renderCharacterFromDNA(
 
     const px = ex + glanceX;
     const py = eyeY + glanceY;
-    ctx.fillStyle = '#4B3228';
+    const irisRx = isShocked || isFurious ? 7.2 : 10.6;
+    const irisRy = isShocked || isFurious ? 8.2 : 12.6;
+    // Layered hand-painted iris ring gradient + crisp catchlights for close-up & extreme_eyes fidelity!
+    const irisGrad = ctx.createRadialGradient(px - 2, py - 2, 1.5, px, py, irisRy + 1);
+    irisGrad.addColorStop(0.0, isFurious ? '#C63D28' : '#6E4A3A');
+    irisGrad.addColorStop(0.65, isFurious ? '#7A1C1C' : '#452C24');
+    irisGrad.addColorStop(1.0, '#22171B');
+    ctx.fillStyle = irisGrad;
     ctx.beginPath();
-    ctx.ellipse(px, py, isShocked || isFurious ? 6.5 : 10, isShocked || isFurious ? 7.5 : 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, irisRx, irisRy, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#181418';
+    ctx.fillStyle = '#141016';
     ctx.beginPath();
-    ctx.ellipse(px, py + 0.5, isShocked || isFurious ? 4.5 : 6, isShocked || isFurious ? 5 : 7.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + 0.5, isShocked || isFurious ? 4.2 : 5.8, isShocked || isFurious ? 4.8 : 7.2, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Primary + secondary specular catchlights
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
-    ctx.arc(px - 3.2, py - 3.8, 3.2, 0, Math.PI * 2);
+    ctx.arc(px - 3.4, py - 4.0, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hexToRgba(rimColor, 0.85);
+    ctx.beginPath();
+    ctx.arc(px + 2.8, py + 3.4, 1.6, 0, Math.PI * 2);
     ctx.fill();
 
     if (isSmug) {
@@ -1893,14 +1909,28 @@ export function renderCharacterFromDNA(
     ctx.restore();
 
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4.2 * (opts.inkScale ?? 1.0);
     ctx.beginPath();
     ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Subtle hand-inked upper lash accent & lower lid crease (reads crisply on closeup_face & extreme_eyes!)
+    ctx.lineWidth = 5.4 * (opts.inkScale ?? 1.0);
+    ctx.beginPath();
+    ctx.arc(ex, eyeY, rx + 0.5, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   };
 
   drawEye(cx - eyeSpread);
   drawEye(cx + eyeSpread);
+
+  // Subtle painted nose-bridge shadow & collar/neck form crease for close-up depth
+  ctx.fillStyle = 'rgba(72, 46, 56, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 2, eyeY + 8);
+  ctx.quadraticCurveTo(cx + 12, eyeY + 24, cx + 4, eyeY + 38);
+  ctx.quadraticCurveTo(cx - 4, eyeY + 26, cx - 2, eyeY + 8);
+  ctx.closePath();
+  ctx.fill();
 
   // Glasses headgear overlay
   if (dna.headgear === 'glasses') {
@@ -2123,6 +2153,7 @@ export class CutoutBillboardCharacter {
   private currentSpeaking = false;
   private currentGaze: GazeTarget = 'camera';
   private currentBlinkClosed = false;
+  private currentInkScale = 1.0;
   private dirty = true;
 
   private readonly baseWidth: number;
@@ -2162,8 +2193,8 @@ export class CutoutBillboardCharacter {
     this.group.position.copy(anchorPos);
 
     this.canvas = document.createElement('canvas');
-    this.canvas.width = TEX_W;
-    this.canvas.height = TEX_H;
+    this.canvas.width = Math.round(TEX_W * TEX_SCALE);
+    this.canvas.height = Math.round(TEX_H * TEX_SCALE);
     this.ctx = this.canvas.getContext('2d')!;
 
     this.texture = new THREE.CanvasTexture(this.canvas);
@@ -2244,6 +2275,7 @@ export class CutoutBillboardCharacter {
     const toneMode: ActingToneMode = opts.toneMode ?? 'normal';
     const isSpeaking = Boolean(opts.isSpeakingDialogue);
     const gazeTarget: GazeTarget = opts.gazeTarget ?? 'camera';
+    const inkScale = opts.inkScale ?? 1.0;
 
     // Deterministic periodic eye-blink (~3.6s–4.8s period, 0.13s crisp blink — ZERO Math.random!)
     const blinkPeriod = 3.6 + (this.charSeed % 5) * 0.28;
@@ -2281,6 +2313,10 @@ export class CutoutBillboardCharacter {
     }
     if (blinkClosed !== this.currentBlinkClosed) {
       this.currentBlinkClosed = blinkClosed;
+      this.dirty = true;
+    }
+    if (Math.abs(inkScale - this.currentInkScale) > 0.04) {
+      this.currentInkScale = inkScale;
       this.dirty = true;
     }
     this.redrawIfDirty();
@@ -2324,14 +2360,22 @@ export class CutoutBillboardCharacter {
 
   private redrawIfDirty(): void {
     if (!this.dirty) return;
+    this.ctx.setTransform(TEX_SCALE, 0, 0, TEX_SCALE, 0, 0);
     renderCharacterFromDNA(this.ctx, this.dna, this.currentPose, this.currentViseme, {
       toneMode: this.currentToneMode,
       isSpeakingDialogue: this.currentSpeaking,
       gazeTarget: this.currentGaze,
       blinkClosed: this.currentBlinkClosed,
+      inkScale: this.currentInkScale,
     });
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.texture.needsUpdate = true;
     this.dirty = false;
+  }
+
+  public getEyeHeightMeters(): number {
+    // Eyes are drawn at y ≈ 256/1024 from top (75% of character height above ground anchor)
+    return this.baseHeight * 0.745;
   }
 
   public dispose(): void {

@@ -18,6 +18,7 @@ import type {
   Custom3DBlockSpec,
   CustomSvgSceneryLayerSpec,
   DynamicPropSpec,
+  ForegroundFrameStyle,
   PacingMode,
   StylePaletteId,
   WorldDesignSpec,
@@ -178,6 +179,8 @@ export interface WorldAssemblyExtras {
   detachForegroundSvgToCamera?: boolean;
   /** Optional explicit architectural diorama hint (`colonial_mansion` | `enclosed_corridor` | `enclosed_moonlight_room`). */
   dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
+  /** Optional Phase E.2 layered 3D foreground lens-framing edge (`doorframe` | `curtain` | `pillar`). */
+  foregroundFrameStyle?: ForegroundFrameStyle;
 }
 
 export interface AssembledWorldHandle {
@@ -1175,7 +1178,49 @@ export function assembleDynamic3DWorld(
   }
 
   // --- 4. FOREGROUND DEPTH FRAMING PROPS (Creates strong 3D parallax across camera moves!) ---
-  if (!extras?.suppressForegroundFraming && !hasCustomScenery && !usesArchitecturalDiorama) {
+  const fgStyle = extras?.foregroundFrameStyle ?? 'none';
+  if (!extras?.suppressForegroundFraming && fgStyle !== 'none') {
+    // Phase E.2 Architectural Lens-Framing Edge (doorframe / curtain / pillar positioned safely at frame perimeter!)
+    const frameColor =
+      fgStyle === 'curtain' ? 0x3a1420 : fgStyle === 'doorframe' ? 0x261712 : 0x222638;
+    const fgArchMat = new THREE.MeshStandardMaterial({
+      color: frameColor,
+      roughness: fgStyle === 'curtain' ? 0.92 : 0.78,
+      metalness: 0.06,
+    });
+    materials.push(fgArchMat);
+    if (fgStyle === 'doorframe') {
+      const jambGeo = new THREE.BoxGeometry(0.28, 4.4, 0.36);
+      const lintelGeo = new THREE.BoxGeometry(3.8, 0.34, 0.38);
+      geometries.push(jambGeo, lintelGeo);
+      const leftJamb = new THREE.Mesh(jambGeo, fgArchMat);
+      leftJamb.position.set(-1.72, 2.2, 3.25);
+      addInkContourEdges(leftJamb, geometries, materials, 32, 0.6);
+      const rightJamb = new THREE.Mesh(jambGeo, fgArchMat);
+      rightJamb.position.set(1.78, 2.2, 3.25);
+      addInkContourEdges(rightJamb, geometries, materials, 32, 0.6);
+      const lintel = new THREE.Mesh(lintelGeo, fgArchMat);
+      lintel.position.set(0.03, 4.18, 3.25);
+      group.add(leftJamb, rightJamb, lintel);
+    } else if (fgStyle === 'curtain') {
+      const drapeGeo = new THREE.CylinderGeometry(0.24, 0.34, 4.4, 10);
+      geometries.push(drapeGeo);
+      const leftDrape = new THREE.Mesh(drapeGeo, fgArchMat);
+      leftDrape.position.set(-1.68, 2.2, 3.15);
+      leftDrape.rotation.z = -0.04;
+      const rightDrape = new THREE.Mesh(drapeGeo, fgArchMat);
+      rightDrape.position.set(1.74, 2.2, 3.15);
+      rightDrape.rotation.z = 0.04;
+      group.add(leftDrape, rightDrape);
+    } else if (fgStyle === 'pillar') {
+      const colGeo = new THREE.CylinderGeometry(0.22, 0.26, 4.6, 12);
+      geometries.push(colGeo);
+      const colL = new THREE.Mesh(colGeo, fgArchMat);
+      colL.position.set(-1.76, 2.3, 3.35);
+      addInkContourEdges(colL, geometries, materials, 34, 0.55);
+      group.add(colL);
+    }
+  } else if (!extras?.suppressForegroundFraming && !hasCustomScenery && !usesArchitecturalDiorama) {
     const fgMat = new THREE.MeshStandardMaterial({
       color: palette.shadowTintColor,
       roughness: 0.88,

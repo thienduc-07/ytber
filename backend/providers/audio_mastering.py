@@ -20,7 +20,34 @@ import subprocess
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 
-from backend.providers.skeletal_animation_engine import vietnamese_word_to_visemes
+def vietnamese_word_to_visemes(word: str) -> List[str]:
+    """Maps a Vietnamese word/syllable into a deterministic sequence of visemes."""
+    w = (word or "").strip().lower()
+    if not w:
+        return ["rest"]
+    seq: List[str] = []
+    for ch in w:
+        if ch in "mbp":
+            v = "M"
+        elif ch in "fvph":
+            v = "F"
+        elif ch in "aáàảãạăắằẳẵặâấầẩẫậ":
+            v = "A"
+        elif ch in "eéèẻẽẹêếềểễệ":
+            v = "E"
+        elif ch in "iíìỉĩịyýỳỷỹỵ":
+            v = "I"
+        elif ch in "oóòỏõọôốồổỗộơớờởỡợ":
+            v = "O"
+        elif ch in "uúùủũụưứừửữự":
+            v = "U"
+        elif ch in "ltnđd":
+            v = "L"
+        else:
+            continue
+        if not seq or seq[-1] != v:
+            seq.append(v)
+    return seq or ["A"]
 
 
 EMOTION_PROSODY_MAP: Dict[str, Dict[str, str]] = {

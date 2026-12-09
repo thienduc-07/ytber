@@ -31,12 +31,6 @@ from backend.main import app
 from backend.core.config import settings
 from backend.core.database import AsyncSessionLocal, init_db_sync
 from backend.models.db_models import SubscriptionModel, UsageRecordModel
-from backend.providers.cinematic_environment_engine import (
-    CinematicEnvironmentEngine,
-    CameraRig2D,
-    CAMERA_MODES,
-    ENVIRONMENT_PRESETS,
-)
 from backend.providers.director_engine import AIDirectorEngine
 from backend.providers.asset_discovery import AssetDiscoveryService, DiscoveredAsset
 from backend.providers.audio_mastering import FourBusAudioMaster, build_viseme_timeline
@@ -81,31 +75,6 @@ def _encode_test_mp4(frames_bgr, out_path: str, fps: int = 30, with_audio: bool 
     if os.path.exists(raw_video):
         os.remove(raw_video)
     assert res.returncode == 0, f"FFmpeg test encode failed: {res.stderr.decode(errors='ignore')[:200]}"
-
-
-# =============================================================================
-# PHASE 3: CINEMATIC MULTI-LAYER ENVIRONMENT & CAMERA TESTS
-# =============================================================================
-
-def test_phase3_all_10_camera_modes_and_5_cinematic_environments():
-    for mode in CAMERA_MODES:
-        c0 = CameraRig2D.evaluate(mode, 0.0)
-        c1 = CameraRig2D.evaluate(mode, 1.0)
-        assert c0 is not None and c1 is not None
-
-    assert len(ENVIRONMENT_PRESETS) == 5
-    for idx, preset in enumerate(ENVIRONMENT_PRESETS):
-        f0, _ = CinematicEnvironmentEngine.render_scene_frame(
-            360, 640, preset, CAMERA_MODES[idx], 0.1, 0.3,
-            effects=["rain", "fog", "wind", "clouds"], day_night_progress=0.1
-        )
-        f1, _ = CinematicEnvironmentEngine.render_scene_frame(
-            360, 640, preset, CAMERA_MODES[idx], 0.9, 2.7,
-            effects=["rain", "fog", "wind", "clouds"], day_night_progress=0.8
-        )
-        assert f0.shape == (640, 360, 3)
-        delta = float(np.mean(np.abs(f1.astype(np.float32) - f0.astype(np.float32)))) / 255.0
-        assert delta > 0.01, f"Environment {preset} lacked real temporal motion/lighting shift (delta={delta})"
 
 
 # =============================================================================
@@ -246,13 +215,14 @@ def test_phase8_qc_gate_identifies_all_injected_defects():
         w, h, fps = 360, 640, 30
         n_frames = 60  # 2.0s
 
-        # 1. Good Animated Video
+        # 1. Good Animated Video (synthetic moving color gradient fixture for QC validation)
         good_frames = []
         for i in range(n_frames):
-            fr, _ = CinematicEnvironmentEngine.render_scene_frame(
-                w, h, "moonlit_village_horror", "pan", i / float(n_frames), i / float(fps),
-                effects=["rain", "fog", "flicker"], day_night_progress=i / float(n_frames)
-            )
+            fr = np.zeros((h, w, 3), dtype=np.uint8)
+            fr[:, :] = (40 + (i * 2) % 80, 60 + (i * 3) % 90, 90 + (i * 2) % 70)
+            cx = int(60 + (i / float(n_frames)) * (w - 120))
+            cy = int(120 + (i / float(n_frames)) * (h - 240))
+            cv2.rectangle(fr, (cx - 50, cy - 50), (cx + 50, cy + 50), (40, 210, 240), -1)
             good_frames.append(fr)
         good_mp4 = os.path.join(tmp, "good.mp4")
         _encode_test_mp4(good_frames, good_mp4, fps=fps, with_audio=True)

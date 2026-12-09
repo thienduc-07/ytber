@@ -1,0 +1,154 @@
+{
+  "passed": true,
+  "decision": "APPROVE",
+  "overall_score": 93.1,
+  "category_weights": {
+    "visual_quality": 0.25,
+    "animation_quality": 0.2,
+    "audio_quality": 0.15,
+    "storytelling": 0.15,
+    "character_consistency": 0.1,
+    "subtitle_quality": 0.1,
+    "technical_quality": 0.05
+  },
+  "category_scores": {
+    "visual_quality": 72.4,
+    "animation_quality": 100.0,
+    "audio_quality": 100.0,
+    "storytelling": 100.0,
+    "character_consistency": 100.0,
+    "subtitle_quality": 100.0,
+    "technical_quality": 100.0
+  },
+  "critical_defect_count": 0,
+  "defects": [],
+  "suggested_remediation": [],
+  "deterministic_checks": {
+    "container": {
+      "passed": true,
+      "file_size_bytes": 25998972,
+      "boxes": [
+        "ftyp",
+        "moov",
+        "free",
+        "mdat"
+      ],
+      "has_ftyp": true,
+      "has_moov": true,
+      "has_mdat": true,
+      "video_stream": {
+        "valid": true,
+        "width": 1080,
+        "height": 1920,
+        "fps": 30.0,
+        "frame_count": 2613,
+        "duration_sec": 87.1
+      },
+      "audio_stream": {
+        "valid": true,
+        "codec": "aac",
+        "sample_rate": 48000
+      }
+    },
+    "corrupted_decode": false,
+    "frame_inspection": {
+      "passed": true,
+      "frames_sampled": 262,
+      "black_frame_count": 0,
+      "black_frame_ratio": 0.0,
+      "black_frame_timestamps_sec": [],
+      "duplicate_frame_ratio": 0.0345,
+      "visual_repetition_ratio": 0.6897
+    },
+    "temporal_motion": {
+      "passed": true,
+      "mean_motion_delta": 0.01874,
+      "max_motion_delta": 0.24589,
+      "min_motion_delta": 0.00037,
+      "static_ratio": 0.029,
+      "samples_analyzed": 174,
+      "verdict": "Pass: Genuine Temporal Motion"
+    },
+    "audio_validation": {
+      "passed": true,
+      "missing_audio": false,
+      "audio_duration_sec": 87.1,
+      "sync_delta_sec": 0.0,
+      "peak_amplitude": 1.0288,
+      "clipped_samples": 8,
+      "clipping_ratio": 0.0,
+      "estimated_lufs": -16.57,
+      "max_silent_gap_sec": 0.0,
+      "silent_timestamps_sec": [],
+      "is_silent": false,
+      "has_clipping": false,
+      "desynced": false
+    },
+    "subtitle_and_story": {
+      "subtitle_passed": true,
+      "story_passed": true,
+      "character_passed": true,
+      "subtitle_defects": [],
+      "story_defects": [],
+      "character_defects": []
+    }
+  },
+  "heuristic_evaluations": {
+    "animated_style_entropy_heuristic": {
+      "passed": true,
+      "compliance_ratio": 1.0,
+      "samples_checked": 8,
+      "verdict": "Pass: 100% Animated Visual Policy Verified",
+      "frame_details": [
+        {
+          "frame_idx": 5,
+          "hist_entropy": 2.207,
+          "laplacian_var": 1780.33,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 376,
+          "hist_entropy": 2.637,
+          "laplacian_var": 3275.3,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 748,
+          "hist_entropy": 3.771,
+          "laplacian_var": 2404.27,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 1120,
+          "hist_entropy": 2.231,
+          "laplacian_var": 2421.06,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 1492,
+          "hist_entropy": 2.63,
+          "laplacian_var": 3114.05,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 1864,
+          "hist_entropy": 3.721,
+          "laplacian_var": 1309.41,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 2236,
+          "hist_entropy": 2.241,
+          "laplacian_var": 2006.76,
+          "is_animated_style": true
+        },
+        {
+          "frame_idx": 2608,
+          "hist_entropy": 2.502,
+          "laplacian_var": 1447.31,
+          "is_animated_style": true
+        }
+      ]
+    }
+  }
+}

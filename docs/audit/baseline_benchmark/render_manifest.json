@@ -1,0 +1,3930 @@
+{
+  "episode_id": "baseline-audit-60s",
+  "title": "Chiến Thắng Điện Biên Phủ 1954 (Baseline Audit)",
+  "genre": "historical_doc",
+  "video_format": "short-form",
+  "aspect_ratio": "9:16",
+  "total_duration_sec": 87.07,
+  "total_frames": 2611,
+  "video_specs": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "character_registry": {
+    "char_soldier_01": {
+      "character_id": "char_soldier_01",
+      "name": "Chiến sĩ Giải phóng Quân",
+      "role": "protagonist",
+      "body_proportions": "stylized_cartoon",
+      "costume_description": "Áo trấn thủ xanh lục quân đội, mũ nan bọc lưới ngụy trang gắn sao vàng, quấn xà cạp vải, dây đai lưng da",
+      "color_scheme": [
+        "#36522D",
+        "#EBB991",
+        "#8A5C36",
+        "#FFD700",
+        "#DC281E"
+      ],
+      "facial_features": "Gương mặt hoạt họa biểu cảm, mắt to cương nghị, nụ cười kiên cường, đôi mày rậm",
+      "distinguishing_props": [
+        "cờ Quyết chiến Quyết thắng",
+        "dây thừng kéo pháo",
+        "ba lô con cóc"
+      ]
+    },
+    "char_commander_01": {
+      "character_id": "char_commander_01",
+      "name": "Chỉ huy Chiến dịch",
+      "role": "supporting",
+      "body_proportions": "stylized_cartoon",
+      "costume_description": "Quân phục đại lễ màu xanh ô-liu phẳng phiu, mũ kê-pi chỉ huy, phù hiệu cấp tướng",
+      "color_scheme": [
+        "#2A4023",
+        "#EBB991",
+        "#5C4033",
+        "#FFDF00",
+        "#1E293B"
+      ],
+      "facial_features": "Ánh mắt điềm tĩnh, nếp nhăn suy tư chiến lược, phong thái uy nghiêm nhân hậu",
+      "distinguishing_props": [
+        "bản đồ chiến sự",
+        "ống nhòm quân sự"
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "scene_id": "scene_01",
+      "scene_order": 1,
+      "scene_type": "hook",
+      "narration_text": "Năm 1954, tại thung lũng lòng chảo Điện Biên Phủ giữa núi rừng Tây Bắc hùng vĩ, một trận chiến lịch sử đã làm chấn động cả địa cầu.",
+      "duration_seconds": 9.13,
+      "start_frame": 0,
+      "end_frame": 274,
+      "visual_method": "toon",
+      "visual_description": "Toàn cảnh hoạt họa 2.5D: Thung lũng Điện Biên mờ sương, các cao điểm quân sự cách điệu, từng đoàn chiến sĩ hoạt hình hành quân trong hoàng hôn rực lửa.",
+      "camera_direction": "fast_push_in",
+      "audio_id": "beec3a5172773ff831999d50d211068a951b8a7218300ff8dd46eecdfa8689ab",
+      "audio_filename": "beec3a5172773ff831999d50d211068a951b8a7218300ff8dd46eecdfa8689ab.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/beec3a5172773ff831999d50d211068a951b8a7218300ff8dd46eecdfa8689ab.mp3",
+      "audio_duration_seconds": 8.784,
+      "subtitles_json": [
+        {
+          "word": "Năm",
+          "text": "Năm",
+          "start_ms": 83,
+          "end_ms": 311,
+          "start_time": 0.083,
+          "end_time": 0.311,
+          "chunk_index": 0
+        },
+        {
+          "word": "một",
+          "text": "một",
+          "start_ms": 311,
+          "end_ms": 539,
+          "start_time": 0.311,
+          "end_time": 0.539,
+          "chunk_index": 0
+        },
+        {
+          "word": "nghìn",
+          "text": "nghìn",
+          "start_ms": 539,
+          "end_ms": 819,
+          "start_time": 0.539,
+          "end_time": 0.819,
+          "chunk_index": 0
+        },
+        {
+          "word": "chín",
+          "text": "chín",
+          "start_ms": 819,
+          "end_ms": 1073,
+          "start_time": 0.819,
+          "end_time": 1.073,
+          "chunk_index": 0
+        },
+        {
+          "word": "trăm",
+          "text": "trăm",
+          "start_ms": 1073,
+          "end_ms": 1327,
+          "start_time": 1.073,
+          "end_time": 1.327,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 1327,
+          "end_ms": 1555,
+          "start_time": 1.327,
+          "end_time": 1.555,
+          "chunk_index": 0
+        },
+        {
+          "word": "mươi",
+          "text": "mươi",
+          "start_ms": 1555,
+          "end_ms": 1809,
+          "start_time": 1.555,
+          "end_time": 1.809,
+          "chunk_index": 0
+        },
+        {
+          "word": "tư",
+          "text": "tư",
+          "start_ms": 1809,
+          "end_ms": 2065,
+          "start_time": 1.809,
+          "end_time": 2.065,
+          "chunk_index": 0
+        },
+        {
+          "word": "tại",
+          "text": "tại",
+          "start_ms": 2065,
+          "end_ms": 2293,
+          "start_time": 2.065,
+          "end_time": 2.293,
+          "chunk_index": 0
+        },
+        {
+          "word": "thung",
+          "text": "thung",
+          "start_ms": 2293,
+          "end_ms": 2573,
+          "start_time": 2.293,
+          "end_time": 2.573,
+          "chunk_index": 0
+        },
+        {
+          "word": "lũng",
+          "text": "lũng",
+          "start_ms": 2573,
+          "end_ms": 2827,
+          "start_time": 2.573,
+          "end_time": 2.827,
+          "chunk_index": 0
+        },
+        {
+          "word": "lòng",
+          "text": "lòng",
+          "start_ms": 2827,
+          "end_ms": 3081,
+          "start_time": 2.827,
+          "end_time": 3.081,
+          "chunk_index": 0
+        },
+        {
+          "word": "chảo",
+          "text": "chảo",
+          "start_ms": 3081,
+          "end_ms": 3335,
+          "start_time": 3.081,
+          "end_time": 3.335,
+          "chunk_index": 0
+        },
+        {
+          "word": "Điện",
+          "text": "Điện",
+          "start_ms": 3335,
+          "end_ms": 3589,
+          "start_time": 3.335,
+          "end_time": 3.589,
+          "chunk_index": 0
+        },
+        {
+          "word": "Biên",
+          "text": "Biên",
+          "start_ms": 3589,
+          "end_ms": 3843,
+          "start_time": 3.589,
+          "end_time": 3.843,
+          "chunk_index": 0
+        },
+        {
+          "word": "Phủ",
+          "text": "Phủ",
+          "start_ms": 3843,
+          "end_ms": 4071,
+          "start_time": 3.843,
+          "end_time": 4.071,
+          "chunk_index": 0
+        },
+        {
+          "word": "giữa",
+          "text": "giữa",
+          "start_ms": 4071,
+          "end_ms": 4325,
+          "start_time": 4.071,
+          "end_time": 4.325,
+          "chunk_index": 0
+        },
+        {
+          "word": "núi",
+          "text": "núi",
+          "start_ms": 4325,
+          "end_ms": 4553,
+          "start_time": 4.325,
+          "end_time": 4.553,
+          "chunk_index": 0
+        },
+        {
+          "word": "rừng",
+          "text": "rừng",
+          "start_ms": 4553,
+          "end_ms": 4807,
+          "start_time": 4.553,
+          "end_time": 4.807,
+          "chunk_index": 0
+        },
+        {
+          "word": "Tây",
+          "text": "Tây",
+          "start_ms": 4807,
+          "end_ms": 5035,
+          "start_time": 4.807,
+          "end_time": 5.035,
+          "chunk_index": 0
+        },
+        {
+          "word": "Bắc",
+          "text": "Bắc",
+          "start_ms": 5035,
+          "end_ms": 5263,
+          "start_time": 5.035,
+          "end_time": 5.263,
+          "chunk_index": 0
+        },
+        {
+          "word": "hùng",
+          "text": "hùng",
+          "start_ms": 5263,
+          "end_ms": 5517,
+          "start_time": 5.263,
+          "end_time": 5.517,
+          "chunk_index": 0
+        },
+        {
+          "word": "vĩ",
+          "text": "vĩ",
+          "start_ms": 5517,
+          "end_ms": 5773,
+          "start_time": 5.517,
+          "end_time": 5.773,
+          "chunk_index": 0
+        },
+        {
+          "word": "một",
+          "text": "một",
+          "start_ms": 5773,
+          "end_ms": 6001,
+          "start_time": 5.773,
+          "end_time": 6.001,
+          "chunk_index": 0
+        },
+        {
+          "word": "trận",
+          "text": "trận",
+          "start_ms": 6001,
+          "end_ms": 6255,
+          "start_time": 6.001,
+          "end_time": 6.255,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiến",
+          "text": "chiến",
+          "start_ms": 6255,
+          "end_ms": 6535,
+          "start_time": 6.255,
+          "end_time": 6.535,
+          "chunk_index": 0
+        },
+        {
+          "word": "lịch",
+          "text": "lịch",
+          "start_ms": 6535,
+          "end_ms": 6789,
+          "start_time": 6.535,
+          "end_time": 6.789,
+          "chunk_index": 0
+        },
+        {
+          "word": "sử",
+          "text": "sử",
+          "start_ms": 6789,
+          "end_ms": 6991,
+          "start_time": 6.789,
+          "end_time": 6.991,
+          "chunk_index": 0
+        },
+        {
+          "word": "đã",
+          "text": "đã",
+          "start_ms": 6991,
+          "end_ms": 7193,
+          "start_time": 6.991,
+          "end_time": 7.193,
+          "chunk_index": 0
+        },
+        {
+          "word": "làm",
+          "text": "làm",
+          "start_ms": 7193,
+          "end_ms": 7421,
+          "start_time": 7.193,
+          "end_time": 7.421,
+          "chunk_index": 0
+        },
+        {
+          "word": "chấn",
+          "text": "chấn",
+          "start_ms": 7421,
+          "end_ms": 7675,
+          "start_time": 7.421,
+          "end_time": 7.675,
+          "chunk_index": 0
+        },
+        {
+          "word": "động",
+          "text": "động",
+          "start_ms": 7675,
+          "end_ms": 7929,
+          "start_time": 7.675,
+          "end_time": 7.929,
+          "chunk_index": 0
+        },
+        {
+          "word": "cả",
+          "text": "cả",
+          "start_ms": 7929,
+          "end_ms": 8131,
+          "start_time": 7.929,
+          "end_time": 8.131,
+          "chunk_index": 0
+        },
+        {
+          "word": "địa",
+          "text": "địa",
+          "start_ms": 8131,
+          "end_ms": 8359,
+          "start_time": 8.131,
+          "end_time": 8.359,
+          "chunk_index": 0
+        },
+        {
+          "word": "cầu",
+          "text": "cầu",
+          "start_ms": 8359,
+          "end_ms": 8764,
+          "start_time": 8.359,
+          "end_time": 8.764,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_01",
+        "scene_order": 1,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5478,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1826,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_02",
+      "scene_order": 2,
+      "scene_type": "escalation",
+      "narration_text": "Thực dân Pháp đã xây dựng nơi đây thành tập đoàn cứ điểm mạnh nhất Đông Dương với bốn mươi chín cứ điểm kiên cố và hàng vạn quân tinh nhuệ.",
+      "duration_seconds": 7.81,
+      "start_frame": 274,
+      "end_frame": 508,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "dolly_out",
+      "audio_id": "6a5da64d435be779b3b5014577dbfc36089e47b42a4b855f5b0e6751ba8398d0",
+      "audio_filename": "6a5da64d435be779b3b5014577dbfc36089e47b42a4b855f5b0e6751ba8398d0.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/6a5da64d435be779b3b5014577dbfc36089e47b42a4b855f5b0e6751ba8398d0.mp3",
+      "audio_duration_seconds": 7.464,
+      "subtitles_json": [
+        {
+          "word": "Thực",
+          "text": "Thực",
+          "start_ms": 80,
+          "end_ms": 325,
+          "start_time": 0.08,
+          "end_time": 0.325,
+          "chunk_index": 0
+        },
+        {
+          "word": "dân",
+          "text": "dân",
+          "start_ms": 325,
+          "end_ms": 545,
+          "start_time": 0.325,
+          "end_time": 0.545,
+          "chunk_index": 0
+        },
+        {
+          "word": "Pháp",
+          "text": "Pháp",
+          "start_ms": 545,
+          "end_ms": 790,
+          "start_time": 0.545,
+          "end_time": 0.79,
+          "chunk_index": 0
+        },
+        {
+          "word": "đã",
+          "text": "đã",
+          "start_ms": 790,
+          "end_ms": 985,
+          "start_time": 0.79,
+          "end_time": 0.985,
+          "chunk_index": 0
+        },
+        {
+          "word": "xây",
+          "text": "xây",
+          "start_ms": 985,
+          "end_ms": 1205,
+          "start_time": 0.985,
+          "end_time": 1.205,
+          "chunk_index": 0
+        },
+        {
+          "word": "dựng",
+          "text": "dựng",
+          "start_ms": 1205,
+          "end_ms": 1450,
+          "start_time": 1.205,
+          "end_time": 1.45,
+          "chunk_index": 0
+        },
+        {
+          "word": "nơi",
+          "text": "nơi",
+          "start_ms": 1450,
+          "end_ms": 1670,
+          "start_time": 1.45,
+          "end_time": 1.67,
+          "chunk_index": 0
+        },
+        {
+          "word": "đây",
+          "text": "đây",
+          "start_ms": 1670,
+          "end_ms": 1890,
+          "start_time": 1.67,
+          "end_time": 1.89,
+          "chunk_index": 0
+        },
+        {
+          "word": "thành",
+          "text": "thành",
+          "start_ms": 1890,
+          "end_ms": 2160,
+          "start_time": 1.89,
+          "end_time": 2.16,
+          "chunk_index": 0
+        },
+        {
+          "word": "tập",
+          "text": "tập",
+          "start_ms": 2160,
+          "end_ms": 2380,
+          "start_time": 2.16,
+          "end_time": 2.38,
+          "chunk_index": 0
+        },
+        {
+          "word": "đoàn",
+          "text": "đoàn",
+          "start_ms": 2380,
+          "end_ms": 2625,
+          "start_time": 2.38,
+          "end_time": 2.625,
+          "chunk_index": 0
+        },
+        {
+          "word": "cứ",
+          "text": "cứ",
+          "start_ms": 2625,
+          "end_ms": 2820,
+          "start_time": 2.625,
+          "end_time": 2.82,
+          "chunk_index": 0
+        },
+        {
+          "word": "điểm",
+          "text": "điểm",
+          "start_ms": 2820,
+          "end_ms": 3065,
+          "start_time": 2.82,
+          "end_time": 3.065,
+          "chunk_index": 0
+        },
+        {
+          "word": "mạnh",
+          "text": "mạnh",
+          "start_ms": 3065,
+          "end_ms": 3310,
+          "start_time": 3.065,
+          "end_time": 3.31,
+          "chunk_index": 0
+        },
+        {
+          "word": "nhất",
+          "text": "nhất",
+          "start_ms": 3310,
+          "end_ms": 3555,
+          "start_time": 3.31,
+          "end_time": 3.555,
+          "chunk_index": 0
+        },
+        {
+          "word": "Đông",
+          "text": "Đông",
+          "start_ms": 3555,
+          "end_ms": 3800,
+          "start_time": 3.555,
+          "end_time": 3.8,
+          "chunk_index": 0
+        },
+        {
+          "word": "Dương",
+          "text": "Dương",
+          "start_ms": 3800,
+          "end_ms": 4070,
+          "start_time": 3.8,
+          "end_time": 4.07,
+          "chunk_index": 0
+        },
+        {
+          "word": "với",
+          "text": "với",
+          "start_ms": 4070,
+          "end_ms": 4290,
+          "start_time": 4.07,
+          "end_time": 4.29,
+          "chunk_index": 0
+        },
+        {
+          "word": "bốn",
+          "text": "bốn",
+          "start_ms": 4290,
+          "end_ms": 4510,
+          "start_time": 4.29,
+          "end_time": 4.51,
+          "chunk_index": 0
+        },
+        {
+          "word": "mươi",
+          "text": "mươi",
+          "start_ms": 4510,
+          "end_ms": 4755,
+          "start_time": 4.51,
+          "end_time": 4.755,
+          "chunk_index": 0
+        },
+        {
+          "word": "chín",
+          "text": "chín",
+          "start_ms": 4755,
+          "end_ms": 5000,
+          "start_time": 4.755,
+          "end_time": 5.0,
+          "chunk_index": 0
+        },
+        {
+          "word": "cứ",
+          "text": "cứ",
+          "start_ms": 5000,
+          "end_ms": 5195,
+          "start_time": 5.0,
+          "end_time": 5.195,
+          "chunk_index": 0
+        },
+        {
+          "word": "điểm",
+          "text": "điểm",
+          "start_ms": 5195,
+          "end_ms": 5440,
+          "start_time": 5.195,
+          "end_time": 5.44,
+          "chunk_index": 0
+        },
+        {
+          "word": "kiên",
+          "text": "kiên",
+          "start_ms": 5440,
+          "end_ms": 5685,
+          "start_time": 5.44,
+          "end_time": 5.685,
+          "chunk_index": 0
+        },
+        {
+          "word": "cố",
+          "text": "cố",
+          "start_ms": 5685,
+          "end_ms": 5880,
+          "start_time": 5.685,
+          "end_time": 5.88,
+          "chunk_index": 0
+        },
+        {
+          "word": "và",
+          "text": "và",
+          "start_ms": 5880,
+          "end_ms": 6075,
+          "start_time": 5.88,
+          "end_time": 6.075,
+          "chunk_index": 0
+        },
+        {
+          "word": "hàng",
+          "text": "hàng",
+          "start_ms": 6075,
+          "end_ms": 6320,
+          "start_time": 6.075,
+          "end_time": 6.32,
+          "chunk_index": 0
+        },
+        {
+          "word": "vạn",
+          "text": "vạn",
+          "start_ms": 6320,
+          "end_ms": 6540,
+          "start_time": 6.32,
+          "end_time": 6.54,
+          "chunk_index": 0
+        },
+        {
+          "word": "quân",
+          "text": "quân",
+          "start_ms": 6540,
+          "end_ms": 6785,
+          "start_time": 6.54,
+          "end_time": 6.785,
+          "chunk_index": 0
+        },
+        {
+          "word": "tinh",
+          "text": "tinh",
+          "start_ms": 6785,
+          "end_ms": 7030,
+          "start_time": 6.785,
+          "end_time": 7.03,
+          "chunk_index": 0
+        },
+        {
+          "word": "nhuệ",
+          "text": "nhuệ",
+          "start_ms": 7030,
+          "end_ms": 7444,
+          "start_time": 7.03,
+          "end_time": 7.444,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_02",
+        "scene_order": 2,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 4686,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1562,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_03",
+      "scene_order": 3,
+      "scene_type": "escalation",
+      "narration_text": "Họ tự tin tuyên bố rằng Điện Biên Phủ là pháo đài bất khả xâm phạm và là chiếc máy nghiền khổng lồ đối với bộ đội Việt Minh.",
+      "duration_seconds": 7.29,
+      "start_frame": 508,
+      "end_frame": 727,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "pan_left",
+      "audio_id": "87881f89ff609163a2462fe03b3e70b280708aee57d0177262f95419684182ce",
+      "audio_filename": "87881f89ff609163a2462fe03b3e70b280708aee57d0177262f95419684182ce.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/87881f89ff609163a2462fe03b3e70b280708aee57d0177262f95419684182ce.mp3",
+      "audio_duration_seconds": 6.936,
+      "subtitles_json": [
+        {
+          "word": "Họ",
+          "text": "Họ",
+          "start_ms": 79,
+          "end_ms": 277,
+          "start_time": 0.079,
+          "end_time": 0.277,
+          "chunk_index": 0
+        },
+        {
+          "word": "tự",
+          "text": "tự",
+          "start_ms": 277,
+          "end_ms": 475,
+          "start_time": 0.277,
+          "end_time": 0.475,
+          "chunk_index": 0
+        },
+        {
+          "word": "tin",
+          "text": "tin",
+          "start_ms": 475,
+          "end_ms": 698,
+          "start_time": 0.475,
+          "end_time": 0.698,
+          "chunk_index": 0
+        },
+        {
+          "word": "tuyên",
+          "text": "tuyên",
+          "start_ms": 698,
+          "end_ms": 972,
+          "start_time": 0.698,
+          "end_time": 0.972,
+          "chunk_index": 0
+        },
+        {
+          "word": "bố",
+          "text": "bố",
+          "start_ms": 972,
+          "end_ms": 1170,
+          "start_time": 0.972,
+          "end_time": 1.17,
+          "chunk_index": 0
+        },
+        {
+          "word": "rằng",
+          "text": "rằng",
+          "start_ms": 1170,
+          "end_ms": 1418,
+          "start_time": 1.17,
+          "end_time": 1.418,
+          "chunk_index": 0
+        },
+        {
+          "word": "Điện",
+          "text": "Điện",
+          "start_ms": 1418,
+          "end_ms": 1666,
+          "start_time": 1.418,
+          "end_time": 1.666,
+          "chunk_index": 0
+        },
+        {
+          "word": "Biên",
+          "text": "Biên",
+          "start_ms": 1666,
+          "end_ms": 1914,
+          "start_time": 1.666,
+          "end_time": 1.914,
+          "chunk_index": 0
+        },
+        {
+          "word": "Phủ",
+          "text": "Phủ",
+          "start_ms": 1914,
+          "end_ms": 2137,
+          "start_time": 1.914,
+          "end_time": 2.137,
+          "chunk_index": 0
+        },
+        {
+          "word": "là",
+          "text": "là",
+          "start_ms": 2137,
+          "end_ms": 2335,
+          "start_time": 2.137,
+          "end_time": 2.335,
+          "chunk_index": 0
+        },
+        {
+          "word": "pháo",
+          "text": "pháo",
+          "start_ms": 2335,
+          "end_ms": 2583,
+          "start_time": 2.335,
+          "end_time": 2.583,
+          "chunk_index": 0
+        },
+        {
+          "word": "đài",
+          "text": "đài",
+          "start_ms": 2583,
+          "end_ms": 2806,
+          "start_time": 2.583,
+          "end_time": 2.806,
+          "chunk_index": 0
+        },
+        {
+          "word": "bất",
+          "text": "bất",
+          "start_ms": 2806,
+          "end_ms": 3029,
+          "start_time": 2.806,
+          "end_time": 3.029,
+          "chunk_index": 0
+        },
+        {
+          "word": "khả",
+          "text": "khả",
+          "start_ms": 3029,
+          "end_ms": 3252,
+          "start_time": 3.029,
+          "end_time": 3.252,
+          "chunk_index": 0
+        },
+        {
+          "word": "xâm",
+          "text": "xâm",
+          "start_ms": 3252,
+          "end_ms": 3475,
+          "start_time": 3.252,
+          "end_time": 3.475,
+          "chunk_index": 0
+        },
+        {
+          "word": "phạm",
+          "text": "phạm",
+          "start_ms": 3475,
+          "end_ms": 3723,
+          "start_time": 3.475,
+          "end_time": 3.723,
+          "chunk_index": 0
+        },
+        {
+          "word": "và",
+          "text": "và",
+          "start_ms": 3723,
+          "end_ms": 3921,
+          "start_time": 3.723,
+          "end_time": 3.921,
+          "chunk_index": 0
+        },
+        {
+          "word": "là",
+          "text": "là",
+          "start_ms": 3921,
+          "end_ms": 4119,
+          "start_time": 3.921,
+          "end_time": 4.119,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiếc",
+          "text": "chiếc",
+          "start_ms": 4119,
+          "end_ms": 4393,
+          "start_time": 4.119,
+          "end_time": 4.393,
+          "chunk_index": 0
+        },
+        {
+          "word": "máy",
+          "text": "máy",
+          "start_ms": 4393,
+          "end_ms": 4616,
+          "start_time": 4.393,
+          "end_time": 4.616,
+          "chunk_index": 0
+        },
+        {
+          "word": "nghiền",
+          "text": "nghiền",
+          "start_ms": 4616,
+          "end_ms": 4915,
+          "start_time": 4.616,
+          "end_time": 4.915,
+          "chunk_index": 0
+        },
+        {
+          "word": "khổng",
+          "text": "khổng",
+          "start_ms": 4915,
+          "end_ms": 5189,
+          "start_time": 4.915,
+          "end_time": 5.189,
+          "chunk_index": 0
+        },
+        {
+          "word": "lồ",
+          "text": "lồ",
+          "start_ms": 5189,
+          "end_ms": 5387,
+          "start_time": 5.189,
+          "end_time": 5.387,
+          "chunk_index": 0
+        },
+        {
+          "word": "đối",
+          "text": "đối",
+          "start_ms": 5387,
+          "end_ms": 5610,
+          "start_time": 5.387,
+          "end_time": 5.61,
+          "chunk_index": 0
+        },
+        {
+          "word": "với",
+          "text": "với",
+          "start_ms": 5610,
+          "end_ms": 5833,
+          "start_time": 5.61,
+          "end_time": 5.833,
+          "chunk_index": 0
+        },
+        {
+          "word": "bộ",
+          "text": "bộ",
+          "start_ms": 5833,
+          "end_ms": 6031,
+          "start_time": 5.833,
+          "end_time": 6.031,
+          "chunk_index": 0
+        },
+        {
+          "word": "đội",
+          "text": "đội",
+          "start_ms": 6031,
+          "end_ms": 6254,
+          "start_time": 6.031,
+          "end_time": 6.254,
+          "chunk_index": 0
+        },
+        {
+          "word": "Việt",
+          "text": "Việt",
+          "start_ms": 6254,
+          "end_ms": 6502,
+          "start_time": 6.254,
+          "end_time": 6.502,
+          "chunk_index": 0
+        },
+        {
+          "word": "Minh",
+          "text": "Minh",
+          "start_ms": 6502,
+          "end_ms": 6916,
+          "start_time": 6.502,
+          "end_time": 6.916,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_03",
+        "scene_order": 3,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 4374,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1458,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_04",
+      "scene_order": 4,
+      "scene_type": "escalation",
+      "narration_text": "Nhưng đối diện với thách thức sinh tử ấy, Đại tướng Võ Nguyên Giáp đã đưa ra quyết định lịch sử chuyển phương châm từ đánh nhanh thắng nhanh sang đánh chắc tiến chắc.",
+      "duration_seconds": 8.51,
+      "start_frame": 727,
+      "end_frame": 982,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "pan_right",
+      "audio_id": "ea32dc3065d87fa4e3424927d235b537349f83cb8812b445b89a73496ed70870",
+      "audio_filename": "ea32dc3065d87fa4e3424927d235b537349f83cb8812b445b89a73496ed70870.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/ea32dc3065d87fa4e3424927d235b537349f83cb8812b445b89a73496ed70870.mp3",
+      "audio_duration_seconds": 8.16,
+      "subtitles_json": [
+        {
+          "word": "Nhưng",
+          "text": "Nhưng",
+          "start_ms": 80,
+          "end_ms": 338,
+          "start_time": 0.08,
+          "end_time": 0.338,
+          "chunk_index": 0
+        },
+        {
+          "word": "đối",
+          "text": "đối",
+          "start_ms": 338,
+          "end_ms": 548,
+          "start_time": 0.338,
+          "end_time": 0.548,
+          "chunk_index": 0
+        },
+        {
+          "word": "diện",
+          "text": "diện",
+          "start_ms": 548,
+          "end_ms": 782,
+          "start_time": 0.548,
+          "end_time": 0.782,
+          "chunk_index": 0
+        },
+        {
+          "word": "với",
+          "text": "với",
+          "start_ms": 782,
+          "end_ms": 992,
+          "start_time": 0.782,
+          "end_time": 0.992,
+          "chunk_index": 0
+        },
+        {
+          "word": "thách",
+          "text": "thách",
+          "start_ms": 992,
+          "end_ms": 1250,
+          "start_time": 0.992,
+          "end_time": 1.25,
+          "chunk_index": 0
+        },
+        {
+          "word": "thức",
+          "text": "thức",
+          "start_ms": 1250,
+          "end_ms": 1484,
+          "start_time": 1.25,
+          "end_time": 1.484,
+          "chunk_index": 0
+        },
+        {
+          "word": "sinh",
+          "text": "sinh",
+          "start_ms": 1484,
+          "end_ms": 1718,
+          "start_time": 1.484,
+          "end_time": 1.718,
+          "chunk_index": 0
+        },
+        {
+          "word": "tử",
+          "text": "tử",
+          "start_ms": 1718,
+          "end_ms": 1904,
+          "start_time": 1.718,
+          "end_time": 1.904,
+          "chunk_index": 0
+        },
+        {
+          "word": "ấy",
+          "text": "ấy",
+          "start_ms": 1904,
+          "end_ms": 2140,
+          "start_time": 1.904,
+          "end_time": 2.14,
+          "chunk_index": 0
+        },
+        {
+          "word": "Đại",
+          "text": "Đại",
+          "start_ms": 2140,
+          "end_ms": 2350,
+          "start_time": 2.14,
+          "end_time": 2.35,
+          "chunk_index": 0
+        },
+        {
+          "word": "tướng",
+          "text": "tướng",
+          "start_ms": 2350,
+          "end_ms": 2608,
+          "start_time": 2.35,
+          "end_time": 2.608,
+          "chunk_index": 0
+        },
+        {
+          "word": "Võ",
+          "text": "Võ",
+          "start_ms": 2608,
+          "end_ms": 2794,
+          "start_time": 2.608,
+          "end_time": 2.794,
+          "chunk_index": 0
+        },
+        {
+          "word": "Nguyên",
+          "text": "Nguyên",
+          "start_ms": 2794,
+          "end_ms": 3076,
+          "start_time": 2.794,
+          "end_time": 3.076,
+          "chunk_index": 0
+        },
+        {
+          "word": "Giáp",
+          "text": "Giáp",
+          "start_ms": 3076,
+          "end_ms": 3310,
+          "start_time": 3.076,
+          "end_time": 3.31,
+          "chunk_index": 0
+        },
+        {
+          "word": "đã",
+          "text": "đã",
+          "start_ms": 3310,
+          "end_ms": 3496,
+          "start_time": 3.31,
+          "end_time": 3.496,
+          "chunk_index": 0
+        },
+        {
+          "word": "đưa",
+          "text": "đưa",
+          "start_ms": 3496,
+          "end_ms": 3706,
+          "start_time": 3.496,
+          "end_time": 3.706,
+          "chunk_index": 0
+        },
+        {
+          "word": "ra",
+          "text": "ra",
+          "start_ms": 3706,
+          "end_ms": 3892,
+          "start_time": 3.706,
+          "end_time": 3.892,
+          "chunk_index": 0
+        },
+        {
+          "word": "quyết",
+          "text": "quyết",
+          "start_ms": 3892,
+          "end_ms": 4150,
+          "start_time": 3.892,
+          "end_time": 4.15,
+          "chunk_index": 0
+        },
+        {
+          "word": "định",
+          "text": "định",
+          "start_ms": 4150,
+          "end_ms": 4384,
+          "start_time": 4.15,
+          "end_time": 4.384,
+          "chunk_index": 0
+        },
+        {
+          "word": "lịch",
+          "text": "lịch",
+          "start_ms": 4384,
+          "end_ms": 4618,
+          "start_time": 4.384,
+          "end_time": 4.618,
+          "chunk_index": 0
+        },
+        {
+          "word": "sử",
+          "text": "sử",
+          "start_ms": 4618,
+          "end_ms": 4804,
+          "start_time": 4.618,
+          "end_time": 4.804,
+          "chunk_index": 0
+        },
+        {
+          "word": "chuyển",
+          "text": "chuyển",
+          "start_ms": 4804,
+          "end_ms": 5086,
+          "start_time": 4.804,
+          "end_time": 5.086,
+          "chunk_index": 0
+        },
+        {
+          "word": "phương",
+          "text": "phương",
+          "start_ms": 5086,
+          "end_ms": 5368,
+          "start_time": 5.086,
+          "end_time": 5.368,
+          "chunk_index": 0
+        },
+        {
+          "word": "châm",
+          "text": "châm",
+          "start_ms": 5368,
+          "end_ms": 5602,
+          "start_time": 5.368,
+          "end_time": 5.602,
+          "chunk_index": 0
+        },
+        {
+          "word": "từ",
+          "text": "từ",
+          "start_ms": 5602,
+          "end_ms": 5788,
+          "start_time": 5.602,
+          "end_time": 5.788,
+          "chunk_index": 0
+        },
+        {
+          "word": "đánh",
+          "text": "đánh",
+          "start_ms": 5788,
+          "end_ms": 6022,
+          "start_time": 5.788,
+          "end_time": 6.022,
+          "chunk_index": 0
+        },
+        {
+          "word": "nhanh",
+          "text": "nhanh",
+          "start_ms": 6022,
+          "end_ms": 6280,
+          "start_time": 6.022,
+          "end_time": 6.28,
+          "chunk_index": 0
+        },
+        {
+          "word": "thắng",
+          "text": "thắng",
+          "start_ms": 6280,
+          "end_ms": 6538,
+          "start_time": 6.28,
+          "end_time": 6.538,
+          "chunk_index": 0
+        },
+        {
+          "word": "nhanh",
+          "text": "nhanh",
+          "start_ms": 6538,
+          "end_ms": 6796,
+          "start_time": 6.538,
+          "end_time": 6.796,
+          "chunk_index": 0
+        },
+        {
+          "word": "sang",
+          "text": "sang",
+          "start_ms": 6796,
+          "end_ms": 7030,
+          "start_time": 6.796,
+          "end_time": 7.03,
+          "chunk_index": 0
+        },
+        {
+          "word": "đánh",
+          "text": "đánh",
+          "start_ms": 7030,
+          "end_ms": 7264,
+          "start_time": 7.03,
+          "end_time": 7.264,
+          "chunk_index": 0
+        },
+        {
+          "word": "chắc",
+          "text": "chắc",
+          "start_ms": 7264,
+          "end_ms": 7498,
+          "start_time": 7.264,
+          "end_time": 7.498,
+          "chunk_index": 0
+        },
+        {
+          "word": "tiến",
+          "text": "tiến",
+          "start_ms": 7498,
+          "end_ms": 7732,
+          "start_time": 7.498,
+          "end_time": 7.732,
+          "chunk_index": 0
+        },
+        {
+          "word": "chắc",
+          "text": "chắc",
+          "start_ms": 7732,
+          "end_ms": 8140,
+          "start_time": 7.732,
+          "end_time": 8.14,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_04",
+        "scene_order": 4,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5106,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1702,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_05",
+      "scene_order": 5,
+      "scene_type": "escalation",
+      "narration_text": "Hàng chục nghìn chiến sĩ và dân công hỏa tuyến đã ngày đêm xẻ núi, mở đường, dùng đôi vai trần kéo những khẩu trọng pháo nặng hàng tấn lên đỉnh đồi cao.",
+      "duration_seconds": 9.04,
+      "start_frame": 982,
+      "end_frame": 1253,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "tracking",
+      "audio_id": "d448a05c2298a351d6a4042d711e2de9a6bc95e39b42298f90da660e2ba54c47",
+      "audio_filename": "d448a05c2298a351d6a4042d711e2de9a6bc95e39b42298f90da660e2ba54c47.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/d448a05c2298a351d6a4042d711e2de9a6bc95e39b42298f90da660e2ba54c47.mp3",
+      "audio_duration_seconds": 8.688,
+      "subtitles_json": [
+        {
+          "word": "Hàng",
+          "text": "Hàng",
+          "start_ms": 87,
+          "end_ms": 349,
+          "start_time": 0.087,
+          "end_time": 0.349,
+          "chunk_index": 0
+        },
+        {
+          "word": "chục",
+          "text": "chục",
+          "start_ms": 349,
+          "end_ms": 611,
+          "start_time": 0.349,
+          "end_time": 0.611,
+          "chunk_index": 0
+        },
+        {
+          "word": "nghìn",
+          "text": "nghìn",
+          "start_ms": 611,
+          "end_ms": 900,
+          "start_time": 0.611,
+          "end_time": 0.9,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiến",
+          "text": "chiến",
+          "start_ms": 900,
+          "end_ms": 1189,
+          "start_time": 0.9,
+          "end_time": 1.189,
+          "chunk_index": 0
+        },
+        {
+          "word": "sĩ",
+          "text": "sĩ",
+          "start_ms": 1189,
+          "end_ms": 1398,
+          "start_time": 1.189,
+          "end_time": 1.398,
+          "chunk_index": 0
+        },
+        {
+          "word": "và",
+          "text": "và",
+          "start_ms": 1398,
+          "end_ms": 1607,
+          "start_time": 1.398,
+          "end_time": 1.607,
+          "chunk_index": 0
+        },
+        {
+          "word": "dân",
+          "text": "dân",
+          "start_ms": 1607,
+          "end_ms": 1843,
+          "start_time": 1.607,
+          "end_time": 1.843,
+          "chunk_index": 0
+        },
+        {
+          "word": "công",
+          "text": "công",
+          "start_ms": 1843,
+          "end_ms": 2105,
+          "start_time": 1.843,
+          "end_time": 2.105,
+          "chunk_index": 0
+        },
+        {
+          "word": "hỏa",
+          "text": "hỏa",
+          "start_ms": 2105,
+          "end_ms": 2341,
+          "start_time": 2.105,
+          "end_time": 2.341,
+          "chunk_index": 0
+        },
+        {
+          "word": "tuyến",
+          "text": "tuyến",
+          "start_ms": 2341,
+          "end_ms": 2630,
+          "start_time": 2.341,
+          "end_time": 2.63,
+          "chunk_index": 0
+        },
+        {
+          "word": "đã",
+          "text": "đã",
+          "start_ms": 2630,
+          "end_ms": 2839,
+          "start_time": 2.63,
+          "end_time": 2.839,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngày",
+          "text": "ngày",
+          "start_ms": 2839,
+          "end_ms": 3101,
+          "start_time": 2.839,
+          "end_time": 3.101,
+          "chunk_index": 0
+        },
+        {
+          "word": "đêm",
+          "text": "đêm",
+          "start_ms": 3101,
+          "end_ms": 3337,
+          "start_time": 3.101,
+          "end_time": 3.337,
+          "chunk_index": 0
+        },
+        {
+          "word": "xẻ",
+          "text": "xẻ",
+          "start_ms": 3337,
+          "end_ms": 3546,
+          "start_time": 3.337,
+          "end_time": 3.546,
+          "chunk_index": 0
+        },
+        {
+          "word": "núi",
+          "text": "núi",
+          "start_ms": 3546,
+          "end_ms": 3837,
+          "start_time": 3.546,
+          "end_time": 3.837,
+          "chunk_index": 0
+        },
+        {
+          "word": "mở",
+          "text": "mở",
+          "start_ms": 3837,
+          "end_ms": 4046,
+          "start_time": 3.837,
+          "end_time": 4.046,
+          "chunk_index": 0
+        },
+        {
+          "word": "đường",
+          "text": "đường",
+          "start_ms": 4046,
+          "end_ms": 4391,
+          "start_time": 4.046,
+          "end_time": 4.391,
+          "chunk_index": 0
+        },
+        {
+          "word": "dùng",
+          "text": "dùng",
+          "start_ms": 4391,
+          "end_ms": 4653,
+          "start_time": 4.391,
+          "end_time": 4.653,
+          "chunk_index": 0
+        },
+        {
+          "word": "đôi",
+          "text": "đôi",
+          "start_ms": 4653,
+          "end_ms": 4889,
+          "start_time": 4.653,
+          "end_time": 4.889,
+          "chunk_index": 0
+        },
+        {
+          "word": "vai",
+          "text": "vai",
+          "start_ms": 4889,
+          "end_ms": 5125,
+          "start_time": 4.889,
+          "end_time": 5.125,
+          "chunk_index": 0
+        },
+        {
+          "word": "trần",
+          "text": "trần",
+          "start_ms": 5125,
+          "end_ms": 5387,
+          "start_time": 5.125,
+          "end_time": 5.387,
+          "chunk_index": 0
+        },
+        {
+          "word": "kéo",
+          "text": "kéo",
+          "start_ms": 5387,
+          "end_ms": 5623,
+          "start_time": 5.387,
+          "end_time": 5.623,
+          "chunk_index": 0
+        },
+        {
+          "word": "những",
+          "text": "những",
+          "start_ms": 5623,
+          "end_ms": 5912,
+          "start_time": 5.623,
+          "end_time": 5.912,
+          "chunk_index": 0
+        },
+        {
+          "word": "khẩu",
+          "text": "khẩu",
+          "start_ms": 5912,
+          "end_ms": 6174,
+          "start_time": 5.912,
+          "end_time": 6.174,
+          "chunk_index": 0
+        },
+        {
+          "word": "trọng",
+          "text": "trọng",
+          "start_ms": 6174,
+          "end_ms": 6463,
+          "start_time": 6.174,
+          "end_time": 6.463,
+          "chunk_index": 0
+        },
+        {
+          "word": "pháo",
+          "text": "pháo",
+          "start_ms": 6463,
+          "end_ms": 6725,
+          "start_time": 6.463,
+          "end_time": 6.725,
+          "chunk_index": 0
+        },
+        {
+          "word": "nặng",
+          "text": "nặng",
+          "start_ms": 6725,
+          "end_ms": 6987,
+          "start_time": 6.725,
+          "end_time": 6.987,
+          "chunk_index": 0
+        },
+        {
+          "word": "nhiều",
+          "text": "nhiều",
+          "start_ms": 6987,
+          "end_ms": 7276,
+          "start_time": 6.987,
+          "end_time": 7.276,
+          "chunk_index": 0
+        },
+        {
+          "word": "tấn",
+          "text": "tấn",
+          "start_ms": 7276,
+          "end_ms": 7512,
+          "start_time": 7.276,
+          "end_time": 7.512,
+          "chunk_index": 0
+        },
+        {
+          "word": "lên",
+          "text": "lên",
+          "start_ms": 7512,
+          "end_ms": 7748,
+          "start_time": 7.512,
+          "end_time": 7.748,
+          "chunk_index": 0
+        },
+        {
+          "word": "đỉnh",
+          "text": "đỉnh",
+          "start_ms": 7748,
+          "end_ms": 8010,
+          "start_time": 7.748,
+          "end_time": 8.01,
+          "chunk_index": 0
+        },
+        {
+          "word": "đồi",
+          "text": "đồi",
+          "start_ms": 8010,
+          "end_ms": 8246,
+          "start_time": 8.01,
+          "end_time": 8.246,
+          "chunk_index": 0
+        },
+        {
+          "word": "cao",
+          "text": "cao",
+          "start_ms": 8246,
+          "end_ms": 8668,
+          "start_time": 8.246,
+          "end_time": 8.668,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_05",
+        "scene_order": 5,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5423,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1807,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_06",
+      "scene_order": 6,
+      "scene_type": "escalation",
+      "narration_text": "Giữa mưa bom bão đạn và bùn lầy ngập gối, hàng trăm kilômét giao thông hào vẫn âm thầm vươn dài siết chặt vòng vây quanh tập đoàn cứ điểm.",
+      "duration_seconds": 8.34,
+      "start_frame": 1253,
+      "end_frame": 1503,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "dynamic_zoom",
+      "audio_id": "dd8080d2c762ed07891f10e470dda24633d617f842af4704f6225c6c5c12b450",
+      "audio_filename": "dd8080d2c762ed07891f10e470dda24633d617f842af4704f6225c6c5c12b450.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/dd8080d2c762ed07891f10e470dda24633d617f842af4704f6225c6c5c12b450.mp3",
+      "audio_duration_seconds": 7.992,
+      "subtitles_json": [
+        {
+          "word": "Giữa",
+          "text": "Giữa",
+          "start_ms": 88,
+          "end_ms": 355,
+          "start_time": 0.088,
+          "end_time": 0.355,
+          "chunk_index": 0
+        },
+        {
+          "word": "mưa",
+          "text": "mưa",
+          "start_ms": 355,
+          "end_ms": 594,
+          "start_time": 0.355,
+          "end_time": 0.594,
+          "chunk_index": 0
+        },
+        {
+          "word": "bom",
+          "text": "bom",
+          "start_ms": 594,
+          "end_ms": 833,
+          "start_time": 0.594,
+          "end_time": 0.833,
+          "chunk_index": 0
+        },
+        {
+          "word": "bão",
+          "text": "bão",
+          "start_ms": 833,
+          "end_ms": 1072,
+          "start_time": 0.833,
+          "end_time": 1.072,
+          "chunk_index": 0
+        },
+        {
+          "word": "đạn",
+          "text": "đạn",
+          "start_ms": 1072,
+          "end_ms": 1311,
+          "start_time": 1.072,
+          "end_time": 1.311,
+          "chunk_index": 0
+        },
+        {
+          "word": "và",
+          "text": "và",
+          "start_ms": 1311,
+          "end_ms": 1523,
+          "start_time": 1.311,
+          "end_time": 1.523,
+          "chunk_index": 0
+        },
+        {
+          "word": "bùn",
+          "text": "bùn",
+          "start_ms": 1523,
+          "end_ms": 1762,
+          "start_time": 1.523,
+          "end_time": 1.762,
+          "chunk_index": 0
+        },
+        {
+          "word": "lầy",
+          "text": "lầy",
+          "start_ms": 1762,
+          "end_ms": 2001,
+          "start_time": 1.762,
+          "end_time": 2.001,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngập",
+          "text": "ngập",
+          "start_ms": 2001,
+          "end_ms": 2268,
+          "start_time": 2.001,
+          "end_time": 2.268,
+          "chunk_index": 0
+        },
+        {
+          "word": "gối",
+          "text": "gối",
+          "start_ms": 2268,
+          "end_ms": 2564,
+          "start_time": 2.268,
+          "end_time": 2.564,
+          "chunk_index": 0
+        },
+        {
+          "word": "hàng",
+          "text": "hàng",
+          "start_ms": 2564,
+          "end_ms": 2831,
+          "start_time": 2.564,
+          "end_time": 2.831,
+          "chunk_index": 0
+        },
+        {
+          "word": "trăm",
+          "text": "trăm",
+          "start_ms": 2831,
+          "end_ms": 3098,
+          "start_time": 2.831,
+          "end_time": 3.098,
+          "chunk_index": 0
+        },
+        {
+          "word": "kilômét",
+          "text": "kilômét",
+          "start_ms": 3098,
+          "end_ms": 3446,
+          "start_time": 3.098,
+          "end_time": 3.446,
+          "chunk_index": 0
+        },
+        {
+          "word": "giao",
+          "text": "giao",
+          "start_ms": 3446,
+          "end_ms": 3713,
+          "start_time": 3.446,
+          "end_time": 3.713,
+          "chunk_index": 0
+        },
+        {
+          "word": "thông",
+          "text": "thông",
+          "start_ms": 3713,
+          "end_ms": 4007,
+          "start_time": 3.713,
+          "end_time": 4.007,
+          "chunk_index": 0
+        },
+        {
+          "word": "hào",
+          "text": "hào",
+          "start_ms": 4007,
+          "end_ms": 4246,
+          "start_time": 4.007,
+          "end_time": 4.246,
+          "chunk_index": 0
+        },
+        {
+          "word": "vẫn",
+          "text": "vẫn",
+          "start_ms": 4246,
+          "end_ms": 4485,
+          "start_time": 4.246,
+          "end_time": 4.485,
+          "chunk_index": 0
+        },
+        {
+          "word": "âm",
+          "text": "âm",
+          "start_ms": 4485,
+          "end_ms": 4697,
+          "start_time": 4.485,
+          "end_time": 4.697,
+          "chunk_index": 0
+        },
+        {
+          "word": "thầm",
+          "text": "thầm",
+          "start_ms": 4697,
+          "end_ms": 4964,
+          "start_time": 4.697,
+          "end_time": 4.964,
+          "chunk_index": 0
+        },
+        {
+          "word": "vươn",
+          "text": "vươn",
+          "start_ms": 4964,
+          "end_ms": 5231,
+          "start_time": 4.964,
+          "end_time": 5.231,
+          "chunk_index": 0
+        },
+        {
+          "word": "dài",
+          "text": "dài",
+          "start_ms": 5231,
+          "end_ms": 5470,
+          "start_time": 5.231,
+          "end_time": 5.47,
+          "chunk_index": 0
+        },
+        {
+          "word": "siết",
+          "text": "siết",
+          "start_ms": 5470,
+          "end_ms": 5737,
+          "start_time": 5.47,
+          "end_time": 5.737,
+          "chunk_index": 0
+        },
+        {
+          "word": "chặt",
+          "text": "chặt",
+          "start_ms": 5737,
+          "end_ms": 6004,
+          "start_time": 5.737,
+          "end_time": 6.004,
+          "chunk_index": 0
+        },
+        {
+          "word": "vòng",
+          "text": "vòng",
+          "start_ms": 6004,
+          "end_ms": 6271,
+          "start_time": 6.004,
+          "end_time": 6.271,
+          "chunk_index": 0
+        },
+        {
+          "word": "vây",
+          "text": "vây",
+          "start_ms": 6271,
+          "end_ms": 6510,
+          "start_time": 6.271,
+          "end_time": 6.51,
+          "chunk_index": 0
+        },
+        {
+          "word": "quanh",
+          "text": "quanh",
+          "start_ms": 6510,
+          "end_ms": 6804,
+          "start_time": 6.51,
+          "end_time": 6.804,
+          "chunk_index": 0
+        },
+        {
+          "word": "tập",
+          "text": "tập",
+          "start_ms": 6804,
+          "end_ms": 7043,
+          "start_time": 6.804,
+          "end_time": 7.043,
+          "chunk_index": 0
+        },
+        {
+          "word": "đoàn",
+          "text": "đoàn",
+          "start_ms": 7043,
+          "end_ms": 7310,
+          "start_time": 7.043,
+          "end_time": 7.31,
+          "chunk_index": 0
+        },
+        {
+          "word": "cứ",
+          "text": "cứ",
+          "start_ms": 7310,
+          "end_ms": 7522,
+          "start_time": 7.31,
+          "end_time": 7.522,
+          "chunk_index": 0
+        },
+        {
+          "word": "điểm",
+          "text": "điểm",
+          "start_ms": 7522,
+          "end_ms": 7972,
+          "start_time": 7.522,
+          "end_time": 7.972,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_06",
+        "scene_order": 6,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5004,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1668,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_07",
+      "scene_order": 7,
+      "scene_type": "escalation",
+      "narration_text": "Đúng chiều ngày mười ba tháng ba năm 1954, tiếng pháo lệnh mở màn chiến dịch vang rền khắp bầu trời Mường Thanh, đánh sập cứ điểm Him Lam ngay trong đêm đầu tiên.",
+      "duration_seconds": 10.02,
+      "start_frame": 1503,
+      "end_frame": 1804,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "fast_push_in",
+      "audio_id": "12eff3c122b8e182ef4b8d10dea58fef7dc4bb121b7d85c625dd1b068f6b94fc",
+      "audio_filename": "12eff3c122b8e182ef4b8d10dea58fef7dc4bb121b7d85c625dd1b068f6b94fc.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/12eff3c122b8e182ef4b8d10dea58fef7dc4bb121b7d85c625dd1b068f6b94fc.mp3",
+      "audio_duration_seconds": 9.672,
+      "subtitles_json": [
+        {
+          "word": "Đúng",
+          "text": "Đúng",
+          "start_ms": 80,
+          "end_ms": 320,
+          "start_time": 0.08,
+          "end_time": 0.32,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiều",
+          "text": "chiều",
+          "start_ms": 320,
+          "end_ms": 585,
+          "start_time": 0.32,
+          "end_time": 0.585,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngày",
+          "text": "ngày",
+          "start_ms": 585,
+          "end_ms": 825,
+          "start_time": 0.585,
+          "end_time": 0.825,
+          "chunk_index": 0
+        },
+        {
+          "word": "mười",
+          "text": "mười",
+          "start_ms": 825,
+          "end_ms": 1065,
+          "start_time": 0.825,
+          "end_time": 1.065,
+          "chunk_index": 0
+        },
+        {
+          "word": "ba",
+          "text": "ba",
+          "start_ms": 1065,
+          "end_ms": 1256,
+          "start_time": 1.065,
+          "end_time": 1.256,
+          "chunk_index": 0
+        },
+        {
+          "word": "tháng",
+          "text": "tháng",
+          "start_ms": 1256,
+          "end_ms": 1521,
+          "start_time": 1.256,
+          "end_time": 1.521,
+          "chunk_index": 0
+        },
+        {
+          "word": "ba",
+          "text": "ba",
+          "start_ms": 1521,
+          "end_ms": 1712,
+          "start_time": 1.521,
+          "end_time": 1.712,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 1712,
+          "end_ms": 1928,
+          "start_time": 1.712,
+          "end_time": 1.928,
+          "chunk_index": 0
+        },
+        {
+          "word": "một",
+          "text": "một",
+          "start_ms": 1928,
+          "end_ms": 2144,
+          "start_time": 1.928,
+          "end_time": 2.144,
+          "chunk_index": 0
+        },
+        {
+          "word": "nghìn",
+          "text": "nghìn",
+          "start_ms": 2144,
+          "end_ms": 2409,
+          "start_time": 2.144,
+          "end_time": 2.409,
+          "chunk_index": 0
+        },
+        {
+          "word": "chín",
+          "text": "chín",
+          "start_ms": 2409,
+          "end_ms": 2649,
+          "start_time": 2.409,
+          "end_time": 2.649,
+          "chunk_index": 0
+        },
+        {
+          "word": "trăm",
+          "text": "trăm",
+          "start_ms": 2649,
+          "end_ms": 2889,
+          "start_time": 2.649,
+          "end_time": 2.889,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 2889,
+          "end_ms": 3105,
+          "start_time": 2.889,
+          "end_time": 3.105,
+          "chunk_index": 0
+        },
+        {
+          "word": "mươi",
+          "text": "mươi",
+          "start_ms": 3105,
+          "end_ms": 3345,
+          "start_time": 3.105,
+          "end_time": 3.345,
+          "chunk_index": 0
+        },
+        {
+          "word": "tư",
+          "text": "tư",
+          "start_ms": 3345,
+          "end_ms": 3587,
+          "start_time": 3.345,
+          "end_time": 3.587,
+          "chunk_index": 0
+        },
+        {
+          "word": "tiếng",
+          "text": "tiếng",
+          "start_ms": 3587,
+          "end_ms": 3852,
+          "start_time": 3.587,
+          "end_time": 3.852,
+          "chunk_index": 0
+        },
+        {
+          "word": "pháo",
+          "text": "pháo",
+          "start_ms": 3852,
+          "end_ms": 4092,
+          "start_time": 3.852,
+          "end_time": 4.092,
+          "chunk_index": 0
+        },
+        {
+          "word": "lệnh",
+          "text": "lệnh",
+          "start_ms": 4092,
+          "end_ms": 4332,
+          "start_time": 4.092,
+          "end_time": 4.332,
+          "chunk_index": 0
+        },
+        {
+          "word": "mở",
+          "text": "mở",
+          "start_ms": 4332,
+          "end_ms": 4523,
+          "start_time": 4.332,
+          "end_time": 4.523,
+          "chunk_index": 0
+        },
+        {
+          "word": "màn",
+          "text": "màn",
+          "start_ms": 4523,
+          "end_ms": 4739,
+          "start_time": 4.523,
+          "end_time": 4.739,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiến",
+          "text": "chiến",
+          "start_ms": 4739,
+          "end_ms": 5004,
+          "start_time": 4.739,
+          "end_time": 5.004,
+          "chunk_index": 0
+        },
+        {
+          "word": "dịch",
+          "text": "dịch",
+          "start_ms": 5004,
+          "end_ms": 5244,
+          "start_time": 5.004,
+          "end_time": 5.244,
+          "chunk_index": 0
+        },
+        {
+          "word": "vang",
+          "text": "vang",
+          "start_ms": 5244,
+          "end_ms": 5484,
+          "start_time": 5.244,
+          "end_time": 5.484,
+          "chunk_index": 0
+        },
+        {
+          "word": "rền",
+          "text": "rền",
+          "start_ms": 5484,
+          "end_ms": 5700,
+          "start_time": 5.484,
+          "end_time": 5.7,
+          "chunk_index": 0
+        },
+        {
+          "word": "khắp",
+          "text": "khắp",
+          "start_ms": 5700,
+          "end_ms": 5940,
+          "start_time": 5.7,
+          "end_time": 5.94,
+          "chunk_index": 0
+        },
+        {
+          "word": "bầu",
+          "text": "bầu",
+          "start_ms": 5940,
+          "end_ms": 6156,
+          "start_time": 5.94,
+          "end_time": 6.156,
+          "chunk_index": 0
+        },
+        {
+          "word": "trời",
+          "text": "trời",
+          "start_ms": 6156,
+          "end_ms": 6396,
+          "start_time": 6.156,
+          "end_time": 6.396,
+          "chunk_index": 0
+        },
+        {
+          "word": "Mường",
+          "text": "Mường",
+          "start_ms": 6396,
+          "end_ms": 6661,
+          "start_time": 6.396,
+          "end_time": 6.661,
+          "chunk_index": 0
+        },
+        {
+          "word": "Thanh",
+          "text": "Thanh",
+          "start_ms": 6661,
+          "end_ms": 6977,
+          "start_time": 6.661,
+          "end_time": 6.977,
+          "chunk_index": 0
+        },
+        {
+          "word": "đánh",
+          "text": "đánh",
+          "start_ms": 6977,
+          "end_ms": 7217,
+          "start_time": 6.977,
+          "end_time": 7.217,
+          "chunk_index": 0
+        },
+        {
+          "word": "sập",
+          "text": "sập",
+          "start_ms": 7217,
+          "end_ms": 7433,
+          "start_time": 7.217,
+          "end_time": 7.433,
+          "chunk_index": 0
+        },
+        {
+          "word": "cứ",
+          "text": "cứ",
+          "start_ms": 7433,
+          "end_ms": 7624,
+          "start_time": 7.433,
+          "end_time": 7.624,
+          "chunk_index": 0
+        },
+        {
+          "word": "điểm",
+          "text": "điểm",
+          "start_ms": 7624,
+          "end_ms": 7864,
+          "start_time": 7.624,
+          "end_time": 7.864,
+          "chunk_index": 0
+        },
+        {
+          "word": "Him",
+          "text": "Him",
+          "start_ms": 7864,
+          "end_ms": 8080,
+          "start_time": 7.864,
+          "end_time": 8.08,
+          "chunk_index": 0
+        },
+        {
+          "word": "Lam",
+          "text": "Lam",
+          "start_ms": 8080,
+          "end_ms": 8296,
+          "start_time": 8.08,
+          "end_time": 8.296,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngay",
+          "text": "ngay",
+          "start_ms": 8296,
+          "end_ms": 8536,
+          "start_time": 8.296,
+          "end_time": 8.536,
+          "chunk_index": 0
+        },
+        {
+          "word": "trong",
+          "text": "trong",
+          "start_ms": 8536,
+          "end_ms": 8801,
+          "start_time": 8.536,
+          "end_time": 8.801,
+          "chunk_index": 0
+        },
+        {
+          "word": "đêm",
+          "text": "đêm",
+          "start_ms": 8801,
+          "end_ms": 9017,
+          "start_time": 8.801,
+          "end_time": 9.017,
+          "chunk_index": 0
+        },
+        {
+          "word": "đầu",
+          "text": "đầu",
+          "start_ms": 9017,
+          "end_ms": 9233,
+          "start_time": 9.017,
+          "end_time": 9.233,
+          "chunk_index": 0
+        },
+        {
+          "word": "tiên",
+          "text": "tiên",
+          "start_ms": 9233,
+          "end_ms": 9652,
+          "start_time": 9.233,
+          "end_time": 9.652,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_07",
+        "scene_order": 7,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 6012,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 2004,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_08",
+      "scene_order": 8,
+      "scene_type": "escalation",
+      "narration_text": "Trải qua năm mươi sáu ngày đêm khoét núi, ngủ hầm, mưa dầm, cơm vắt, tinh thần quyết chiến quyết thắng của quân dân ta đã bẻ gãy mọi đợt phản công.",
+      "duration_seconds": 9.35,
+      "start_frame": 1804,
+      "end_frame": 2084,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "dolly_out",
+      "audio_id": "250abb6ecd823b73a92537687cdaf57cf79d1d00e37dffb7a25526c6f552857e",
+      "audio_filename": "250abb6ecd823b73a92537687cdaf57cf79d1d00e37dffb7a25526c6f552857e.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/250abb6ecd823b73a92537687cdaf57cf79d1d00e37dffb7a25526c6f552857e.mp3",
+      "audio_duration_seconds": 9.0,
+      "subtitles_json": [
+        {
+          "word": "Trải",
+          "text": "Trải",
+          "start_ms": 93,
+          "end_ms": 372,
+          "start_time": 0.093,
+          "end_time": 0.372,
+          "chunk_index": 0
+        },
+        {
+          "word": "qua",
+          "text": "qua",
+          "start_ms": 372,
+          "end_ms": 623,
+          "start_time": 0.372,
+          "end_time": 0.623,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 623,
+          "end_ms": 874,
+          "start_time": 0.623,
+          "end_time": 0.874,
+          "chunk_index": 0
+        },
+        {
+          "word": "mươi",
+          "text": "mươi",
+          "start_ms": 874,
+          "end_ms": 1153,
+          "start_time": 0.874,
+          "end_time": 1.153,
+          "chunk_index": 0
+        },
+        {
+          "word": "sáu",
+          "text": "sáu",
+          "start_ms": 1153,
+          "end_ms": 1404,
+          "start_time": 1.153,
+          "end_time": 1.404,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngày",
+          "text": "ngày",
+          "start_ms": 1404,
+          "end_ms": 1683,
+          "start_time": 1.404,
+          "end_time": 1.683,
+          "chunk_index": 0
+        },
+        {
+          "word": "đêm",
+          "text": "đêm",
+          "start_ms": 1683,
+          "end_ms": 1934,
+          "start_time": 1.683,
+          "end_time": 1.934,
+          "chunk_index": 0
+        },
+        {
+          "word": "khoét",
+          "text": "khoét",
+          "start_ms": 1934,
+          "end_ms": 2242,
+          "start_time": 1.934,
+          "end_time": 2.242,
+          "chunk_index": 0
+        },
+        {
+          "word": "núi",
+          "text": "núi",
+          "start_ms": 2242,
+          "end_ms": 2552,
+          "start_time": 2.242,
+          "end_time": 2.552,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngủ",
+          "text": "ngủ",
+          "start_ms": 2552,
+          "end_ms": 2803,
+          "start_time": 2.552,
+          "end_time": 2.803,
+          "chunk_index": 0
+        },
+        {
+          "word": "hầm",
+          "text": "hầm",
+          "start_ms": 2803,
+          "end_ms": 3113,
+          "start_time": 2.803,
+          "end_time": 3.113,
+          "chunk_index": 0
+        },
+        {
+          "word": "mưa",
+          "text": "mưa",
+          "start_ms": 3113,
+          "end_ms": 3364,
+          "start_time": 3.113,
+          "end_time": 3.364,
+          "chunk_index": 0
+        },
+        {
+          "word": "dầm",
+          "text": "dầm",
+          "start_ms": 3364,
+          "end_ms": 3674,
+          "start_time": 3.364,
+          "end_time": 3.674,
+          "chunk_index": 0
+        },
+        {
+          "word": "cơm",
+          "text": "cơm",
+          "start_ms": 3674,
+          "end_ms": 3925,
+          "start_time": 3.674,
+          "end_time": 3.925,
+          "chunk_index": 0
+        },
+        {
+          "word": "vắt",
+          "text": "vắt",
+          "start_ms": 3925,
+          "end_ms": 4235,
+          "start_time": 3.925,
+          "end_time": 4.235,
+          "chunk_index": 0
+        },
+        {
+          "word": "tinh",
+          "text": "tinh",
+          "start_ms": 4235,
+          "end_ms": 4514,
+          "start_time": 4.235,
+          "end_time": 4.514,
+          "chunk_index": 0
+        },
+        {
+          "word": "thần",
+          "text": "thần",
+          "start_ms": 4514,
+          "end_ms": 4793,
+          "start_time": 4.514,
+          "end_time": 4.793,
+          "chunk_index": 0
+        },
+        {
+          "word": "quyết",
+          "text": "quyết",
+          "start_ms": 4793,
+          "end_ms": 5101,
+          "start_time": 4.793,
+          "end_time": 5.101,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiến",
+          "text": "chiến",
+          "start_ms": 5101,
+          "end_ms": 5409,
+          "start_time": 5.101,
+          "end_time": 5.409,
+          "chunk_index": 0
+        },
+        {
+          "word": "quyết",
+          "text": "quyết",
+          "start_ms": 5409,
+          "end_ms": 5717,
+          "start_time": 5.409,
+          "end_time": 5.717,
+          "chunk_index": 0
+        },
+        {
+          "word": "thắng",
+          "text": "thắng",
+          "start_ms": 5717,
+          "end_ms": 6025,
+          "start_time": 5.717,
+          "end_time": 6.025,
+          "chunk_index": 0
+        },
+        {
+          "word": "của",
+          "text": "của",
+          "start_ms": 6025,
+          "end_ms": 6276,
+          "start_time": 6.025,
+          "end_time": 6.276,
+          "chunk_index": 0
+        },
+        {
+          "word": "quân",
+          "text": "quân",
+          "start_ms": 6276,
+          "end_ms": 6555,
+          "start_time": 6.276,
+          "end_time": 6.555,
+          "chunk_index": 0
+        },
+        {
+          "word": "dân",
+          "text": "dân",
+          "start_ms": 6555,
+          "end_ms": 6806,
+          "start_time": 6.555,
+          "end_time": 6.806,
+          "chunk_index": 0
+        },
+        {
+          "word": "ta",
+          "text": "ta",
+          "start_ms": 6806,
+          "end_ms": 7028,
+          "start_time": 6.806,
+          "end_time": 7.028,
+          "chunk_index": 0
+        },
+        {
+          "word": "đã",
+          "text": "đã",
+          "start_ms": 7028,
+          "end_ms": 7250,
+          "start_time": 7.028,
+          "end_time": 7.25,
+          "chunk_index": 0
+        },
+        {
+          "word": "bẻ",
+          "text": "bẻ",
+          "start_ms": 7250,
+          "end_ms": 7472,
+          "start_time": 7.25,
+          "end_time": 7.472,
+          "chunk_index": 0
+        },
+        {
+          "word": "gãy",
+          "text": "gãy",
+          "start_ms": 7472,
+          "end_ms": 7723,
+          "start_time": 7.472,
+          "end_time": 7.723,
+          "chunk_index": 0
+        },
+        {
+          "word": "mọi",
+          "text": "mọi",
+          "start_ms": 7723,
+          "end_ms": 7974,
+          "start_time": 7.723,
+          "end_time": 7.974,
+          "chunk_index": 0
+        },
+        {
+          "word": "đợt",
+          "text": "đợt",
+          "start_ms": 7974,
+          "end_ms": 8225,
+          "start_time": 7.974,
+          "end_time": 8.225,
+          "chunk_index": 0
+        },
+        {
+          "word": "phản",
+          "text": "phản",
+          "start_ms": 8225,
+          "end_ms": 8504,
+          "start_time": 8.225,
+          "end_time": 8.504,
+          "chunk_index": 0
+        },
+        {
+          "word": "công",
+          "text": "công",
+          "start_ms": 8504,
+          "end_ms": 8980,
+          "start_time": 8.504,
+          "end_time": 8.98,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_08",
+        "scene_order": 8,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5610,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1870,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_09",
+      "scene_order": 9,
+      "scene_type": "climax",
+      "narration_text": "Đến chiều ngày bảy tháng năm năm 1954, lá cờ đỏ sao vàng tung bay kiêu hãnh trên nóc hầm tướng Đờ Cát, đánh dấu thắng lợi hoàn toàn của chiến dịch.",
+      "duration_seconds": 9.81,
+      "start_frame": 2084,
+      "end_frame": 2378,
+      "visual_method": "toon",
+      "visual_description": "Hàng dài chiến sĩ hoạt họa gồng mình kéo khẩu đại pháo nặng hàng tấn qua đèo dốc đá cheo leo dưới ánh trăng, dây thừng căng siết thể hiện ý chí gang thép.",
+      "camera_direction": "pan_left",
+      "audio_id": "ab2af7b4ec59253b6c7b4b67ad6075733a55f6665ae116c872d9d103fd05f2ec",
+      "audio_filename": "ab2af7b4ec59253b6c7b4b67ad6075733a55f6665ae116c872d9d103fd05f2ec.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/ab2af7b4ec59253b6c7b4b67ad6075733a55f6665ae116c872d9d103fd05f2ec.mp3",
+      "audio_duration_seconds": 9.456,
+      "subtitles_json": [
+        {
+          "word": "Đến",
+          "text": "Đến",
+          "start_ms": 85,
+          "end_ms": 314,
+          "start_time": 0.085,
+          "end_time": 0.314,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiều",
+          "text": "chiều",
+          "start_ms": 314,
+          "end_ms": 595,
+          "start_time": 0.314,
+          "end_time": 0.595,
+          "chunk_index": 0
+        },
+        {
+          "word": "ngày",
+          "text": "ngày",
+          "start_ms": 595,
+          "end_ms": 850,
+          "start_time": 0.595,
+          "end_time": 0.85,
+          "chunk_index": 0
+        },
+        {
+          "word": "bảy",
+          "text": "bảy",
+          "start_ms": 850,
+          "end_ms": 1079,
+          "start_time": 0.85,
+          "end_time": 1.079,
+          "chunk_index": 0
+        },
+        {
+          "word": "tháng",
+          "text": "tháng",
+          "start_ms": 1079,
+          "end_ms": 1360,
+          "start_time": 1.079,
+          "end_time": 1.36,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 1360,
+          "end_ms": 1589,
+          "start_time": 1.36,
+          "end_time": 1.589,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 1589,
+          "end_ms": 1818,
+          "start_time": 1.589,
+          "end_time": 1.818,
+          "chunk_index": 0
+        },
+        {
+          "word": "một",
+          "text": "một",
+          "start_ms": 1818,
+          "end_ms": 2047,
+          "start_time": 1.818,
+          "end_time": 2.047,
+          "chunk_index": 0
+        },
+        {
+          "word": "nghìn",
+          "text": "nghìn",
+          "start_ms": 2047,
+          "end_ms": 2328,
+          "start_time": 2.047,
+          "end_time": 2.328,
+          "chunk_index": 0
+        },
+        {
+          "word": "chín",
+          "text": "chín",
+          "start_ms": 2328,
+          "end_ms": 2583,
+          "start_time": 2.328,
+          "end_time": 2.583,
+          "chunk_index": 0
+        },
+        {
+          "word": "trăm",
+          "text": "trăm",
+          "start_ms": 2583,
+          "end_ms": 2838,
+          "start_time": 2.583,
+          "end_time": 2.838,
+          "chunk_index": 0
+        },
+        {
+          "word": "năm",
+          "text": "năm",
+          "start_ms": 2838,
+          "end_ms": 3067,
+          "start_time": 2.838,
+          "end_time": 3.067,
+          "chunk_index": 0
+        },
+        {
+          "word": "mươi",
+          "text": "mươi",
+          "start_ms": 3067,
+          "end_ms": 3322,
+          "start_time": 3.067,
+          "end_time": 3.322,
+          "chunk_index": 0
+        },
+        {
+          "word": "tư",
+          "text": "tư",
+          "start_ms": 3322,
+          "end_ms": 3579,
+          "start_time": 3.322,
+          "end_time": 3.579,
+          "chunk_index": 0
+        },
+        {
+          "word": "lá",
+          "text": "lá",
+          "start_ms": 3579,
+          "end_ms": 3782,
+          "start_time": 3.579,
+          "end_time": 3.782,
+          "chunk_index": 0
+        },
+        {
+          "word": "cờ",
+          "text": "cờ",
+          "start_ms": 3782,
+          "end_ms": 3985,
+          "start_time": 3.782,
+          "end_time": 3.985,
+          "chunk_index": 0
+        },
+        {
+          "word": "đỏ",
+          "text": "đỏ",
+          "start_ms": 3985,
+          "end_ms": 4188,
+          "start_time": 3.985,
+          "end_time": 4.188,
+          "chunk_index": 0
+        },
+        {
+          "word": "sao",
+          "text": "sao",
+          "start_ms": 4188,
+          "end_ms": 4417,
+          "start_time": 4.188,
+          "end_time": 4.417,
+          "chunk_index": 0
+        },
+        {
+          "word": "vàng",
+          "text": "vàng",
+          "start_ms": 4417,
+          "end_ms": 4672,
+          "start_time": 4.417,
+          "end_time": 4.672,
+          "chunk_index": 0
+        },
+        {
+          "word": "tung",
+          "text": "tung",
+          "start_ms": 4672,
+          "end_ms": 4927,
+          "start_time": 4.672,
+          "end_time": 4.927,
+          "chunk_index": 0
+        },
+        {
+          "word": "bay",
+          "text": "bay",
+          "start_ms": 4927,
+          "end_ms": 5156,
+          "start_time": 4.927,
+          "end_time": 5.156,
+          "chunk_index": 0
+        },
+        {
+          "word": "kiêu",
+          "text": "kiêu",
+          "start_ms": 5156,
+          "end_ms": 5411,
+          "start_time": 5.156,
+          "end_time": 5.411,
+          "chunk_index": 0
+        },
+        {
+          "word": "hãnh",
+          "text": "hãnh",
+          "start_ms": 5411,
+          "end_ms": 5666,
+          "start_time": 5.411,
+          "end_time": 5.666,
+          "chunk_index": 0
+        },
+        {
+          "word": "trên",
+          "text": "trên",
+          "start_ms": 5666,
+          "end_ms": 5921,
+          "start_time": 5.666,
+          "end_time": 5.921,
+          "chunk_index": 0
+        },
+        {
+          "word": "nóc",
+          "text": "nóc",
+          "start_ms": 5921,
+          "end_ms": 6150,
+          "start_time": 5.921,
+          "end_time": 6.15,
+          "chunk_index": 0
+        },
+        {
+          "word": "hầm",
+          "text": "hầm",
+          "start_ms": 6150,
+          "end_ms": 6379,
+          "start_time": 6.15,
+          "end_time": 6.379,
+          "chunk_index": 0
+        },
+        {
+          "word": "tướng",
+          "text": "tướng",
+          "start_ms": 6379,
+          "end_ms": 6660,
+          "start_time": 6.379,
+          "end_time": 6.66,
+          "chunk_index": 0
+        },
+        {
+          "word": "Đờ-cát",
+          "text": "Đờ-cát",
+          "start_ms": 6660,
+          "end_ms": 6995,
+          "start_time": 6.66,
+          "end_time": 6.995,
+          "chunk_index": 0
+        },
+        {
+          "word": "đánh",
+          "text": "đánh",
+          "start_ms": 6995,
+          "end_ms": 7250,
+          "start_time": 6.995,
+          "end_time": 7.25,
+          "chunk_index": 0
+        },
+        {
+          "word": "dấu",
+          "text": "dấu",
+          "start_ms": 7250,
+          "end_ms": 7479,
+          "start_time": 7.25,
+          "end_time": 7.479,
+          "chunk_index": 0
+        },
+        {
+          "word": "thắng",
+          "text": "thắng",
+          "start_ms": 7479,
+          "end_ms": 7760,
+          "start_time": 7.479,
+          "end_time": 7.76,
+          "chunk_index": 0
+        },
+        {
+          "word": "lợi",
+          "text": "lợi",
+          "start_ms": 7760,
+          "end_ms": 7989,
+          "start_time": 7.76,
+          "end_time": 7.989,
+          "chunk_index": 0
+        },
+        {
+          "word": "hoàn",
+          "text": "hoàn",
+          "start_ms": 7989,
+          "end_ms": 8244,
+          "start_time": 7.989,
+          "end_time": 8.244,
+          "chunk_index": 0
+        },
+        {
+          "word": "toàn",
+          "text": "toàn",
+          "start_ms": 8244,
+          "end_ms": 8499,
+          "start_time": 8.244,
+          "end_time": 8.499,
+          "chunk_index": 0
+        },
+        {
+          "word": "của",
+          "text": "của",
+          "start_ms": 8499,
+          "end_ms": 8728,
+          "start_time": 8.499,
+          "end_time": 8.728,
+          "chunk_index": 0
+        },
+        {
+          "word": "chiến",
+          "text": "chiến",
+          "start_ms": 8728,
+          "end_ms": 9009,
+          "start_time": 8.728,
+          "end_time": 9.009,
+          "chunk_index": 0
+        },
+        {
+          "word": "dịch",
+          "text": "dịch",
+          "start_ms": 9009,
+          "end_ms": 9436,
+          "start_time": 9.009,
+          "end_time": 9.436,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_09",
+        "scene_order": 9,
+        "primary_environment": "mountain_battlefield",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_valley_wind",
+            "name": "Gió rít qua hẻm núi lòng chảo",
+            "category": "weather",
+            "description": "Tiếng gió trầm đục lùa qua thung lũng Mường Thanh",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "150-1200"
+          },
+          {
+            "layer_id": "amb_trench_rumble",
+            "name": "Âm vang trầm của mặt trận",
+            "category": "historical",
+            "description": "Tiếng rền rĩ trầm thấp của chiến dịch ở phía chân trời xa",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "60-350"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_march_01",
+            "action_type": "footsteps_soil",
+            "description": "Bước chân quân hành rập ràng trên sỏi đá",
+            "timestamp_offset_ms": 400,
+            "duration_ms": 250,
+            "volume": 0.5,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_cannon_distant",
+            "action_type": "cannon_boom",
+            "description": "Tiếng trọng pháo 105mm dội lại từ vách núi",
+            "timestamp_offset_ms": 5886,
+            "duration_ms": 1200,
+            "volume": 0.55,
+            "sync_trigger": "ambient_wildlife"
+          },
+          {
+            "event_id": "sfx_flag_wave",
+            "action_type": "foliage_rustle",
+            "description": "Tiếng cờ vải tung bay phần phật trong gió",
+            "timestamp_offset_ms": 1962,
+            "duration_ms": 600,
+            "volume": 0.4,
+            "sync_trigger": "character_walk_step"
+          }
+        ],
+        "music_theme": "heroic_orchestral_brass",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    },
+    {
+      "scene_id": "scene_10",
+      "scene_order": 10,
+      "scene_type": "resolution",
+      "narration_text": "Chiến thắng Điện Biên Phủ mãi mãi là bản anh hùng ca bất diệt về ý chí độc lập, tự do và sức mạnh đoàn kết của dân tộc Việt Nam.",
+      "duration_seconds": 7.77,
+      "start_frame": 2378,
+      "end_frame": 2611,
+      "visual_method": "toon",
+      "visual_description": "Chiến sĩ hoạt hình Chiến sĩ Giải phóng Quân phất cao lá cờ 'Quyết chiến Quyết thắng' đỏ thắm sao vàng trên nóc hầm chiến bại De Castries, ánh dương bừng sáng hào hùng.",
+      "camera_direction": "pan_right",
+      "audio_id": "9569fe3a601a419ba408ccaefa9b33eed0a7f31095698f160bee0ffcbad8aafe",
+      "audio_filename": "9569fe3a601a419ba408ccaefa9b33eed0a7f31095698f160bee0ffcbad8aafe.mp3",
+      "audio_file_path": "/Users/thienduc/Desktop/Code/ytbshorts/data/audio/9569fe3a601a419ba408ccaefa9b33eed0a7f31095698f160bee0ffcbad8aafe.mp3",
+      "audio_duration_seconds": 7.416,
+      "subtitles_json": [
+        {
+          "word": "Chiến",
+          "text": "Chiến",
+          "start_ms": 79,
+          "end_ms": 357,
+          "start_time": 0.079,
+          "end_time": 0.357,
+          "chunk_index": 0
+        },
+        {
+          "word": "thắng",
+          "text": "thắng",
+          "start_ms": 357,
+          "end_ms": 635,
+          "start_time": 0.357,
+          "end_time": 0.635,
+          "chunk_index": 0
+        },
+        {
+          "word": "Điện",
+          "text": "Điện",
+          "start_ms": 635,
+          "end_ms": 887,
+          "start_time": 0.635,
+          "end_time": 0.887,
+          "chunk_index": 0
+        },
+        {
+          "word": "Biên",
+          "text": "Biên",
+          "start_ms": 887,
+          "end_ms": 1139,
+          "start_time": 0.887,
+          "end_time": 1.139,
+          "chunk_index": 0
+        },
+        {
+          "word": "Phủ",
+          "text": "Phủ",
+          "start_ms": 1139,
+          "end_ms": 1365,
+          "start_time": 1.139,
+          "end_time": 1.365,
+          "chunk_index": 0
+        },
+        {
+          "word": "mãi",
+          "text": "mãi",
+          "start_ms": 1365,
+          "end_ms": 1591,
+          "start_time": 1.365,
+          "end_time": 1.591,
+          "chunk_index": 0
+        },
+        {
+          "word": "mãi",
+          "text": "mãi",
+          "start_ms": 1591,
+          "end_ms": 1817,
+          "start_time": 1.591,
+          "end_time": 1.817,
+          "chunk_index": 0
+        },
+        {
+          "word": "là",
+          "text": "là",
+          "start_ms": 1817,
+          "end_ms": 2018,
+          "start_time": 1.817,
+          "end_time": 2.018,
+          "chunk_index": 0
+        },
+        {
+          "word": "bản",
+          "text": "bản",
+          "start_ms": 2018,
+          "end_ms": 2244,
+          "start_time": 2.018,
+          "end_time": 2.244,
+          "chunk_index": 0
+        },
+        {
+          "word": "anh",
+          "text": "anh",
+          "start_ms": 2244,
+          "end_ms": 2470,
+          "start_time": 2.244,
+          "end_time": 2.47,
+          "chunk_index": 0
+        },
+        {
+          "word": "hùng",
+          "text": "hùng",
+          "start_ms": 2470,
+          "end_ms": 2722,
+          "start_time": 2.47,
+          "end_time": 2.722,
+          "chunk_index": 0
+        },
+        {
+          "word": "ca",
+          "text": "ca",
+          "start_ms": 2722,
+          "end_ms": 2923,
+          "start_time": 2.722,
+          "end_time": 2.923,
+          "chunk_index": 0
+        },
+        {
+          "word": "bất",
+          "text": "bất",
+          "start_ms": 2923,
+          "end_ms": 3149,
+          "start_time": 2.923,
+          "end_time": 3.149,
+          "chunk_index": 0
+        },
+        {
+          "word": "diệt",
+          "text": "diệt",
+          "start_ms": 3149,
+          "end_ms": 3401,
+          "start_time": 3.149,
+          "end_time": 3.401,
+          "chunk_index": 0
+        },
+        {
+          "word": "về",
+          "text": "về",
+          "start_ms": 3401,
+          "end_ms": 3602,
+          "start_time": 3.401,
+          "end_time": 3.602,
+          "chunk_index": 0
+        },
+        {
+          "word": "ý",
+          "text": "ý",
+          "start_ms": 3602,
+          "end_ms": 3777,
+          "start_time": 3.602,
+          "end_time": 3.777,
+          "chunk_index": 0
+        },
+        {
+          "word": "chí",
+          "text": "chí",
+          "start_ms": 3777,
+          "end_ms": 4003,
+          "start_time": 3.777,
+          "end_time": 4.003,
+          "chunk_index": 0
+        },
+        {
+          "word": "độc",
+          "text": "độc",
+          "start_ms": 4003,
+          "end_ms": 4229,
+          "start_time": 4.003,
+          "end_time": 4.229,
+          "chunk_index": 0
+        },
+        {
+          "word": "lập",
+          "text": "lập",
+          "start_ms": 4229,
+          "end_ms": 4509,
+          "start_time": 4.229,
+          "end_time": 4.509,
+          "chunk_index": 0
+        },
+        {
+          "word": "tự",
+          "text": "tự",
+          "start_ms": 4509,
+          "end_ms": 4710,
+          "start_time": 4.509,
+          "end_time": 4.71,
+          "chunk_index": 0
+        },
+        {
+          "word": "do",
+          "text": "do",
+          "start_ms": 4710,
+          "end_ms": 4911,
+          "start_time": 4.71,
+          "end_time": 4.911,
+          "chunk_index": 0
+        },
+        {
+          "word": "và",
+          "text": "và",
+          "start_ms": 4911,
+          "end_ms": 5112,
+          "start_time": 4.911,
+          "end_time": 5.112,
+          "chunk_index": 0
+        },
+        {
+          "word": "sức",
+          "text": "sức",
+          "start_ms": 5112,
+          "end_ms": 5338,
+          "start_time": 5.112,
+          "end_time": 5.338,
+          "chunk_index": 0
+        },
+        {
+          "word": "mạnh",
+          "text": "mạnh",
+          "start_ms": 5338,
+          "end_ms": 5590,
+          "start_time": 5.338,
+          "end_time": 5.59,
+          "chunk_index": 0
+        },
+        {
+          "word": "đoàn",
+          "text": "đoàn",
+          "start_ms": 5590,
+          "end_ms": 5842,
+          "start_time": 5.59,
+          "end_time": 5.842,
+          "chunk_index": 0
+        },
+        {
+          "word": "kết",
+          "text": "kết",
+          "start_ms": 5842,
+          "end_ms": 6068,
+          "start_time": 5.842,
+          "end_time": 6.068,
+          "chunk_index": 0
+        },
+        {
+          "word": "của",
+          "text": "của",
+          "start_ms": 6068,
+          "end_ms": 6294,
+          "start_time": 6.068,
+          "end_time": 6.294,
+          "chunk_index": 0
+        },
+        {
+          "word": "dân",
+          "text": "dân",
+          "start_ms": 6294,
+          "end_ms": 6520,
+          "start_time": 6.294,
+          "end_time": 6.52,
+          "chunk_index": 0
+        },
+        {
+          "word": "tộc",
+          "text": "tộc",
+          "start_ms": 6520,
+          "end_ms": 6746,
+          "start_time": 6.52,
+          "end_time": 6.746,
+          "chunk_index": 0
+        },
+        {
+          "word": "Việt",
+          "text": "Việt",
+          "start_ms": 6746,
+          "end_ms": 6998,
+          "start_time": 6.746,
+          "end_time": 6.998,
+          "chunk_index": 0
+        },
+        {
+          "word": "Nam",
+          "text": "Nam",
+          "start_ms": 6998,
+          "end_ms": 7396,
+          "start_time": 6.998,
+          "end_time": 7.396,
+          "chunk_index": 0
+        }
+      ],
+      "soundscape": {
+        "scene_id": "scene_10",
+        "scene_order": 10,
+        "primary_environment": "tropical_forest",
+        "ambient_layers": [
+          {
+            "layer_id": "amb_insects",
+            "name": "Tiếng ve sầu & côn trùng rừng nhiệt đới",
+            "category": "nature",
+            "description": "Râm ran liên tục của ve sầu và côn trùng đêm/ngày trong tán rừng",
+            "volume": 0.35,
+            "loop": true,
+            "frequency_range_hz": "4500-7500"
+          },
+          {
+            "layer_id": "amb_birds",
+            "name": "Tiếng chim rừng hót xa xăm",
+            "category": "nature",
+            "description": "Tiếng chim rừng líu lo ngắt quãng ở hậu cảnh tạo chiều sâu không gian",
+            "volume": 0.3,
+            "loop": true,
+            "frequency_range_hz": "2000-4000"
+          },
+          {
+            "layer_id": "amb_wind_canopy",
+            "name": "Gió thổi qua vòm tán lá",
+            "category": "weather",
+            "description": "Âm thanh xào xạc của gió lùa qua vòm lá rậm rạp",
+            "volume": 0.25,
+            "loop": true,
+            "frequency_range_hz": "400-2500"
+          }
+        ],
+        "action_sfx_events": [
+          {
+            "event_id": "sfx_step_01",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 300,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_02",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 750,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_03",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 1200,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_04",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 1650,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_05",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 2100,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_06",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 2550,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_07",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 3000,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_08",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 3450,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_09",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 3900,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_10",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 4350,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_11",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 4800,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_12",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 5250,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_13",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 5700,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_14",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 6150,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_15",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 6600,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_step_16",
+            "action_type": "footsteps_leaves",
+            "description": "Tiếng bước chân giẫm lên thảm lá khô và nền đất xốp",
+            "timestamp_offset_ms": 7050,
+            "duration_ms": 180,
+            "volume": 0.45,
+            "sync_trigger": "character_walk_step"
+          },
+          {
+            "event_id": "sfx_foliage_01",
+            "action_type": "foliage_rustle",
+            "description": "Tán cây xào xạc đung đưa theo cơn gió thoảng",
+            "timestamp_offset_ms": 3108,
+            "duration_ms": 800,
+            "volume": 0.35,
+            "sync_trigger": "ambient_wildlife"
+          }
+        ],
+        "music_theme": "nature_acoustic_strings",
+        "ducking_db": -17.0,
+        "voice_priority": true
+      }
+    }
+  ]
+}

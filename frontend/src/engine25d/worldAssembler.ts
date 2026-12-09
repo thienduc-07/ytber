@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { PainterlyTextureLibrary } from './painterlyTextures';
-import { buildDynamicStoryProp, type DynamicPropHandle } from './propBuilder';
+import {
+  buildCustomCutoutBillboardProp,
+  buildDynamicStoryProp,
+  type DynamicPropHandle,
+} from './propBuilder';
+import { evaluateHorrorLightFlicker } from './lightingRig';
 import type {
   DynamicPropSpec,
+  PacingMode,
   StylePaletteId,
   WorldDesignSpec,
 } from './types25d';
@@ -151,6 +157,7 @@ export interface AssembledWorldHandle {
   primaryAnchor: THREE.Vector3;
   secondaryAnchor: THREE.Vector3;
   propAnchor: THREE.Vector3;
+  customPropGroup: THREE.Group | null;
   updateForTime: (timeSec: number) => void;
   dispose: () => void;
 }
@@ -259,9 +266,12 @@ function addGlowingPracticalLamp(
 export function assembleDynamic3DWorld(
   scene: THREE.Scene,
   spec: WorldDesignSpec,
-  propSpec?: DynamicPropSpec | null
+  propSpec?: DynamicPropSpec | null,
+  pacingMode: PacingMode = 'fast_viral',
+  customPropTexture?: THREE.CanvasTexture | null
 ): AssembledWorldHandle {
   const palette = STYLE_PALETTES[spec.stylePalette] || STYLE_PALETTES.drama_golden;
+  const isSlowDread = pacingMode === 'slow_dread' || spec.stylePalette === 'horror_eerie';
   const seed = spec.seed ?? 1337;
   const rand = seededRand(seed);
 
@@ -275,7 +285,9 @@ export function assembleDynamic3DWorld(
 
   // --- 1. ATMOSPHERE, SKY DOME & MOTIVATED COLORED LIGHTING (ZERO #000000 SHADOWS!) ---
   scene.background = new THREE.Color(palette.fogColor);
-  scene.fog = new THREE.FogExp2(palette.fogColor, palette.fogDensity);
+  // Denser eerie colored depth fog in `slow_dread` horror mode!
+  const effectiveFogDensity = isSlowDread ? palette.fogDensity * 1.48 : palette.fogDensity;
+  scene.fog = new THREE.FogExp2(palette.fogColor, effectiveFogDensity);
 
   const skyTex = texLib.createStyleSkyTexture(
     palette.skyTop,
@@ -891,16 +903,25 @@ export function assembleDynamic3DWorld(
   materials.push(moteMat);
   group.add(new THREE.Points(moteGeo, moteMat));
 
-  // --- 6. DYNAMIC CONTEXTUAL VIETNAMESE 3D PROP (Staged cleanly off camera orbit radius!) ---
+  // --- 6. DYNAMIC CONTEXTUAL VIETNAMESE 3D PROP OR CUSTOM SVG/PNG BILLBOARD CUTOUT ---
+  // For custom SVG / uploaded PNG props, place cleanly inside the 9:16 vertical portrait
+  // frame right beside/above the featured character's right shoulder (`x = -0.18, y = 1.05, z = 1.55`)!
   const propAnchor =
-    propSpec?.placement === 'foreground'
-      ? new THREE.Vector3(1.95, 0.02, 1.35)
-      : propSpec?.placement === 'hero_pedestal'
-        ? new THREE.Vector3(1.42, 0.02, 0.45)
-        : new THREE.Vector3(1.65, 0.02, -0.35);
+    customPropTexture
+      ? new THREE.Vector3(-0.34, 1.18, 1.18)
+      : propSpec?.placement === 'foreground'
+        ? new THREE.Vector3(1.95, 0.02, 1.35)
+        : propSpec?.placement === 'hero_pedestal'
+          ? new THREE.Vector3(1.42, 0.02, 0.45)
+          : new THREE.Vector3(1.65, 0.02, -0.35);
 
   let dynamicProp: DynamicPropHandle | null = null;
-  if (propSpec) {
+  let customPropGroup: THREE.Group | null = null;
+  if (customPropTexture) {
+    dynamicProp = buildCustomCutoutBillboardProp(customPropTexture, propAnchor, 0.9);
+    customPropGroup = dynamicProp.group;
+    group.add(dynamicProp.group);
+  } else if (propSpec) {
     dynamicProp = buildDynamicStoryProp(propSpec, propAnchor);
     dynamicProp.group.rotation.y = -0.32;
     group.add(dynamicProp.group);
@@ -913,9 +934,19 @@ export function assembleDynamic3DWorld(
   const secondaryAnchor = new THREE.Vector3(1.12, 0.04, -1.65);
 
   const updateForTime = (timeSec: number) => {
-    const pulse = 1.82 + 0.08 * Math.sin(timeSec * 6.5);
-    lampHalo.scale.set(pulse, pulse, 1);
-    practicalLight.intensity = 5.8 + 0.35 * Math.sin(timeSec * 8.2);
+    if (isSlowDread) {
+      // Haunted warm-orange / cold-blue practical light flicker curve!
+      const flick = evaluateHorrorLightFlicker(timeSec);
+      practicalLight.intensity = 6.2 * flick.intensityFactor;
+      practicalLight.color.setHex(flick.colorHex);
+      const pulse = 1.65 * flick.intensityFactor + 0.35;
+      lampHalo.scale.set(pulse, pulse, 1);
+      (lampHalo.material as THREE.SpriteMaterial).color.setHex(flick.colorHex);
+    } else {
+      const pulse = 1.82 + 0.08 * Math.sin(timeSec * 6.5);
+      lampHalo.scale.set(pulse, pulse, 1);
+      practicalLight.intensity = 5.8 + 0.35 * Math.sin(timeSec * 8.2);
+    }
     if (orbitingPlanet) {
       orbitingPlanet.rotation.y = timeSec * 0.06;
     }
@@ -949,6 +980,7 @@ export function assembleDynamic3DWorld(
     primaryAnchor,
     secondaryAnchor,
     propAnchor,
+    customPropGroup,
     updateForTime,
     dispose,
   };

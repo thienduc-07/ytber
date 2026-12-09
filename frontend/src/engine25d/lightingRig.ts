@@ -23,6 +23,29 @@ export interface LightingRigHandle {
   dispose: () => void;
 }
 
+/**
+ * Shared `slow_dread` horror practical light flicker curve:
+ * Organic sputtering warm-orange tungsten (`#FF8C3A`) dipping unpredictably into
+ * eerie cold-blue (`#5EC2FF`) flashes on haunted/reveal beats.
+ */
+export function evaluateHorrorLightFlicker(timeSec: number): {
+  intensityFactor: number;
+  colorHex: number;
+} {
+  const wave =
+    Math.sin(timeSec * 13.7) * 0.45 +
+    Math.sin(timeSec * 29.3 + 1.1) * 0.35 +
+    Math.cos(timeSec * 5.2) * 0.2;
+  // Brief cold-blue supernatural sputter spikes
+  if (wave < -0.62) {
+    return { intensityFactor: 0.42 + (wave + 1.0) * 0.4, colorHex: 0x5ec2ff };
+  }
+  if (wave > 0.72) {
+    return { intensityFactor: 1.28, colorHex: 0xff9a44 };
+  }
+  return { intensityFactor: 0.82 + wave * 0.28, colorHex: 0xff8c3a };
+}
+
 export function createMotivatedLightingRig(
   scene: THREE.Scene,
   lanternWorldPos: THREE.Vector3,

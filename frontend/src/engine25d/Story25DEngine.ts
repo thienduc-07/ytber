@@ -2,10 +2,15 @@ import * as THREE from 'three';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { CutoutBillboardCharacter } from './cutoutCharacter';
 import { assembleDynamic3DWorld, type AssembledWorldHandle } from './worldAssembler';
+import {
+  rasterizePngUrlToCanvasTexture,
+  rasterizeSvgToCanvasTexture,
+} from './propBuilder';
 import type {
   CameraMoveType,
   CharacterDNASpec,
   CharacterPose,
+  PacingMode,
   Scene25DSpec,
   Story25DManifest,
   VisemeCode,
@@ -56,50 +61,51 @@ function computeSceneCamera(
   localSec: number,
   primaryAnchor: THREE.Vector3,
   secondaryAnchor: THREE.Vector3,
-  hasSecondary: boolean
+  hasSecondary: boolean,
+  pacingMode: PacingMode = 'fast_viral',
+  shockTriggerSec?: number | null
 ): void {
-  const u = Math.max(0, Math.min(1, progress));
+  const isSlowDread = pacingMode === 'slow_dread';
+  // Slow eerie creeping progression in `slow_dread` horror mode!
+  const u = Math.max(0, Math.min(1, isSlowDread ? progress * 0.72 + 0.14 : progress));
   const eu = easeInOutQuad(u);
   const flip = seed % 2 === 0 ? 1 : -1;
   const angleBias = ((seed % 5) - 2) * 0.14;
+  const eerieLowY = isSlowDread ? -0.14 : 0;
 
   const target = new THREE.Vector3(primaryAnchor.x + 0.1, 1.38, primaryAnchor.z);
   const pos = new THREE.Vector3();
   let fov = 40;
 
   if (move === 'orbit') {
-    // 42-degree continuous 3D orbit around featured character while nudging closer!
     const a0 = (-0.36 + angleBias) * flip;
     const a1 = (0.42 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
     const radius = 3.25 - 0.58 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      1.52 - 0.08 * eu,
+      1.52 + eerieLowY - 0.08 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
     target.set(primaryAnchor.x + 0.06 * flip, 1.38, primaryAnchor.z);
     fov = 39.5 - 2.2 * eu;
   } else if (move === 'dolly_in') {
-    // Smooth dramatic push-in with subtle 22-degree perspective shift
     const a0 = (-0.28 + angleBias) * flip;
     const a1 = (0.14 + angleBias) * flip;
     const ang = a0 + (a1 - a0) * eu;
     const radius = 3.95 - 1.55 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      1.58 - 0.12 * eu,
+      1.58 + eerieLowY - 0.12 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
     target.set(primaryAnchor.x + 0.05, 1.4, primaryAnchor.z);
     fov = 41 - 3.5 * eu;
   } else if (move === 'depth_reveal' && hasSecondary) {
-    // Smooth over-the-shoulder depth reveal keeping featured character framed cleanly at start
-    // and landing squarely on midground secondary character by u >= 0.45 (ZERO empty frames!)
     const focusBlend = easeInOutQuad(Math.min(1, Math.max(0, (u - 0.1) / 0.38)));
     pos.set(
       0.38 + 0.42 * flip * eu,
-      1.54 - 0.04 * eu,
+      1.54 + eerieLowY - 0.04 * eu,
       4.85 - 3.25 * eu
     );
     target.set(
@@ -109,34 +115,42 @@ function computeSceneCamera(
     );
     fov = 40.5 - 2.2 * eu;
   } else if (move === 'glide_past_foreground') {
-    // Wide-to-medium lateral glide keeping primary character firmly centered in 9:16!
     pos.set(
       primaryAnchor.x + 1.35 * flip - 1.45 * flip * eu,
-      1.62 - 0.08 * eu,
+      1.62 + eerieLowY - 0.08 * eu,
       primaryAnchor.z + 4.25 - 1.35 * eu
     );
     target.set(primaryAnchor.x + 0.08 * flip, 1.36, primaryAnchor.z);
     fov = 41.5 - 1.8 * eu;
   } else {
-    // crane_down (or depth_reveal fallback when solo character)
     const ang = (0.28 + angleBias) * flip * (1 - eu * 0.55);
     const radius = 3.6 - 0.75 * eu;
     pos.set(
       primaryAnchor.x + Math.sin(ang) * radius,
-      2.48 - 1.02 * eu,
+      2.48 + eerieLowY - 1.02 * eu,
       primaryAnchor.z + Math.cos(ang) * radius
     );
     target.set(primaryAnchor.x + 0.12, 1.32 + 0.08 * eu, primaryAnchor.z);
     fov = 41 - 2.0 * eu;
   }
 
-  // Subtle organic cinema handheld micro-drift (never jittery or static)
-  const driftX = 0.016 * Math.sin(localSec * 1.4 + seed);
-  const driftY = 0.012 * Math.cos(localSec * 1.15 + seed * 0.7);
-  pos.x += driftX;
-  pos.y += driftY;
-  target.x += driftX * 0.4;
-  target.y += driftY * 0.4;
+  // Creeping micro-drift (+ subtle shock shake on horror reveal beat!)
+  const driftFreq = isSlowDread ? 0.75 : 1.4;
+  const driftX = (isSlowDread ? 0.022 : 0.016) * Math.sin(localSec * driftFreq + seed);
+  const driftY = (isSlowDread ? 0.018 : 0.012) * Math.cos(localSec * (driftFreq * 0.82) + seed * 0.7);
+  let shockX = 0;
+  let shockY = 0;
+  if (isSlowDread && shockTriggerSec != null && localSec >= shockTriggerSec && localSec < shockTriggerSec + 0.42) {
+    const dt = localSec - shockTriggerSec;
+    const damp = Math.exp(-dt * 9.0);
+    shockX = Math.sin(dt * 48.0) * 0.048 * damp;
+    shockY = Math.cos(dt * 42.0) * 0.036 * damp;
+  }
+
+  pos.x += driftX + shockX;
+  pos.y += driftY + shockY;
+  target.x += driftX * 0.4 + shockX * 0.65;
+  target.y += driftY * 0.4 + shockY * 0.65;
 
   camera.position.copy(pos);
   camera.fov = fov;
@@ -158,6 +172,7 @@ export class Story25DEngine {
   private activeSceneKey: string | null = null;
   private activeWorld: AssembledWorldHandle | null = null;
   private activeCharacters: Map<string, CutoutBillboardCharacter> = new Map();
+  private customTextureCache: Map<string, THREE.CanvasTexture> = new Map();
   private disposed = false;
 
   constructor(targetCanvas?: HTMLCanvasElement, width = 1080, height = 1920) {
@@ -218,15 +233,71 @@ export class Story25DEngine {
     this.activeSceneKey = null;
   }
 
+  /**
+   * Async pre-rasterizer for per-scene `customPngUrl` (user upload) or `customSvgProp`
+   * (sanitized inline SVG). Cached cleanly per manifest scene key and disposed on cleanup.
+   */
+  public async prepareSceneCustomProp(sc: Scene25DSpec): Promise<void> {
+    const customKey = this.getCustomPropKey(sc);
+    if (!customKey || this.customTextureCache.has(customKey)) return;
+
+    let tex: THREE.CanvasTexture | null = null;
+    if (sc.customPngUrl) {
+      tex = await rasterizePngUrlToCanvasTexture(sc.customPngUrl);
+    } else if (sc.customSvgProp) {
+      tex = await rasterizeSvgToCanvasTexture(sc.customSvgProp);
+    }
+    if (tex) {
+      this.customTextureCache.set(customKey, tex);
+    }
+  }
+
+  public async prepareAllCustomProps(manifest: Story25DManifest): Promise<void> {
+    for (const sc of manifest.scenes) {
+      await this.prepareSceneCustomProp(sc);
+    }
+  }
+
+  private getCustomPropKey(sc: Scene25DSpec): string | null {
+    if (sc.customPngUrl) return `png:${sc.sceneIndex}:${sc.customPngUrl}`;
+    if (sc.customSvgProp) return `svg:${sc.sceneIndex}:${sc.customSvgProp.length}:${sc.customSvgProp.slice(0, 64)}`;
+    return null;
+  }
+
+  public disposeCustomTextureCache(): void {
+    for (const t of this.customTextureCache.values()) {
+      t.dispose();
+    }
+    this.customTextureCache.clear();
+  }
+
   private ensureSceneMounted(manifest: Story25DManifest, sc: Scene25DSpec): void {
-    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}`;
+    const customKey = this.getCustomPropKey(sc);
+    const sceneKey = `${manifest.storyId}_${sc.sceneIndex}_${sc.cameraSeed}_${sc.worldSpec.terrain}_${sc.worldSpec.backdrop}_${sc.worldSpec.stylePalette}_${sc.propSpec?.headline ?? ''}_${customKey ?? ''}`;
     if (this.activeSceneKey === sceneKey && this.activeWorld) {
       return;
     }
 
     this.clearActiveScene();
 
-    const world = assembleDynamic3DWorld(this.scene, sc.worldSpec, sc.propSpec);
+    // Clone cached CanvasTexture wrapper cleanly so world.dispose() never corrupts cache mid-scrub
+    let propTex: THREE.CanvasTexture | null = null;
+    if (customKey && this.customTextureCache.has(customKey)) {
+      const baseTex = this.customTextureCache.get(customKey)!;
+      const cloned = new THREE.CanvasTexture(baseTex.image as HTMLCanvasElement);
+      cloned.colorSpace = THREE.SRGBColorSpace;
+      cloned.anisotropy = 4;
+      cloned.needsUpdate = true;
+      propTex = cloned;
+    }
+
+    const world = assembleDynamic3DWorld(
+      this.scene,
+      sc.worldSpec,
+      sc.propSpec,
+      manifest.pacingMode ?? 'fast_viral',
+      propTex
+    );
     this.activeWorld = world;
 
     const findDna = (id: string | null | undefined): CharacterDNASpec | undefined =>
@@ -294,6 +365,9 @@ export class Story25DEngine {
 
     world.updateForTime(globalSec);
 
+    const shockCue = (sc.actingCues || []).find(
+      (c) => c.pose === 'terrified_pale' || c.pose === 'shocked_sweat' || c.pose === 'furious_purple_steam'
+    );
     computeSceneCamera(
       this.camera,
       sc.cameraMove,
@@ -302,8 +376,17 @@ export class Story25DEngine {
       localSec,
       world.primaryAnchor,
       world.secondaryAnchor,
-      this.activeCharacters.size > 1
+      this.activeCharacters.size > 1,
+      manifest.pacingMode ?? 'fast_viral',
+      shockCue ? shockCue.triggerSec : sc.sfxCue?.offsetSec ?? null
     );
+
+    // Keep custom SVG/PNG cutout billboard cleanly oriented toward camera on Y-axis!
+    if (world.customPropGroup) {
+      const dx = this.camera.position.x - world.customPropGroup.position.x;
+      const dz = this.camera.position.z - world.customPropGroup.position.z;
+      world.customPropGroup.rotation.y = Math.atan2(dx, dz);
+    }
 
     const charTint = new THREE.Color(world.palette.characterTintHex);
     for (const [cid, ch] of this.activeCharacters.entries()) {
@@ -446,6 +529,7 @@ export class Story25DEngine {
     }
 
     const tStart = performance.now();
+    await this.prepareAllCustomProps(manifest);
     const fps = manifest.fps || 30;
     const totalFrames = manifest.totalFrames;
     let peakMemoryMb = this.sampleMemoryMb();
@@ -658,6 +742,7 @@ export class Story25DEngine {
     if (this.disposed) return;
     this.disposed = true;
     this.clearActiveScene();
+    this.disposeCustomTextureCache();
     this.renderer.dispose();
   }
 }

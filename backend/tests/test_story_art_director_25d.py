@@ -98,3 +98,105 @@ def test_director_story_25d_router_plan_and_regenerate():
     updated = reg.json()["manifest"]
     assert updated["scenes"][1]["cameraSeed"] == orig_seed + 1
     assert updated["scenes"][1]["cameraMove"] != orig_move
+
+
+def test_svg_sanitizer_strips_scripts_handlers_foreignobject_and_external_links():
+    from backend.providers.story_art_director import sanitize_custom_svg
+
+    dirty_svg = """
+    <svg viewBox="0 0 512 512" onload="alert(1)">
+      <script>window.evil = true;</script>
+      <foreignObject><body><img src="https://evil.com/x.png"/></body></foreignObject>
+      <image xlink:href="https://evil.com/track.png" width="100" height="100"/>
+      <a href="javascript:alert(2)"><rect x="40" y="40" width="200" height="300" fill="#F2C84B" onclick="steal()" /></a>
+      <path d="M100 100 L200 200" stroke="#1A1614" stroke-width="8" />
+    </svg>
+    """
+    clean = sanitize_custom_svg(dirty_svg)
+    assert clean is not None
+    assert "<script" not in clean.lower()
+    assert "foreignobject" not in clean.lower()
+    assert "onload" not in clean.lower()
+    assert "onclick" not in clean.lower()
+    assert "javascript:" not in clean.lower()
+    assert "https://evil.com" not in clean.lower()
+    assert "<image" not in clean.lower()
+    assert "<rect" in clean and "<path" in clean
+
+    # Non-SVG rejected cleanly
+    assert sanitize_custom_svg("<div>not an svg</div>") is None
+
+
+def test_horror_slow_dread_pacing_and_import_json_endpoint():
+    director = StoryArtDirector()
+    horror_script = (
+        "Đêm khuya mưa rơi tí tách bên ngôi nhà hoang cuối làng. "
+        "Lá bùa vàng rung lên bần bật trong gió lạnh. "
+        "Bóng đen mắt đỏ bước ra từ tấm gương nứt khiến Minh tái mặt kinh hãi!"
+    )
+    m_horror = asyncio.run(director.generate_story_25d_manifest(horror_script))
+    assert m_horror["pacingMode"] == "slow_dread"
+    assert m_horror["stylePalette"] == "horror_eerie"
+    assert any(c.get("entityType") == "shadow_entity" for c in m_horror["cast"])
+
+    # Test Free AI Bridge import endpoint with markdown fences + malicious SVG attribute
+    fenced_json = '''Here is your JSON:
+```json
+{
+  "title": "Bí Ẩn Gương Nứt",
+  "genre": "horror_folklore",
+  "stylePalette": "horror_eerie",
+  "pacingMode": "slow_dread",
+  "cast": [
+    {
+      "id": "char_1",
+      "name": "Minh",
+      "role": "protagonist",
+      "entityType": "human",
+      "bodyBuild": "slim",
+      "outfitStyle": "casual_street",
+      "headgear": "hood",
+      "heldProp": "lantern"
+    },
+    {
+      "id": "char_2",
+      "name": "Bóng Đen",
+      "role": "antagonist",
+      "entityType": "shadow_entity",
+      "bodyBuild": "tall"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "Lá Bùa Rung",
+      "narrationText": "Lá bùa vàng trên cửa bỗng rung lên bần bật.",
+      "terrain": "wooden_hall",
+      "backdrop": "dark_forest",
+      "cameraMove": "dolly_in",
+      "featuredCharacterId": "char_1",
+      "secondaryCharacterId": "char_2",
+      "pose": "terrified_pale",
+      "customSvgProp": "<svg viewBox=\\"0 0 512 512\\" onload=\\"evil()\\"><script>x()</script><rect x=\\"140\\" y=\\"60\\" width=\\"232\\" height=\\"392\\" fill=\\"#F5CC54\\" stroke=\\"#1A1614\\" stroke-width=\\"10\\"/></svg>",
+      "sfxType": "horror_sting"
+    }
+  ]
+}
+```
+'''
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/director/story-25d/import-json",
+        json={"raw_json_text": fenced_json, "synthesize_audio": False},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    imp = body["manifest"]
+    assert imp["pacingMode"] == "slow_dread"
+    assert imp["sourceEngine"] == "free_ai_bridge_import"
+    assert imp["cast"][1]["entityType"] == "shadow_entity"
+    svg_out = imp["scenes"][0]["customSvgProp"]
+    assert svg_out is not None
+    assert "<script" not in svg_out.lower()
+    assert "onload" not in svg_out.lower()
+    assert "<rect" in svg_out
+

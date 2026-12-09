@@ -401,3 +401,176 @@ export function buildDynamicStoryProp(
 
   return { group, updateForTime, dispose };
 }
+
+/**
+ * Strict Client-Side SVG Sanitizer (Defense-in-Depth for `customSvgProp`):
+ * Strips `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<image>`,
+ * all `on*` event handlers, `javascript:` URIs, and external `http(s)://` / `data:` URLs.
+ */
+export function sanitizeSvgString(rawSvg: string | null | undefined): string | null {
+  if (!rawSvg || typeof rawSvg !== 'string') return null;
+  const trimmed = rawSvg.trim();
+  if (!trimmed || trimmed.length > 45_000) return null;
+  const match = trimmed.match(/<svg\b[\s\S]*?<\/svg>/i);
+  if (!match) return null;
+  let svg = match[0];
+
+  const bannedTags = [
+    'script',
+    'foreignObject',
+    'iframe',
+    'object',
+    'embed',
+    'image',
+    'audio',
+    'video',
+    'link',
+    'meta',
+  ];
+  for (const tag of bannedTags) {
+    svg = svg.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'gi'), '');
+    svg = svg.replace(new RegExp(`<${tag}\\b[^>]*\\/?>`, 'gi'), '');
+  }
+
+  // Strip inline event handlers (onclick=, onload=, onerror=, etc.)
+  svg = svg.replace(/\s+on[a-zA-Z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+  // Strip external http(s)://, data:, and javascript: URIs
+  svg = svg.replace(
+    /\s+(?:xlink:)?(?:href|src)\s*=\s*(?:"\s*(?:https?:|data:|javascript:)[^"]*"|'\s*(?:https?:|data:|javascript:)[^']*')/gi,
+    ''
+  );
+  svg = svg.replace(/url\(\s*['"]?\s*(?:https?:|data:|javascript:)[^)]*\)/gi, 'none');
+  svg = svg.replace(/javascript:/gi, '');
+
+  if (!/viewbox=/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg viewBox="0 0 512 512"');
+  }
+  if (!/xmlns=/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  if (!/\bwidth=/i.test(svg)) {
+    svg = svg.replace(/<svg\b/i, '<svg width="512" height="512"');
+  }
+  return svg.trim();
+}
+
+/**
+ * Rasterizes a sanitized inline SVG string onto a `512x512` offscreen CanvasTexture.
+ */
+export async function rasterizeSvgToCanvasTexture(
+  rawSvg: string
+): Promise<THREE.CanvasTexture | null> {
+  const safeSvg = sanitizeSvgString(rawSvg);
+  if (!safeSvg) return null;
+
+  const blob = new Blob([safeSvg], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = (e) => reject(e);
+      el.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 512, 512);
+    ctx.drawImage(img, 0, 0, 512, 512);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Rasterizes a user-uploaded transparent PNG ObjectURL onto a bounded `512x512` CanvasTexture.
+ */
+export async function rasterizePngUrlToCanvasTexture(
+  pngUrl: string
+): Promise<THREE.CanvasTexture | null> {
+  if (!pngUrl) return null;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = (e) => reject(e);
+      el.src = pngUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 512, 512);
+    // Fit aspect ratio cleanly inside 512x512
+    const scale = Math.min(480 / Math.max(1, img.width), 480 / Math.max(1, img.height));
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, (512 - dw) / 2, (512 - dh) / 2, dw, dh);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mounts a pre-rasterized `customSvgProp` or user-uploaded PNG CanvasTexture in 3D space
+ * as an `alphaTest` billboard cutout that receives real scene lighting & `THREE.FogExp2`.
+ */
+export function buildCustomCutoutBillboardProp(
+  texture: THREE.CanvasTexture,
+  anchorPos: THREE.Vector3,
+  sizeMeters = 1.38
+): DynamicPropHandle {
+  const group = new THREE.Group();
+  group.name = 'CustomCutoutBillboardProp';
+  group.position.copy(anchorPos);
+
+  const geo = new THREE.PlaneGeometry(sizeMeters, sizeMeters);
+  geo.translate(0, sizeMeters * 0.56, 0);
+
+  // MeshLambertMaterial with subtle emissive ensures the custom SVG/PNG cutout receives
+  // motivated scene lights AND dense fog while staying crisp and readable!
+  const mat = new THREE.MeshLambertMaterial({
+    map: texture,
+    alphaTest: 0.42,
+    transparent: false,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: texture,
+    emissiveIntensity: 0.45,
+    fog: true,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  group.add(mesh);
+
+  const updateForTime = (t: number) => {
+    // Gentle eerie/magical float if hanging talisman/artifact prop
+    mesh.position.y = Math.sin(t * 1.8) * 0.035;
+  };
+
+  const dispose = () => {
+    geo.dispose();
+    mat.dispose();
+    texture.dispose();
+    group.parent?.remove(group);
+  };
+
+  return { group, updateForTime, dispose };
+}

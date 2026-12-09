@@ -75,7 +75,10 @@ VALID_POSES = (
     "worried",
     "thinking",
     "celebrating",
+    "terrified_pale",
 )
+VALID_ENTITY_TYPES = ("human", "shadow_entity", "ghost_apparition")
+VALID_PACING_MODES = ("fast_viral", "slow_dread", "balanced")
 VALID_TERRAINS = (
     "cobblestone_street",
     "wooden_hall",
@@ -117,7 +120,52 @@ VALID_PROP_KINDS = (
     "chest",
     "glowing_artifact",
 )
-VALID_SFX = ("whoosh", "pop", "impact", "paper_flip", "alarm")
+VALID_SFX = ("whoosh", "pop", "impact", "paper_flip", "alarm", "horror_sting", "creak", "heartbeat")
+
+
+def sanitize_custom_svg(raw_svg: Any) -> Optional[str]:
+    """
+    Strictly sanitizes inline `<svg>` strings for `customSvgProp`:
+    - Must contain `<svg` ... `</svg>`
+    - Strips `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`, `<style>`
+    - Strips all inline event handlers (`on*=...`), `javascript:` URIs, and external
+      `http(s)://` or `data:` URLs on `href`/`xlink:href`/`src` attributes.
+    """
+    if not isinstance(raw_svg, str):
+        return None
+    s = raw_svg.strip()
+    if not s or len(s) > 45_000:
+        return None
+    m = re.search(r"<svg\b[\s\S]*?</svg>", s, flags=re.IGNORECASE)
+    if not m:
+        return None
+    svg = m.group(0)
+
+    # Remove dangerous tags entirely (both paired and self-closing)
+    for tag in ("script", "foreignObject", "iframe", "object", "embed", "image", "audio", "video", "link", "meta"):
+        svg = re.sub(rf"<{tag}\b[^>]*>[\s\S]*?</{tag}>", "", svg, flags=re.IGNORECASE)
+        svg = re.sub(rf"<{tag}\b[^>]*/?>", "", svg, flags=re.IGNORECASE)
+
+    # Strip inline event handlers (onclick=..., onload=..., onerror=...)
+    svg = re.sub(r"""\s+on[a-zA-Z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", "", svg, flags=re.IGNORECASE)
+
+    # Strip javascript: and external http(s):// or data: URLs in href/xlink:href/src/style
+    svg = re.sub(
+        r"""\s+(?:xlink:)?(?:href|src)\s*=\s*(?:"\s*(?:https?:|data:|javascript:)[^"]*"|'\s*(?:https?:|data:|javascript:)[^']*')""",
+        "",
+        svg,
+        flags=re.IGNORECASE,
+    )
+    svg = re.sub(r"url\(\s*['\"]?\s*(?:https?:|data:|javascript:)[^)]*\)", "none", svg, flags=re.IGNORECASE)
+    svg = re.sub(r"javascript:", "", svg, flags=re.IGNORECASE)
+
+    # Ensure viewBox exists so canvas rasterization scales cleanly to 512x512
+    if "viewbox" not in svg.lower():
+        svg = re.sub(r"<svg\b", '<svg viewBox="0 0 512 512"', svg, count=1, flags=re.IGNORECASE)
+    if "xmlns=" not in svg.lower():
+        svg = re.sub(r"<svg\b", '<svg xmlns="http://www.w3.org/2000/svg"', svg, count=1, flags=re.IGNORECASE)
+
+    return svg.strip()
 
 
 class LLMConfig(BaseModel):
@@ -378,6 +426,7 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
         ],
         "horror_folklore": [
             {
+                "entityType": "human",
                 "bodyBuild": "slim",
                 "hairStyle": "messy",
                 "facialHair": "none",
@@ -390,27 +439,29 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
                 "rimLightColor": "#9EF5CE",
             },
             {
+                "entityType": "shadow_entity",
                 "bodyBuild": "tall",
                 "hairStyle": "long",
                 "facialHair": "none",
                 "headgear": "hood",
                 "outfitStyle": "historical_tunic",
-                "primaryColor": "#2B223C",
-                "secondaryColor": "#7E6B8A",
-                "accentColor": "#A8324A",
+                "primaryColor": "#1A1628",
+                "secondaryColor": "#3C2858",
+                "accentColor": "#FF3B4E",
                 "heldProp": "none",
                 "rimLightColor": "#9EF5CE",
             },
             {
-                "bodyBuild": "average",
-                "hairStyle": "bun",
-                "facialHair": "beard",
+                "entityType": "ghost_apparition",
+                "bodyBuild": "slim",
+                "hairStyle": "long",
+                "facialHair": "none",
                 "headgear": "none",
                 "outfitStyle": "historical_tunic",
-                "primaryColor": "#463B32",
-                "secondaryColor": "#C4B49A",
-                "accentColor": "#5E9A7E",
-                "heldProp": "lantern",
+                "primaryColor": "#8ECFC6",
+                "secondaryColor": "#D6FAF0",
+                "accentColor": "#72FFE0",
+                "heldProp": "none",
                 "rimLightColor": "#9EF5CE",
             },
         ],
@@ -514,6 +565,7 @@ def _build_unique_cast(script_text: str, domain: str) -> List[Dict[str, Any]]:
                 "id": f"char_{idx + 1}",
                 "name": name,
                 "role": role,
+                "entityType": base.get("entityType", "human"),
                 "skinTone": skin_tones[(h + idx) % len(skin_tones)],
                 "hairColor": hair_colors[(h + idx * 2) % len(hair_colors)],
                 **base,
@@ -562,6 +614,8 @@ def _split_script_into_scenes(script_text: str, target_scenes: int = 10) -> List
 
 def _infer_pose_for_vietnamese_text(text: str, scene_idx: int, total_scenes: int) -> str:
     low = text.lower()
+    if any(w in low for w in ["kinh hãi", "tái mặt", "rợn tóc gáy", "bóng đen", "hồn ma", "lạnh gáy", "gương nứt", "lá bùa", "tiếng gọi tên"]):
+        return "terrified_pale"
     if any(w in low for w in ["nổi điên", "gào thét", "phẫn nộ", "tức giận", "đập bàn", "quát", "phản bội", "xâm lược"]):
         return "furious_purple_steam"
     if any(w in low for w in ["kinh hoàng", "sốc", "chấn động", "bất ngờ", "sập", "khủng hoảng", "phá sản", "kinh hãi", "không thể tin"]):
@@ -813,6 +867,7 @@ class StoryArtDirector:
         script_text: str,
         target_duration_sec: float = 60.0,
         llm_cfg: Optional[LLMConfig] = None,
+        pacing_mode_override: Optional[str] = None,
     ) -> Dict[str, Any]:
         clean_script = (script_text or "").strip()
         if len(clean_script) < 10:
@@ -821,6 +876,18 @@ class StoryArtDirector:
         domain_info = _detect_story_domain(clean_script)
         domain = domain_info["domain"]
         h = _script_hash_int(clean_script)
+
+        # Auto-select genre-adaptive pacingMode unless explicitly overridden
+        default_pacing = (
+            "slow_dread"
+            if domain in ("horror_folklore", "mystery_noir")
+            else "fast_viral"
+        )
+        pacing_mode = (
+            _clamp_choice(pacing_mode_override, VALID_PACING_MODES, default_pacing)
+            if pacing_mode_override
+            else default_pacing
+        )
 
         # Attempt LLM art direction if key/Ollama configured
         llm_result = await _try_llm_story_plan(clean_script, llm_cfg)
@@ -969,7 +1036,13 @@ class StoryArtDirector:
             sfx_type = _clamp_choice(
                 llm_sc.get("sfxType"),
                 VALID_SFX,
-                "impact"
+                "horror_sting"
+                if (pacing_mode == "slow_dread" and inferred_pose in ("terrified_pale", "shocked_sweat"))
+                else "creak"
+                if (pacing_mode == "slow_dread" and idx % 2 == 0)
+                else "heartbeat"
+                if pacing_mode == "slow_dread"
+                else "impact"
                 if inferred_pose in ("furious_purple_steam", "shocked_sweat")
                 else "paper_flip"
                 if prop_kind in ("newspaper", "scroll", "document")
@@ -983,6 +1056,7 @@ class StoryArtDirector:
             captions, visemes = _estimate_scene_captions_and_visemes(
                 text, start_sec, actual_dur, feat_id
             )
+            custom_svg = sanitize_custom_svg(llm_sc.get("customSvgProp"))
 
             scenes.append(
                 {
@@ -1008,6 +1082,7 @@ class StoryArtDirector:
                     "secondaryCharacterId": sec_id,
                     "actingCues": acting_cues,
                     "propSpec": prop_spec,
+                    "customSvgProp": custom_svg,
                     "sfxCue": {
                         "type": sfx_type,
                         "offsetSec": round(mid_trigger, 3),
@@ -1029,7 +1104,9 @@ class StoryArtDirector:
             "genre": domain,
             "eraLabel": era_label,
             "stylePalette": style_palette,
+            "pacingMode": pacing_mode,
             "sourceEngine": source_engine,
+            "ttsEngineUsed": "none",
             "fps": fps,
             "width": 1080,
             "height": 1920,
@@ -1040,6 +1117,248 @@ class StoryArtDirector:
             "worldSpec": scenes[0]["worldSpec"],
             "scenes": scenes,
         }
+
+    def import_and_repair_director_json(
+        self,
+        raw_text: str,
+        pacing_mode_override: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """
+        Zero-Budget AI Bridge Importer:
+        Strips markdown code fences and surrounding prose from any pasted free-LLM
+        JSON response (Gemini / Claude / ChatGPT), validates every field, repairs
+        omissions gracefully, and strictly sanitizes all `customSvgProp` entries.
+        """
+        warnings: List[str] = []
+        txt = (raw_text or "").strip()
+        if not txt:
+            raise ValueError("Vui lòng dán nội dung JSON từ AI trước khi Import.")
+
+        # Strip ```json ... ``` markdown fences if present
+        fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
+        if fence_match:
+            txt = fence_match.group(1).strip()
+
+        # Extract outermost JSON object `{ ... }`
+        first_brace = txt.find("{")
+        last_brace = txt.rfind("}")
+        if first_brace == -1 or last_brace <= first_brace:
+            raise ValueError("Không tìm thấy khối JSON hợp lệ `{...}` trong văn bản đã dán.")
+        json_slice = txt[first_brace : last_brace + 1]
+
+        try:
+            raw_obj = json.loads(json_slice)
+        except json.JSONDecodeError as exc:
+            # Attempt gentle repair of trailing commas before `}` or `]`
+            repaired = re.sub(r",\s*([}\]])", r"\1", json_slice)
+            try:
+                raw_obj = json.loads(repaired)
+                warnings.append("Đã tự động sửa dấu phẩy thừa trong JSON.")
+            except json.JSONDecodeError:
+                raise ValueError(f"JSON không hợp lệ: {exc.msg} (line {exc.lineno}, col {exc.colno})")
+
+        if not isinstance(raw_obj, dict):
+            raise ValueError("JSON gốc phải là một object `{...}`.")
+
+        raw_scenes = raw_obj.get("scenes")
+        if not isinstance(raw_scenes, list) or len(raw_scenes) == 0:
+            raise ValueError("JSON thiếu mảng `scenes` hoặc danh sách cảnh rỗng.")
+
+        # Detect fallback domain from combined scene narration
+        combined_text = " ".join(str(s.get("narrationText") or s.get("narration") or "") for s in raw_scenes if isinstance(s, dict))
+        domain = str(raw_obj.get("genre") or _detect_story_domain(combined_text)["domain"])
+        era_default, pal_default, world_vars, prop_default = _world_kits_for_domain(domain)
+
+        style_palette = _clamp_choice(raw_obj.get("stylePalette"), VALID_PALETTES, pal_default)
+        era_label = str(raw_obj.get("eraLabel") or era_default)[:80]
+        default_pacing = "slow_dread" if ("horror" in domain or style_palette in ("horror_eerie", "mystery_noir")) else "fast_viral"
+        pacing_mode = _clamp_choice(
+            pacing_mode_override or raw_obj.get("pacingMode"),
+            VALID_PACING_MODES,
+            default_pacing,
+        )
+
+        # Validate & repair cast
+        fallback_cast = _build_unique_cast(combined_text or era_label, domain if domain in ("historical_ancient", "historical_modern", "science_space", "horror_folklore", "mystery_noir", "business_drama") else "horror_folklore")
+        raw_cast = raw_obj.get("cast")
+        cast: List[Dict[str, Any]] = []
+        if isinstance(raw_cast, list) and len(raw_cast) > 0:
+            for i, c in enumerate(raw_cast[:4]):
+                if not isinstance(c, dict):
+                    continue
+                fb = fallback_cast[i % len(fallback_cast)]
+                cast.append(
+                    {
+                        "id": str(c.get("id") or f"char_{i + 1}"),
+                        "name": str(c.get("name") or fb["name"])[:44],
+                        "role": str(c.get("role") or fb["role"])[:28],
+                        "entityType": _clamp_choice(c.get("entityType"), VALID_ENTITY_TYPES, fb.get("entityType", "human")),
+                        "bodyBuild": _clamp_choice(c.get("bodyBuild"), VALID_BODY_BUILDS, fb["bodyBuild"]),
+                        "skinTone": _valid_hex(c.get("skinTone"), fb["skinTone"]),
+                        "hairStyle": _clamp_choice(c.get("hairStyle"), VALID_HAIR_STYLES, fb["hairStyle"]),
+                        "hairColor": _valid_hex(c.get("hairColor"), fb["hairColor"]),
+                        "facialHair": _clamp_choice(c.get("facialHair"), VALID_FACIAL_HAIR, fb["facialHair"]),
+                        "headgear": _clamp_choice(c.get("headgear"), VALID_HEADGEARS, fb["headgear"]),
+                        "outfitStyle": _clamp_choice(c.get("outfitStyle"), VALID_OUTFITS, fb["outfitStyle"]),
+                        "primaryColor": _valid_hex(c.get("primaryColor"), fb["primaryColor"]),
+                        "secondaryColor": _valid_hex(c.get("secondaryColor"), fb["secondaryColor"]),
+                        "accentColor": _valid_hex(c.get("accentColor"), fb["accentColor"]),
+                        "heldProp": _clamp_choice(c.get("heldProp"), VALID_HELD_PROPS, fb["heldProp"]),
+                        "rimLightColor": _valid_hex(c.get("rimLightColor"), fb.get("rimLightColor", "#FFD08A")),
+                    }
+                )
+        if not cast:
+            cast = fallback_cast
+            warnings.append("JSON thiếu mảng `cast` — đã tự động sinh dàn nhân vật tương ứng.")
+
+        cast_ids = [c["id"] for c in cast]
+        fps = 30
+        cursor_frame = 0
+        scenes: List[Dict[str, Any]] = []
+
+        for idx, rs in enumerate(raw_scenes[:18]):
+            if not isinstance(rs, dict):
+                continue
+            narration = str(rs.get("narrationText") or rs.get("narration") or f"Cảnh {idx + 1}.").strip()
+            dur_raw = float(rs.get("durationSec") or max(3.5, min(7.5, len(narration.split()) * 0.34)))
+            frame_count = max(75, int(round(dur_raw * fps)))
+            actual_dur = round(frame_count / float(fps), 3)
+            start_sec = round(cursor_frame / float(fps), 3)
+            end_sec = round((cursor_frame + frame_count) / float(fps), 3)
+
+            ws_in = rs.get("worldSpec") if isinstance(rs.get("worldSpec"), dict) else {}
+            vt, vb = world_vars[idx % len(world_vars)]
+            terrain = _clamp_choice(ws_in.get("terrain") or rs.get("terrain"), VALID_TERRAINS, vt)
+            backdrop = _clamp_choice(ws_in.get("backdrop") or rs.get("backdrop"), VALID_BACKDROPS, vb)
+            sc_pal = _clamp_choice(ws_in.get("stylePalette") or rs.get("stylePalette"), VALID_PALETTES, style_palette)
+
+            feat_id = str(rs.get("featuredCharacterId") or cast_ids[0])
+            if feat_id not in cast_ids:
+                feat_id = cast_ids[0]
+            sec_raw = rs.get("secondaryCharacterId")
+            sec_id = str(sec_raw) if (sec_raw and str(sec_raw) in cast_ids and str(sec_raw) != feat_id) else None
+
+            cam_move = _clamp_choice(rs.get("cameraMove"), VALID_CAMERA_MOVES, VALID_CAMERA_MOVES[idx % len(VALID_CAMERA_MOVES)])
+
+            # Parse acting cues (repairing leadFrames = 2)
+            raw_cues = rs.get("actingCues")
+            acting_cues: List[Dict[str, Any]] = []
+            if isinstance(raw_cues, list) and raw_cues:
+                for cue in raw_cues:
+                    if not isinstance(cue, dict):
+                        continue
+                    cid = str(cue.get("characterId") or feat_id)
+                    if cid not in cast_ids:
+                        cid = feat_id
+                    acting_cues.append(
+                        {
+                            "characterId": cid,
+                            "pose": _clamp_choice(cue.get("pose"), VALID_POSES, "neutral"),
+                            "triggerSec": round(max(0.0, float(cue.get("triggerSec") or 0.0)), 3),
+                            "leadFrames": int(cue.get("leadFrames") if cue.get("leadFrames") is not None else 2),
+                        }
+                    )
+            else:
+                pose_val = _clamp_choice(rs.get("pose"), VALID_POSES, _infer_pose_for_vietnamese_text(narration, idx, len(raw_scenes)))
+                acting_cues = [
+                    {"characterId": feat_id, "pose": "neutral", "triggerSec": 0.0, "leadFrames": 2},
+                    {"characterId": feat_id, "pose": pose_val, "triggerSec": round(actual_dur * 0.28, 3), "leadFrames": 2},
+                ]
+
+            # Dynamic 3D prop & sanitized inline customSvgProp
+            ps_in = rs.get("propSpec") if isinstance(rs.get("propSpec"), dict) else None
+            prop_spec = None
+            if ps_in:
+                prop_spec = {
+                    "kind": _clamp_choice(ps_in.get("kind"), VALID_PROP_KINDS, prop_default),
+                    "headline": str(ps_in.get("headline") or _extract_prop_headline(narration))[:46],
+                    "subtitle": str(ps_in.get("subtitle") or era_label)[:30],
+                    "accentColor": _valid_hex(ps_in.get("accentColor"), cast[0]["accentColor"]),
+                    "placement": ps_in.get("placement") if ps_in.get("placement") in ("foreground", "midground", "hero_pedestal") else "midground",
+                }
+            elif rs.get("propHeadline") or rs.get("propKind"):
+                prop_spec = {
+                    "kind": _clamp_choice(rs.get("propKind"), VALID_PROP_KINDS, prop_default),
+                    "headline": str(rs.get("propHeadline") or _extract_prop_headline(narration))[:46],
+                    "subtitle": era_label[:30],
+                    "accentColor": cast[0]["accentColor"],
+                    "placement": "midground",
+                }
+
+            raw_svg = rs.get("customSvgProp")
+            custom_svg = sanitize_custom_svg(raw_svg) if raw_svg else None
+            if raw_svg and not custom_svg:
+                warnings.append(f"Cảnh {idx + 1}: `customSvgProp` bị loại bỏ do không phải thẻ `<svg>` hợp lệ.")
+
+            sfx_in = rs.get("sfxCue") if isinstance(rs.get("sfxCue"), dict) else None
+            sfx_type = _clamp_choice(
+                (sfx_in or {}).get("type") or rs.get("sfxType"),
+                VALID_SFX,
+                "horror_sting" if pacing_mode == "slow_dread" else "whoosh",
+            )
+            sfx_cue = {
+                "type": sfx_type,
+                "offsetSec": round(float((sfx_in or {}).get("offsetSec") or actual_dur * 0.25), 3),
+                "volume": float((sfx_in or {}).get("volume") or 0.58),
+            }
+
+            captions, visemes = _estimate_scene_captions_and_visemes(narration, start_sec, actual_dur, feat_id)
+
+            scenes.append(
+                {
+                    "sceneIndex": idx,
+                    "title": str(rs.get("title") or f"Cảnh {idx + 1}")[:64],
+                    "narrationText": narration,
+                    "startSec": start_sec,
+                    "endSec": end_sec,
+                    "durationSec": actual_dur,
+                    "startFrame": cursor_frame,
+                    "endFrame": cursor_frame + frame_count,
+                    "worldSpec": {
+                        "terrain": terrain,
+                        "backdrop": backdrop,
+                        "stylePalette": sc_pal,
+                        "eraLabel": era_label,
+                        "moodSummary": str(ws_in.get("moodSummary") or f"{domain} · {terrain} + {backdrop}")[:80],
+                        "seed": int(ws_in.get("seed") or (idx + 1) * 137),
+                    },
+                    "cameraMove": cam_move,
+                    "cameraSeed": int(rs.get("cameraSeed") or idx + 1),
+                    "featuredCharacterId": feat_id,
+                    "secondaryCharacterId": sec_id,
+                    "actingCues": acting_cues,
+                    "propSpec": prop_spec,
+                    "customSvgProp": custom_svg,
+                    "sfxCue": sfx_cue,
+                    "captions": captions,
+                    "visemes": visemes,
+                }
+            )
+            cursor_frame += frame_count
+
+        if not scenes:
+            raise ValueError("Không có cảnh hợp lệ nào trong JSON đã dán.")
+
+        manifest = {
+            "storyId": f"story25d_import_{uuid.uuid4().hex[:8]}",
+            "title": str(raw_obj.get("title") or "Kịch bản 2.5D Imported")[:72],
+            "genre": domain,
+            "eraLabel": era_label,
+            "stylePalette": style_palette,
+            "pacingMode": pacing_mode,
+            "sourceEngine": "free_ai_bridge_import",
+            "ttsEngineUsed": "none",
+            "fps": fps,
+            "width": 1080,
+            "height": 1920,
+            "totalDurationSec": round(cursor_frame / float(fps), 3),
+            "totalFrames": cursor_frame,
+            "audioUrl": None,
+            "cast": cast,
+            "worldSpec": scenes[0]["worldSpec"],
+            "scenes": scenes,
+        }
+        return manifest, warnings
 
     def regenerate_scene(
         self,

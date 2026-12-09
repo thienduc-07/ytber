@@ -46,7 +46,11 @@ export type CharacterPose =
   | 'smug'
   | 'worried'
   | 'thinking'
-  | 'celebrating';
+  | 'celebrating'
+  | 'terrified_pale';
+
+export type CharacterEntityType = 'human' | 'shadow_entity' | 'ghost_apparition';
+export type PacingMode = 'fast_viral' | 'slow_dread' | 'balanced';
 
 export type VisemeCode = 'rest' | 'A' | 'E' | 'I' | 'O' | 'U' | 'M' | 'F' | 'L';
 
@@ -54,6 +58,7 @@ export interface CharacterDNASpec {
   id: string;
   name: string;
   role: string;
+  entityType?: CharacterEntityType;
   bodyBuild: BodyBuild;
   skinTone: string;
   hairStyle: HairStyle;
@@ -126,7 +131,15 @@ export type CameraMoveType =
   | 'depth_reveal'
   | 'crane_down';
 
-export type SfxCueType = 'whoosh' | 'pop' | 'impact' | 'paper_flip' | 'alarm';
+export type SfxCueType =
+  | 'whoosh'
+  | 'pop'
+  | 'impact'
+  | 'paper_flip'
+  | 'alarm'
+  | 'horror_sting'
+  | 'creak'
+  | 'heartbeat';
 
 export interface ActingCue {
   characterId: string;
@@ -166,6 +179,8 @@ export interface Scene25DSpec {
   secondaryCharacterId?: string | null;
   actingCues: ActingCue[];
   propSpec?: DynamicPropSpec | null;
+  customSvgProp?: string | null;
+  customPngUrl?: string | null;
   sfxCue?: {
     type: SfxCueType;
     offsetSec: number;
@@ -181,7 +196,9 @@ export interface Story25DManifest {
   genre: string;
   eraLabel: string;
   stylePalette: StylePaletteId;
-  sourceEngine: string; // 'gemini' | 'openai' | 'ollama' | 'local_art_director'
+  pacingMode?: PacingMode;
+  sourceEngine: string; // 'gemini' | 'openai' | 'ollama' | 'local_art_director' | 'free_ai_bridge_import'
+  ttsEngineUsed?: 'edge_tts_neural' | 'macos_fallback' | 'none';
   fps: number;
   width: number;
   height: number;

@@ -186,6 +186,24 @@ function drawCartoonMouth(
     return;
   }
 
+  if (pose === 'terrified_pale') {
+    // Trembling wavy open horrified mouth
+    ctx.fillStyle = '#2B1A2E';
+    ctx.beginPath();
+    ctx.moveTo(-24, 2);
+    ctx.quadraticCurveTo(-12, -8, 0, -2);
+    ctx.quadraticCurveTo(12, -8, 24, 2);
+    ctx.quadraticCurveTo(22, 26, 0, 22);
+    ctx.quadraticCurveTo(-22, 26, -24, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#EFF6FF';
+    ctx.fillRect(-16, -2, 32, 6);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
   if (pose === 'shocked_sweat') {
     ctx.fillStyle = '#4A1826';
     ctx.beginPath();
@@ -541,6 +559,271 @@ function drawHeldPropInHand(
 }
 
 /**
+ * Renders a haunting supernatural `shadow_entity` (dark indigo-ink silhouette, swirling
+ * smoky violet tendrils, clawed shadow hands, and piercing glowing red-amber eyes).
+ */
+function renderShadowEntityCanvas(
+  ctx: CanvasRenderingContext2D,
+  dna: CharacterDNASpec,
+  pose: CharacterPose
+): void {
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const cx = 256;
+  const eyeGlow = dna.accentColor || '#FF3B4E';
+
+  // Swirling dark-violet outer ink aura tendrils behind silhouette
+  const auraGrad = ctx.createRadialGradient(cx, 440, 45, cx, 460, 240);
+  auraGrad.addColorStop(0.0, 'rgba(58, 30, 92, 0.85)');
+  auraGrad.addColorStop(0.55, 'rgba(34, 22, 58, 0.45)');
+  auraGrad.addColorStop(1.0, 'rgba(20, 16, 36, 0.0)');
+  ctx.fillStyle = auraGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, 460, 210, 390, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wispy jagged ink aura flames radiating off shoulders & cloak hem
+  ctx.fillStyle = '#281C3E';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  for (const [wx, wy, rx, ry, rot] of [
+    [138, 340, 34, 78, -0.35],
+    [374, 340, 34, 78, 0.35],
+    [118, 560, 30, 96, -0.2],
+    [394, 560, 30, 96, 0.2],
+  ]) {
+    ctx.save();
+    ctx.translate(wx, wy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -ry);
+    ctx.quadraticCurveTo(rx, 0, 0, ry);
+    ctx.quadraticCurveTo(-rx, 0, 0, -ry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Elongated towering dark-indigo shadow cloak body (draped wisps reaching near ground)
+  const bodyGrad = ctx.createLinearGradient(cx, 130, cx, 975);
+  bodyGrad.addColorStop(0.0, '#1B162C');
+  bodyGrad.addColorStop(0.65, '#151222');
+  bodyGrad.addColorStop(1.0, '#271D3D');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 7.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, 128);
+  ctx.quadraticCurveTo(cx - 102, 148, cx - 96, 290);
+  ctx.quadraticCurveTo(cx - 146, 365, cx - 134, 580);
+  ctx.quadraticCurveTo(cx - 150, 790, cx - 106, 965);
+  ctx.quadraticCurveTo(cx - 58, 912, cx - 22, 972);
+  ctx.quadraticCurveTo(cx + 12, 918, cx + 48, 976);
+  ctx.quadraticCurveTo(cx + 88, 918, cx + 114, 962);
+  ctx.quadraticCurveTo(cx + 150, 790, cx + 134, 580);
+  ctx.quadraticCurveTo(cx + 146, 365, cx + 96, 290);
+  ctx.quadraticCurveTo(cx + 102, 148, cx, 128);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Eerie cold moonlit teal-violet rim highlight along left silhouette edge
+  ctx.strokeStyle = dna.rimLightColor || '#9EF5CE';
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - 88, 224);
+  ctx.quadraticCurveTo(cx - 134, 386, cx - 126, 620);
+  ctx.stroke();
+
+  // Menacing clawed shadow arms reaching outward
+  const armLift = pose === 'furious_purple_steam' || pose === 'pointing' ? -55 : 0;
+  for (const sgn of [-1, 1]) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 38;
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 84, 396);
+    ctx.quadraticCurveTo(cx + sgn * 176, 442 + armLift, cx + sgn * 188, 362 + armLift);
+    ctx.stroke();
+    ctx.strokeStyle = '#1B162C';
+    ctx.lineWidth = 26;
+    ctx.stroke();
+
+    // Sharp shadow claws
+    const tipX = cx + sgn * 188;
+    const tipY = 354 + armLift;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 6;
+    for (let c = -1; c <= 1; c++) {
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + sgn * (24 + Math.abs(c) * 4), tipY - 26 + c * 18);
+      ctx.stroke();
+    }
+  }
+
+  // Piercing glowing crimson-amber eyes burning inside the dark hood!
+  const drawGlowingEye = (ex: number, ey: number, sgn: -1 | 1) => {
+    const g = ctx.createRadialGradient(ex, ey, 3, ex, ey, 34);
+    g.addColorStop(0.0, '#FFF8D6');
+    g.addColorStop(0.32, eyeGlow);
+    g.addColorStop(1.0, 'rgba(255, 50, 70, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sharp glowing eye slit
+    ctx.fillStyle = '#FFF5D0';
+    ctx.strokeStyle = eyeGlow;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ex - sgn * 22, ey - 8);
+    ctx.quadraticCurveTo(ex, ey + 14, ex + sgn * 20, ey + 2);
+    ctx.quadraticCurveTo(ex, ey - 10, ex - sgn * 22, ey - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawGlowingEye(cx - 34, 246, -1);
+  drawGlowingEye(cx + 34, 246, 1);
+
+  // Subtle jagged ghostly grin if furious / menacing
+  if (pose === 'furious_purple_steam' || pose === 'smug') {
+    ctx.strokeStyle = eyeGlow;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 36, 306);
+    ctx.lineTo(cx - 18, 318);
+    ctx.lineTo(cx, 308);
+    ctx.lineTo(cx + 18, 318);
+    ctx.lineTo(cx + 36, 306);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders a semi-translucent pale Vietnamese `ghost_apparition` (floating tattered spectral
+ * robes, long dark floating hair, hollow luminous eyes, and moonlit cyan-mint rim glow).
+ */
+function renderGhostApparitionCanvas(
+  ctx: CanvasRenderingContext2D,
+  dna: CharacterDNASpec,
+  pose: CharacterPose
+): void {
+  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const cx = 256;
+
+  // Soft ethereal teal-moonlight outer halo
+  const halo = ctx.createRadialGradient(cx, 380, 40, cx, 420, 230);
+  halo.addColorStop(0.0, 'rgba(154, 255, 228, 0.52)');
+  halo.addColorStop(0.6, 'rgba(98, 198, 212, 0.22)');
+  halo.addColorStop(1.0, 'rgba(60, 120, 148, 0.0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.ellipse(cx, 420, 200, 340, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Long streaming dark spectral hair behind head
+  ctx.fillStyle = '#1E2538';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 88, 180);
+  ctx.quadraticCurveTo(cx - 126, 380, cx - 98, 560);
+  ctx.lineTo(cx + 98, 560);
+  ctx.quadraticCurveTo(cx + 126, 380, cx + 88, 180);
+  ctx.quadraticCurveTo(cx, 118, cx - 88, 180);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Floating tattered spectral áo dài / robe (fades upward above ground — NO boots!)
+  const robeGrad = ctx.createLinearGradient(cx, 340, cx, 920);
+  robeGrad.addColorStop(0.0, '#E4FBF5');
+  robeGrad.addColorStop(0.55, '#9BDAD2');
+  robeGrad.addColorStop(1.0, 'rgba(92, 162, 178, 0.35)');
+  ctx.fillStyle = robeGrad;
+  ctx.strokeStyle = '#1F2C38';
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 48, 348);
+  ctx.quadraticCurveTo(cx - 106, 400, cx - 118, 610);
+  ctx.quadraticCurveTo(cx - 126, 760, cx - 96, 898);
+  ctx.quadraticCurveTo(cx - 48, 840, cx - 12, 916);
+  ctx.quadraticCurveTo(cx + 22, 848, cx + 56, 908);
+  ctx.quadraticCurveTo(cx + 92, 845, cx + 108, 886);
+  ctx.quadraticCurveTo(cx + 124, 740, cx + 118, 610);
+  ctx.quadraticCurveTo(cx + 106, 400, cx + 48, 348);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Pale drifting ghost sleeves
+  for (const sgn of [-1, 1]) {
+    ctx.fillStyle = '#C9F2EA';
+    ctx.beginPath();
+    ctx.moveTo(cx + sgn * 66, 392);
+    ctx.quadraticCurveTo(cx + sgn * 158, 434, cx + sgn * 168, 520);
+    ctx.quadraticCurveTo(cx + sgn * 124, 536, cx + sgn * 84, 486);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Pale spectral head with hollow shadowed eyes + eerie mint glow
+  ctx.fillStyle = '#DFF5F0';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  ctx.ellipse(cx, 250, 78, 96, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Wispy front hair strands falling over forehead
+  ctx.fillStyle = '#1E2538';
+  ctx.beginPath();
+  ctx.moveTo(cx - 80, 232);
+  ctx.quadraticCurveTo(cx - 72, 148, cx, 148);
+  ctx.quadraticCurveTo(cx + 72, 148, cx + 80, 232);
+  ctx.lineTo(cx + 52, 206);
+  ctx.lineTo(cx + 24, 242);
+  ctx.lineTo(cx + 4, 198);
+  ctx.lineTo(cx - 26, 246);
+  ctx.lineTo(cx - 52, 206);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Hollow dark sockets with pale luminous pupils
+  for (const ex of [cx - 30, cx + 30]) {
+    ctx.fillStyle = '#141A24';
+    ctx.beginPath();
+    ctx.ellipse(ex, 260, 17, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = dna.accentColor || '#8CFFE2';
+    ctx.beginPath();
+    ctx.arc(ex, 260, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Haunting silent open wail mouth
+  ctx.fillStyle = '#1B2430';
+  ctx.beginPath();
+  ctx.ellipse(cx, 312, pose === 'furious_purple_steam' ? 20 : 12, pose === 'furious_purple_steam' ? 26 : 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/**
  * Draws the parametric 2D ink-outlined character from any `CharacterDNASpec` + pose + viseme.
  * Preserves Phase A.5 craft: sloped organic shoulders, zero white alpha seams, radial form shading,
  * expressive oval eyes, and warm/scene rim-light edge integration.
@@ -551,6 +834,15 @@ export function renderCharacterFromDNA(
   pose: CharacterPose,
   viseme: VisemeCode
 ): void {
+  if (dna.entityType === 'shadow_entity') {
+    renderShadowEntityCanvas(ctx, dna, pose);
+    return;
+  }
+  if (dna.entityType === 'ghost_apparition') {
+    renderGhostApparitionCanvas(ctx, dna, pose);
+    return;
+  }
+
   ctx.clearRect(0, 0, TEX_W, TEX_H);
   ctx.save();
   ctx.lineJoin = 'round';
@@ -560,7 +852,8 @@ export function renderCharacterFromDNA(
   const isFurious = pose === 'furious_purple_steam';
   const isSmug = pose === 'smug' || pose === 'pointing';
   const isPointing = pose === 'pointing';
-  const isShocked = pose === 'shocked_sweat';
+  const isShocked = pose === 'shocked_sweat' || pose === 'terrified_pale';
+  const isTerrified = pose === 'terrified_pale';
   const isExplaining = pose === 'explaining';
   const isWorried = pose === 'worried';
   const isThinking = pose === 'thinking';
@@ -1214,6 +1507,13 @@ export function renderCharacterFromDNA(
     furyGrad.addColorStop(0.46, '#B83358');
     furyGrad.addColorStop(1.0, '#DE5E54');
     ctx.fillStyle = furyGrad;
+  } else if (isTerrified) {
+    // Drained cold bluish-pale horrified face gradient!
+    const paleGrad = ctx.createLinearGradient(0, hY - hRy, 0, hY + hRy);
+    paleGrad.addColorStop(0.0, '#9EB0CC');
+    paleGrad.addColorStop(0.45, '#D8E3F2');
+    paleGrad.addColorStop(1.0, '#E8EEF5');
+    ctx.fillStyle = paleGrad;
   } else {
     ctx.fillStyle = dna.skinTone;
   }
@@ -1224,7 +1524,7 @@ export function renderCharacterFromDNA(
   ctx.save();
   traceHead();
   ctx.clip();
-  if (!isFurious) {
+  if (!isFurious && !isTerrified) {
     const cheekShadow = ctx.createRadialGradient(
       cx + hRx + 4,
       hY + 18,
@@ -1533,6 +1833,26 @@ export function renderCharacterFromDNA(
     ctx.stroke();
   }
 
+  // Terrified dark under-eye dread shadows + comic shiver lines
+  if (isTerrified) {
+    ctx.strokeStyle = 'rgba(42, 48, 82, 0.55)';
+    ctx.lineWidth = 3.5;
+    for (const ex of [cx - eyeSpread, cx + eyeSpread]) {
+      ctx.beginPath();
+      ctx.arc(ex, eyeY + 14, 15, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#9ED8FF';
+    ctx.lineWidth = 4.5;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
+      ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
+      ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
+      ctx.stroke();
+    }
+  }
+
   // Expressive Eyebrows
   ctx.strokeStyle = dna.hairColor;
   ctx.lineWidth = isFurious ? 12 : 8;
@@ -1744,11 +2064,13 @@ export class CutoutBillboardCharacter {
     this.texture.magFilter = THREE.LinearFilter;
     this.texture.anisotropy = 4;
 
+    const isGhost = this.dna.entityType === 'ghost_apparition';
     this.material = new THREE.MeshBasicMaterial({
       map: this.texture,
-      alphaTest: 0.5,
-      transparent: false,
-      depthWrite: true,
+      alphaTest: isGhost ? 0.06 : 0.5,
+      transparent: isGhost,
+      opacity: isGhost ? 0.8 : 1.0,
+      depthWrite: !isGhost,
       depthTest: true,
       side: THREE.DoubleSide,
     });

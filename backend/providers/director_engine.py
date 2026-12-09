@@ -947,8 +947,9 @@ class AIDirectorEngine:
         openai_api_key: Optional[str] = None,
         ollama_url: Optional[str] = None,
         ollama_model: str = "llama3.1",
+        pacing_mode_override: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Phase B Story Art-Director: generates unique Cast DNA, 3D WorldSpec, and 8-15 Scene25DManifest."""
+        """Phase B/B.5 Story Art-Director: generates unique Cast DNA, 3D WorldSpec, pacingMode, and 8-15 Scene25DManifest."""
         from backend.providers.story_art_director import StoryArtDirector, LLMConfig
 
         art_director = StoryArtDirector()
@@ -962,6 +963,20 @@ class AIDirectorEngine:
             script_text=script_text,
             target_duration_sec=target_duration_sec,
             llm_cfg=cfg,
+            pacing_mode_override=pacing_mode_override,
+        )
+
+    def import_story_25d_json(
+        self,
+        raw_json_text: str,
+        pacing_mode_override: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """Phase B.5 Free AI Bridge: validates, repairs, and sanitizes pasted Director JSON."""
+        from backend.providers.story_art_director import StoryArtDirector
+
+        return StoryArtDirector().import_and_repair_director_json(
+            raw_text=raw_json_text,
+            pacing_mode_override=pacing_mode_override,
         )
 
     def regenerate_story_25d_scene(

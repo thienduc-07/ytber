@@ -290,7 +290,7 @@ export function drawKineticSubtitlesV2(
     const pw = tw + 38;
     const ph = 44;
     const px = cx - pw * 0.5;
-    const py = baseY - 102;
+    const py = baseY - 122;
 
     ctx.fillStyle = 'rgba(14, 24, 42, 0.88)';
     ctx.strokeStyle = '#6CE6FF';

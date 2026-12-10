@@ -359,7 +359,7 @@ export const VisualBeatV2Schema = z.object({
   beatIndex: z.number().int().min(0),
   title: z.string().default('Visual Beat'),
   zoneId: z.string().min(1),
-  durationSec: z.number().min(0.8).max(6.0).default(2.2),
+  durationSec: z.number().min(0.3).max(12.0).default(2.2),
   startSec: z.number().min(0).default(0),
   endSec: z.number().min(0).default(2.2),
   startFrame: z.number().int().min(0).default(0),
@@ -391,7 +391,24 @@ export const VisualBeatV2Schema = z.object({
 });
 export type VisualBeatV2 = z.infer<typeof VisualBeatV2Schema>;
 
-export const StoryboardV2Schema = z.object({
+const PRESERVE_NULL_KEYS = new Set(['speakerId', 'lipSyncTargetId', 'attachedTo', 'audioUrl', 'focusTargetId']);
+
+function stripNullOptionals(input: unknown): unknown {
+  if (Array.isArray(input)) {
+    return input.map(stripNullOptionals);
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (v === null && !PRESERVE_NULL_KEYS.has(k)) continue;
+      out[k] = stripNullOptionals(v);
+    }
+    return out;
+  }
+  return input;
+}
+
+const StoryboardV2ObjectSchema = z.object({
   version: z.literal('2.0').default('2.0'),
   storyId: z.string().min(1),
   title: z.string().min(1),
@@ -414,7 +431,9 @@ export const StoryboardV2Schema = z.object({
   cast: z.array(CastMemberV2Schema).min(1),
   beats: z.array(VisualBeatV2Schema).min(1),
 });
-export type StoryboardV2 = z.infer<typeof StoryboardV2Schema>;
+
+export const StoryboardV2Schema = z.preprocess(stripNullOptionals, StoryboardV2ObjectSchema);
+export type StoryboardV2 = z.infer<typeof StoryboardV2ObjectSchema>;
 
 export interface SemanticValidationResult {
   storyboard: StoryboardV2;

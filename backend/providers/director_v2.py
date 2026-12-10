@@ -305,12 +305,16 @@ def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]
         props: List[Dict[str, Any]],
         accent: str = "#FFB454",
     ) -> None:
+        # Enforce generous 48-unit spatial separation along X so neighboring zones' buildings,
+        # skyscrapers, or walls NEVER protrude into another zone's camera frustum!
+        zone_idx = len(zones)
+        safe_offset = [round(zone_idx * 48.0, 2), float(offset[1]) if len(offset) > 1 else 0.0, 0.0]
         zones.append(
             {
                 "id": zid,
                 "name": name,
                 "theme": theme,
-                "worldOffset": offset,
+                "worldOffset": safe_offset,
                 "lightingMood": lighting,
                 "skyStyle": sky,
                 "ambienceBed": ambience,
@@ -598,8 +602,9 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
         (r"\b(Bà Lão|Cụ Bà|Bà Cụ|Bà Tư|Bà Hai|Bà Nội)\b", "elder_woman", re.IGNORECASE),
         (r"\b(Ông Lão|Cụ Ông|Ông Tư|Ông Nội)\b", "elder_man", re.IGNORECASE),
         (r"\b(Thẩm phán\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Luật sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "legal", 0),
-        (r"\b(Tài xế\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Tài xế|Người lái xe)\b", "driver", re.IGNORECASE),
-        (r"\b(Thuyền trưởng|Sĩ quan\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thủy thủ\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "sailor", re.IGNORECASE),
+        (r"\b(Tài [Xx]ế|Người lái xe)\b", "driver", 0),
+        (r"\b(Chuyên [Gg]ia(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)?)\b", "explainer_host", 0),
+        (r"\b(Thuyền trưởng|Sĩ quan\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thủy thủ\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thủy thủ)\b", "sailor", 0),
         (r"\b(Tiến sĩ\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Giáo sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "scientist", 0),
         (r"\b(Chủ tịch|Giám đốc|Quản đốc)\b", "boss", re.IGNORECASE),
         (r"\b(Minh|Lan|Hùng|An|Linh|Nam|Tuấn|Hương|Mai|Tâm|Hoàng|Khang|Dũng|Hải)\b", "protagonist", 0),
@@ -607,20 +612,27 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
     for pat, archetype, flg in patterns:
         for m in re.finditer(pat, script_text, flags=flg):
             nm = m.group(1).strip()
-            if nm and all(nm.lower() != existing[0].lower() for existing in found):
+            if nm and all(nm.lower() != existing[0].lower() and archetype != existing[1] for existing in found):
                 found.append((nm, archetype))
 
-    # Also inspect explicit `Speaker: "..."` dialogue prefixes
+    # Also inspect explicit bare `Speaker: "..."` dialogue prefixes (NEVER capture full verb clauses!)
     for dm in re.finditer(r'(?:^|\n)\s*([A-ZĐÀ-Ỹ][A-Za-zÀ-ỹĐđ\s]{1,22}):\s*["\u201c«]', script_text):
         nm = dm.group(1).strip()
-        if nm and all(nm.lower() != existing[0].lower() for existing in found):
-            arch = "elder_woman" if any(k in nm.lower() for k in ("bà", "cụ bà")) else "protagonist"
+        nm_low = nm.lower()
+        if (
+            nm
+            and len(nm.split()) <= 3
+            and not any(v in nm_low for v in _SPEECH_ATTRIBUTION_VERBS)
+            and not any(k in nm_low for k in ("run rẩy", "giật mình", "nhìn", "quay", "giải thích", "hỏi gấp", "bước"))
+            and all(nm_low != existing[0].lower() and not nm_low.startswith(existing[0].lower() + " ") for existing in found)
+        ):
+            arch = "elder_woman" if any(k in nm_low for k in ("bà", "cụ bà")) else "protagonist"
             found.append((nm, arch))
 
     # Genre-accurate defaults if script didn't name 2+ characters explicitly
     defaults_map: Dict[str, List[Tuple[str, str]]] = {
         "horror_folklore": [("Minh", "village_youth"), ("Bà Lão Hàng Xóm", "elder_woman")],
-        "explainer_traffic_city": [("Người Lái Xe", "driver"), ("Chuyên Gia Giao Thông", "explainer_host")],
+        "explainer_traffic_city": [("Tài Xế", "driver"), ("Chuyên Gia Giao Thông", "explainer_host")],
         "maritime_disaster": [("Thủy Thủ Quan Sát", "sailor"), ("Sĩ Quan Trực Ca", "sailor_officer")],
         "historical_ancient": [("Đại Tướng Quân", "general"), ("Quân Sư", "scholar")],
         "historical_modern": [("Kỹ Sư Trẻ", "worker"), ("Gã Quản Đốc", "boss")],
@@ -629,9 +641,9 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
         "business_drama": [("Nhà Sáng Lập Trẻ", "exec_hero"), ("Chủ Tịch Tập Đoàn", "boss")],
     }
     for nm, arch in defaults_map.get(genre, defaults_map["explainer_traffic_city"]):
-        if len(found) >= 3:
+        if len(found) >= 2:
             break
-        if all(nm.lower() != x[0].lower() for x in found):
+        if all(nm.lower() != x[0].lower() and arch != x[1] for x in found):
             found.append((nm, arch))
 
     cast: List[Dict[str, Any]] = []
@@ -776,8 +788,8 @@ def _is_true_character_dialogue(before_text: str, quote_body: str, after_text: s
     return False
 
 
-def _split_clause_to_beat_chunks(text: str, max_words: int = 9) -> List[str]:
-    """Splits a sentence into crisp 1.5–2.8s Visual Beat chunks (~5–9 Vietnamese words each)."""
+def _split_clause_to_beat_chunks(text: str, max_words: int = 12) -> List[str]:
+    """Splits a sentence into crisp 1.5–2.8s Visual Beat chunks (~8–13 Vietnamese words each -> 20–32 beats/min)."""
     raw = text.strip()
     if not raw:
         return []
@@ -792,18 +804,18 @@ def _split_clause_to_beat_chunks(text: str, max_words: int = 9) -> List[str]:
         if len(words) <= max_words:
             chunks.append(cl)
         else:
-            # Balanced split into ~6–8 word beats
-            n_parts = max(2, int(math.ceil(len(words) / float(max_words - 1))))
+            # Balanced split into ~9–12 word beats
+            n_parts = max(2, int(math.ceil(len(words) / float(max_words))))
             step = int(math.ceil(len(words) / float(n_parts)))
             for i in range(0, len(words), step):
                 part = " ".join(words[i : i + step]).strip()
                 if part:
                     chunks.append(part)
 
-    # Merge ultra-tiny 1–3 word tails cleanly
+    # Merge short adjacent clauses so every beat sits comfortably in the 1.6–2.8s Rick Clips sweet spot!
     merged: List[str] = []
     for ch in chunks:
-        if merged and len(ch.split()) <= 3 and len(merged[-1].split()) + len(ch.split()) <= max_words + 2:
+        if merged and len(merged[-1].split()) + len(ch.split()) <= max_words + 1:
             merged[-1] = f"{merged[-1]} {ch}"
         else:
             merged.append(ch)
@@ -820,7 +832,14 @@ def split_script_into_visual_beats(
     Splits ANY Vietnamese script into high-density Visual Beats (1.5–2.8s each, 20–36+ beats
     for a 45–60s video) with ZERO 13-scene cap and strict Narrator vs. Dialogue separation!
     """
-    max_words = 8 if pacing_mode == "fast_viral" else (9 if pacing_mode == "balanced" else 10)
+    word_count = len((script_text or "").split())
+    # Dynamically tune words/beat so any 120–360 word script lands cleanly in the 20–32 beat sweet spot!
+    if word_count > 260:
+        max_words = 14 if pacing_mode == "fast_viral" else 15
+    elif word_count > 160:
+        max_words = 11 if pacing_mode == "fast_viral" else 12
+    else:
+        max_words = 8 if pacing_mode == "fast_viral" else (9 if pacing_mode == "balanced" else 10)
     quote_pat = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|«([^»]+)»')
     raw_lines = [ln.strip() for ln in re.split(r"\n+", script_text.strip()) if ln.strip()]
 
@@ -1096,12 +1115,30 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             if is_horror and st["pose"] in ("furious_purple_steam", "celebrating"):
                 st["pose"] = "terrified_pale"
                 warnings.append(f"Semantic Repair: Beat #{idx + 1} chặn pose hài 'furious_purple_steam' trong truyện kinh dị.")
+        # Guarantee speaking character is ALWAYS staged on dialogue beats (so RMS lip-sync is always visible!)
+        if sp["mode"] == "dialogue" and sp.get("lipSyncTargetId"):
+            spk = sp["lipSyncTargetId"]
+            if all(st.get("characterId") != spk for st in staging):
+                staging.insert(
+                    0,
+                    {
+                        "characterId": spk,
+                        "action": "whisper" if is_horror else "point",
+                        "pose": "worried" if is_horror else "explaining",
+                        "localPos": [0.0, 0.0, 0.9],
+                        "facingYaw": 0.0,
+                        "lookAtTarget": "camera",
+                    },
+                )
         b["staging"] = staging
 
         # Validate camera & prop animations & VFX
         cam = b.get("camera") or {}
         cam["moveType"] = _clamp(cam.get("moveType"), VALID_CAMERA_MOVES_V2, "smooth_fly_pan")
         cam["framing"] = _clamp(cam.get("framing"), VALID_FRAMINGS_V2, "medium_chest")
+        if sp["mode"] == "dialogue" and cam["framing"] == "macro_prop":
+            cam["framing"] = "closeup_face"
+            cam["focusTargetId"] = sp.get("lipSyncTargetId")
         b["camera"] = cam
 
         b["propAnimations"] = [
@@ -1814,7 +1851,8 @@ async def synthesize_v2_storyboard_audio_stream(
                 "message": f"Đang tổng hợp {len(narrator_jobs)} beat giọng Người Kể Chuyện ({narrator_voice}) theo lô chống nghẽn...",
             }
             narr_texts = [t for _, t in narrator_jobs]
-            n_chunks = 4 if len(narr_texts) >= 28 else (3 if len(narr_texts) >= 16 else 2)
+            # Keep 4–5 beats per Edge-TTS batch so every chunk aligns cleanly & fast with ZERO throttling!
+            n_chunks = max(2, int(math.ceil(len(narr_texts) / 4.5)))
             batch_pcms = await _synthesize_batch_chunks_locked(
                 scene_texts=narr_texts,
                 locked_voice=narrator_voice,

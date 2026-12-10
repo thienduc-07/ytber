@@ -1,0 +1,107 @@
+{
+  "testA_horror": {
+    "tag": "testA_horror",
+    "beats_count": 25,
+    "zones_count": 3,
+    "zone_themes": [
+      "village_wooden_house",
+      "ancestral_altar",
+      "dark_forest"
+    ],
+    "cast": [
+      {
+        "name": "Bà Lão",
+        "outfit": "traditional_ao_ba_ba",
+        "voice": "vi-VN-HoaiMyNeural"
+      },
+      {
+        "name": "Minh",
+        "outfit": "casual_street",
+        "voice": "vi-VN-NamMinhNeural"
+      }
+    ],
+    "narrator_beats": 21,
+    "dialogue_beats": 4,
+    "narrator_lip_sync_violations": [],
+    "tts_engine_used": "edge_tts_neural",
+    "locked_narrator_voice": "vi-VN-NamMinhNeural",
+    "total_duration_sec": 77.1,
+    "export_meta": {
+      "done": true,
+      "fileSizeBytes": 74236923,
+      "totalFrames": 2313,
+      "durationSec": 77.1,
+      "codecUsed": "avc1.64002a",
+      "renderSeconds": 27.75,
+      "peakMemoryMb": 135.9,
+      "totalBeats": 25,
+      "zonesCount": 3,
+      "banner": "Xuất MP4 V2 thành công 70.80 MB (2313 frames · 77.1s · 25 beats / 3 zones · avc1.64002a) trong 27.75s · Peak RAM: 135.9 MB"
+    },
+    "loudness": {
+      "integrated_lufs": -12.8,
+      "true_peak_dbtp": -0.4
+    },
+    "stills": [
+      "testA_horror_beat_01_intro.png",
+      "testA_horror_prop_oil_lamp_flicker.png",
+      "testA_horror_attached_occlusion.png",
+      "testA_horror_narrator_mouth_closed.png",
+      "testA_horror_dialogue_mouth_open.png",
+      "testA_horror_late_zone_beat.png"
+    ]
+  },
+  "testB_traffic": {
+    "tag": "testB_traffic",
+    "beats_count": 33,
+    "zones_count": 4,
+    "zone_themes": [
+      "highway_traffic",
+      "car_interior",
+      "city_street",
+      "office_balcony"
+    ],
+    "cast": [
+      {
+        "name": "Tài Xế",
+        "outfit": "casual_street",
+        "voice": "vi-VN-NamMinhNeural"
+      },
+      {
+        "name": "Chuyên gia",
+        "outfit": "casual_street",
+        "voice": "vi-VN-NamMinhNeural"
+      }
+    ],
+    "narrator_beats": 31,
+    "dialogue_beats": 2,
+    "narrator_lip_sync_violations": [],
+    "tts_engine_used": "edge_tts_neural",
+    "locked_narrator_voice": "vi-VN-NamMinhNeural",
+    "total_duration_sec": 83.833,
+    "export_meta": {
+      "done": true,
+      "fileSizeBytes": 80359870,
+      "totalFrames": 2515,
+      "durationSec": 83.833,
+      "codecUsed": "avc1.64002a",
+      "renderSeconds": 28.35,
+      "peakMemoryMb": 144,
+      "totalBeats": 33,
+      "zonesCount": 4,
+      "banner": "Xuất MP4 V2 thành công 76.64 MB (2515 frames · 83.8s · 33 beats / 4 zones · avc1.64002a) trong 28.35s · Peak RAM: 144 MB"
+    },
+    "loudness": {
+      "integrated_lufs": -12.9,
+      "true_peak_dbtp": -0.4
+    },
+    "stills": [
+      "testB_traffic_beat_01_intro.png",
+      "testB_traffic_prop_wheel_spin.png",
+      "testB_traffic_attached_occlusion.png",
+      "testB_traffic_narrator_mouth_closed.png",
+      "testB_traffic_dialogue_mouth_open.png",
+      "testB_traffic_late_zone_beat.png"
+    ]
+  }
+}

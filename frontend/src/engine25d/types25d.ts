@@ -80,7 +80,9 @@ export type TerrainModule =
   | 'marble_palace'
   | 'sci_fi_deck'
   | 'grass_hill'
-  | 'water_dock';
+  | 'water_dock'
+  | 'harbor_dock'
+  | 'open_ocean';
 
 export type BackdropModule =
   | 'historical_pavilion'
@@ -89,7 +91,8 @@ export type BackdropModule =
   | 'laboratory_shelves'
   | 'dark_forest'
   | 'corporate_interior'
-  | 'cosmic_horizon';
+  | 'cosmic_horizon'
+  | 'open_sea_horizon';
 
 export type StylePaletteId =
   | 'historical_warm'
@@ -131,7 +134,32 @@ export type CameraMoveType =
   | 'depth_reveal'
   | 'crane_down';
 
+export type AmbienceBedType =
+  | 'rain_night_heavy'
+  | 'rain_on_window'
+  | 'eerie_house_drone'
+  | 'wind_canyon'
+  | 'city_traffic_distant'
+  | 'lab_hum'
+  | 'warm_hearth'
+  | 'forest_night_crickets'
+  // Phase F Maritime & Historical Ambience Beds
+  | 'ocean_night_waves'
+  | 'harbor_distant'
+  | 'wind_howling'
+  | 'courtroom_roomtone'
+  | 'city_night';
+
+export type MusicMoodType =
+  | 'none'
+  | 'horror_dread'
+  | 'mystery_tension'
+  | 'historical_epic'
+  | 'science_wonder'
+  | 'drama_cinematic';
+
 export type SfxCueType =
+  // Legacy aliases (mapped automatically to real film Foley WAVs)
   | 'whoosh'
   | 'pop'
   | 'impact'
@@ -142,13 +170,116 @@ export type SfxCueType =
   | 'heartbeat'
   | 'train_chug'
   | 'metal_groan'
-  | 'derail_crash';
+  | 'derail_crash'
+  // Phase D1 Contextual Action Foley
+  | 'footsteps_wood_slow'
+  | 'footsteps_gravel_fast'
+  | 'door_creak_heavy'
+  | 'door_rattle_locked'
+  | 'door_slam_heavy'
+  | 'wood_slide_floor'
+  | 'ceramic_bowl_clink'
+  | 'clock_tick_slow'
+  | 'clock_chime_midnight'
+  | 'paper_rustle'
+  | 'match_ignite'
+  | 'water_drip'
+  | 'thunder_distant'
+  | 'thunder_crack'
+  | 'train_chug_real'
+  | 'metal_groan_deep'
+  | 'crash_debris'
+  | 'cloth_rustle'
+  | 'key_lock_turn'
+  // Phase D1 Emotional / Horror / Dramatic Cues
+  | 'heartbeat_slow'
+  | 'heartbeat_fast'
+  | 'tension_riser_strings'
+  | 'silence_drop_boom'
+  | 'horror_violin_sting'
+  | 'muffled_sobbing_distant'
+  | 'whisper_eerie'
+  | 'whoosh_soft_air'
+  | 'reveal_sub_hit'
+  | 'piano_dissonant_note'
+  | 'breath_gasp_fear'
+  // Phase F Maritime & Historical Physical Foley
+  | 'brass_bell_triple'
+  | 'ship_horn_deep'
+  | 'ship_hull_creak'
+  | 'ice_scrape_metal_tear'
+  | 'telegraph_lever_clank'
+  | 'padlock_rattle'
+  | 'key_clink_metal'
+  | 'sub_bass_impact'
+  | 'silence_drop_hit'
+  | 'tension_strings_riser'
+  | 'soft_air_whoosh'
+  | 'footsteps_wood'
+  | 'ceramic_clink';
+
+export interface SfxCueItem {
+  type: SfxCueType;
+  triggerWord?: string | null;
+  offsetSec?: number;
+  volume?: number;
+  pan?: number; // -1.0 (left) .. 0.0 (center) .. +1.0 (right)
+  silenceDropBeforeSec?: number; // e.g. 0.55s total silence before climax horror sting
+}
 
 export type ShotType =
   | 'establishing_wide'
   | 'action_sequence'
   | 'macro_insert'
   | 'character_beat';
+
+export type FramingPreset =
+  | 'wide_establishing'
+  | 'medium_chest'
+  | 'closeup_face'
+  | 'extreme_eyes'
+  | 'over_shoulder'
+  | 'low_angle_hero'
+  | 'dutch_tilt'
+  | 'macro_prop';
+
+export type ForegroundFrameStyle = 'none' | 'doorframe' | 'curtain' | 'pillar';
+
+export type MicroBeatAction =
+  | 'camera_punch'
+  | 'pose_snap'
+  | 'light_flicker'
+  | 'gaze_shift'
+  | 'callout_pop';
+
+export interface MicroBeatSpec {
+  triggerAt: number; // Normalized 0.0..1.0 within shot
+  action: MicroBeatAction;
+  pose?: CharacterPose;
+  gazeTarget?: GazeTarget;
+  calloutText?: string;
+  intensity?: number;
+}
+
+export interface IllustratedLayersSpec {
+  backgroundUrl?: string | null;
+  midgroundUrl?: string | null;
+  foregroundUrl?: string | null;
+}
+
+export interface LocationSpec {
+  id: string;
+  name: string;
+  worldSpec: WorldDesignSpec;
+  ambienceBed?: AmbienceBedType;
+  musicMood?: MusicMoodType;
+  custom3DBlocks?: Custom3DBlockSpec[];
+  customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
+  customBackdropUrl?: string | null;
+  illustratedLayers?: IllustratedLayersSpec;
+  dioramaMode?: 'auto' | 'colonial_mansion' | 'enclosed_corridor' | 'enclosed_moonlight_room' | 'none';
+  foregroundFrameStyle?: ForegroundFrameStyle;
+}
 
 export type ContinuityMode = 'fresh' | 'continue_from_prev';
 
@@ -157,6 +288,8 @@ export type ActionPrefabKind =
   | 'buckling_rail_track'
   | 'wooden_door_frame'
   | 'sailing_ship'
+  | 'ocean_liner'
+  | 'iceberg_mass'
   | 'retro_car'
   | 'rocket_craft'
   | 'animated_clock_dial'
@@ -242,11 +375,25 @@ export interface CustomSvgSceneryLayerSpec {
   scale?: number;
 }
 
+export type SpeechSegmentKind = 'narrator' | 'dialogue';
+export type GazeTarget = 'camera' | 'left' | 'right' | 'prop' | 'down';
+
+export interface SpeechSegmentSpec {
+  kind: SpeechSegmentKind;
+  speakerCharacterId: string | null;
+  text: string;
+  startSec?: number;
+  endSec?: number;
+  voicePitchShift?: number;
+  voiceName?: string | null;
+}
+
 export interface ActingCue {
   characterId: string;
   pose: CharacterPose;
   triggerSec: number; // Relative to scene start (or global when flattened)
   leadFrames?: number; // Default 2 frames BEFORE spoken trigger word
+  gazeTarget?: GazeTarget;
 }
 
 export interface CaptionCue25D {
@@ -255,6 +402,8 @@ export interface CaptionCue25D {
   endSec: number;
   emphasis: boolean;
   speakerId?: string;
+  kind?: SpeechSegmentKind;
+  speakerName?: string | null;
 }
 
 export interface VisemeCue25D {
@@ -268,17 +417,22 @@ export interface Scene25DSpec {
   sceneIndex: number;
   title: string;
   narrationText: string;
+  speechSegments?: SpeechSegmentSpec[];
   startSec: number;
   endSec: number;
   durationSec: number;
   startFrame: number;
   endFrame: number;
+  locationId?: string | null;
+  framingPreset?: FramingPreset;
+  microBeats?: MicroBeatSpec[];
   worldSpec: WorldDesignSpec;
   shotType?: ShotType;
   continuity?: ContinuityMode;
   cameraMove: CameraMoveType;
   cameraSeed: number;
   cameraTargetOverride?: [number, number, number] | null;
+  cameraPunchAtSec?: number | null;
   featuredCharacterId?: string | null;
   secondaryCharacterId?: string | null;
   actingCues: ActingCue[];
@@ -287,14 +441,14 @@ export interface Scene25DSpec {
   custom3DBlocks?: Custom3DBlockSpec[];
   customSvgSceneryLayers?: CustomSvgSceneryLayerSpec[];
   customBackdropUrl?: string | null;
+  customForegroundUrl?: string | null;
   propSpec?: DynamicPropSpec | null;
   customSvgProp?: string | null;
   customPngUrl?: string | null;
-  sfxCue?: {
-    type: SfxCueType;
-    offsetSec: number;
-    volume?: number;
-  } | null;
+  sfxCue?: SfxCueItem | null;
+  sfxCues?: SfxCueItem[];
+  ambienceBed?: AmbienceBedType;
+  musicMood?: MusicMoodType;
   captions: CaptionCue25D[];
   visemes: VisemeCue25D[];
 }
@@ -308,6 +462,9 @@ export interface Story25DManifest {
   pacingMode?: PacingMode;
   sourceEngine: string; // 'gemini' | 'openai' | 'ollama' | 'local_art_director' | 'free_ai_bridge_import'
   ttsEngineUsed?: 'edge_tts_neural' | 'macos_fallback' | 'none';
+  lockedVoice?: string;
+  showCaptions?: boolean;
+  musicMood?: MusicMoodType;
   fps: number;
   width: number;
   height: number;
@@ -316,5 +473,7 @@ export interface Story25DManifest {
   audioUrl?: string | null;
   cast: CharacterDNASpec[];
   worldSpec: WorldDesignSpec;
+  locations?: LocationSpec[];
+  shots?: Scene25DSpec[];
   scenes: Scene25DSpec[];
 }

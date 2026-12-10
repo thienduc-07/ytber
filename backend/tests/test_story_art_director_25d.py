@@ -51,9 +51,9 @@ def test_contrasting_scripts_generate_unique_cast_worlds_and_palettes():
     assert m1["cast"][0]["headgear"] != m2["cast"][0]["headgear"]
     assert m1["cast"][0]["heldProp"] != m2["cast"][0]["heldProp"]
 
-    # 8–15 scenes with 2-frame lead acting cues & dynamic Vietnamese prop headlines
-    assert 8 <= len(m1["scenes"]) <= 15
-    assert 8 <= len(m2["scenes"]) <= 15
+    # Rapid-cut visual density (Phase E.2: 8–36 high-density shots with 2-frame lead acting cues & dynamic Vietnamese props)
+    assert 8 <= len(m1["scenes"]) <= 36
+    assert 8 <= len(m2["scenes"]) <= 36
     for sc in m1["scenes"]:
         assert sc["propSpec"] and len(sc["propSpec"]["headline"]) >= 2
         assert sc["actingCues"]

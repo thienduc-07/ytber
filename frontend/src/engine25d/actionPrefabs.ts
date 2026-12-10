@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PainterlyTextureLibrary } from './painterlyTextures';
+import { addInkContourEdges } from './architecturalSets';
 import type { ActionPrefabKind, PhysicalEventType } from './types25d';
 
 /**
@@ -226,6 +227,7 @@ function buildSteamTrain(
   chassis.position.set(0, 0.56, 0.15);
   chassis.castShadow = true;
   chassis.receiveShadow = true;
+  addInkContourEdges(chassis, geometries, materials, 34, 0.55);
   locoGroup.add(chassis);
 
   const boiler = new THREE.Mesh(boilerGeo, ironMat);
@@ -258,8 +260,10 @@ function buildSteamTrain(
   const cab = new THREE.Mesh(cabGeo, crimsonMat);
   cab.position.set(0, 1.44, -1.04);
   cab.castShadow = true;
+  addInkContourEdges(cab, geometries, materials, 34, 0.55);
   const cabRoof = new THREE.Mesh(cabRoofGeo, ironMat);
   cabRoof.position.set(0, 2.22, -1.04);
+  addInkContourEdges(cabRoof, geometries, materials, 34, 0.55);
   const cabWin = new THREE.Mesh(cabWinGeo, windowGlowMat);
   cabWin.position.set(0, 1.66, -1.04);
   locoGroup.add(cab, cabRoof, cabWin);
@@ -287,12 +291,12 @@ function buildSteamTrain(
     blending: THREE.AdditiveBlending,
     transparent: true,
     depthWrite: false,
-    opacity: 0.9,
+    opacity: 0.42,
   });
   materials.push(lampHaloMat);
   const lampHalo = new THREE.Sprite(lampHaloMat);
   lampHalo.position.set(0, 1.56, 2.02);
-  lampHalo.scale.set(1.35, 1.35, 1);
+  lampHalo.scale.set(0.95, 0.95, 1);
   locoGroup.add(lampHalo);
 
   addWheelPair(locoGroup, 1.15, 0.82);
@@ -1069,8 +1073,10 @@ function buildCustomSvgActor(texture: THREE.CanvasTexture | null): ActionPrefabH
       mesh.position.y = -c * c * 1.4;
       mesh.rotation.z = c * 0.45;
     } else if (eventType === 'scale_pop' && c > 0) {
-      const s = 1 + Math.sin(Math.min(1, c * 2.2) * Math.PI) * 0.32;
+      const s = 1 + Math.sin(Math.min(1, c * 2.2) * Math.PI) * 0.28;
       mesh.scale.set(s, s, 1);
+      // Keep scale_pop anchored around the plane center (y = 0.68) so macro cutouts stay centered!
+      mesh.position.y = -(s - 1) * 0.68;
     } else if (eventType === 'impact_jolt' && c > 0) {
       const damp = Math.exp(-c * 5.0);
       mesh.rotation.z = Math.sin(c * 32) * 0.25 * damp;
@@ -1095,6 +1101,451 @@ function buildCustomSvgActor(texture: THREE.CanvasTexture | null): ActionPrefabH
   };
 }
 
+function createOceanLinerHullTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Dark riveted steel upper hull + crimson anti-fouling lower keel
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#1B2130');
+  g.addColorStop(0.68, '#141925');
+  g.addColorStop(0.71, '#E6D6B0'); // Crisp gold/cream sheer stripe
+  g.addColorStop(0.74, '#7D2224'); // Classic crimson Titanic waterline hull
+  g.addColorStop(1.0, '#4E1418');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Riveted horizontal hull plating seams
+  ctx.strokeStyle = 'rgba(10, 12, 18, 0.55)';
+  ctx.lineWidth = 3;
+  for (let y = 40; y < 350; y += 44) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(1024, y);
+    ctx.stroke();
+  }
+  // Vertical plate joins
+  ctx.strokeStyle = 'rgba(255, 232, 200, 0.06)';
+  ctx.lineWidth = 2;
+  for (let x = 32; x < 1024; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 360);
+    ctx.stroke();
+  }
+
+  // Two authentic rows of warm illuminated cabin portholes (subtle amber — never white blowout!)
+  for (const rowY of [96, 178, 256]) {
+    for (let x = 54; x < 980; x += 38) {
+      if ((x + rowY) % 5 === 0) continue; // Some dark cabins for natural realism
+      ctx.fillStyle = '#E8B86A';
+      ctx.beginPath();
+      ctx.arc(x, rowY, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createPainterlyIceTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Rich glacial gradient: frosty snow crest -> translucent cyan-aquamarine -> deep cerulean base
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#DCEEF7');
+  g.addColorStop(0.28, '#A9D6EC');
+  g.addColorStop(0.62, '#4A89AD');
+  g.addColorStop(1.0, '#1D4466');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Diagonal painted glacial ridges & fracture striations
+  let s = 918273 >>> 0;
+  for (let i = 0; i < 160; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const x = s % 512;
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const y = s % 512;
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const len = 35 + (s % 120);
+    ctx.strokeStyle =
+      i % 3 === 0 ? 'rgba(235, 248, 255, 0.36)' : 'rgba(18, 44, 72, 0.32)';
+    ctx.lineWidth = 3 + (i % 5);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len * 0.4, y + len);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Multi-deck Titanic-grade historic 4-funnel `ocean_liner` prefab.
+ * Features tapered riveted steel hull with crimson waterline, glowing porthole rows,
+ * cream superstructure promenade decks, 4 iconic slanted black-topped ochre funnels,
+ * bridge wheelhouse, bow & stern masts, lifeboats, crisp `#1A1614` ink contour edges,
+ * chimney smoke emitter anchor, and deterministic pitch/roll + collision list animation.
+ */
+function buildOceanLiner(
+  texLib: PainterlyTextureLibrary,
+  tintHex?: string | null
+): ActionPrefabHandle {
+  const group = new THREE.Group();
+  group.name = 'Prefab_OceanLiner';
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const shipRoot = new THREE.Group();
+  group.add(shipRoot);
+
+  const hullTex = createOceanLinerHullTexture();
+  textures.push(hullTex);
+  const deckTex = texLib.createTimberTexturePair(2, 6, 971);
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    map: hullTex,
+    color: tintHex ? new THREE.Color(tintHex) : new THREE.Color(0xffffff),
+    roughness: 0.52,
+    metalness: 0.38,
+  });
+  const keelMat = new THREE.MeshStandardMaterial({
+    color: 0x6c1d20,
+    roughness: 0.65,
+    metalness: 0.18,
+  });
+  const superMat = new THREE.MeshStandardMaterial({
+    color: 0xe6dcc8, // Vintage cream painted steel superstructure
+    roughness: 0.68,
+    metalness: 0.12,
+  });
+  const deckWoodMat = new THREE.MeshStandardMaterial({
+    map: deckTex.map,
+    color: 0xc29a6c,
+    roughness: 0.76,
+  });
+  const funnelOchreMat = new THREE.MeshStandardMaterial({
+    color: 0xd09446, // White Star buff-ochre funnel paint
+    roughness: 0.56,
+    metalness: 0.2,
+  });
+  const funnelTopMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1c24,
+    roughness: 0.52,
+    metalness: 0.32,
+  });
+  const portholeStripMat = new THREE.MeshStandardMaterial({
+    color: 0xffd284,
+    emissive: 0xe6a648,
+    emissiveIntensity: 0.72, // Warm deck-window glow, strictly below bloom blowout!
+    roughness: 0.25,
+  });
+  const mastMat = new THREE.MeshStandardMaterial({
+    color: 0x9b7444,
+    roughness: 0.72,
+  });
+  const lifeboatMat = new THREE.MeshStandardMaterial({
+    color: 0xf0ebe0,
+    roughness: 0.68,
+  });
+  materials.push(
+    hullMat,
+    keelMat,
+    superMat,
+    deckWoodMat,
+    funnelOchreMat,
+    funnelTopMat,
+    portholeStripMat,
+    mastMat,
+    lifeboatMat
+  );
+
+  // 1. Main long riveted hull body (runs along Z axis: +Z = sharp bow, -Z = rounded stern)
+  const midHullGeo = new THREE.BoxGeometry(1.52, 1.05, 5.4);
+  const bowGeo = new THREE.ConeGeometry(1.06, 2.35, 4);
+  bowGeo.rotateY(Math.PI / 4);
+  bowGeo.rotateX(Math.PI / 2);
+  const sternGeo = new THREE.CylinderGeometry(0.76, 0.68, 1.05, 14);
+  const keelGeo = new THREE.BoxGeometry(1.44, 0.26, 6.2);
+  geometries.push(midHullGeo, bowGeo, sternGeo, keelGeo);
+
+  const midHull = new THREE.Mesh(midHullGeo, hullMat);
+  midHull.position.set(0, 0.42, -0.1);
+  midHull.castShadow = true;
+  midHull.receiveShadow = true;
+  addInkContourEdges(midHull, geometries, materials, 32, 0.62);
+  shipRoot.add(midHull);
+
+  const bow = new THREE.Mesh(bowGeo, hullMat);
+  bow.position.set(0, 0.44, 3.68);
+  bow.scale.set(0.98, 0.72, 1.0);
+  bow.castShadow = true;
+  addInkContourEdges(bow, geometries, materials, 34, 0.58);
+  shipRoot.add(bow);
+
+  const stern = new THREE.Mesh(sternGeo, hullMat);
+  stern.position.set(0, 0.42, -2.85);
+  stern.scale.set(1.0, 1.0, 1.35);
+  stern.castShadow = true;
+  shipRoot.add(stern);
+
+  const keel = new THREE.Mesh(keelGeo, keelMat);
+  keel.position.set(0, 0.02, 0.15);
+  shipRoot.add(keel);
+
+  // 2. Fore & Aft wooden well-decks + cream forecastle & poop deck
+  const deckGeo = new THREE.BoxGeometry(1.48, 0.12, 6.4);
+  const superTier1Geo = new THREE.BoxGeometry(1.34, 0.46, 3.95);
+  const superTier2Geo = new THREE.BoxGeometry(1.16, 0.36, 3.35);
+  const bridgeGeo = new THREE.BoxGeometry(1.56, 0.32, 0.48);
+  const winBandGeo = new THREE.BoxGeometry(1.37, 0.12, 3.65);
+  geometries.push(deckGeo, superTier1Geo, superTier2Geo, bridgeGeo, winBandGeo);
+
+  const mainDeck = new THREE.Mesh(deckGeo, deckWoodMat);
+  mainDeck.position.set(0, 0.96, 0.05);
+  shipRoot.add(mainDeck);
+
+  const tier1 = new THREE.Mesh(superTier1Geo, superMat);
+  tier1.position.set(0, 1.24, -0.05);
+  tier1.castShadow = true;
+  addInkContourEdges(tier1, geometries, materials, 34, 0.58);
+  const winBand1 = new THREE.Mesh(winBandGeo, portholeStripMat);
+  winBand1.position.set(0, 1.26, -0.05);
+  shipRoot.add(tier1, winBand1);
+
+  const tier2 = new THREE.Mesh(superTier2Geo, superMat);
+  tier2.position.set(0, 1.62, -0.05);
+  tier2.castShadow = true;
+  addInkContourEdges(tier2, geometries, materials, 34, 0.55);
+  shipRoot.add(tier2);
+
+  // Iconic winged Navigation Bridge near front of boat deck
+  const bridge = new THREE.Mesh(bridgeGeo, superMat);
+  bridge.position.set(0, 1.72, 1.56);
+  addInkContourEdges(bridge, geometries, materials, 34, 0.6);
+  const bridgeWin = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.1, 0.18), portholeStripMat);
+  geometries.push(bridgeWin.geometry);
+  bridgeWin.position.set(0, 1.76, 1.72);
+  shipRoot.add(bridge, bridgeWin);
+
+  // 3. FOUR iconic raked Titanic funnels (ochre body + black top band)
+  const funnelBodyGeo = new THREE.CylinderGeometry(0.19, 0.21, 0.92, 14);
+  const funnelTopGeo = new THREE.CylinderGeometry(0.195, 0.195, 0.26, 14);
+  geometries.push(funnelBodyGeo, funnelTopGeo);
+
+  const funnelZs = [1.05, 0.28, -0.48, -1.24];
+  funnelZs.forEach((fz, idx) => {
+    const fg = new THREE.Group();
+    fg.position.set(0, 1.82, fz);
+    fg.rotation.x = -0.14; // Authentic slight aft rake!
+    const fBody = new THREE.Mesh(funnelBodyGeo, funnelOchreMat);
+    fBody.position.y = 0.44;
+    fBody.castShadow = true;
+    addInkContourEdges(fBody, geometries, materials, 38, 0.48);
+    const fTop = new THREE.Mesh(funnelTopGeo, funnelTopMat);
+    fTop.position.y = 0.96;
+    fg.add(fBody, fTop);
+    shipRoot.add(fg);
+    if (idx === 0) {
+      // Attach chimney smoke emitter right to funnel #1!
+    }
+  });
+
+  // 4. Rows of white lifeboats along both port & starboard boat deck sides
+  const boatGeo = new THREE.BoxGeometry(0.14, 0.12, 0.36);
+  geometries.push(boatGeo);
+  for (const sx of [-0.66, 0.66]) {
+    for (const bz of [1.1, 0.55, -0.55, -1.1]) {
+      const lb = new THREE.Mesh(boatGeo, lifeboatMat);
+      lb.position.set(sx, 1.82, bz);
+      addInkContourEdges(lb, geometries, materials, 36, 0.5);
+      shipRoot.add(lb);
+    }
+  }
+
+  // 5. Foremast (with Crow's Nest!) & Aft mast
+  const mastGeo = new THREE.CylinderGeometry(0.032, 0.048, 2.35, 8);
+  const crowNestGeo = new THREE.CylinderGeometry(0.12, 0.09, 0.18, 10);
+  geometries.push(mastGeo, crowNestGeo);
+
+  const foreMast = new THREE.Mesh(mastGeo, mastMat);
+  foreMast.position.set(0, 2.1, 2.48);
+  foreMast.rotation.x = -0.1;
+  const crowNest = new THREE.Mesh(crowNestGeo, superMat);
+  crowNest.position.set(0, 2.38, 2.42);
+  addInkContourEdges(crowNest, geometries, materials, 34, 0.6);
+  const aftMast = new THREE.Mesh(mastGeo, mastMat);
+  aftMast.position.set(0, 1.98, -2.28);
+  aftMast.rotation.x = -0.1;
+  shipRoot.add(foreMast, crowNest, aftMast);
+
+  const emitterAnchor = new THREE.Object3D();
+  emitterAnchor.position.set(0, 2.94, 0.92);
+  shipRoot.add(emitterAnchor);
+
+  const setEventProgress = (eventType: PhysicalEventType, p: number, t: number) => {
+    const c = Math.max(0, Math.min(1, p));
+    // Heavy authentic North Atlantic liner swell
+    let pitch = Math.sin(t * 0.85) * 0.018;
+    let roll = Math.cos(t * 0.68) * 0.026;
+    let heaveY = Math.sin(t * 0.92) * 0.055;
+    let yaw = 0;
+
+    if (eventType === 'impact_jolt' && c > 0) {
+      const damp = Math.exp(-c * 3.5);
+      roll += -0.12 * Math.sin(c * 14) * damp - c * 0.08; // Scraping shudder + beginning starboard list!
+      pitch += c * 0.045;
+      yaw += -c * 0.09; // Turning hard-a-starboard away from iceberg
+    } else if (eventType === 'derail_tilt' && c > 0) {
+      // Dramatic bow-down sinking list!
+      pitch += c * 0.24;
+      roll += -c * 0.18;
+      heaveY -= c * 0.35;
+    }
+
+    shipRoot.position.set(0, heaveY, 0);
+    shipRoot.rotation.set(pitch, yaw, roll);
+  };
+
+  const dispose = () => {
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of textures) t.dispose();
+    group.parent?.remove(group);
+  };
+
+  return {
+    kind: 'ocean_liner',
+    group,
+    emitterAnchor,
+    setWheelRoll: () => {},
+    setEventProgress,
+    dispose,
+  };
+}
+
+/**
+ * Multi-peak sculpted painterly `iceberg_mass` floating in `open_ocean`.
+ * Features glacial cyan-to-frost painted texture, waterline surf foam collar,
+ * `#1A1614` ink contour edges, and slow heavy ocean bobbing.
+ */
+function buildIcebergMass(tintHex?: string | null): ActionPrefabHandle {
+  const group = new THREE.Group();
+  group.name = 'Prefab_IcebergMass';
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const bergRoot = new THREE.Group();
+  group.add(bergRoot);
+
+  const iceTex = createPainterlyIceTexture();
+  textures.push(iceTex);
+
+  const iceMat = new THREE.MeshStandardMaterial({
+    map: iceTex,
+    color: tintHex ? new THREE.Color(tintHex) : new THREE.Color(0xdaf0fc),
+    roughness: 0.34,
+    metalness: 0.14,
+    emissive: new THREE.Color(0x1b4668),
+    emissiveIntensity: 0.28, // Subtle moonlight subsurface cyan glow (never over-bloomed!)
+    flatShading: true,
+  });
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: 0xcbe8f6,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  materials.push(iceMat, foamMat);
+
+  // Sculpted asymmetric multi-spire glacial peaks
+  const peaks: Array<[number, number, number, number, number, number, number]> = [
+    [0.0, 1.35, 0.0, 1.55, 2.95, 1.35, 0.2],
+    [-1.15, 0.92, 0.35, 1.15, 2.05, 1.05, 0.85],
+    [1.18, 0.78, -0.25, 1.25, 1.75, 1.1, -0.55],
+    [0.35, 0.58, 0.95, 1.05, 1.25, 0.95, 1.2],
+    [-0.55, 0.62, -0.85, 1.1, 1.35, 0.95, -1.1],
+  ];
+  peaks.forEach(([px, py, pz, rx, ry, rz, rotY], idx) => {
+    const geo = new THREE.ConeGeometry(1.0, 2.0, idx % 2 === 0 ? 7 : 6);
+    // Displace vertices deterministically for rugged natural glacial planes
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const n = 1.0 + Math.sin(vx * 3.1 + idx * 1.7) * 0.14 + Math.cos(vy * 2.5 + vz * 2.9) * 0.11;
+      pos.setXYZ(i, vx * rx * n, vy * (ry * 0.5), vz * rz * n);
+    }
+    geo.computeVertexNormals();
+    geometries.push(geo);
+    const mesh = new THREE.Mesh(geo, iceMat);
+    mesh.position.set(px, py, pz);
+    mesh.rotation.y = rotY;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    addInkContourEdges(mesh, geometries, materials, 28, 0.42);
+    bergRoot.add(mesh);
+  });
+
+  // Waterline ocean surf foam ring
+  const foamGeo = new THREE.RingGeometry(1.75, 2.55, 24);
+  foamGeo.rotateX(-Math.PI / 2);
+  geometries.push(foamGeo);
+  const foam = new THREE.Mesh(foamGeo, foamMat);
+  foam.position.y = 0.04;
+  bergRoot.add(foam);
+
+  const emitterAnchor = new THREE.Object3D();
+  emitterAnchor.position.set(0, 1.0, 1.2);
+  bergRoot.add(emitterAnchor);
+
+  const setEventProgress = (eventType: PhysicalEventType, p: number, t: number) => {
+    const c = Math.max(0, Math.min(1, p));
+    bergRoot.position.y = Math.sin(t * 0.62) * 0.06;
+    bergRoot.rotation.z = Math.cos(t * 0.5) * 0.015;
+    if (eventType === 'impact_jolt' && c > 0) {
+      const damp = Math.exp(-c * 4.5);
+      bergRoot.rotation.z += Math.sin(c * 18) * 0.05 * damp;
+    }
+  };
+
+  const dispose = () => {
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+    for (const t of textures) t.dispose();
+    group.parent?.remove(group);
+  };
+
+  return {
+    kind: 'iceberg_mass',
+    group,
+    emitterAnchor,
+    setWheelRoll: () => {},
+    setEventProgress,
+    dispose,
+  };
+}
+
 export function createActionPrefab(
   kind: ActionPrefabKind,
   texLib: PainterlyTextureLibrary,
@@ -1109,6 +1560,10 @@ export function createActionPrefab(
       return buildWoodenDoorFrame(texLib, options?.colorTint);
     case 'sailing_ship':
       return buildSailingShip(texLib, options?.colorTint);
+    case 'ocean_liner':
+      return buildOceanLiner(texLib, options?.colorTint);
+    case 'iceberg_mass':
+      return buildIcebergMass(options?.colorTint);
     case 'retro_car':
       return buildRetroCar(texLib, options?.colorTint);
     case 'rocket_craft':

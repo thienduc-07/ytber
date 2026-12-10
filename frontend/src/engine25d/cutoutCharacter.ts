@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import type {
   CharacterDNASpec,
   CharacterPose,
+  GazeTarget,
   HeldPropType,
   VisemeCode,
 } from './types25d';
 
-export type { CharacterDNASpec, CharacterPose, VisemeCode } from './types25d';
+export type { CharacterDNASpec, CharacterPose, GazeTarget, VisemeCode } from './types25d';
 export type CharacterId = 'engineer' | 'boss';
 
 /**
@@ -27,6 +28,8 @@ export type CharacterId = 'engineer' | 'boss';
 const INK = '#1A1614';
 const TEX_W = 512;
 const TEX_H = 1024;
+/** 1.5x supersampled texture (`768×1536`) so `medium_chest`, `closeup_face`, and `extreme_eyes` stay razor-sharp! */
+const TEX_SCALE = 1.5;
 
 // Built-in Phase A presets so `/preview-25d` continues working seamlessly
 export const LEGACY_PHASE_A_DNA: Record<CharacterId, CharacterDNASpec> = {
@@ -71,7 +74,16 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const clean = (hex || '#665566').replace('#', '');
+  const raw = (hex || '#665566').trim();
+  const rgbMatch = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    return [
+      clamp(parseInt(rgbMatch[1], 10), 0, 255),
+      clamp(parseInt(rgbMatch[2], 10), 0, 255),
+      clamp(parseInt(rgbMatch[3], 10), 0, 255),
+    ];
+  }
+  const clean = raw.replace('#', '');
   const full =
     clean.length === 3
       ? clean
@@ -140,14 +152,31 @@ function drawInkHatch(
   ctx.restore();
 }
 
+export type ActingToneMode = 'normal' | 'horror' | 'noir';
+
+export interface CharacterActingOptions {
+  toneMode?: ActingToneMode;
+  /** HARD LIP-SYNC GATE: false during narrator VO or silent listening -> mouth stays 100% CLOSED! */
+  isSpeakingDialogue?: boolean;
+  /** Directional eye-gaze target for living silent acting. */
+  gazeTarget?: GazeTarget;
+  /** Deterministic periodic eye-blink closed state (4-frame blink every ~3.8s). */
+  blinkClosed?: boolean;
+  /** Distance-aware ink weight factor (`0.84` on extreme close-ups, `1.0` default). */
+  inkScale?: number;
+}
+
 function drawCartoonMouth(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   viseme: VisemeCode,
   pose: CharacterPose,
-  scale = 1.0
+  scale = 1.0,
+  toneMode: ActingToneMode = 'normal',
+  isSpeakingDialogue = false
 ): void {
+  const isSeriousTone = toneMode === 'horror' || toneMode === 'noir';
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
@@ -156,148 +185,159 @@ function drawCartoonMouth(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (pose === 'furious_purple_steam') {
-    const openH =
-      viseme === 'A' || viseme === 'O' || viseme === 'E'
-        ? 38
-        : viseme === 'rest' || viseme === 'M'
-          ? 24
-          : 31;
-    ctx.fillStyle = '#4B1228';
-    drawRoundedRect(ctx, -35, -12, 70, openH, 10);
-    ctx.fill();
-    ctx.fillStyle = '#FFF9EE';
-    ctx.fillRect(-30, -10, 60, 11);
-    if (openH >= 30) ctx.fillRect(-25, openH - 20, 50, 8);
-    ctx.fillStyle = '#D14862';
+  // --- HARD LIP-SYNC GATE ---
+  // During third-person narrator voice-over or silent listening (`isSpeakingDialogue === false`),
+  // characters ALWAYS keep their mouths strictly CLOSED with expressive silent lip shapes!
+  if (!isSpeakingDialogue || viseme === 'rest') {
     ctx.beginPath();
-    ctx.ellipse(0, openH - 18, 17, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    drawRoundedRect(ctx, -35, -12, 70, openH, 10);
-    ctx.stroke();
-    ctx.lineWidth = 3;
-    for (const tx of [-15, 0, 15]) {
+    if (pose === 'terrified_pale') {
+      // Taut trembling closed dread mouth (zero open cavity while narrator speaks!)
+      ctx.moveTo(-21, 9);
+      ctx.quadraticCurveTo(-10, 1, 0, 6);
+      ctx.quadraticCurveTo(10, 1, 21, 9);
+      ctx.stroke();
+      // Subtle tense chin crease below tightly shut mouth
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.moveTo(tx, -10);
-      ctx.lineTo(tx, 1);
+      ctx.moveTo(-9, 17);
+      ctx.quadraticCurveTo(0, 14, 9, 17);
+      ctx.stroke();
+    } else if (pose === 'shocked_sweat') {
+      // Tight pursed shocked closed mouth
+      ctx.moveTo(-16, 7);
+      ctx.quadraticCurveTo(0, 1, 16, 7);
+      ctx.stroke();
+    } else if (pose === 'furious_purple_steam') {
+      // Hard clenched scowl line (angry closed jaw)
+      ctx.lineWidth = 6.2;
+      ctx.moveTo(-26, 9);
+      ctx.quadraticCurveTo(0, -3, 26, 9);
+      ctx.stroke();
+    } else if (pose === 'worried') {
+      ctx.moveTo(-20, 9);
+      ctx.quadraticCurveTo(-8, 1, 0, 5);
+      ctx.quadraticCurveTo(10, 9, 20, 3);
+      ctx.stroke();
+    } else if (pose === 'thinking') {
+      ctx.moveTo(-15, 5);
+      ctx.quadraticCurveTo(2, 1, 18, 6);
+      ctx.stroke();
+    } else if (isSeriousTone) {
+      // Horror / Noir tone lock: NEVER cheerful smiles — taut solemn closed mouth!
+      ctx.moveTo(-19, 7);
+      ctx.quadraticCurveTo(0, 2, 19, 7);
+      ctx.stroke();
+    } else if (pose === 'smug' || pose === 'pointing' || pose === 'celebrating') {
+      ctx.moveTo(-23, 5);
+      ctx.quadraticCurveTo(4, 14, 27, -6);
+      ctx.stroke();
+    } else if (pose === 'explaining') {
+      ctx.moveTo(-21, 1);
+      ctx.quadraticCurveTo(0, 10, 21, 0);
+      ctx.stroke();
+    } else {
+      ctx.moveTo(-19, 3);
+      ctx.quadraticCurveTo(0, 8, 20, 2);
       ctx.stroke();
     }
     ctx.restore();
     return;
   }
 
-  if (pose === 'terrified_pale') {
-    // Trembling wavy open horrified mouth
-    ctx.fillStyle = '#2B1A2E';
+  // --- ACTIVE DIALOGUE LIP-SYNC: 5-SHAPE SNAPPY CARTOON VISEMES ---
+  // 1) `tense_m` (M): pressed bilabial consonant mouth
+  if (viseme === 'M') {
+    ctx.lineWidth = 6.4;
     ctx.beginPath();
-    ctx.moveTo(-24, 2);
-    ctx.quadraticCurveTo(-12, -8, 0, -2);
-    ctx.quadraticCurveTo(12, -8, 24, 2);
-    ctx.quadraticCurveTo(22, 26, 0, 22);
-    ctx.quadraticCurveTo(-22, 26, -24, 2);
-    ctx.closePath();
+    ctx.moveTo(-22, 4);
+    ctx.quadraticCurveTo(0, isSeriousTone ? 1 : 6, 22, 4);
+    ctx.stroke();
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-25, 0);
+    ctx.lineTo(-22, 8);
+    ctx.moveTo(25, 0);
+    ctx.lineTo(22, 8);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // 2) `small_o` (O / U): crisp rounded O/U mouth
+  if (viseme === 'O' || viseme === 'U') {
+    const rx = viseme === 'O' ? 16 : 12;
+    const ry = viseme === 'O' ? 20 : 14;
+    ctx.fillStyle = isSeriousTone ? '#2C1426' : '#521B28';
+    ctx.beginPath();
+    ctx.ellipse(0, 6, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#EFF6FF';
-    ctx.fillRect(-16, -2, 32, 6);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (pose === 'shocked_sweat') {
-    ctx.fillStyle = '#4A1826';
+    ctx.fillStyle = '#B8485A';
     ctx.beginPath();
-    ctx.ellipse(0, 7, 17, 23, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 6 + ry * 0.48, rx * 0.56, ry * 0.28, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 6, rx, ry, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
-  if (pose === 'celebrating' && (viseme === 'rest' || viseme === 'M' || viseme === 'A')) {
-    ctx.fillStyle = '#5A1B2A';
+  // 3) `teeth_e` (E / I / F / L): wide crisp teeth-showing E mouth
+  if (viseme === 'E' || viseme === 'I' || viseme === 'F' || viseme === 'L') {
+    const w = viseme === 'F' ? 21 : 28;
+    const h = viseme === 'F' ? 12 : 16;
+    ctx.fillStyle = isSeriousTone ? '#331526' : '#5A1B2A';
     ctx.beginPath();
-    ctx.moveTo(-28, -2);
-    ctx.quadraticCurveTo(0, -6, 28, -2);
-    ctx.quadraticCurveTo(22, 26, 0, 26);
-    ctx.quadraticCurveTo(-22, 26, -28, -2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#FFFDF5';
-    ctx.fillRect(-22, -2, 44, 8);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (pose === 'worried' && (viseme === 'rest' || viseme === 'M')) {
-    ctx.beginPath();
-    ctx.moveTo(-20, 8);
-    ctx.quadraticCurveTo(-8, -2, 0, 3);
-    ctx.quadraticCurveTo(10, 8, 20, 2);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (pose === 'thinking' && (viseme === 'rest' || viseme === 'M')) {
-    ctx.beginPath();
-    ctx.moveTo(-14, 4);
-    ctx.quadraticCurveTo(2, 1, 18, 5);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (viseme === 'rest' || viseme === 'M') {
-    ctx.beginPath();
-    if (pose === 'smug' || pose === 'pointing') {
-      ctx.moveTo(-23, 5);
-      ctx.quadraticCurveTo(4, 14, 27, -7);
-    } else if (pose === 'explaining') {
-      ctx.moveTo(-22, 0);
-      ctx.quadraticCurveTo(0, 12, 22, -1);
+    if (isSeriousTone) {
+      ctx.moveTo(-w, 5);
+      ctx.quadraticCurveTo(0, -3, w, 5);
+      ctx.quadraticCurveTo(w * 0.82, h + 4, 0, h + 2);
+      ctx.quadraticCurveTo(-w * 0.82, h + 4, -w, 5);
     } else {
-      ctx.moveTo(-19, 2);
-      ctx.quadraticCurveTo(0, 8, 20, 1);
-    }
-    ctx.stroke();
-  } else if (viseme === 'O' || viseme === 'U') {
-    ctx.fillStyle = '#521B28';
-    ctx.beginPath();
-    ctx.ellipse(0, 4, viseme === 'O' ? 15 : 11, viseme === 'O' ? 18 : 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (viseme === 'F') {
-    ctx.fillStyle = '#FFF9EE';
-    ctx.fillRect(-16, -2, 32, 9);
-    ctx.strokeRect(-16, -2, 32, 9);
-    ctx.beginPath();
-    ctx.moveTo(-20, 9);
-    ctx.quadraticCurveTo(0, 13, 20, 8);
-    ctx.stroke();
-  } else {
-    const w = viseme === 'E' || viseme === 'I' ? 27 : 23;
-    const h = viseme === 'A' ? 22 : 15;
-    ctx.fillStyle = '#5A1B2A';
-    ctx.beginPath();
-    if (pose === 'smug' || pose === 'pointing') {
       ctx.moveTo(-w, 1);
-      ctx.quadraticCurveTo(4, -4, w + 4, -7);
-      ctx.quadraticCurveTo(w, h + 2, 0, h);
-      ctx.quadraticCurveTo(-w, h - 2, -w, 1);
-    } else {
-      ctx.moveTo(-w, 0);
-      ctx.quadraticCurveTo(0, -3, w, 0);
-      ctx.quadraticCurveTo(w - 3, h + 1, 0, h + 1);
-      ctx.quadraticCurveTo(-w + 3, h + 1, -w, 0);
+      ctx.quadraticCurveTo(0, -4, w, 1);
+      ctx.quadraticCurveTo(w * 0.86, h + 3, 0, h + 3);
+      ctx.quadraticCurveTo(-w * 0.86, h + 3, -w, 1);
     }
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#FFF9EE';
-    ctx.fillRect(-w + 5, 1, (w - 5) * 2, 6);
+    ctx.fillRect(-w + 5, 1, (w - 5) * 2, 7.5);
     ctx.stroke();
+    ctx.restore();
+    return;
   }
+
+  // 4) `wide_a` (A): expressive wide open speaking mouth with upper teeth & tongue
+  const w = pose === 'furious_purple_steam' ? 32 : 25;
+  const h = pose === 'furious_purple_steam' ? 32 : 25;
+  ctx.fillStyle = isSeriousTone ? '#301324' : '#5A1B2A';
+  ctx.beginPath();
+  if (isSeriousTone) {
+    ctx.moveTo(-w, 5);
+    ctx.quadraticCurveTo(0, -5, w, 5);
+    ctx.quadraticCurveTo(w * 0.78, h + 5, 0, h + 3);
+    ctx.quadraticCurveTo(-w * 0.78, h + 5, -w, 5);
+  } else if (pose === 'smug' || pose === 'pointing') {
+    ctx.moveTo(-w, 1);
+    ctx.quadraticCurveTo(4, -5, w + 4, -6);
+    ctx.quadraticCurveTo(w, h + 3, 0, h + 1);
+    ctx.quadraticCurveTo(-w, h - 1, -w, 1);
+  } else {
+    ctx.moveTo(-w, 0);
+    ctx.quadraticCurveTo(0, -4, w, 0);
+    ctx.quadraticCurveTo(w * 0.85, h + 2, 0, h + 2);
+    ctx.quadraticCurveTo(-w * 0.85, h + 2, -w, 0);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#FFF9EE';
+  ctx.fillRect(-w + 6, 0, (w - 6) * 2, 7);
+  ctx.fillStyle = '#C94B61';
+  ctx.beginPath();
+  ctx.ellipse(0, h - 4, w * 0.52, 6.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 
   ctx.restore();
 }
@@ -713,7 +753,9 @@ function renderShadowEntityCanvas(
 function renderGhostApparitionCanvas(
   ctx: CanvasRenderingContext2D,
   dna: CharacterDNASpec,
-  pose: CharacterPose
+  _pose: CharacterPose,
+  viseme: VisemeCode = 'rest',
+  isSpeakingDialogue = false
 ): void {
   ctx.clearRect(0, 0, TEX_W, TEX_H);
   ctx.save();
@@ -814,11 +856,22 @@ function renderGhostApparitionCanvas(
     ctx.fill();
   }
 
-  // Haunting silent open wail mouth
-  ctx.fillStyle = '#1B2430';
-  ctx.beginPath();
-  ctx.ellipse(cx, 312, pose === 'furious_purple_steam' ? 20 : 12, pose === 'furious_purple_steam' ? 26 : 16, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Strict lip-sync gate on ghost apparition too: closed mournful lip line under narrator VO, open ONLY during dialogue!
+  if (!isSpeakingDialogue || viseme === 'rest' || viseme === 'M') {
+    ctx.strokeStyle = '#1B2430';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 16, 314);
+    ctx.quadraticCurveTo(cx, 307, cx + 16, 314);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#1B2430';
+    ctx.beginPath();
+    const rx = viseme === 'O' || viseme === 'U' ? 12 : 17;
+    const ry = viseme === 'A' ? 22 : 15;
+    ctx.ellipse(cx, 312, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -826,22 +879,33 @@ function renderGhostApparitionCanvas(
 /**
  * Draws the parametric 2D ink-outlined character from any `CharacterDNASpec` + pose + viseme.
  * Preserves Phase A.5 craft: sloped organic shoulders, zero white alpha seams, radial form shading,
- * expressive oval eyes, and warm/scene rim-light edge integration.
+ * expressive oval eyes with blinks & directional gaze, strict narrator/dialogue lip-sync gate,
+ * and warm/scene rim-light edge integration.
  */
 export function renderCharacterFromDNA(
   ctx: CanvasRenderingContext2D,
   dna: CharacterDNASpec,
   pose: CharacterPose,
-  viseme: VisemeCode
+  viseme: VisemeCode,
+  toneOrOptions: ActingToneMode | CharacterActingOptions = 'normal'
 ): void {
+  const opts: CharacterActingOptions =
+    typeof toneOrOptions === 'string' ? { toneMode: toneOrOptions } : toneOrOptions;
+  const toneMode: ActingToneMode = opts.toneMode ?? 'normal';
+  const isSpeakingDialogue = Boolean(opts.isSpeakingDialogue);
+  const gazeTarget: GazeTarget = opts.gazeTarget ?? 'camera';
+  const blinkClosed = Boolean(opts.blinkClosed);
+
   if (dna.entityType === 'shadow_entity') {
     renderShadowEntityCanvas(ctx, dna, pose);
     return;
   }
   if (dna.entityType === 'ghost_apparition') {
-    renderGhostApparitionCanvas(ctx, dna, pose);
+    renderGhostApparitionCanvas(ctx, dna, pose, viseme, isSpeakingDialogue);
     return;
   }
+
+  const isSeriousTone = toneMode === 'horror' || toneMode === 'noir';
 
   ctx.clearRect(0, 0, TEX_W, TEX_H);
   ctx.save();
@@ -969,24 +1033,28 @@ export function renderCharacterFromDNA(
     ctx.stroke();
   }
 
-  // --- 1. LEGS & BOOTS (Solid pelvis block under torso hem so ZERO seam gaps appear!) ---
-  const trouserColor =
+  // --- 1. LEGS & BOOTS (Cohesive curved painterly form shading on BOTH legs — ZERO split-color bug!) ---
+  const trouserBaseColor =
     dna.outfitStyle === 'modern_suit' || dna.outfitStyle === 'armor_uniform'
       ? shadeHex(dna.primaryColor, 0.72, 1)
       : dna.outfitStyle === 'historical_tunic'
         ? shadeHex(dna.secondaryColor, 0.75, 1)
-        : '#5D524A';
+        : '#544B46';
 
   ctx.strokeStyle = INK;
   ctx.lineWidth = 6.5;
-  ctx.fillStyle = trouserColor;
+  ctx.fillStyle = trouserBaseColor;
   ctx.fillRect(cx - tW * 0.78, buildMetrics.hemY - 56, tW * 1.56, 86);
 
   const legOffset = tW * 0.44;
   const legW = buildMetrics.legW;
   for (const sgn of [-1, 1]) {
     const lx = cx + sgn * legOffset;
-    ctx.fillStyle = sgn < 0 ? trouserColor : shadeHex(trouserColor, 0.86, 0.15);
+    const legGrad = ctx.createLinearGradient(lx - legW, buildMetrics.hemY, lx + legW, buildMetrics.hemY);
+    legGrad.addColorStop(0.0, sgn < 0 ? shadeHex(trouserBaseColor, 1.08, 0) : trouserBaseColor);
+    legGrad.addColorStop(0.55, trouserBaseColor);
+    legGrad.addColorStop(1.0, shadeHex(trouserBaseColor, 0.76, 0.5));
+    ctx.fillStyle = legGrad;
     ctx.beginPath();
     ctx.moveTo(lx - legW, buildMetrics.hemY - 28);
     ctx.quadraticCurveTo(lx - legW * 1.06, 815, lx - legW * 0.92, 924);
@@ -997,8 +1065,8 @@ export function renderCharacterFromDNA(
     if (sgn < 0) {
       ctx.save();
       ctx.clip();
-      ctx.strokeStyle = hexToRgba(rimColor, 0.7);
-      ctx.lineWidth = 7.5;
+      ctx.strokeStyle = hexToRgba(rimColor, 0.62);
+      ctx.lineWidth = 6.5;
       ctx.beginPath();
       ctx.moveTo(lx - legW + 2, buildMetrics.hemY - 12);
       ctx.lineTo(lx - legW * 0.9 + 2, 916);
@@ -1138,27 +1206,33 @@ export function renderCharacterFromDNA(
     }
   };
 
-  // Position arms expressively for each of the 9 pose states!
+  // Natural asymmetric @RicksClips3000 storytelling silhouettes (ZERO stiff "hands-up surrender" poses!)
   const activeProp: HeldPropType =
     isPointing && dna.id === 'engineer' ? 'bolt' : dna.heldProp;
 
   if (isFurious) {
-    drawOrganicArm(-1, cx - tW - 60, sY + 62, cx - tW - 56, sY - 22, false, true, false);
-    drawOrganicArm(1, cx + tW + 60, sY + 62, cx + tW + 56, sY - 22, false, true, false);
+    // Asymmetric furious stance: left clenched fist braced down at hip, right fist shaken high!
+    drawOrganicArm(-1, cx - tW - 46, sY + 86, cx - tW - 22, sY + 132, false, true, false);
+    drawOrganicArm(1, cx + tW + 58, sY + 54, cx + tW + 46, sY - 26, false, true, false);
   } else if (isCelebrating) {
-    drawOrganicArm(-1, cx - tW - 64, sY + 12, cx - tW - 52, sY - 96, true, false, false);
-    drawOrganicArm(1, cx + tW + 64, sY + 12, cx + tW + 52, sY - 96, true, false, false);
+    // Triumphant asymmetric cheer: left hand on hip/holding prop, right fist/palm raised joyfully
+    drawOrganicArm(-1, cx - tW - 44, sY + 82, cx - tW - 8, sY + 130, false, false, false);
+    drawOrganicArm(1, cx + tW + 62, sY + 18, cx + tW + 46, sY - 82, true, false, false);
+  } else if (isTerrified) {
+    // Authentic horror recoil: left hand clutching collar/chest tightly, right arm recoiling back defensively!
+    drawOrganicArm(-1, cx - tW - 44, sY + 86, cx - 26, sY + 42, false, false, false);
+    drawOrganicArm(1, cx + tW + 58, sY + 72, cx + tW + 44, sY + 18, true, false, false);
   } else if (isShocked) {
-    drawOrganicArm(-1, cx - tW - 64, sY + 46, cx - tW - 36, sY - 42, true, false, false);
-    drawOrganicArm(1, cx + tW + 64, sY + 46, cx + tW + 36, sY - 42, true, false, false);
+    // Startled jolt: left arm braced down/forward gripping prop, right hand raised defensively near cheek
+    drawOrganicArm(-1, cx - tW - 42, sY + 96, cx - tW - 14, sY + 124, false, false, false);
+    drawOrganicArm(1, cx + tW + 54, sY + 56, cx + tW + 16, sY - 12, true, false, false);
   } else if (isPointing) {
     // Left hand holds prop cleanly inside frame, right hand points decisively!
-    const propHandX = Math.max(106, cx - tW - 38);
-    const propHandY = sY + 18;
-    drawOrganicArm(-1, propHandX - 6, sY + 102, propHandX, propHandY, false, false, false);
+    const propHandX = Math.max(106, cx - tW - 34);
+    const propHandY = sY + 34;
+    drawOrganicArm(-1, propHandX - 10, sY + 104, propHandX, propHandY, false, false, false);
     if (activeProp !== 'none') {
       drawHeldPropInHand(ctx, activeProp, propHandX - 4, propHandY - 22, dna.accentColor, rimColor);
-      // Re-draw gripping fingers over prop handle
       ctx.fillStyle = dna.skinTone;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 5;
@@ -1169,24 +1243,31 @@ export function renderCharacterFromDNA(
         ctx.stroke();
       }
     }
-    drawOrganicArm(1, cx + tW + 26, sY + 52, Math.min(410, cx + tW + 58), sY + 52, false, false, true);
+    drawOrganicArm(1, cx + tW + 26, sY + 54, Math.min(410, cx + tW + 58), sY + 48, false, false, true);
   } else if (isExplaining) {
-    drawOrganicArm(-1, cx - tW - 44, sY + 86, cx - tW - 56, sY + 26, true, false, false);
-    drawOrganicArm(1, cx + tW + 44, sY + 86, cx + tW + 56, sY + 26, true, false, false);
+    // Classic @RicksClips3000 presenter stance: left arm relaxed at waist, right arm gesturing expressively!
+    drawOrganicArm(-1, cx - tW - 44, sY + 92, cx - tW - 16, sY + 132, false, false, false);
+    drawOrganicArm(1, cx + tW + 48, sY + 84, cx + tW + 56, sY + 30, true, false, false);
   } else if (isThinking) {
-    drawOrganicArm(-1, cx - tW - 44, sY + 98, cx - tW - 8, sY + 146, false, false, false);
-    drawOrganicArm(1, cx + tW + 46, sY + 76, cx + 38, hY + 114, false, false, false);
+    // Left arm folded cleanly across waist supporting elbow, right hand thoughtfully on chin!
+    drawOrganicArm(-1, cx - tW - 42, sY + 98, cx - 12, sY + 122, false, false, false);
+    drawOrganicArm(1, cx + tW + 46, sY + 76, cx + 36, hY + 114, false, false, false);
   } else if (isWorried) {
-    drawOrganicArm(-1, cx - tW - 48, sY + 82, cx - 54, sY + 54, false, false, false);
-    drawOrganicArm(1, cx + tW + 48, sY + 82, cx + 54, sY + 54, false, false, false);
+    // Tense guarded posture: left hand clutching lapel/collar, right arm tense down at side
+    drawOrganicArm(-1, cx - tW - 44, sY + 84, cx - 34, sY + 48, false, false, false);
+    drawOrganicArm(1, cx + tW + 44, sY + 92, cx + tW + 18, sY + 136, false, false, false);
+  } else if (isSmug) {
+    // Confident asymmetric posture: left hand tucked near hip, right hand gesturing coolly near chest
+    drawOrganicArm(-1, cx - tW - 48, sY + 84, cx - tW - 6, sY + 144, false, false, false);
+    drawOrganicArm(1, cx + tW + 44, sY + 88, cx + 44, sY + 88, false, false, false);
   } else {
-    // Neutral / Smug natural posture
-    const leftHandX = cx - tW - 22;
-    const leftHandY = sY + 140;
-    const rightHandX = cx + tW + 22;
-    const rightHandY = sY + 136;
-    drawOrganicArm(-1, cx - tW - 52, sY + 74, leftHandX, leftHandY, false, false, false);
-    drawOrganicArm(1, cx + tW + 52, sY + 74, rightHandX, rightHandY, false, false, false);
+    // Natural storytelling neutral posture with subtle organic asymmetry
+    const leftHandX = cx - tW - 24;
+    const leftHandY = sY + 134;
+    const rightHandX = cx + tW + 14;
+    const rightHandY = sY + 144;
+    drawOrganicArm(-1, cx - tW - 50, sY + 76, leftHandX, leftHandY, false, false, false);
+    drawOrganicArm(1, cx + tW + 46, sY + 82, rightHandX, rightHandY, false, false, false);
   }
 
   // --- 3. ORGANIC SLOPED-SHOULDER TORSO & OUTFIT STYLE ---
@@ -1750,15 +1831,47 @@ export function renderCharacterFromDNA(
     }
   }
 
-  // --- 7. EXPRESSIVE STYLIZED OVAL EYES, BROWS, GLASSES, FACIAL HAIR & MOUTH ---
+  // --- 7. EXPRESSIVE STYLIZED OVAL EYES (WITH DETERMINISTIC BLINKS & DIRECTIONAL GAZE), BROWS, GLASSES, FACIAL HAIR & MOUTH ---
   const eyeY = hY + 4;
   const eyeSpread = Math.round(hRx * 0.42);
-  const glanceX = isPointing ? 5.5 : isThinking ? 6 : isSmug ? 4 : 2;
-  const glanceY = isThinking ? -5 : 1.5;
+  let glanceX = isPointing ? 5.5 : isThinking ? 5.0 : isSmug ? 4.0 : 1.0;
+  let glanceY = isThinking ? -4.5 : 1.0;
+  if (gazeTarget === 'left') {
+    glanceX = -7.0;
+    glanceY = 0.8;
+  } else if (gazeTarget === 'right') {
+    glanceX = 7.0;
+    glanceY = 0.8;
+  } else if (gazeTarget === 'prop') {
+    glanceX = 5.5;
+    glanceY = 5.2;
+  } else if (gazeTarget === 'down') {
+    glanceX = 0.0;
+    glanceY = 6.8;
+  } else if (gazeTarget === 'camera') {
+    glanceX = isPointing ? 3.0 : 0.0;
+    glanceY = 0.5;
+  }
 
   const drawEye = (ex: number) => {
     const rx = isFurious ? 22 : 18;
     const ry = isShocked ? 24 : isFurious ? 22 : 20;
+
+    // Crisp deterministic periodic eye-blink (skip blink only on terrified wide-stare)
+    if (blinkClosed && !isTerrified && !isShocked) {
+      ctx.fillStyle = shadeHex(dna.skinTone, 0.94);
+      ctx.beginPath();
+      ctx.ellipse(ex, eyeY, rx, ry * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.6;
+      ctx.beginPath();
+      ctx.moveTo(ex - rx - 1, eyeY + 1);
+      ctx.quadraticCurveTo(ex, eyeY + 11, ex + rx + 1, eyeY + 1);
+      ctx.stroke();
+      return;
+    }
+
     ctx.fillStyle = isFurious ? '#FFF7D6' : '#FFFDF8';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.5;
@@ -1775,17 +1888,29 @@ export function renderCharacterFromDNA(
 
     const px = ex + glanceX;
     const py = eyeY + glanceY;
-    ctx.fillStyle = '#4B3228';
+    const irisRx = isShocked || isFurious ? 7.2 : 10.6;
+    const irisRy = isShocked || isFurious ? 8.2 : 12.6;
+    // Layered hand-painted iris ring gradient + crisp catchlights for close-up & extreme_eyes fidelity!
+    const irisGrad = ctx.createRadialGradient(px - 2, py - 2, 1.5, px, py, irisRy + 1);
+    irisGrad.addColorStop(0.0, isFurious ? '#C63D28' : '#6E4A3A');
+    irisGrad.addColorStop(0.65, isFurious ? '#7A1C1C' : '#452C24');
+    irisGrad.addColorStop(1.0, '#22171B');
+    ctx.fillStyle = irisGrad;
     ctx.beginPath();
-    ctx.ellipse(px, py, isShocked || isFurious ? 6.5 : 10, isShocked || isFurious ? 7.5 : 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, irisRx, irisRy, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#181418';
+    ctx.fillStyle = '#141016';
     ctx.beginPath();
-    ctx.ellipse(px, py + 0.5, isShocked || isFurious ? 4.5 : 6, isShocked || isFurious ? 5 : 7.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py + 0.5, isShocked || isFurious ? 4.2 : 5.8, isShocked || isFurious ? 4.8 : 7.2, 0, 0, Math.PI * 2);
     ctx.fill();
+    // Primary + secondary specular catchlights
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
-    ctx.arc(px - 3.2, py - 3.8, 3.2, 0, Math.PI * 2);
+    ctx.arc(px - 3.4, py - 4.0, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hexToRgba(rimColor, 0.85);
+    ctx.beginPath();
+    ctx.arc(px + 2.8, py + 3.4, 1.6, 0, Math.PI * 2);
     ctx.fill();
 
     if (isSmug) {
@@ -1810,14 +1935,28 @@ export function renderCharacterFromDNA(
     ctx.restore();
 
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = 4.2 * (opts.inkScale ?? 1.0);
     ctx.beginPath();
     ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Subtle hand-inked upper lash accent & lower lid crease (reads crisply on closeup_face & extreme_eyes!)
+    ctx.lineWidth = 5.4 * (opts.inkScale ?? 1.0);
+    ctx.beginPath();
+    ctx.arc(ex, eyeY, rx + 0.5, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   };
 
   drawEye(cx - eyeSpread);
   drawEye(cx + eyeSpread);
+
+  // Subtle painted nose-bridge shadow & collar/neck form crease for close-up depth
+  ctx.fillStyle = 'rgba(72, 46, 56, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 2, eyeY + 8);
+  ctx.quadraticCurveTo(cx + 12, eyeY + 24, cx + 4, eyeY + 38);
+  ctx.quadraticCurveTo(cx - 4, eyeY + 26, cx - 2, eyeY + 8);
+  ctx.closePath();
+  ctx.fill();
 
   // Glasses headgear overlay
   if (dna.headgear === 'glasses') {
@@ -1835,27 +1974,29 @@ export function renderCharacterFromDNA(
     ctx.stroke();
   }
 
-  // Terrified dark under-eye dread shadows + comic shiver lines
-  if (isTerrified) {
-    ctx.strokeStyle = 'rgba(42, 48, 82, 0.55)';
-    ctx.lineWidth = 3.5;
+  // Terrified / Horror tense dark under-eye dread shadows
+  if (isTerrified || (isSeriousTone && (isWorried || isShocked || isThinking))) {
+    ctx.strokeStyle = 'rgba(28, 34, 66, 0.58)';
+    ctx.lineWidth = 3.6;
     for (const ex of [cx - eyeSpread, cx + eyeSpread]) {
       ctx.beginPath();
       ctx.arc(ex, eyeY + 14, 15, 0.2, Math.PI - 0.2);
       ctx.stroke();
     }
-    ctx.strokeStyle = '#9ED8FF';
-    ctx.lineWidth = 4.5;
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
-      ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
-      ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
-      ctx.stroke();
+    if (isTerrified) {
+      ctx.strokeStyle = '#9ED8FF';
+      ctx.lineWidth = 4.2;
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + sgn * (hRx + 24), hY - 62);
+        ctx.lineTo(cx + sgn * (hRx + 36), hY - 34);
+        ctx.lineTo(cx + sgn * (hRx + 22), hY - 8);
+        ctx.stroke();
+      }
     }
   }
 
-  // Expressive Eyebrows
+  // Expressive Eyebrows (furrowed & serious in horror/noir — never goofy!)
   ctx.strokeStyle = dna.hairColor;
   ctx.lineWidth = isFurious ? 12 : 8;
   ctx.beginPath();
@@ -1864,11 +2005,11 @@ export function renderCharacterFromDNA(
     ctx.lineTo(cx - 8, eyeY - 8);
     ctx.moveTo(cx + eyeSpread + 28, eyeY - 34);
     ctx.lineTo(cx + 8, eyeY - 8);
-  } else if (isWorried) {
-    ctx.moveTo(cx - eyeSpread - 24, eyeY - 20);
-    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 32, cx - 12, eyeY - 36);
-    ctx.moveTo(cx + eyeSpread + 24, eyeY - 20);
-    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 32, cx + 12, eyeY - 36);
+  } else if (isWorried || (isSeriousTone && (isThinking || pose === 'neutral' || isExplaining))) {
+    ctx.moveTo(cx - eyeSpread - 24, eyeY - 22);
+    ctx.quadraticCurveTo(cx - eyeSpread, eyeY - 32, cx - 10, eyeY - 34);
+    ctx.moveTo(cx + eyeSpread + 24, eyeY - 22);
+    ctx.quadraticCurveTo(cx + eyeSpread, eyeY - 32, cx + 10, eyeY - 34);
   } else if (isSmug || isThinking) {
     ctx.moveTo(cx - eyeSpread - 24, eyeY - 28);
     ctx.lineTo(cx - eyeSpread + 22, eyeY - 24);
@@ -1916,8 +2057,17 @@ export function renderCharacterFromDNA(
     ctx.fill();
   }
 
-  // Snappy viseme mouth
-  drawCartoonMouth(ctx, cx, hY + 66, viseme, pose, isFurious ? 1.12 : 1.0);
+  // Snappy viseme mouth (strictly lip-sync gated: 100% CLOSED during narrator VO, 5-shape visemes during dialogue!)
+  drawCartoonMouth(
+    ctx,
+    cx,
+    hY + 66,
+    viseme,
+    pose,
+    isFurious ? 1.12 : 1.0,
+    toneMode,
+    isSpeakingDialogue
+  );
 
   // Mustache (drawn over top of mouth/beard)
   if (dna.facialHair === 'mustache' || dna.facialHair === 'beard') {
@@ -1964,7 +2114,9 @@ export function renderCharacterFromDNA(
     ctx.quadraticCurveTo(sx - 18, sy + 32, sx, sy);
     ctx.fill();
     ctx.stroke();
-  } else if (isThinking) {
+  } else if (isThinking && !isSeriousTone) {
+    // Only draw comic thought bubbles in non-horror / light explainer tones!
+    // In horror/noir, `thinking` relies purely on furrowed brows & tense expression (ZERO comic bubbles!).
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.5;
@@ -2023,10 +2175,16 @@ export class CutoutBillboardCharacter {
 
   private currentPose: CharacterPose = 'neutral';
   private currentViseme: VisemeCode = 'rest';
+  private currentToneMode: ActingToneMode = 'normal';
+  private currentSpeaking = false;
+  private currentGaze: GazeTarget = 'camera';
+  private currentBlinkClosed = false;
+  private currentInkScale = 1.0;
   private dirty = true;
 
   private readonly baseWidth: number;
   private readonly baseHeight: number;
+  private readonly charSeed: number;
   private poseSwapTime = -99;
 
   constructor(
@@ -2039,6 +2197,11 @@ export class CutoutBillboardCharacter {
         ? LEGACY_PHASE_A_DNA[specOrLegacyId]
         : specOrLegacyId;
     this.id = this.dna.id;
+    let seedAcc = 137;
+    for (let i = 0; i < this.id.length; i++) {
+      seedAcc = (seedAcc * 31 + this.id.charCodeAt(i)) % 9973;
+    }
+    this.charSeed = seedAcc;
 
     const defaultH =
       this.dna.bodyBuild === 'tall'
@@ -2056,8 +2219,8 @@ export class CutoutBillboardCharacter {
     this.group.position.copy(anchorPos);
 
     this.canvas = document.createElement('canvas');
-    this.canvas.width = TEX_W;
-    this.canvas.height = TEX_H;
+    this.canvas.width = Math.round(TEX_W * TEX_SCALE);
+    this.canvas.height = Math.round(TEX_H * TEX_SCALE);
     this.ctx = this.canvas.getContext('2d')!;
 
     this.texture = new THREE.CanvasTexture(this.canvas);
@@ -2091,6 +2254,8 @@ export class CutoutBillboardCharacter {
     this.billboardMesh.castShadow = true;
     this.billboardMesh.receiveShadow = false;
     this.billboardMesh.customDepthMaterial = this.depthMaterial;
+    // Render cleanly after background architecture/volumetric shafts so zero window bars ever bleed through!
+    this.billboardMesh.renderOrder = isGhost ? 25 : 15;
     this.group.add(this.billboardMesh);
 
     const shCanvas = document.createElement('canvas');
@@ -2125,26 +2290,91 @@ export class CutoutBillboardCharacter {
     this.redrawIfDirty();
   }
 
-  public setState(pose: CharacterPose, viseme: VisemeCode, timeSec: number): void {
+  public setState(
+    pose: CharacterPose,
+    viseme: VisemeCode,
+    timeSec: number,
+    toneOrOptions: ActingToneMode | CharacterActingOptions = 'normal'
+  ): void {
+    const opts: CharacterActingOptions =
+      typeof toneOrOptions === 'string' ? { toneMode: toneOrOptions } : toneOrOptions;
+    const toneMode: ActingToneMode = opts.toneMode ?? 'normal';
+    const isSpeaking = Boolean(opts.isSpeakingDialogue);
+    const gazeTarget: GazeTarget = opts.gazeTarget ?? 'camera';
+    const inkScale = opts.inkScale ?? 1.0;
+
+    // Deterministic periodic eye-blink (~3.6s–4.8s period, 0.13s crisp blink — ZERO Math.random!)
+    const blinkPeriod = 3.6 + (this.charSeed % 5) * 0.28;
+    const blinkPhase = ((timeSec + (this.charSeed % 17) * 0.23) % blinkPeriod + blinkPeriod) % blinkPeriod;
+    const autoBlink = blinkPhase < 0.13 && pose !== 'terrified_pale' && pose !== 'shocked_sweat';
+    const blinkClosed = opts.blinkClosed !== undefined ? opts.blinkClosed : autoBlink;
+
+    // Hard lip-sync gate enforcement at the character controller level too!
+    const effectiveViseme: VisemeCode = isSpeaking ? viseme : 'rest';
+
+    if (toneMode !== this.currentToneMode) {
+      this.currentToneMode = toneMode;
+      this.dirty = true;
+    }
     if (pose !== this.currentPose) {
       this.currentPose = pose;
       this.poseSwapTime = timeSec;
       this.dirty = true;
     }
-    if (viseme !== this.currentViseme) {
-      this.currentViseme = viseme;
+    if (isSpeaking !== this.currentSpeaking) {
+      this.currentSpeaking = isSpeaking;
+      if (isSpeaking) {
+        // Subtle 2-frame beat anticipation pop right as dialogue begins!
+        this.poseSwapTime = timeSec;
+      }
+      this.dirty = true;
+    }
+    if (effectiveViseme !== this.currentViseme) {
+      this.currentViseme = effectiveViseme;
+      this.dirty = true;
+    }
+    if (gazeTarget !== this.currentGaze) {
+      this.currentGaze = gazeTarget;
+      this.dirty = true;
+    }
+    if (blinkClosed !== this.currentBlinkClosed) {
+      this.currentBlinkClosed = blinkClosed;
+      this.dirty = true;
+    }
+    if (Math.abs(inkScale - this.currentInkScale) > 0.04) {
+      this.currentInkScale = inkScale;
       this.dirty = true;
     }
     this.redrawIfDirty();
 
-    // Snappy 3-frame pop settle ONLY on explicit pose swaps (ZERO idle wobble!)
+    // Snappy 2-frame squash-and-stretch pop + anticipation settle ONLY on explicit pose/dialogue beats (ZERO idle wobble!)
     const dt = timeSec - this.poseSwapTime;
-    if (dt >= 0 && dt < 0.1) {
-      const pop = 1.0 + 0.048 * Math.sin((dt / 0.1) * Math.PI);
-      this.billboardMesh.scale.set(pop, pop, 1);
-    } else {
-      this.billboardMesh.scale.set(1, 1, 1);
+    let sx = 1.0;
+    let sy = 1.0;
+    let shiftX = 0.0;
+    if (dt >= 0 && dt < 0.14) {
+      const u = dt / 0.14;
+      if (u < 0.36) {
+        // 2-frame squash anticipation
+        const k = Math.sin((u / 0.36) * Math.PI);
+        sx = 1.0 + 0.062 * k;
+        sy = 1.0 - 0.052 * k;
+        shiftX = (this.charSeed % 2 === 0 ? 1 : -1) * 0.014 * k;
+      } else {
+        // Crisp vertical stretch overshoot -> settle
+        const k = Math.sin(((u - 0.36) / 0.64) * Math.PI);
+        sx = 1.0 - 0.028 * k;
+        sy = 1.0 + 0.048 * k;
+      }
     }
+
+    // Subtle deterministic fear micro-tremble ONLY in terrified_pale horror pose
+    if (pose === 'terrified_pale' && (toneMode === 'horror' || toneMode === 'noir')) {
+      shiftX += Math.sin(timeSec * 46.0 + this.charSeed) * 0.009;
+    }
+
+    this.billboardMesh.scale.set(sx, sy, 1);
+    this.billboardMesh.position.x = shiftX;
   }
 
   public updateBillboardAndLight(cameraPos: THREE.Vector3, lightTint: THREE.Color): void {
@@ -2156,9 +2386,22 @@ export class CutoutBillboardCharacter {
 
   private redrawIfDirty(): void {
     if (!this.dirty) return;
-    renderCharacterFromDNA(this.ctx, this.dna, this.currentPose, this.currentViseme);
+    this.ctx.setTransform(TEX_SCALE, 0, 0, TEX_SCALE, 0, 0);
+    renderCharacterFromDNA(this.ctx, this.dna, this.currentPose, this.currentViseme, {
+      toneMode: this.currentToneMode,
+      isSpeakingDialogue: this.currentSpeaking,
+      gazeTarget: this.currentGaze,
+      blinkClosed: this.currentBlinkClosed,
+      inkScale: this.currentInkScale,
+    });
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.texture.needsUpdate = true;
     this.dirty = false;
+  }
+
+  public getEyeHeightMeters(): number {
+    // Eyes are drawn at y ≈ 256/1024 from top (75% of character height above ground anchor)
+    return this.baseHeight * 0.745;
   }
 
   public dispose(): void {

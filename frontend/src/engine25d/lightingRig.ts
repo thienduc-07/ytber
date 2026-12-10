@@ -41,9 +41,103 @@ export function evaluateHorrorLightFlicker(timeSec: number): {
     return { intensityFactor: 0.42 + (wave + 1.0) * 0.4, colorHex: 0x5ec2ff };
   }
   if (wave > 0.72) {
-    return { intensityFactor: 1.28, colorHex: 0xff9a44 };
+    return { intensityFactor: 1.28, colorHex: 0xffb454 };
   }
-  return { intensityFactor: 0.82 + wave * 0.28, colorHex: 0xff8c3a };
+  return { intensityFactor: 0.85 + wave * 0.25, colorHex: 0xffa648 };
+}
+
+/**
+ * Creates a soft 3D Volumetric Light Shaft cone (streaming from streetlamps,
+ * moonlight attic windows, or practical oil sconces) using a custom feathered
+ * additive Canvas gradient + subtle dust glints.
+ */
+export function createVolumetricLightShaft(options: {
+  origin: THREE.Vector3;
+  target: THREE.Vector3;
+  colorHex: number;
+  topRadius?: number;
+  bottomRadius?: number;
+  opacity?: number;
+}): {
+  mesh: THREE.Mesh;
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshBasicMaterial;
+  texture: THREE.CanvasTexture;
+} {
+  const dir = new THREE.Vector3().subVectors(options.target, options.origin);
+  const length = Math.max(0.5, dir.length());
+  const topR = options.topRadius ?? 0.22;
+  const botR = options.bottomRadius ?? 1.55;
+
+  // Feathered vertical & soft edge gradient texture so cone has zero hard polygonal rims
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+  grad.addColorStop(0.22, 'rgba(255, 250, 236, 0.52)');
+  grad.addColorStop(0.68, 'rgba(255, 240, 210, 0.16)');
+  grad.addColorStop(1.0, 'rgba(255, 230, 190, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 256);
+
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  const geometry = new THREE.CylinderGeometry(topR, botR, length, 24, 1, true);
+  // Shift cylinder so top is at origin (0,0,0) and beam extends down -Y
+  geometry.translate(0, -length * 0.5, 0);
+
+  // Soft edge-feathered additive gradient shader material so volumetric cones NEVER show hard triangle edges!
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(options.colorHex) },
+      uOpacity: { value: options.opacity ?? 0.22 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormalView = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        // Soft Fresnel fade at silhouette edges -> zero hard geometric cone lines!
+        float edgeFade = pow(abs(dot(normalize(vNormalView), normalize(vViewDir))), 1.75);
+        // Vertical attenuation from bright source (vUv.y = 1) down to ground mist (vUv.y = 0)
+        float vertFade = smoothstep(0.0, 0.78, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
+        float alpha = edgeFade * vertFade * uOpacity;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.copy(options.origin);
+  // Align local -Y axis along `dir`
+  const down = new THREE.Vector3(0, -1, 0);
+  const quat = new THREE.Quaternion().setFromUnitVectors(down, dir.clone().normalize());
+  mesh.quaternion.copy(quat);
+  mesh.renderOrder = 12;
+
+  return { mesh, geometry, material: material as unknown as THREE.MeshBasicMaterial, texture };
 }
 
 export function createMotivatedLightingRig(

@@ -1,0 +1,507 @@
+{
+  "version": "1.0",
+  "sample_rate": 48000,
+  "total_assets": 50,
+  "assets": {
+    "rain_night_heavy": {
+      "name": "rain_night_heavy",
+      "bus": "ambience",
+      "path": "ambience/rain_night_heavy.wav",
+      "description": "Heavy night rainstorm with organic drops & distant rumble",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "rain_on_window": {
+      "name": "rain_on_window",
+      "bus": "ambience",
+      "path": "ambience/rain_on_window.wav",
+      "description": "Muffled interior rain behind closed glass with delicate taps",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "eerie_house_drone": {
+      "name": "eerie_house_drone",
+      "bus": "ambience",
+      "path": "ambience/eerie_house_drone.wav",
+      "description": "Dark antique wooden mansion room tone & faint draft",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "wind_canyon": {
+      "name": "wind_canyon",
+      "bus": "ambience",
+      "path": "ambience/wind_canyon.wav",
+      "description": "Howling canyon wind gusts across rocky cliffs",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "city_traffic_distant": {
+      "name": "city_traffic_distant",
+      "bus": "ambience",
+      "path": "ambience/city_traffic_distant.wav",
+      "description": "Distant urban night wash & slow wet-road pass-bys",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "lab_hum": {
+      "name": "lab_hum",
+      "bus": "ambience",
+      "path": "ambience/lab_hum.wav",
+      "description": "Clean modern laboratory HVAC ventilation & subtle hum",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "warm_hearth": {
+      "name": "warm_hearth",
+      "bus": "ambience",
+      "path": "ambience/warm_hearth.wav",
+      "description": "Crackling wooden hearth fire & warm embers",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "forest_night_crickets": {
+      "name": "forest_night_crickets",
+      "bus": "ambience",
+      "path": "ambience/forest_night_crickets.wav",
+      "description": "Night forest breeze & distant rural crickets",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 12.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "ocean_night_waves": {
+      "name": "ocean_night_waves",
+      "bus": "ambience",
+      "path": "ambience/ocean_night_waves.wav",
+      "description": "Deep rolling open-ocean swells, bow wash & cold night sea air",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 8.2,
+      "rms_db": -19.91,
+      "peak_db": -7.0
+    },
+    "harbor_distant": {
+      "name": "harbor_distant",
+      "bus": "ambience",
+      "path": "ambience/harbor_distant.wav",
+      "description": "Quiet harbor water lapping against wooden pier pilings",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 7.2,
+      "rms_db": -20.9,
+      "peak_db": -8.5
+    },
+    "wind_howling": {
+      "name": "wind_howling",
+      "bus": "ambience",
+      "path": "ambience/wind_howling.wav",
+      "description": "Howling cold wind gusts across rigging & cliffs",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 7.2,
+      "rms_db": -22.56,
+      "peak_db": -7.5
+    },
+    "courtroom_roomtone": {
+      "name": "courtroom_roomtone",
+      "bus": "ambience",
+      "path": "ambience/courtroom_roomtone.wav",
+      "description": "Quiet antique wooden courtroom hall room tone",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 6.2,
+      "rms_db": -25.46,
+      "peak_db": -13.0
+    },
+    "city_night": {
+      "name": "city_night",
+      "bus": "ambience",
+      "path": "ambience/city_night.wav",
+      "description": "Muted nocturnal urban street atmosphere",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 7.2,
+      "rms_db": -22.68,
+      "peak_db": -10.5
+    },
+    "footsteps_wood_slow": {
+      "name": "footsteps_wood_slow",
+      "bus": "foley",
+      "path": "foley/footsteps_wood_slow.wav",
+      "description": "Slow footsteps on creaking hollow wooden hallway floorboards",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 4.05,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "footsteps_gravel_fast": {
+      "name": "footsteps_gravel_fast",
+      "bus": "foley",
+      "path": "foley/footsteps_gravel_fast.wav",
+      "description": "Brisk crunching footsteps on gravel/dirt",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.45,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "door_creak_heavy": {
+      "name": "door_creak_heavy",
+      "bus": "foley",
+      "path": "foley/door_creak_heavy.wav",
+      "description": "Heavy wooden door stick-slip rusty hinge creak",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.6,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "door_rattle_locked": {
+      "name": "door_rattle_locked",
+      "bus": "foley",
+      "path": "foley/door_rattle_locked.wav",
+      "description": "Locked wooden door frame & iron latch rattling",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.1,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "door_slam_heavy": {
+      "name": "door_slam_heavy",
+      "bus": "foley",
+      "path": "foley/door_slam_heavy.wav",
+      "description": "Heavy wooden door slam with wall thud & hall tail",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.4,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "wood_slide_floor": {
+      "name": "wood_slide_floor",
+      "bus": "foley",
+      "path": "foley/wood_slide_floor.wav",
+      "description": "Wooden tray sliding smoothly across dusty wooden floor",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.05,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "ceramic_bowl_clink": {
+      "name": "ceramic_bowl_clink",
+      "bus": "foley",
+      "path": "foley/ceramic_bowl_clink.wav",
+      "description": "Delicate porcelain rice bowl & chopstick clink",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.5,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "clock_tick_slow": {
+      "name": "clock_tick_slow",
+      "bus": "foley",
+      "path": "foley/clock_tick_slow.wav",
+      "description": "Antique wooden grandfather clock slow escapement tick-tock",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.25,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "clock_chime_midnight": {
+      "name": "clock_chime_midnight",
+      "bus": "foley",
+      "path": "foley/clock_chime_midnight.wav",
+      "description": "Deep resonant antique bronze midnight bell chime",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 4.25,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "paper_rustle": {
+      "name": "paper_rustle",
+      "bus": "foley",
+      "path": "foley/paper_rustle.wav",
+      "description": "Dry paper/scroll handling & page turn",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.02,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "match_ignite": {
+      "name": "match_ignite",
+      "bus": "foley",
+      "path": "foley/match_ignite.wav",
+      "description": "Matchstick phosphorus strike & warm flame whoomph",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.55,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "water_drip": {
+      "name": "water_drip",
+      "bus": "foley",
+      "path": "foley/water_drip.wav",
+      "description": "Hollow echoing Minnaert water droplet",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.5,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "thunder_distant": {
+      "name": "thunder_distant",
+      "bus": "foley",
+      "path": "foley/thunder_distant.wav",
+      "description": "Deep rolling distant storm thunder",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 4.45,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "thunder_crack": {
+      "name": "thunder_crack",
+      "bus": "foley",
+      "path": "foley/thunder_crack.wav",
+      "description": "Sharp lightning crack ripping into chest-rattling thunder",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.85,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "train_chug_real": {
+      "name": "train_chug_real",
+      "bus": "foley",
+      "path": "foley/train_chug_real.wav",
+      "description": "Mechanical steam locomotive exhaust chug & steel rail clacks",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.3,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "metal_groan_deep": {
+      "name": "metal_groan_deep",
+      "bus": "foley",
+      "path": "foley/metal_groan_deep.wav",
+      "description": "Strained structural iron/steel bending groan",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.55,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "crash_debris": {
+      "name": "crash_debris",
+      "bus": "foley",
+      "path": "foley/crash_debris.wav",
+      "description": "Heavy physical impact slam & cascading debris clatter",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.85,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "cloth_rustle": {
+      "name": "cloth_rustle",
+      "bus": "foley",
+      "path": "foley/cloth_rustle.wav",
+      "description": "Soft fabric coat/sleeve movement Foley",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 0.98,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "key_lock_turn": {
+      "name": "key_lock_turn",
+      "bus": "foley",
+      "path": "foley/key_lock_turn.wav",
+      "description": "Brass key sliding into iron lock & bolt turning",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.35,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "brass_bell_triple": {
+      "name": "brass_bell_triple",
+      "bus": "foley",
+      "path": "foley/brass_bell_triple.wav",
+      "description": "3-strike cast-bronze crow's-nest ship warning bell",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.5,
+      "rms_db": -17.85,
+      "peak_db": -2.5
+    },
+    "ship_horn_deep": {
+      "name": "ship_horn_deep",
+      "bus": "foley",
+      "path": "foley/ship_horn_deep.wav",
+      "description": "Deep iconic steamship brass foghorn triad with ocean echo",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 4.05,
+      "rms_db": -14.06,
+      "peak_db": -2.5
+    },
+    "ship_hull_creak": {
+      "name": "ship_hull_creak",
+      "bus": "foley",
+      "path": "foley/ship_hull_creak.wav",
+      "description": "Deep strained steel ship hull & timber bulkhead creak",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.95,
+      "rms_db": -16.61,
+      "peak_db": -3.0
+    },
+    "ice_scrape_metal_tear": {
+      "name": "ice_scrape_metal_tear",
+      "bus": "foley",
+      "path": "foley/ice_scrape_metal_tear.wav",
+      "description": "Glacial ice shatter & riveted steel hull plate tear",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.55,
+      "rms_db": -23.93,
+      "peak_db": -2.2
+    },
+    "telegraph_lever_clank": {
+      "name": "telegraph_lever_clank",
+      "bus": "foley",
+      "path": "foley/telegraph_lever_clank.wav",
+      "description": "Brass engine-order telegraph lever ratchet & twin bell",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.1,
+      "rms_db": -19.25,
+      "peak_db": -3.0
+    },
+    "padlock_rattle": {
+      "name": "padlock_rattle",
+      "bus": "foley",
+      "path": "foley/padlock_rattle.wav",
+      "description": "Heavy padlock clanking & rattling against locked cabinet hasp",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.7,
+      "rms_db": -28.25,
+      "peak_db": -3.0
+    },
+    "key_clink_metal": {
+      "name": "key_clink_metal",
+      "bus": "foley",
+      "path": "foley/key_clink_metal.wav",
+      "description": "Crisp metallic brass key jingle & drop clink",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.35,
+      "rms_db": -26.6,
+      "peak_db": -3.5
+    },
+    "heartbeat_slow": {
+      "name": "heartbeat_slow",
+      "bus": "cues",
+      "path": "cues/heartbeat_slow.wav",
+      "description": "Deep muffled slow dread heartbeat (lub-dub)",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.85,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "heartbeat_fast": {
+      "name": "heartbeat_fast",
+      "bus": "cues",
+      "path": "cues/heartbeat_fast.wav",
+      "description": "Accelerating panicked heartbeat leading into reveal",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.75,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "tension_riser_strings": {
+      "name": "tension_riser_strings",
+      "bus": "cues",
+      "path": "cues/tension_riser_strings.wav",
+      "description": "Cinematic bowed-string dissonant tension swell",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.55,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "silence_drop_boom": {
+      "name": "silence_drop_boom",
+      "bus": "cues",
+      "path": "cues/silence_drop_boom.wav",
+      "description": "Deep cinema sub-bass boom after tension silence drop",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.25,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "horror_violin_sting": {
+      "name": "horror_violin_sting",
+      "bus": "cues",
+      "path": "cues/horror_violin_sting.wav",
+      "description": "Sul-ponticello bowed horror violin cluster sting",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.75,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "muffled_sobbing_distant": {
+      "name": "muffled_sobbing_distant",
+      "bus": "cues",
+      "path": "cues/muffled_sobbing_distant.wav",
+      "description": "Haunting muffled distant sobbing behind closed wooden door",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.85,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "whisper_eerie": {
+      "name": "whisper_eerie",
+      "bus": "cues",
+      "path": "cues/whisper_eerie.wav",
+      "description": "Ghostly panning hallway whispers",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.05,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "whoosh_soft_air": {
+      "name": "whoosh_soft_air",
+      "bus": "cues",
+      "path": "cues/whoosh_soft_air.wav",
+      "description": "Natural subtle air-displacement pass-by",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 0.72,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "reveal_sub_hit": {
+      "name": "reveal_sub_hit",
+      "bus": "cues",
+      "path": "cues/reveal_sub_hit.wav",
+      "description": "Deep grounded orchestral bass drum reveal hit",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 2.5,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "piano_dissonant_note": {
+      "name": "piano_dissonant_note",
+      "bus": "cues",
+      "path": "cues/piano_dissonant_note.wav",
+      "description": "Lonely detuned antique upright piano dark chord",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 3.45,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    },
+    "breath_gasp_fear": {
+      "name": "breath_gasp_fear",
+      "bus": "cues",
+      "path": "cues/breath_gasp_fear.wav",
+      "description": "Sharp frightened inhalation gasp",
+      "license": "CC0-1.0 / YTBER Acoustic Foley",
+      "duration_sec": 1.0,
+      "rms_db": -12.0,
+      "peak_db": -3.0
+    }
+  }
+}

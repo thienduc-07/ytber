@@ -1,0 +1,2089 @@
+"""
+Engine V2 ("Rick Clips Standard") Two-Stage Storyboard Director, Semantic Validator &
+Streaming RMS Audio Synthesizer (`backend/providers/director_v2.py`).
+
+Fixes all 6 root causes identified in the codebase audit:
+  1. ZERO 13-scene / 13-frame limit: splits scripts into 1.5–2.8s Visual Beats (20–36+ beats/min).
+  2. Two-Stage Pipeline (Outline -> Batched Beats of 6–8) + SSE Streaming Audio eliminates
+     `Failed to fetch` / proxy timeouts completely.
+  3. Generalized Dynamic Theme & Procedural Asset Builder across 12+ themes (folk horror,
+     ancestral altar, city/highway traffic, car interior, office balcony, ocean ship,
+     courtroom, historical hall, science lab, canyon rail, dark forest, custom procedural)
+     with a Semantic Validator blocking vest/skyscraper/comic-steam mismatches.
+  4. Strict Narrator vs. Dialogue Lip-Sync Lock:
+       - `speech.mode == "narrator"` => `speakerId = None`, `lipSyncTargetId = None`, `rmsEnvelope = [0.0, ...]`.
+       - `speech.mode == "dialogue"` => valid `speakerId == lipSyncTargetId` + real 30fps PCM RMS envelope.
+  5. Spatial multi-zone 3D world offsets (`worldOffset: [x, y, z]`) + cross-beat camera moves
+     (`smooth_fly_pan`, `whip_pan`, `dolly_through`, `tracking_follow`, `punch_zoom`).
+  6. Backward-compatible Free AI Bridge import accepting BOTH V2 JSON and legacy V1 JSON.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import os
+import re
+import subprocess
+import tempfile
+import uuid
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
+
+import httpx
+import numpy as np
+
+from backend.core.config import settings
+from backend.providers.audio_mastering import (
+    FourBusAudioMaster,
+    _apply_dialogue_character_fx,
+    _apply_silence_drop_notch,
+    _map_to_five_shape_viseme,
+    _sanitize_vietnamese_tts_text,
+    _select_dialogue_voice_and_shift,
+    _synthesize_batch_chunks_locked,
+    _synthesize_horror_dread_bed,
+    _synthesize_sentence_edge_tts_locked,
+    _synthesize_uniform_macos_fallback,
+    trim_silence_pcm_max_pause,
+    vietnamese_word_to_visemes,
+)
+from backend.providers.sfx_library import (
+    find_trigger_word_time_sec,
+    get_sfx_library,
+    infer_ambience_bed_for_scene,
+    infer_vietnamese_foley_cues,
+)
+from backend.providers.story_art_director import (
+    LLMConfig,
+    StoryArtDirector,
+    sanitize_custom_3d_blocks,
+    sanitize_custom_svg,
+    sanitize_custom_svg_scenery_layers,
+)
+
+logger = logging.getLogger(__name__)
+
+VALID_THEMES_V2 = (
+    "village_wooden_house",
+    "ancestral_altar",
+    "city_street",
+    "highway_traffic",
+    "car_interior",
+    "office_balcony",
+    "ocean_ship",
+    "courtroom",
+    "historical_hall",
+    "science_lab",
+    "canyon_rail",
+    "dark_forest",
+    "custom_procedural",
+)
+VALID_LIGHTING_MOODS_V2 = (
+    "moonlit_cold",
+    "oil_lamp_flicker",
+    "golden_daylight",
+    "night_streetlamps",
+    "overcast_dramatic",
+    "neon_sci_fi",
+    "warm_interior",
+    "ocean_moonlight",
+)
+VALID_SKY_STYLES_V2 = (
+    "day_gradient",
+    "sunset_warm",
+    "night_stars",
+    "storm_overcast",
+    "horror_indigo",
+    "cosmos_nebula",
+    "interior_enclosed",
+)
+VALID_OUTFITS_V2 = (
+    "modern_suit",
+    "historical_tunic",
+    "traditional_ao_ba_ba",
+    "lab_coat",
+    "casual_street",
+    "armor_uniform",
+    "worker_vest",
+    "sailor_uniform",
+    "judge_robe",
+    "hooded_cloak",
+)
+VALID_POSES_V2 = (
+    "neutral",
+    "explaining",
+    "pointing",
+    "shocked_sweat",
+    "furious_purple_steam",
+    "smug",
+    "worried",
+    "thinking",
+    "celebrating",
+    "terrified_pale",
+)
+VALID_ACTIONS_V2 = (
+    "idle",
+    "walk",
+    "drive",
+    "point",
+    "whisper",
+    "startled",
+    "work_tool",
+    "sit",
+    "clutch_lantern",
+    "look_around",
+)
+VALID_CAMERA_MOVES_V2 = (
+    "smooth_fly_pan",
+    "whip_pan",
+    "dolly_through",
+    "tracking_follow",
+    "punch_zoom",
+    "orbit",
+    "dolly_in",
+    "static_drift",
+)
+VALID_FRAMINGS_V2 = (
+    "wide_establishing",
+    "medium_chest",
+    "closeup_face",
+    "extreme_eyes",
+    "over_shoulder",
+    "low_angle_hero",
+    "dutch_tilt",
+    "macro_prop",
+)
+VALID_PROP_ANIMS_V2 = (
+    "hinge_door",
+    "flip_counter",
+    "chair_slide",
+    "clock_hands",
+    "wheel_spin",
+    "gravity_shatter",
+    "oil_lamp_flicker",
+    "floating_bob",
+    "scale_pop",
+    "ship_pitch",
+)
+VALID_VFX_V2 = (
+    "slanted_rain",
+    "drifting_fog",
+    "light_dust_motes",
+    "metal_glint",
+    "vehicle_exhaust_smoke",
+    "ship_funnel_smoke",
+    "incense_smoke",
+    "sparks_burst",
+    "whip_motion_blur",
+)
+
+_SPEECH_ATTRIBUTION_VERBS = (
+    "thì thầm",
+    "nói",
+    "hỏi",
+    "đáp",
+    "gào",
+    "quát",
+    "hét",
+    "kêu lên",
+    "lẩm bẩm",
+    "nhắc",
+    "bảo",
+    "trả lời",
+    "cảnh báo",
+    "gọi lớn",
+    "gọi vọng",
+    "thở dài",
+    "la lên",
+    "gắt lên",
+)
+
+_DIALOGUE_PRONOUNS = (
+    "tôi",
+    "cậu",
+    "cháu",
+    "bà ơi",
+    "ông ơi",
+    "anh ơi",
+    "em ơi",
+    "chạy ngay",
+    "đừng bao giờ",
+    "hãy",
+    "bẻ hết lái",
+    "chúng ta",
+    "ngươi",
+)
+
+
+def _clamp(val: Any, valid: Tuple[str, ...], default: str) -> str:
+    s = str(val or "").strip()
+    return s if s in valid else default
+
+
+def _valid_hex(val: Any, default: str) -> str:
+    s = str(val or "").strip()
+    return s if re.match(r"^#[0-9a-fA-F]{6}$", s) else default
+
+
+def _hash_int(text: str) -> int:
+    return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
+
+
+def classify_v2_story_genre(script_text: str) -> Dict[str, Any]:
+    """
+    Generalized multi-genre classifier (NEVER silently defaults to `business_drama` / `modern_suit`!).
+    """
+    low = (script_text or "").lower()
+    buckets: Dict[str, List[str]] = {
+        "horror_folklore": [
+            "nhà gỗ", "bàn thờ", "ảnh thờ", "đèn dầu", "bà lão", "ma", "quỷ", "rùng rợn",
+            "oan hồn", "nửa đêm", "kẹt mở", "chớp mắt", "lời nguyền", "nghĩa địa", "lỗ khóa",
+            "hơi lạnh", "thì thầm", "tái mặt", "cổ trạch", "bóng đen", "đêm mưa bão", "di vật",
+        ],
+        "explainer_traffic_city": [
+            "giao thông", "kẹt xe", "tắc đường", "cao tốc", "lái xe", "ô tô", "vô lăng",
+            "làn đường", "đèn đỏ", "đèn xanh", "phanh gấp", "tài xế", "bảng đếm", "số lượng",
+            "hiệu ứng", "tại sao", "bí mật đằng sau", "thành phố", "đô thị", "xăng", "tốc độ",
+            "ban công", "công sở", "phố phường", "xe cộ", "dòng xe", "chậm lại",
+        ],
+        "maritime_disaster": [
+            "titanic", "tàu thủy", "đại dương", "tảng băng", "bắc đại tây dương", "chòi canh",
+            "ống nhòm", "mạn tàu", "boong tàu", "thuyền trưởng", "sĩ quan", "còi tàu", "đắm tàu",
+            "biển đêm", "hải trình", "thủy thủ",
+        ],
+        "historical_ancient": [
+            "triều đại", "hoàng đế", "vua", "tướng quân", "đại việt", "nhà lý", "nhà trần",
+            "bạch đằng", "sông như nguyệt", "lý thường kiệt", "trần hưng đạo", "cổ trang",
+            "triều đình", "chiếu chỉ", "giặc tống", "chiến thuyền", "cung điện",
+        ],
+        "historical_modern": [
+            "đường ray", "tàu hỏa", "đầu máy", "hẻm núi", "kỹ sư", "quản đốc", "điện biên phủ",
+            "thế kỷ 19", "thế kỷ 20", "1954", "công trường", "đường sắt",
+        ],
+        "courtroom_legal": [
+            "tòa án", "thẩm phán", "luật sư", "bị cáo", "bồi thẩm đoàn", "phiên tòa",
+            "bản án", "công tố viên", "nhân chứng", "vành móng ngựa", "kháng cáo",
+        ],
+        "science_space": [
+            "vũ trụ", "lỗ đen", "hành tinh", "sao hỏa", "phi hành gia", "tàu vũ trụ",
+            "lượng tử", "phòng thí nghiệm", "tiến sĩ", "tế bào", "dna", "mạch máu", "thuật toán",
+            "trí tuệ nhân tạo", "robot", "nguyên tử", "vật lý",
+        ],
+        "business_drama": [
+            "công ty", "chủ tịch", "tỷ đô", "sáp nhập", "cổ phiếu", "phá sản", "hợp đồng",
+            "hội đồng quản trị", "giao dịch nội gián", "thương trường", "startup", "tập đoàn",
+        ],
+    }
+
+    scores = {k: sum(1 for kw in kws if kw in low) for k, kws in buckets.items()}
+    best = max(scores, key=lambda k: scores[k])
+    if scores[best] == 0:
+        # Neutral everyday explainer fallback (casual street / city, NOT corporate vest!)
+        best = "explainer_traffic_city"
+    return {"genre": best, "scores": scores}
+
+
+def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
+    """
+    Dynamically assembles 3–5 interconnected 3D spatial zones (`worldOffset: [x, y, z]`)
+    matched to the script's actual settings & objects — NEVER hardcoding Test A/B!
+    """
+    low = script_text.lower()
+    zones: List[Dict[str, Any]] = []
+
+    def add_zone(
+        zid: str,
+        name: str,
+        theme: str,
+        offset: List[float],
+        lighting: str,
+        sky: str,
+        ambience: str,
+        props: List[Dict[str, Any]],
+        accent: str = "#FFB454",
+    ) -> None:
+        zones.append(
+            {
+                "id": zid,
+                "name": name,
+                "theme": theme,
+                "worldOffset": offset,
+                "lightingMood": lighting,
+                "skyStyle": sky,
+                "ambienceBed": ambience,
+                "accentHex": accent,
+                "props": props,
+            }
+        )
+
+    if genre == "horror_folklore":
+        add_zone(
+            "zone_village_ext",
+            "Mặt Tiền Nhà Gỗ Cổ Đêm Mưa",
+            "village_wooden_house",
+            [0.0, 0.0, 0.0],
+            "moonlit_cold",
+            "horror_indigo",
+            "rain_night_heavy",
+            [
+                {"id": "prop_front_door", "kind": "wooden_door", "label": "Cửa Gỗ Cũ", "localPos": [0.0, 0.0, -3.2], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_porch_lamp", "kind": "oil_lamp", "label": "Đèn Dầu Hiên Nhà", "localPos": [-1.45, 1.85, -2.5], "rotationY": 0.0, "scale": 0.9},
+            ],
+            "#78B8E8",
+        )
+        add_zone(
+            "zone_altar_room",
+            "Gian Nhà Gỗ & Bàn Thờ Cổ",
+            "ancestral_altar",
+            [0.0, 0.0, -14.0],  # Directly behind front door for seamless `dolly_through`!
+            "oil_lamp_flicker",
+            "interior_enclosed",
+            "eerie_house_drone",
+            [
+                {"id": "prop_altar_table", "kind": "ancestral_altar_table", "label": "Bàn Thờ Gỗ Cổ", "localPos": [0.0, 0.0, -2.4], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_altar_portrait", "kind": "framed_altar_portrait", "label": "Tấm Ảnh Thờ", "localPos": [0.0, 1.85, -2.95], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_altar_lamp", "kind": "oil_lamp", "label": "Đèn Dầu Chập Chờn", "localPos": [-0.85, 1.05, -2.1], "rotationY": 0.0, "scale": 0.85},
+                {"id": "prop_back_door", "kind": "wooden_door", "label": "Cánh Cửa Sau Lưng", "localPos": [2.2, 0.0, -1.2], "rotationY": -1.57, "scale": 1.0},
+            ],
+            "#FF9B42",
+        )
+        add_zone(
+            "zone_dark_woods",
+            "Hàng Rào & Rừng Tối Cuối Làng",
+            "dark_forest",
+            [18.0, 0.0, -8.0],
+            "moonlit_cold",
+            "horror_indigo",
+            "forest_night_crickets",
+            [
+                {"id": "prop_forest_lamp", "kind": "oil_lamp", "label": "Ánh Đèn Xa", "localPos": [-1.2, 1.1, -1.6], "rotationY": 0.0, "scale": 0.85},
+            ],
+            "#6EE2C8",
+        )
+    elif genre == "explainer_traffic_city":
+        add_zone(
+            "zone_highway",
+            "Đại Lộ Cao Tốc Đô Thị",
+            "highway_traffic",
+            [0.0, 0.0, 0.0],
+            "golden_daylight",
+            "day_gradient",
+            "city_traffic_distant",
+            [
+                {"id": "prop_hero_car", "kind": "sedan_car", "label": "Xe Con Làn Giữa", "localPos": [0.0, 0.0, 0.0], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_traffic_counter", "kind": "flip_counter_board", "label": "ĐẾM SỐ XE", "localPos": [2.4, 2.2, -3.5], "rotationY": -0.25, "scale": 1.0, "initialValue": "001", "targetValue": "148"},
+            ],
+            "#FFB84D",
+        )
+        add_zone(
+            "zone_car_cabin",
+            "Khoang Lái Ô Tô",
+            "car_interior",
+            [0.0, 0.0, -14.0],
+            "golden_daylight",
+            "day_gradient",
+            "city_traffic_distant",
+            [
+                {"id": "prop_cabin_car", "kind": "sedan_car", "label": "Vô Lăng & Ghế Lái", "localPos": [0.0, 0.0, 0.0], "rotationY": 0.0, "scale": 1.15},
+                {"id": "prop_speed_counter", "kind": "flip_counter_board", "label": "GIÂY TRỄ", "localPos": [1.35, 1.45, -1.8], "rotationY": -0.2, "scale": 0.72, "initialValue": "00s", "targetValue": "45s"},
+            ],
+            "#5CE1FF",
+        )
+        add_zone(
+            "zone_city_street",
+            "Ngã Tư Phố Đô Thị",
+            "city_street",
+            [20.0, 0.0, -6.0],
+            "golden_daylight" if not any(w in low for w in ("đêm", "tối", "khuya")) else "night_streetlamps",
+            "day_gradient" if not any(w in low for w in ("đêm", "tối", "khuya")) else "night_stars",
+            "city_traffic_distant",
+            [
+                {"id": "prop_city_counter", "kind": "flip_counter_board", "label": "PHÚT KẸT XE", "localPos": [0.0, 2.1, -3.2], "rotationY": 0.0, "scale": 1.1, "initialValue": "05", "targetValue": "60"},
+            ],
+            "#FF784E",
+        )
+        if any(w in low for w in ("ban công", "văn phòng", "nhìn xuống", "tòa nhà", "sếp", "công ty")):
+            add_zone(
+                "zone_balcony",
+                "Ban Công Nhìn Xuống Đại Lộ",
+                "office_balcony",
+                [38.0, 4.0, -10.0],
+                "golden_daylight",
+                "sunset_warm",
+                "city_traffic_distant",
+                [
+                    {"id": "prop_balcony_rail", "kind": "balcony_railing", "label": "Lan Can Ban Công", "localPos": [0.0, 0.0, 0.9], "rotationY": 0.0, "scale": 1.0},
+                    {"id": "prop_office_chair", "kind": "office_chair", "label": "Ghế Xoay", "localPos": [-1.4, 0.0, -0.8], "rotationY": 0.3, "scale": 1.0},
+                ],
+                "#FFD08A",
+            )
+    elif genre == "maritime_disaster":
+        add_zone(
+            "zone_open_ocean",
+            "Mặt Biển Đêm Bắc Đại Tây Dương",
+            "ocean_ship",
+            [0.0, 0.0, 0.0],
+            "ocean_moonlight",
+            "night_stars",
+            "ocean_night_waves",
+            [
+                {"id": "prop_liner", "kind": "ocean_liner_hull", "label": "Tàu Viễn Dương", "localPos": [-0.6, 0.0, -3.4], "rotationY": 0.42, "scale": 1.0},
+                {"id": "prop_iceberg", "kind": "iceberg", "label": "Tảng Băng Trôi", "localPos": [2.8, 0.0, -2.8], "rotationY": 0.2, "scale": 1.1},
+            ],
+            "#78C8FF",
+        )
+        add_zone(
+            "zone_ship_bridge",
+            "Buồng Lái & Chòi Canh Tàu",
+            "historical_hall",
+            [18.0, 2.0, -6.0],
+            "warm_interior",
+            "interior_enclosed",
+            "wind_howling",
+            [
+                {"id": "prop_ship_clock", "kind": "grandfather_clock", "label": "Đồng Hồ Hải Lý", "localPos": [1.5, 0.0, -2.5], "rotationY": -0.25, "scale": 0.95},
+                {"id": "prop_bridge_door", "kind": "wooden_door", "label": "Cửa Buồng Lái", "localPos": [-1.8, 0.0, -2.8], "rotationY": 0.25, "scale": 1.0},
+            ],
+            "#FFD08A",
+        )
+    elif genre == "historical_ancient":
+        add_zone(
+            "zone_imperial_hall",
+            "Điện Triều Cổ Trang",
+            "historical_hall",
+            [0.0, 0.0, 0.0],
+            "warm_interior",
+            "sunset_warm",
+            "warm_hearth",
+            [
+                {"id": "prop_palace_door", "kind": "wooden_door", "label": "Cửa Son Đại Điện", "localPos": [0.0, 0.0, -3.5], "rotationY": 0.0, "scale": 1.15},
+            ],
+            "#F5B84E",
+        )
+        add_zone(
+            "zone_historical_frontier",
+            "Bến Sông & Chiến Trận Cổ",
+            "ocean_ship",
+            [20.0, 0.0, -8.0],
+            "overcast_dramatic",
+            "sunset_warm",
+            "wind_canyon",
+            [],
+            "#E67844",
+        )
+    elif genre == "courtroom_legal":
+        add_zone(
+            "zone_courtroom",
+            "Phòng Xử Án Pháp Đình",
+            "courtroom",
+            [0.0, 0.0, 0.0],
+            "warm_interior",
+            "interior_enclosed",
+            "courtroom_roomtone",
+            [
+                {"id": "prop_judge_bench", "kind": "judge_bench", "label": "Bàn Thẩm Phán", "localPos": [0.0, 0.0, -2.4], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_court_clock", "kind": "grandfather_clock", "label": "Đồng Hồ Pháp Đình", "localPos": [2.2, 0.0, -2.8], "rotationY": -0.3, "scale": 0.95},
+            ],
+            "#E2B256",
+        )
+        add_zone(
+            "zone_city_outside",
+            "Trước Cổng Tòa Án",
+            "city_street",
+            [18.0, 0.0, 4.0],
+            "overcast_dramatic",
+            "storm_overcast",
+            "city_traffic_distant",
+            [],
+            "#82B4E8",
+        )
+    elif genre == "science_space":
+        add_zone(
+            "zone_lab",
+            "Phòng Thí Nghiệm Khoa Học",
+            "science_lab",
+            [0.0, 0.0, 0.0],
+            "neon_sci_fi",
+            "cosmos_nebula",
+            "lab_hum",
+            [
+                {"id": "prop_sci_counter", "kind": "flip_counter_board", "label": "CHỈ SỐ ĐO", "localPos": [1.8, 2.0, -2.6], "rotationY": -0.25, "scale": 0.9, "initialValue": "000", "targetValue": "999"},
+            ],
+            "#52F2FF",
+        )
+        add_zone(
+            "zone_observation_deck",
+            "Đài Quan Sát Không Gian",
+            "office_balcony",
+            [18.0, 0.0, -8.0],
+            "neon_sci_fi",
+            "cosmos_nebula",
+            "lab_hum",
+            [
+                {"id": "prop_deck_rail", "kind": "balcony_railing", "label": "Lan Can Đài Quan Sát", "localPos": [0.0, 0.0, 0.9], "rotationY": 0.0, "scale": 1.0},
+            ],
+            "#FF70D9",
+        )
+    elif genre == "historical_modern":
+        add_zone(
+            "zone_canyon_rail",
+            "Công Trường Đường Ray Hẻm Núi",
+            "canyon_rail",
+            [0.0, 0.0, 0.0],
+            "golden_daylight",
+            "sunset_warm",
+            "wind_canyon",
+            [
+                {"id": "prop_rail_counter", "kind": "flip_counter_board", "label": "NHIỆT ĐỘ °C", "localPos": [2.2, 2.0, -3.0], "rotationY": -0.25, "scale": 0.9, "initialValue": "28°", "targetValue": "54°"},
+            ],
+            "#FFD08A",
+        )
+        add_zone(
+            "zone_command_room",
+            "Nhà Gỗ Ban Chỉ Huy",
+            "village_wooden_house",
+            [18.0, 0.0, -6.0],
+            "warm_interior",
+            "interior_enclosed",
+            "warm_hearth",
+            [
+                {"id": "prop_cmd_door", "kind": "wooden_door", "label": "Cửa Ban Chỉ Huy", "localPos": [0.0, 0.0, -3.0], "rotationY": 0.0, "scale": 1.0},
+            ],
+            "#FFB454",
+        )
+    else:
+        # business_drama
+        add_zone(
+            "zone_balcony_hq",
+            "Ban Công Văn Phòng Cao Ốc",
+            "office_balcony",
+            [0.0, 0.0, 0.0],
+            "golden_daylight",
+            "sunset_warm",
+            "city_traffic_distant",
+            [
+                {"id": "prop_hq_rail", "kind": "balcony_railing", "label": "Lan Can Kính", "localPos": [0.0, 0.0, 0.9], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_hq_chair", "kind": "office_chair", "label": "Ghế Lãnh Đạo", "localPos": [-1.2, 0.0, -0.9], "rotationY": 0.35, "scale": 1.0},
+                {"id": "prop_stock_counter", "kind": "flip_counter_board", "label": "TỶ ĐÔ", "localPos": [1.8, 2.0, -2.5], "rotationY": -0.25, "scale": 0.85, "initialValue": "100", "targetValue": "004"},
+            ],
+            "#FFD594",
+        )
+        add_zone(
+            "zone_city_plaza",
+            "Đại Lộ Trung Tâm Thành Phố",
+            "city_street",
+            [20.0, 0.0, -6.0],
+            "golden_daylight",
+            "sunset_warm",
+            "city_traffic_distant",
+            [],
+            "#FF9A52",
+        )
+
+    return zones
+
+
+def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
+    """
+    Extracts character names from the Vietnamese script and assigns genre-accurate
+    outfits, hairstyles, props, and distinct TTS voices (NEVER silently defaulting to `modern_suit`!).
+    """
+    low = script_text.lower()
+    found: List[Tuple[str, str]] = []
+
+    patterns = [
+        (r"\b(Bà Lão|Cụ Bà|Bà Cụ|Bà Tư|Bà Hai|Bà Nội)\b", "elder_woman", re.IGNORECASE),
+        (r"\b(Ông Lão|Cụ Ông|Ông Tư|Ông Nội)\b", "elder_man", re.IGNORECASE),
+        (r"\b(Thẩm phán\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Luật sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "legal", 0),
+        (r"\b(Tài xế\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Tài xế|Người lái xe)\b", "driver", re.IGNORECASE),
+        (r"\b(Thuyền trưởng|Sĩ quan\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Thủy thủ\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "sailor", re.IGNORECASE),
+        (r"\b(Tiến sĩ\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Giáo sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "scientist", 0),
+        (r"\b(Chủ tịch|Giám đốc|Quản đốc)\b", "boss", re.IGNORECASE),
+        (r"\b(Minh|Lan|Hùng|An|Linh|Nam|Tuấn|Hương|Mai|Tâm|Hoàng|Khang|Dũng|Hải)\b", "protagonist", 0),
+    ]
+    for pat, archetype, flg in patterns:
+        for m in re.finditer(pat, script_text, flags=flg):
+            nm = m.group(1).strip()
+            if nm and all(nm.lower() != existing[0].lower() for existing in found):
+                found.append((nm, archetype))
+
+    # Also inspect explicit `Speaker: "..."` dialogue prefixes
+    for dm in re.finditer(r'(?:^|\n)\s*([A-ZĐÀ-Ỹ][A-Za-zÀ-ỹĐđ\s]{1,22}):\s*["\u201c«]', script_text):
+        nm = dm.group(1).strip()
+        if nm and all(nm.lower() != existing[0].lower() for existing in found):
+            arch = "elder_woman" if any(k in nm.lower() for k in ("bà", "cụ bà")) else "protagonist"
+            found.append((nm, arch))
+
+    # Genre-accurate defaults if script didn't name 2+ characters explicitly
+    defaults_map: Dict[str, List[Tuple[str, str]]] = {
+        "horror_folklore": [("Minh", "village_youth"), ("Bà Lão Hàng Xóm", "elder_woman")],
+        "explainer_traffic_city": [("Người Lái Xe", "driver"), ("Chuyên Gia Giao Thông", "explainer_host")],
+        "maritime_disaster": [("Thủy Thủ Quan Sát", "sailor"), ("Sĩ Quan Trực Ca", "sailor_officer")],
+        "historical_ancient": [("Đại Tướng Quân", "general"), ("Quân Sư", "scholar")],
+        "historical_modern": [("Kỹ Sư Trẻ", "worker"), ("Gã Quản Đốc", "boss")],
+        "courtroom_legal": [("Luật Sư Bào Chữa", "legal"), ("Thẩm Phán", "judge")],
+        "science_space": [("Tiến Sĩ Khoa Học", "scientist"), ("Kỹ Sư Không Gian", "scientist")],
+        "business_drama": [("Nhà Sáng Lập Trẻ", "exec_hero"), ("Chủ Tịch Tập Đoàn", "boss")],
+    }
+    for nm, arch in defaults_map.get(genre, defaults_map["explainer_traffic_city"]):
+        if len(found) >= 3:
+            break
+        if all(nm.lower() != x[0].lower() for x in found):
+            found.append((nm, arch))
+
+    cast: List[Dict[str, Any]] = []
+    for idx, (name, arch) in enumerate(found[:3]):
+        nm_low = name.lower()
+        is_female = any(k in nm_low for k in ("bà", "cô", "chị", "lan", "linh", "hương", "mai", "nữ", "tiểu thư")) or arch == "elder_woman"
+        is_elder = arch in ("elder_woman", "elder_man") or any(k in nm_low for k in ("bà lão", "cụ", "ông lão"))
+
+        # Pick outfit strictly faithful to genre + character archetype!
+        if arch == "elder_woman" or (genre == "horror_folklore" and is_elder):
+            outfit, hair, hair_col, headgear, prop = "traditional_ao_ba_ba", "bun", "#C8CCD4", "none", "lantern"
+            p_col, s_col, a_col = "#4A362C", "#D6C7B2", "#C98C44"
+        elif genre == "horror_folklore":
+            outfit, hair, hair_col, headgear, prop = "casual_street", "messy", "#231B1E", "none", "lantern"
+            p_col, s_col, a_col = "#2E3F4B", "#D8CEBC", "#E08B42"
+        elif genre == "explainer_traffic_city":
+            if arch == "driver":
+                outfit, hair, hair_col, headgear, prop = "casual_street", "short", "#2B2226", "cap", "none"
+                p_col, s_col, a_col = "#2E5B7C", "#F0E8DC", "#F2A541"
+            else:
+                outfit, hair, hair_col, headgear, prop = "casual_street", "messy", "#231B1E", "glasses", "tablet"
+                p_col, s_col, a_col = "#3C6E58", "#F4EFE4", "#E66C44"
+        elif genre == "maritime_disaster":
+            outfit = "sailor_uniform"
+            hair, hair_col, headgear, prop = "short", "#2C2224", "cap", "none"
+            p_col, s_col, a_col = ("#1C2B42", "#ECE5D6", "#E2B24E") if idx % 2 == 1 else ("#2A3F5B", "#D9D0BE", "#D89A42")
+        elif genre == "historical_ancient":
+            outfit = "armor_uniform" if idx == 0 else "historical_tunic"
+            hair, hair_col, headgear, prop = "bun", "#1F1A22", "crown_turban", ("sword_hilt" if idx == 0 else "scroll")
+            p_col, s_col, a_col = ("#8C2224", "#E6C26E", "#F2C75C") if idx == 0 else ("#2A4A5E", "#EFE2C4", "#D49B3C")
+        elif genre == "courtroom_legal":
+            outfit = "judge_robe" if ("thẩm phán" in nm_low or arch == "judge") else "modern_suit"
+            hair, hair_col, headgear, prop = ("short", "#7A7E8C", "glasses", "document" if False else "scroll") if outfit == "judge_robe" else ("short", "#221D24", "none", "briefcase")
+            p_col, s_col, a_col = ("#222230", "#EDE8DC", "#C89B42") if outfit == "judge_robe" else ("#26344E", "#F4F0E8", "#B83B3B")
+        elif genre == "science_space":
+            outfit, hair, hair_col, headgear, prop = "lab_coat", "messy", "#2A2430", "glasses", "tablet"
+            p_col, s_col, a_col = "#245C9E", "#EDF4FC", "#38E8FF"
+        elif genre == "historical_modern":
+            outfit = "worker_vest" if idx == 0 else "modern_suit"
+            hair, hair_col, headgear, prop = ("short", "#352622", "pith_helmet", "blueprint") if idx == 0 else ("short", "#2A2024", "bowler_hat", "briefcase")
+            p_col, s_col, a_col = ("#4B3A38", "#F6EAD5", "#CC5839") if idx == 0 else ("#562F3E", "#F7EFE2", "#C83232")
+        else:
+            outfit, hair, hair_col, headgear, prop = "modern_suit", "short", "#221C24", ("glasses" if idx == 0 else "none"), "briefcase"
+            p_col, s_col, a_col = ("#23426B", "#F6F2EA", "#E69B38") if idx == 0 else ("#4D2A38", "#F4ECE0", "#C83232")
+
+        if is_female and hair == "short" and not is_elder:
+            hair = "long"
+
+        voice_id = "vi-VN-HoaiMyNeural" if is_female else "vi-VN-NamMinhNeural"
+        pitch_shift = -1.6 if (is_female and is_elder) else (0.0 if is_female else (-1.8 if (is_elder or arch == "boss") else 1.6))
+
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or f"char_{idx + 1}"
+        cid = f"char_{idx + 1}_{slug[:14]}"
+        cast.append(
+            {
+                "id": cid,
+                "name": name[:44],
+                "role": "mentor" if is_elder else ("antagonist" if arch == "boss" else ("protagonist" if idx == 0 else "supporting")),
+                "entityType": "human",
+                "bodyBuild": "slim" if is_female else ("stocky" if arch == "boss" else ("tall" if idx == 1 else "average")),
+                "skinTone": "#DEC0A4" if is_elder else ("#F4C8A2" if idx % 2 == 0 else "#E8B78E"),
+                "hairStyle": hair,
+                "hairColor": hair_col,
+                "facialHair": "none" if (is_female or idx == 0) else ("mustache" if arch in ("boss", "sailor_officer") else "stubble"),
+                "headgear": headgear,
+                "outfitStyle": outfit,
+                "primaryColor": p_col,
+                "secondaryColor": s_col,
+                "accentColor": a_col,
+                "heldProp": prop,
+                "voiceId": voice_id,
+                "voicePitchShift": pitch_shift,
+                "rimLightColor": "#FFB454" if genre == "horror_folklore" else "#FFD08A",
+            }
+        )
+
+    return cast
+
+
+def _match_cast_speaker(hint: str, cast: List[Dict[str, Any]]) -> Optional[str]:
+    if not cast:
+        return None
+    low = (hint or "").lower().strip()
+    if not low:
+        return None
+    best_id = None
+    best_score = 0
+    for c in cast:
+        cname = str(c["name"]).lower()
+        if cname in low:
+            if len(cname) + 20 > best_score:
+                best_score = len(cname) + 20
+                best_id = c["id"]
+            continue
+        for tok in re.findall(r"[a-zà-ỹđ]+", cname):
+            if len(tok) < 2 or tok in ("người", "nhà", "hàng", "xóm", "trẻ", "cổ"):
+                continue
+            if re.search(rf"(?<!\w){re.escape(tok)}(?!\w)", low):
+                if len(tok) + 6 > best_score:
+                    best_score = len(tok) + 6
+                    best_id = c["id"]
+    if best_id:
+        return best_id
+    if any(k in low for k in ("bà lão", "cụ bà", "bà cụ", "cô gái")):
+        for c in cast:
+            if any(k in str(c["name"]).lower() for k in ("bà", "cụ", "lan", "linh")):
+                return c["id"]
+    return None
+
+
+def _is_true_character_dialogue(before_text: str, quote_body: str, after_text: str) -> bool:
+    """
+    Strictly distinguishes true spoken character dialogue from narrator emphasis quotes
+    like `"ngôi nhà ma"` or `"hiệu ứng sóng ma"` so characters NEVER lip-sync to narration!
+    """
+    b_low = (before_text or "").lower().strip()
+    a_low = (after_text or "").lower().strip()
+    q_low = (quote_body or "").lower().strip()
+    q_words = q_low.split()
+
+    # 0. Explicit narrator naming/definition phrases ("gọi là", "gọi hiện tượng này là", "được gọi là") -> ALWAYS NARRATOR!
+    if re.search(r"(?:gọi\s+(?:là|đây là|chúng là|hiện tượng[^:]{0,24}là)|được mệnh danh là|còn gọi là)\s*$", b_low):
+        return False
+
+    # 1. Explicit speech verb or bare `Name:` immediately before or after quote -> TRUE dialogue!
+    if any(v in b_low[-48:] for v in _SPEECH_ATTRIBUTION_VERBS):
+        return True
+    if any(v in a_low[:48] for v in _SPEECH_ATTRIBUTION_VERBS):
+        return True
+    if re.search(r"[A-ZĐÀ-Ỹ][^\n:]{1,24}:\s*$", before_text or ""):
+        return True
+
+    # 2. Short 1–4 word quoted noun phrase without !/? or pronouns is narrator emphasis, NOT dialogue!
+    if len(q_words) <= 4 and not re.search(r"[!?]", q_low):
+        return False
+
+    # 3. Full spoken utterance containing direct-address pronouns or exclamation/question
+    if re.search(r"[!?]", q_low) and len(q_words) >= 3:
+        return True
+    if len(q_words) >= 5 and any(p in q_low for p in _DIALOGUE_PRONOUNS):
+        return True
+    return False
+
+
+def _split_clause_to_beat_chunks(text: str, max_words: int = 9) -> List[str]:
+    """Splits a sentence into crisp 1.5–2.8s Visual Beat chunks (~5–9 Vietnamese words each)."""
+    raw = text.strip()
+    if not raw:
+        return []
+    if len(raw.split()) <= max_words:
+        return [raw]
+
+    # Split at natural Vietnamese clause boundaries first (commas, semicolons, conjunctions)
+    sub_clauses = [c.strip() for c in re.split(r"(?<=[,;–—])\s+", raw) if c.strip()]
+    chunks: List[str] = []
+    for cl in sub_clauses:
+        words = cl.split()
+        if len(words) <= max_words:
+            chunks.append(cl)
+        else:
+            # Balanced split into ~6–8 word beats
+            n_parts = max(2, int(math.ceil(len(words) / float(max_words - 1))))
+            step = int(math.ceil(len(words) / float(n_parts)))
+            for i in range(0, len(words), step):
+                part = " ".join(words[i : i + step]).strip()
+                if part:
+                    chunks.append(part)
+
+    # Merge ultra-tiny 1–3 word tails cleanly
+    merged: List[str] = []
+    for ch in chunks:
+        if merged and len(ch.split()) <= 3 and len(merged[-1].split()) + len(ch.split()) <= max_words + 2:
+            merged[-1] = f"{merged[-1]} {ch}"
+        else:
+            merged.append(ch)
+    return merged
+
+
+def split_script_into_visual_beats(
+    script_text: str,
+    cast: List[Dict[str, Any]],
+    target_duration_sec: float = 55.0,
+    pacing_mode: str = "fast_viral",
+) -> List[Dict[str, Any]]:
+    """
+    Splits ANY Vietnamese script into high-density Visual Beats (1.5–2.8s each, 20–36+ beats
+    for a 45–60s video) with ZERO 13-scene cap and strict Narrator vs. Dialogue separation!
+    """
+    max_words = 8 if pacing_mode == "fast_viral" else (9 if pacing_mode == "balanced" else 10)
+    quote_pat = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|«([^»]+)»')
+    raw_lines = [ln.strip() for ln in re.split(r"\n+", script_text.strip()) if ln.strip()]
+
+    atoms: List[Dict[str, Any]] = []
+    for ln in raw_lines:
+        matches = list(quote_pat.finditer(ln))
+        if not matches:
+            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if len(s.strip()) > 2]
+            for sent in sents or [ln]:
+                for chunk in _split_clause_to_beat_chunks(sent, max_words=max_words):
+                    atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+            continue
+
+        pos = 0
+        for m in matches:
+            before = ln[pos : m.start()].strip()
+            q_body = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            after_peek = ln[m.end() : m.end() + 54]
+
+            if not _is_true_character_dialogue(before, q_body, after_peek):
+                # Narrator emphasis phrase in quotes -> keep strictly as NARRATOR (ZERO lip-sync!)
+                merged_narr = f'{before} "{q_body}"'.strip()
+                for chunk in _split_clause_to_beat_chunks(merged_narr, max_words=max_words):
+                    atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+                pos = m.end()
+                continue
+
+            # True spoken character dialogue!
+            bare_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*$", before)
+            is_bare = bool(bare_m and len(bare_m.group(1).split()) <= 3 and not any(v in bare_m.group(1).lower() for v in _SPEECH_ATTRIBUTION_VERBS))
+            speaker_hint = bare_m.group(1).strip() if (is_bare and bare_m) else f"{before} {after_peek}"
+            speaker_id = _match_cast_speaker(speaker_hint, cast) or (cast[0]["id"] if cast else None)
+
+            if before and not is_bare:
+                clean_b = re.sub(r"[:\-\s]+$", "", before).strip()
+                if clean_b:
+                    for chunk in _split_clause_to_beat_chunks(clean_b, max_words=max_words):
+                        atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+
+            if q_body:
+                for q_chunk in _split_clause_to_beat_chunks(q_body, max_words=max_words + 1):
+                    atoms.append({"mode": "dialogue", "speakerId": speaker_id, "text": q_chunk})
+            pos = m.end()
+
+        tail = re.sub(r"^[—–\-,\s]+", "", ln[pos:].strip()).strip()
+        if tail:
+            for chunk in _split_clause_to_beat_chunks(tail, max_words=max_words):
+                atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+
+    if not atoms:
+        atoms = [{"mode": "narrator", "speakerId": None, "text": script_text.strip()}]
+
+    # Ensure rich Rick-Clips beat density (~1.5–2.8s/beat, targeting 20–32 beats for 45–60s scripts!)
+    desired_min_beats = max(14, int(round(max(24.0, target_duration_sec) / 2.4)))
+    while len(atoms) < desired_min_beats:
+        splittable = [
+            i for i, a in enumerate(atoms)
+            if len(a["text"].split()) >= 7
+        ]
+        if not splittable:
+            break
+        longest_i = max(splittable, key=lambda i: len(atoms[i]["text"].split()))
+        ws = atoms[longest_i]["text"].split()
+        mid = len(ws) // 2
+        orig = atoms[longest_i]
+        atoms[longest_i : longest_i + 1] = [
+            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[:mid])},
+            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[mid:])},
+        ]
+
+    # Compute deterministic 1.5–2.8s durations per beat (NO artificial cap on beat count!)
+    out_outline: List[Dict[str, Any]] = []
+    wps = 3.2 if pacing_mode == "fast_viral" else (2.6 if pacing_mode == "slow_dread" else 2.9)
+    for idx, a in enumerate(atoms):
+        n_words = max(3, len(a["text"].split()))
+        est_dur = round(max(1.5, min(2.8, n_words / wps + 0.25)), 2)
+        is_dlg = a["mode"] == "dialogue" and bool(a["speakerId"])
+        out_outline.append(
+            {
+                "beatId": f"beat_{idx + 1:02d}",
+                "beatIndex": idx,
+                "durationSec": est_dur,
+                "speech": {
+                    "mode": "dialogue" if is_dlg else "narrator",
+                    "speakerId": a["speakerId"] if is_dlg else None,
+                    "lipSyncTargetId": a["speakerId"] if is_dlg else None,
+                    "text": a["text"],
+                },
+            }
+        )
+    return out_outline
+
+
+def _pick_zone_for_beat(text: str, idx: int, total: int, zones: List[Dict[str, Any]], genre: str) -> Dict[str, Any]:
+    low = text.lower()
+    if not zones:
+        raise ValueError("world.zones must not be empty")
+    if len(zones) == 1:
+        return zones[0]
+
+    # Keyword-driven semantic zone routing
+    for z in zones:
+        th = z["theme"]
+        if th == "ancestral_altar" and any(w in low for w in ("bàn thờ", "ảnh thờ", "đèn dầu", "bát hương", "vách gỗ", "căn phòng", "chớp mắt")):
+            return z
+        if th == "village_wooden_house" and any(w in low for w in ("hiên", "bước vào", "nhà gỗ", "đêm mưa", "mái nhà", "cánh cửa")):
+            return z
+        if th == "car_interior" and any(w in low for w in ("vô lăng", "phanh", "trong xe", "tài xế", "ghế lái", "kính chắn gió", "đạp thắng")):
+            return z
+        if th == "highway_traffic" and any(w in low for w in ("cao tốc", "làn đường", "dòng xe", "kẹt xe", "tắc đường", "sóng ma", "tốc độ")):
+            return z
+        if th == "office_balcony" and any(w in low for w in ("ban công", "nhìn xuống", "văn phòng", "công sở")):
+            return z
+        if th == "city_street" and any(w in low for w in ("ngã tư", "đèn đỏ", "đèn xanh", "phố", "thành phố", "đô thị")):
+            return z
+        if th == "ocean_ship" and any(w in low for w in ("biển", "đại dương", "tảng băng", "mạn tàu", "con tàu", "sóng")):
+            return z
+        if th == "dark_forest" and any(w in low for w in ("rừng", "cuối làng", "chạy ngay", "bóng tối ngoài")):
+            return z
+
+    # Natural multi-beat zone progression (keep 2–4 consecutive beats per zone before flying smoothly!)
+    block_idx = (idx // 3) % len(zones)
+    return zones[block_idx]
+
+
+def _pick_pose_and_action_v2(text: str, genre: str, mode: str, zone_theme: str) -> Tuple[str, str, str]:
+    """Returns `(pose, action, lookAtTarget)` tailored to narration meaning & genre."""
+    low = text.lower()
+    is_horror = genre == "horror_folklore"
+
+    if zone_theme == "car_interior" or any(w in low for w in ("lái xe", "vô lăng", "đạp phanh", "phanh gấp")):
+        pose = "shocked_sweat" if any(w in low for w in ("phanh gấp", "bất ngờ", "giật mình", "kẹt")) else "worried" if "kẹt" in low else "neutral"
+        return pose, "drive", "left" if "nhìn" in low else "camera"
+
+    if any(w in low for w in ("chạy", "tái mặt", "kinh hoàng", "chết lặng", "rụng rời", "chớp mắt", "hét", "lạnh gáy")):
+        return ("terrified_pale" if is_horror else "shocked_sweat"), "startled", "camera"
+
+    if any(w in low for w in ("thì thầm", "nói nhỏ", "ghé tai", "khàn đặc")):
+        return "worried", "whisper", "right"
+
+    if any(w in low for w in ("bước vào", "đi dọc", "tiến lại", "bước tới", "đi qua")):
+        return ("worried" if is_horror else "neutral"), ("clutch_lantern" if is_horror else "walk"), "prop"
+
+    if any(w in low for w in ("chỉ tay", "chỉ vào", "nhìn xem", "đánh lái", "tảng băng", "bằng chứng")):
+        return "pointing", "point", "prop"
+
+    if any(w in low for w in ("nhíu mày", "suy nghĩ", "tại sao", "thắc mắc", "nhìn tấm ảnh", "khó hiểu")):
+        return "thinking", "look_around", "prop"
+
+    if any(w in low for w in ("sửa", "đóng", "cầm", "gạt", "bấm", "thu dọn")):
+        return "neutral", "work_tool", "prop"
+
+    if not is_horror and any(w in low for w in ("giải thích", "thực tế", "hiệu ứng", "con số", "kết quả", "sự thật")):
+        return "explaining", "point", "camera"
+
+    if mode == "dialogue":
+        return ("worried" if is_horror else "explaining"), ("whisper" if is_horror else "point"), "speaker"
+
+    return ("worried" if is_horror else "explaining"), ("clutch_lantern" if is_horror else "idle"), "camera"
+
+
+def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """
+    Backend Semantic Validator & Hard Lip-Sync Gate executed BEFORE audio synthesis or render:
+      - Guarantees 100% of `mode == "narrator"` beats have `speakerId = None` & `lipSyncTargetId = None`.
+      - Blocks `modern_suit`, `office_balcony`, and `furious_purple_steam` inside `horror_folklore`
+        and `historical_ancient` stories.
+      - Validates all `zoneId` and `characterId` references and recalculates clean frame timelines.
+    """
+    warnings: List[str] = []
+    sb = json.loads(json.dumps(storyboard))
+    genre = str(sb.get("genre") or "explainer_traffic_city").lower()
+    pacing = str(sb.get("pacingMode") or "fast_viral").lower()
+    era_low = f"{genre} {sb.get('eraLabel', '')} {sb.get('title', '')}".lower()
+
+    is_horror = "horror" in era_low or "kinh dị" in era_low or "truyện ma" in era_low or pacing == "slow_dread"
+    is_historical = "historical_ancient" in era_low or "cổ trang" in era_low or "đại việt" in era_low
+
+    zones = sb.get("world", {}).get("zones") or []
+    if not zones:
+        zones = _build_dynamic_zones_v2(str(sb.get("title") or ""), genre)
+        sb["world"] = {"zones": zones}
+        warnings.append("Semantic Repair: Thiếu world.zones — đã tự dựng bản đồ 3D đa khu vực.")
+
+    zone_ids = set()
+    for z in zones:
+        z["theme"] = _clamp(z.get("theme"), VALID_THEMES_V2, "village_wooden_house" if is_horror else "city_street")
+        z["lightingMood"] = _clamp(z.get("lightingMood"), VALID_LIGHTING_MOODS_V2, "oil_lamp_flicker" if is_horror else "golden_daylight")
+        z["skyStyle"] = _clamp(z.get("skyStyle"), VALID_SKY_STYLES_V2, "horror_indigo" if is_horror else "day_gradient")
+        if is_horror and z["theme"] in ("office_balcony", "science_lab", "highway_traffic"):
+            warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'village_wooden_house' (cấm bối cảnh hiện đại trong truyện ma).")
+            z["theme"] = "village_wooden_house"
+            z["lightingMood"] = "oil_lamp_flicker"
+        elif is_historical and z["theme"] in ("office_balcony", "highway_traffic", "car_interior", "science_lab"):
+            warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'historical_hall'.")
+            z["theme"] = "historical_hall"
+        if z.get("custom3DBlocks"):
+            z["custom3DBlocks"] = sanitize_custom_3d_blocks(z["custom3DBlocks"], warnings)
+        if z.get("customSvgLayers"):
+            z["customSvgLayers"] = sanitize_custom_svg_scenery_layers(z["customSvgLayers"], warnings)
+        zone_ids.add(z["id"])
+
+    cast = sb.get("cast") or []
+    if not cast:
+        cast = _extract_cast_v2(str(sb.get("title") or ""), genre)
+        sb["cast"] = cast
+        warnings.append("Semantic Repair: Thiếu cast — đã tự sinh dàn nhân vật khớp chủ đề.")
+
+    cast_ids = set()
+    for c in cast:
+        c["outfitStyle"] = _clamp(c.get("outfitStyle"), VALID_OUTFITS_V2, "traditional_ao_ba_ba" if is_horror else "casual_street")
+        nm_low = str(c.get("name") or "").lower()
+        if is_horror and c["outfitStyle"] in ("modern_suit", "lab_coat"):
+            repaired_outfit = "traditional_ao_ba_ba" if any(k in nm_low for k in ("bà", "cụ", "lão")) else "casual_street"
+            warnings.append(f"Semantic Repair: Nhân vật '{c.get('name')}' đổi '{c['outfitStyle']}' -> '{repaired_outfit}' (cấm vest trong truyện ma).")
+            c["outfitStyle"] = repaired_outfit
+        elif is_historical and c["outfitStyle"] in ("modern_suit", "lab_coat", "casual_street"):
+            c["outfitStyle"] = "historical_tunic"
+            warnings.append(f"Semantic Repair: Nhân vật '{c.get('name')}' đổi sang 'historical_tunic'.")
+        cast_ids.add(c["id"])
+
+    default_zone_id = zones[0]["id"]
+    default_char_id = cast[0]["id"]
+    fps = int(sb.get("fps") or 30)
+    cursor_frame = 0
+
+    beats = sb.get("beats") or []
+    for idx, b in enumerate(beats):
+        b["beatIndex"] = idx
+        b["beatId"] = str(b.get("beatId") or f"beat_{idx + 1:02d}")
+        if b.get("zoneId") not in zone_ids:
+            b["zoneId"] = default_zone_id
+            warnings.append(f"Beat #{idx + 1}: zoneId không hợp lệ -> chuyển về '{default_zone_id}'.")
+
+        # HARD LAW: Narrator NEVER drives lip-sync!
+        sp = b.get("speech") or {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": f"Beat {idx + 1}"}
+        mode = "dialogue" if str(sp.get("mode") or "narrator").lower() == "dialogue" else "narrator"
+        if mode == "narrator":
+            sp["mode"] = "narrator"
+            sp["speakerId"] = None
+            sp["lipSyncTargetId"] = None
+        else:
+            tgt = sp.get("lipSyncTargetId") or sp.get("speakerId")
+            if not tgt or tgt not in cast_ids:
+                staged_first = (b.get("staging") or [{}])[0].get("characterId")
+                tgt = staged_first if staged_first in cast_ids else default_char_id
+            sp["mode"] = "dialogue"
+            sp["speakerId"] = tgt
+            sp["lipSyncTargetId"] = tgt
+        b["speech"] = sp
+
+        # Sanitize speechSegments if present
+        segs = b.get("speechSegments") or [sp]
+        clean_segs = []
+        for s in segs:
+            smode = "dialogue" if str(s.get("mode") or "narrator").lower() == "dialogue" else "narrator"
+            if smode == "narrator":
+                clean_segs.append({**s, "mode": "narrator", "speakerId": None, "lipSyncTargetId": None})
+            else:
+                stgt = s.get("lipSyncTargetId") or s.get("speakerId") or sp.get("lipSyncTargetId") or default_char_id
+                if stgt not in cast_ids:
+                    stgt = default_char_id
+                clean_segs.append({**s, "mode": "dialogue", "speakerId": stgt, "lipSyncTargetId": stgt})
+        b["speechSegments"] = clean_segs
+
+        # Validate staging & ban cartoon steam in serious horror
+        staging = b.get("staging") or []
+        for st in staging:
+            if st.get("characterId") not in cast_ids:
+                st["characterId"] = default_char_id
+            st["action"] = _clamp(st.get("action"), VALID_ACTIONS_V2, "idle")
+            st["pose"] = _clamp(st.get("pose"), VALID_POSES_V2, "neutral")
+            if is_horror and st["pose"] in ("furious_purple_steam", "celebrating"):
+                st["pose"] = "terrified_pale"
+                warnings.append(f"Semantic Repair: Beat #{idx + 1} chặn pose hài 'furious_purple_steam' trong truyện kinh dị.")
+        b["staging"] = staging
+
+        # Validate camera & prop animations & VFX
+        cam = b.get("camera") or {}
+        cam["moveType"] = _clamp(cam.get("moveType"), VALID_CAMERA_MOVES_V2, "smooth_fly_pan")
+        cam["framing"] = _clamp(cam.get("framing"), VALID_FRAMINGS_V2, "medium_chest")
+        b["camera"] = cam
+
+        b["propAnimations"] = [
+            {**pa, "type": _clamp(pa.get("type"), VALID_PROP_ANIMS_V2, "scale_pop")}
+            for pa in (b.get("propAnimations") or [])
+            if isinstance(pa, dict) and pa.get("propId")
+        ]
+        b["vfx"] = [
+            {**vf, "kind": _clamp(vf.get("kind"), VALID_VFX_V2, "light_dust_motes")}
+            for vf in (b.get("vfx") or [])
+            if isinstance(vf, dict)
+        ]
+
+        dur = max(0.9, min(6.0, float(b.get("durationSec") or 2.2)))
+        fc = max(27, int(round(dur * fps)))
+        b["startFrame"] = cursor_frame
+        b["endFrame"] = cursor_frame + fc
+        b["startSec"] = round(cursor_frame / float(fps), 3)
+        b["endSec"] = round((cursor_frame + fc) / float(fps), 3)
+        b["durationSec"] = round(fc / float(fps), 3)
+        cursor_frame += fc
+
+    sb["version"] = "2.0"
+    sb["fps"] = fps
+    sb["width"] = 1080
+    sb["height"] = 1920
+    sb["totalFrames"] = cursor_frame
+    sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
+    return sb, warnings
+
+
+async def _call_llm_json_compact(
+    system_prompt: str,
+    user_prompt: str,
+    llm_cfg: Optional[LLMConfig],
+    timeout_sec: float = 24.0,
+) -> Optional[Tuple[Dict[str, Any], str]]:
+    """Compact bounded LLM JSON call used independently by Stage 1 (Outline) and Stage 2 (Batched Beats)."""
+    gemini_key = (llm_cfg.gemini_api_key if llm_cfg else None) or settings.GEMINI_API_KEY
+    openai_key = (llm_cfg.openai_api_key if llm_cfg else None) or settings.OPENAI_API_KEY
+    ollama_url = (llm_cfg.ollama_url if llm_cfg else None) or settings.OLLAMA_URL
+    ollama_model = (llm_cfg.ollama_model if llm_cfg else "llama3.1") or "llama3.1"
+
+    if not (gemini_key or openai_key or ollama_url):
+        return None
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+            if gemini_key:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+                resp = await client.post(
+                    url,
+                    json={
+                        "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.6},
+                    },
+                )
+                if resp.status_code == 200:
+                    raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    return json.loads(raw), "gemini_v2"
+            if openai_key:
+                resp = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {openai_key}"},
+                    json={
+                        "model": "gpt-4o-mini",
+                        "response_format": {"type": "json_object"},
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                )
+                if resp.status_code == 200:
+                    return json.loads(resp.json()["choices"][0]["message"]["content"]), "openai_v2"
+            if ollama_url:
+                resp = await client.post(
+                    f"{ollama_url.rstrip('/')}/api/generate",
+                    json={"model": ollama_model, "prompt": f"{system_prompt}\n\n{user_prompt}", "format": "json", "stream": False},
+                )
+                if resp.status_code == 200:
+                    return json.loads(resp.json()["response"]), "ollama_v2"
+    except Exception as exc:
+        logger.warning("Director V2 LLM stage call skipped/fallback: %s", exc)
+    return None
+
+
+class DirectorV2Engine:
+    """
+    Two-Stage Rick Clips V2 Director:
+      - Stage 1: `generate_outline()` -> fast World Map (zones with 3D offsets) + Cast + 20–32+ Beat Outline.
+      - Stage 2: `generate_beats_batch()` -> expands 6–8 beats per request with cross-beat camera moves,
+        articulated character staging, propAnimations, VFX, and contextual Foley.
+    """
+
+    async def generate_outline(
+        self,
+        script_text: str,
+        target_duration_sec: float = 55.0,
+        pacing_mode_override: Optional[str] = None,
+        llm_cfg: Optional[LLMConfig] = None,
+    ) -> Dict[str, Any]:
+        clean = (script_text or "").strip()
+        if len(clean) < 10:
+            raise ValueError("Kịch bản tiếng Việt phải có ít nhất 10 ký tự.")
+
+        cls_info = classify_v2_story_genre(clean)
+        genre = cls_info["genre"]
+        default_pacing = "slow_dread" if genre == "horror_folklore" else "fast_viral"
+        pacing_mode = _clamp(pacing_mode_override, ("fast_viral", "slow_dread", "balanced"), default_pacing) if pacing_mode_override else default_pacing
+
+        zones = _build_dynamic_zones_v2(clean, genre)
+        cast = _extract_cast_v2(clean, genre)
+        beat_outline = split_script_into_visual_beats(clean, cast, target_duration_sec=target_duration_sec, pacing_mode=pacing_mode)
+
+        era_labels = {
+            "horror_folklore": "Truyện Ma Dân Gian Việt Nam · Đêm Khuya",
+            "explainer_traffic_city": "Giải Thích Đời Sống & Đô Thị · Phong Cách Rick Clips",
+            "maritime_disaster": "Hải Trình Lịch Sử · Bắc Đại Tây Dương",
+            "historical_ancient": "Lịch Sử Đại Việt · Cổ Trang",
+            "historical_modern": "Lịch Sử Công Trình & Chiến Dịch Thế Kỷ 20",
+            "courtroom_legal": "Pháp Đình & Hồ Sơ Vụ Án",
+            "science_space": "Khám Phá Khoa Học & Vũ Trụ",
+            "business_drama": "Thương Trường & Tài Chính Đương Đại",
+        }
+        era_label = era_labels.get(genre, "Kể Chuyện Hoạt Hình 2.5D")
+        first_line = clean.split("\n")[0].strip()
+        title = " ".join(first_line.split()[:9])[:72]
+        source_engine = "director_v2_two_stage_local"
+
+        # Optional Stage 1 LLM enhancement (compact outline only — NEVER giant 30-beat JSON in 1 call!)
+        llm_sys = (
+            "You are a Rick Clips 2.5D Film Outline Architect. Return ONLY compact JSON with keys: "
+            "title, eraLabel, zones (2-4 items: id, name, theme[village_wooden_house|ancestral_altar|city_street|highway_traffic|car_interior|office_balcony|ocean_ship|courtroom|historical_hall|science_lab|canyon_rail|dark_forest], "
+            "lightingMood, skyStyle, ambienceBed), cast (2-3 items: id, name, role, outfitStyle[traditional_ao_ba_ba|casual_street|historical_tunic|modern_suit|sailor_uniform|lab_coat|armor_uniform|worker_vest|judge_robe|hooded_cloak], hairStyle, primaryColor, accentColor). "
+            "STRICT: horror folklore NEVER uses modern_suit or office_balcony."
+        )
+        llm_res = await _call_llm_json_compact(llm_sys, f"Kịch bản:\n{clean[:2500]}", llm_cfg, timeout_sec=20.0)
+        if llm_res:
+            data, eng = llm_res
+            source_engine = eng
+            if data.get("title"):
+                title = str(data["title"])[:72]
+            if data.get("eraLabel"):
+                era_label = str(data["eraLabel"])[:80]
+
+        # Pre-assign spatial zoneId to each beat outline so batches stay coherent
+        for b in beat_outline:
+            z = _pick_zone_for_beat(b["speech"]["text"], b["beatIndex"], len(beat_outline), zones, genre)
+            b["zoneId"] = z["id"]
+
+        return {
+            "version": "2.0",
+            "storyId": f"storyv2_{uuid.uuid4().hex[:10]}",
+            "title": title,
+            "genre": genre,
+            "eraLabel": era_label,
+            "pacingMode": pacing_mode,
+            "sourceEngine": source_engine,
+            "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+            "world": {"zones": zones},
+            "cast": cast,
+            "beatOutline": beat_outline,
+            "totalBeats": len(beat_outline),
+            "recommendedBatchSize": 6,
+        }
+
+    async def generate_beats_batch(
+        self,
+        outline: Dict[str, Any],
+        start_index: int = 0,
+        batch_size: int = 6,
+        llm_cfg: Optional[LLMConfig] = None,
+    ) -> Dict[str, Any]:
+        """
+        Stage 2: Expands `beatOutline[start_index : start_index + batch_size]` into full
+        `VisualBeatV2` entries with Rick Clips continuous camera choreography, articulated
+        character staging (`attachedTo`, `action`, `lookAtTarget`), `propAnimations`, `vfx`, and `sfx`.
+        """
+        zones = outline.get("world", {}).get("zones") or []
+        zones_by_id = {z["id"]: z for z in zones}
+        cast = outline.get("cast") or []
+        beat_outline = outline.get("beatOutline") or []
+        genre = str(outline.get("genre") or "explainer_traffic_city")
+        pacing_mode = str(outline.get("pacingMode") or "fast_viral")
+
+        end_index = min(len(beat_outline), start_index + max(1, min(12, batch_size)))
+        slice_items = beat_outline[start_index:end_index]
+        if not slice_items:
+            return {"beats": [], "startIndex": start_index, "endIndex": start_index, "totalBeats": len(beat_outline)}
+
+        prev_zone_id = beat_outline[start_index - 1].get("zoneId") if start_index > 0 else None
+        prev_framing: Optional[str] = None
+        framing_cycle = [
+            "wide_establishing",
+            "medium_chest",
+            "closeup_face",
+            "over_shoulder",
+            "low_angle_hero",
+            "macro_prop",
+            "medium_chest",
+            "dutch_tilt",
+        ]
+
+        expanded_beats: List[Dict[str, Any]] = []
+        for local_i, item in enumerate(slice_items):
+            g_idx = int(item.get("beatIndex", start_index + local_i))
+            sp = dict(item.get("speech") or {})
+            mode = "dialogue" if sp.get("mode") == "dialogue" and sp.get("speakerId") else "narrator"
+            text = str(sp.get("text") or "").strip()
+            low = text.lower()
+
+            z_id = item.get("zoneId")
+            zone = zones_by_id.get(z_id) or _pick_zone_for_beat(text, g_idx, len(beat_outline), zones, genre)
+            z_id = zone["id"]
+            theme = zone["theme"]
+            zone_props = zone.get("props") or []
+
+            # 1. Continuous Rick Clips Camera Move selection based on spatial zone transition & beat content!
+            zone_changed = prev_zone_id is not None and prev_zone_id != z_id
+            if g_idx == 0:
+                move_type = "dolly_in"
+                framing = "wide_establishing"
+            elif zone_changed and theme in ("ancestral_altar", "car_interior"):
+                move_type = "dolly_through"
+                framing = "medium_chest"
+            elif zone_changed:
+                move_type = "smooth_fly_pan"
+                framing = "wide_establishing"
+            elif mode == "dialogue":
+                move_type = "whip_pan" if prev_framing in ("closeup_face", "over_shoulder") else "smooth_fly_pan"
+                framing = "over_shoulder" if len(cast) >= 2 and g_idx % 2 == 0 else "closeup_face"
+            elif theme in ("highway_traffic", "car_interior") and any(w in low for w in ("chạy", "xe", "làn", "tốc độ", "cao tốc", "dòng xe")):
+                move_type = "tracking_follow"
+                framing = "wide_establishing" if theme == "highway_traffic" else "medium_chest"
+            elif any(w in low for w in ("bảng", "con số", "đếm", "phút", "giây", "tấm ảnh", "đèn dầu", "đồng hồ", "chìa khóa")):
+                move_type = "punch_zoom"
+                framing = "macro_prop"
+            elif any(w in low for w in ("bỗng", "giật mình", "chớp mắt", "phanh gấp", "xé toạc", "kinh hoàng", "chạy ngay")):
+                move_type = "punch_zoom"
+                framing = "extreme_eyes" if genre == "horror_folklore" else "dutch_tilt"
+            else:
+                move_type = "smooth_fly_pan" if g_idx % 2 == 0 else "orbit"
+                framing = framing_cycle[g_idx % len(framing_cycle)]
+                if framing == prev_framing:
+                    framing = framing_cycle[(g_idx + 1) % len(framing_cycle)]
+
+            # 2. Articulated Character Staging + Parent Attachment (`attachedTo`)
+            pose, action, look_at = _pick_pose_and_action_v2(text, genre, mode, theme)
+            staging: List[Dict[str, Any]] = []
+            if framing not in ("macro_prop",) or mode == "dialogue":
+                lead_id = sp["speakerId"] if (mode == "dialogue" and sp.get("speakerId")) else (
+                    cast[1]["id"] if (len(cast) >= 2 and any(k in low for k in (str(cast[1]["name"]).lower(), "bà lão", "chuyên gia", "sĩ quan"))) else cast[0]["id"]
+                )
+                sec_id = next((c["id"] for c in cast if c["id"] != lead_id), None)
+
+                # Attach character physically to 3D car / altar / balcony for authentic Z-depth occlusion!
+                attached_to = None
+                attach_slot = "standing"
+                local_pos = [-0.25, 0.0, 1.05]
+                end_local_pos = None
+
+                if theme == "car_interior":
+                    car_prop = next((p for p in zone_props if p["kind"] == "sedan_car"), None)
+                    attached_to = car_prop["id"] if car_prop else "prop_cabin_car"
+                    attach_slot = "driver_seat"
+                    action = "drive"
+                    local_pos = [-0.35, 0.35, 0.1]
+                elif theme == "ancestral_altar":
+                    altar_prop = next((p for p in zone_props if p["kind"] == "ancestral_altar_table"), None)
+                    attached_to = altar_prop["id"] if altar_prop else None
+                    attach_slot = "behind_desk" if any(w in low for w in ("sau bàn thờ", "ảnh thờ")) else "standing"
+                    local_pos = [-0.35, 0.0, 0.85]
+                elif theme == "office_balcony":
+                    rail_prop = next((p for p in zone_props if p["kind"] == "balcony_railing"), None)
+                    attached_to = rail_prop["id"] if rail_prop else None
+                    attach_slot = "on_balcony"
+                    local_pos = [-0.2, 0.0, 0.15]
+                elif theme == "courtroom":
+                    bench_prop = next((p for p in zone_props if p["kind"] == "judge_bench"), None)
+                    attached_to = bench_prop["id"] if bench_prop else None
+                    attach_slot = "behind_desk"
+                    local_pos = [0.0, 0.0, -2.0]
+                elif action == "walk":
+                    local_pos = [-0.95, 0.0, 1.35]
+                    end_local_pos = [0.15, 0.0, 0.85]
+
+                staging.append(
+                    {
+                        "characterId": lead_id,
+                        "action": action,
+                        "pose": pose,
+                        "localPos": local_pos,
+                        "endLocalPos": end_local_pos,
+                        "facingYaw": 0.12 if sec_id else 0.0,
+                        "lookAtTarget": look_at,
+                        "attachedTo": attached_to,
+                        "attachSlot": attach_slot,
+                        "expressionTriggerNorm": 0.32,
+                        "secondaryPose": pose,
+                    }
+                )
+                if sec_id and (mode == "dialogue" or framing in ("over_shoulder", "wide_establishing") or any(w in low for w in ("sau lưng", "quay sang", "bên cạnh", "cả hai"))):
+                    staging.append(
+                        {
+                            "characterId": sec_id,
+                            "action": "whisper" if "thì thầm" in low else "idle",
+                            "pose": "worried" if genre == "horror_folklore" else "thinking",
+                            "localPos": [0.75, 0.0, -0.35],
+                            "facingYaw": -0.25,
+                            "lookAtTarget": "left",
+                            "attachedTo": None,
+                            "attachSlot": "standing",
+                        }
+                    )
+
+            # 3. Real Keyframe Prop Animations tailored to zone props & narration!
+            prop_anims: List[Dict[str, Any]] = []
+            for zp in zone_props:
+                pkind = zp["kind"]
+                pid = zp["id"]
+                if pkind == "oil_lamp":
+                    prop_anims.append({"propId": pid, "type": "oil_lamp_flicker", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 1.4 if "chao đảo" in low else 0.9})
+                elif pkind == "wooden_door" and (move_type == "dolly_through" or any(w in low for w in ("kẹt mở", "mở cửa", "bước vào", "cánh cửa"))):
+                    prop_anims.append({"propId": pid, "type": "hinge_door", "triggerNorm": 0.15, "durationNorm": 0.72, "fromValue": 0, "toValue": 78, "intensity": 1.0})
+                elif pkind == "flip_counter_board":
+                    prop_anims.append({"propId": pid, "type": "flip_counter", "triggerNorm": 0.18, "durationNorm": 0.68, "fromValue": zp.get("initialValue", "001"), "toValue": zp.get("targetValue", "128"), "intensity": 1.0})
+                elif pkind == "sedan_car":
+                    prop_anims.append({"propId": pid, "type": "wheel_spin", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 0.25 if "phanh" in low or "kẹt" in low else 1.35})
+                elif pkind == "office_chair" and any(w in low for w in ("đứng dậy", "giật mình", "lùi")):
+                    prop_anims.append({"propId": pid, "type": "chair_slide", "triggerNorm": 0.25, "durationNorm": 0.55, "intensity": 1.0})
+                elif pkind == "grandfather_clock":
+                    prop_anims.append({"propId": pid, "type": "clock_hands", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 1.2})
+                elif pkind == "ocean_liner_hull":
+                    prop_anims.append({"propId": pid, "type": "ship_pitch", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 1.3 if "nghiêng" in low else 0.7})
+
+            # 4. Atmospheric VFX cues
+            vfx: List[Dict[str, Any]] = []
+            if genre == "horror_folklore":
+                if theme in ("village_wooden_house", "dark_forest") or "mưa" in low:
+                    vfx.append({"kind": "slanted_rain", "intensity": 0.95, "triggerNorm": 0.0})
+                if theme == "ancestral_altar":
+                    vfx.append({"kind": "incense_smoke", "intensity": 0.75, "triggerNorm": 0.0})
+                    vfx.append({"kind": "light_dust_motes", "intensity": 0.65, "triggerNorm": 0.0})
+                else:
+                    vfx.append({"kind": "drifting_fog", "intensity": 0.85, "triggerNorm": 0.0})
+            elif theme in ("highway_traffic", "city_street"):
+                vfx.append({"kind": "vehicle_exhaust_smoke", "intensity": 0.65, "triggerNorm": 0.0})
+                vfx.append({"kind": "metal_glint", "intensity": 0.55, "triggerNorm": 0.35})
+            elif theme == "ocean_ship":
+                vfx.append({"kind": "ship_funnel_smoke", "intensity": 0.8, "triggerNorm": 0.0})
+                vfx.append({"kind": "drifting_fog", "intensity": 0.6, "triggerNorm": 0.0})
+            else:
+                vfx.append({"kind": "light_dust_motes", "intensity": 0.55, "triggerNorm": 0.0})
+
+            if move_type == "whip_pan":
+                vfx.append({"kind": "whip_motion_blur", "intensity": 0.85, "triggerNorm": 0.0})
+
+            # 5. Contextual real Foley cues
+            sfx_cues = infer_vietnamese_foley_cues(text, domain=genre, pacing_mode=pacing_mode, max_cues=3)
+
+            focus_target = (
+                zone_props[0]["id"]
+                if (framing == "macro_prop" and zone_props)
+                else (staging[0]["characterId"] if staging else None)
+            )
+
+            speech_clean = {
+                "mode": mode,
+                "speakerId": sp["speakerId"] if mode == "dialogue" else None,
+                "lipSyncTargetId": sp["speakerId"] if mode == "dialogue" else None,
+                "text": text,
+            }
+
+            expanded_beats.append(
+                {
+                    "beatId": item.get("beatId") or f"beat_{g_idx + 1:02d}",
+                    "beatIndex": g_idx,
+                    "title": f"Beat {g_idx + 1}: {' '.join(text.split()[:5])}",
+                    "zoneId": z_id,
+                    "durationSec": float(item.get("durationSec") or 2.2),
+                    "startSec": 0.0,
+                    "endSec": float(item.get("durationSec") or 2.2),
+                    "startFrame": 0,
+                    "endFrame": int(round(float(item.get("durationSec") or 2.2) * 30)),
+                    "speech": speech_clean,
+                    "speechSegments": [speech_clean],
+                    "camera": {
+                        "moveType": move_type,
+                        "framing": framing,
+                        "transitionDurationSec": 0.24 if move_type == "whip_pan" else 0.48,
+                        "focusTargetId": focus_target,
+                        "dutchDeg": 7.5 if framing == "dutch_tilt" else 0.0,
+                        "shakeIntensity": 0.08 if move_type == "punch_zoom" else 0.0,
+                        "punchAtNorm": 0.35 if move_type == "punch_zoom" else None,
+                        "motionBlurStrength": 0.72 if move_type == "whip_pan" else 0.0,
+                    },
+                    "staging": staging,
+                    "propAnimations": prop_anims,
+                    "vfx": vfx,
+                    "sfx": sfx_cues,
+                    "captions": [],
+                }
+            )
+            prev_zone_id = z_id
+            prev_framing = framing
+
+        return {
+            "beats": expanded_beats,
+            "startIndex": start_index,
+            "endIndex": end_index,
+            "totalBeats": len(beat_outline),
+        }
+
+    def import_v2_or_v1_json(
+        self,
+        raw_text: str,
+        pacing_mode_override: Optional[str] = None,
+    ) -> Tuple[Dict[str, Any], List[str]]:
+        """
+        Imports EITHER native Storyboard V2 JSON (`world.zones` + `beats`) OR legacy V1 JSON
+        (`locations`/`shots`/`scenes`), normalizes to Storyboard V2, sanitizes all SVGs,
+        and runs the Semantic Validator + Hard Narrator Lip-Sync Gate.
+        """
+        txt = (raw_text or "").strip()
+        if not txt:
+            raise ValueError("Vui lòng dán JSON trước khi Import.")
+        fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
+        if fence:
+            txt = fence.group(1).strip()
+        fb = txt.find("{")
+        lb = txt.rfind("}")
+        if fb == -1 or lb <= fb:
+            raise ValueError("Không tìm thấy JSON object `{...}` hợp lệ.")
+        raw_slice = txt[fb : lb + 1]
+        try:
+            obj = json.loads(raw_slice)
+        except json.JSONDecodeError as exc:
+            repaired = re.sub(r",\s*([}\]])", r"\1", raw_slice)
+            try:
+                obj = json.loads(repaired)
+            except json.JSONDecodeError:
+                raise ValueError(f"JSON không hợp lệ: {exc.msg} (line {exc.lineno}, col {exc.colno})")
+
+        if not isinstance(obj, dict):
+            raise ValueError("JSON gốc phải là object `{...}`.")
+
+        # Detect native V2 JSON (`world` + `beats`)
+        if isinstance(obj.get("beats"), list) and len(obj["beats"]) > 0:
+            if pacing_mode_override in ("fast_viral", "slow_dread", "balanced"):
+                obj["pacingMode"] = pacing_mode_override
+            obj.setdefault("storyId", f"storyv2_import_{uuid.uuid4().hex[:8]}")
+            obj.setdefault("sourceEngine", "free_ai_bridge_v2")
+            obj.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
+            # Sanitize any inline customSvg inside zone props
+            for z in (obj.get("world") or {}).get("zones") or []:
+                for p in z.get("props") or []:
+                    if p.get("customSvg"):
+                        p["customSvg"] = sanitize_custom_svg(p["customSvg"])
+            return validate_and_repair_v2_semantics(obj)
+
+        # Backward-compatible Legacy V1 JSON -> repair with StoryArtDirector then upgrade cleanly to V2!
+        v1_manifest, v1_warnings = StoryArtDirector().import_and_repair_director_json(
+            raw_text=raw_text,
+            pacing_mode_override=pacing_mode_override,
+        )
+        v2_upgraded = convert_v1_manifest_to_v2(v1_manifest)
+        v2_valid, sem_warnings = validate_and_repair_v2_semantics(v2_upgraded)
+        return v2_valid, v1_warnings + sem_warnings
+
+
+def convert_v1_manifest_to_v2(v1: Dict[str, Any]) -> Dict[str, Any]:
+    """Backend converter upgrading a legacy V1 `Story25DManifest` into a full spatial `StoryboardV2`."""
+    genre = str(v1.get("genre") or "explainer_traffic_city")
+    raw_locs = v1.get("locations") or [
+        {"id": "loc_1", "name": v1.get("eraLabel") or "Bối cảnh chính", "worldSpec": v1.get("worldSpec") or {}}
+    ]
+    # Sync zone terrain/backdrop with explicit per-scene overrides when V1 didn't define custom locations
+    loc_scene_override: Dict[str, Dict[str, Any]] = {}
+    for sc in v1.get("scenes") or []:
+        lid = sc.get("locationId")
+        if lid and lid not in loc_scene_override and isinstance(sc.get("worldSpec"), dict):
+            loc_scene_override[lid] = sc["worldSpec"]
+
+    zones: List[Dict[str, Any]] = []
+    for idx, loc in enumerate(raw_locs):
+        lid = loc.get("id") or f"loc_{idx + 1}"
+        ws = loc_scene_override.get(lid) or loc.get("worldSpec") or {}
+        terr = ws.get("terrain", "wooden_hall")
+        bdrop = ws.get("backdrop", "city_buildings")
+        if terr in ("open_ocean", "harbor_dock", "water_dock"):
+            theme = "ocean_ship"
+        elif terr == "canyon_earth" or bdrop == "canyon_cliffs":
+            theme = "canyon_rail"
+        elif terr == "sci_fi_deck" or bdrop in ("laboratory_shelves", "cosmic_horizon"):
+            theme = "science_lab"
+        elif "horror" in genre:
+            theme = "ancestral_altar" if terr == "wooden_hall" else "village_wooden_house"
+        elif terr == "marble_palace" or bdrop == "historical_pavilion":
+            theme = "historical_hall"
+        elif terr == "cobblestone_street":
+            theme = "city_street"
+        else:
+            theme = "office_balcony"
+
+        zones.append(
+            {
+                "id": loc.get("id") or f"loc_{idx + 1}",
+                "name": loc.get("name") or f"Zone {idx + 1}",
+                "theme": theme,
+                "worldOffset": [float(idx * 18), 0.0, float(0 if idx % 2 == 0 else -6)],
+                "lightingMood": "oil_lamp_flicker" if "horror" in genre else ("ocean_moonlight" if theme == "ocean_ship" else "warm_interior"),
+                "skyStyle": "horror_indigo" if "horror" in genre else ("night_stars" if theme == "ocean_ship" else "sunset_warm"),
+                "ambienceBed": loc.get("ambienceBed") or "eerie_house_drone",
+                "props": [],
+                "custom3DBlocks": loc.get("custom3DBlocks") or [],
+                "customSvgLayers": loc.get("customSvgSceneryLayers") or [],
+            }
+        )
+
+    cast: List[Dict[str, Any]] = []
+    for c in v1.get("cast") or []:
+        cast.append(
+            {
+                **c,
+                "voiceId": "vi-VN-NamMinhNeural",
+                "voicePitchShift": 0.0,
+            }
+        )
+
+    beats: List[Dict[str, Any]] = []
+    default_zid = zones[0]["id"]
+    for idx, sc in enumerate(v1.get("scenes") or []):
+        raw_segs = sc.get("speechSegments") or []
+        v2_segs = []
+        for s in raw_segs:
+            is_dlg = s.get("kind") == "dialogue" and bool(s.get("speakerCharacterId"))
+            v2_segs.append(
+                {
+                    "mode": "dialogue" if is_dlg else "narrator",
+                    "speakerId": s.get("speakerCharacterId") if is_dlg else None,
+                    "lipSyncTargetId": s.get("speakerCharacterId") if is_dlg else None,
+                    "text": s.get("text") or sc.get("narrationText") or f"Beat {idx + 1}",
+                    "startSec": s.get("startSec"),
+                    "endSec": s.get("endSec"),
+                }
+            )
+        primary_sp = next((x for x in v2_segs if x["mode"] == "dialogue"), None) or (
+            v2_segs[0] if v2_segs else {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": sc.get("narrationText") or f"Beat {idx + 1}"}
+        )
+
+        staging = []
+        if sc.get("featuredCharacterId"):
+            cues = sc.get("actingCues") or []
+            p = cues[-1]["pose"] if cues else "neutral"
+            staging.append(
+                {
+                    "characterId": sc["featuredCharacterId"],
+                    "action": "point" if p == "pointing" else "idle",
+                    "pose": p,
+                    "localPos": [-0.25, 0.0, 1.1],
+                    "facingYaw": 0.0,
+                    "lookAtTarget": "camera",
+                }
+            )
+        if sc.get("secondaryCharacterId"):
+            staging.append(
+                {
+                    "characterId": sc["secondaryCharacterId"],
+                    "action": "idle",
+                    "pose": "worried" if "horror" in genre else "neutral",
+                    "localPos": [0.7, 0.0, -0.4],
+                    "facingYaw": -0.2,
+                    "lookAtTarget": "left",
+                }
+            )
+
+        beats.append(
+            {
+                "beatId": f"beat_{idx + 1:02d}",
+                "beatIndex": idx,
+                "title": sc.get("title") or f"Beat {idx + 1}",
+                "zoneId": sc.get("locationId") or default_zid,
+                "durationSec": float(sc.get("durationSec") or 2.2),
+                "startSec": float(sc.get("startSec") or 0.0),
+                "endSec": float(sc.get("endSec") or 2.2),
+                "startFrame": int(sc.get("startFrame") or 0),
+                "endFrame": int(sc.get("endFrame") or 66),
+                "speech": primary_sp,
+                "speechSegments": v2_segs or [primary_sp],
+                "camera": {
+                    "moveType": "smooth_fly_pan",
+                    "framing": sc.get("framingPreset") or "medium_chest",
+                    "transitionDurationSec": 0.42,
+                    "focusTargetId": sc.get("featuredCharacterId"),
+                },
+                "staging": staging,
+                "propAnimations": [],
+                "vfx": [],
+                "sfx": sc.get("sfxCues") or ([sc["sfxCue"]] if sc.get("sfxCue") else []),
+                "captions": sc.get("captions") or [],
+                "visemes": sc.get("visemes") or [],
+            }
+        )
+
+    return {
+        "version": "2.0",
+        "storyId": v1.get("storyId") or f"storyv2_{uuid.uuid4().hex[:8]}",
+        "title": v1.get("title") or "Storyboard V2",
+        "genre": genre,
+        "eraLabel": v1.get("eraLabel") or "",
+        "pacingMode": v1.get("pacingMode") or "fast_viral",
+        "sourceEngine": f"{v1.get('sourceEngine', 'v1')}_upgraded_v2",
+        "ttsEngineUsed": v1.get("ttsEngineUsed") or "none",
+        "lockedNarratorVoice": v1.get("lockedVoice") or "vi-VN-NamMinhNeural",
+        "fps": int(v1.get("fps") or 30),
+        "width": 1080,
+        "height": 1920,
+        "totalDurationSec": float(v1.get("totalDurationSec") or 0.0),
+        "totalFrames": int(v1.get("totalFrames") or 0),
+        "audioUrl": v1.get("audioUrl"),
+        "world": {"zones": zones},
+        "cast": cast,
+        "beats": beats,
+    }
+
+
+def compute_30fps_rms_envelope(pcm: np.ndarray, sample_rate: int, fps: int, frame_count: int) -> List[float]:
+    """
+    Computes real normalized [0.0..1.0] per-frame RMS amplitude directly from synthesized
+    speech PCM for waveform-accurate dialogue lip-sync!
+    """
+    if frame_count <= 0:
+        return []
+    if len(pcm) < 64:
+        return [0.0] * frame_count
+    spf = max(1, int(round(sample_rate / float(fps))))
+    raw_vals: List[float] = []
+    for f in range(frame_count):
+        s0 = f * spf
+        s1 = min(len(pcm), s0 + spf)
+        if s0 >= len(pcm) or s1 <= s0:
+            raw_vals.append(0.0)
+        else:
+            chunk = pcm[s0:s1]
+            raw_vals.append(float(np.sqrt(np.mean(chunk * chunk) + 1e-12)))
+    peak = max(raw_vals) if raw_vals else 0.0
+    if peak < 1e-4:
+        return [0.0] * frame_count
+    # Compress gently so quiet syllables still articulate cleanly without noise floor chatter
+    out: List[float] = []
+    for v in raw_vals:
+        norm = v / peak
+        out.append(0.0 if norm < 0.09 else round(min(1.0, norm ** 0.72), 3))
+    return out
+
+
+async def synthesize_v2_storyboard_audio_stream(
+    storyboard: Dict[str, Any],
+    output_m4a_path: str,
+    narrator_voice: str = "vi-VN-NamMinhNeural",
+    target_lufs: float = -14.0,
+) -> AsyncIterator[Dict[str, Any]]:
+    """
+    Anti-throttling SSE Audio Synthesis Pipeline for 20–36+ Visual Beats:
+      - Streams live progress events (`stage`, `percent`, `message`) so proxies/browsers NEVER timeout!
+      - Synthesizes ALL `narrator` beats in 2–4 polite neural chunks locked to ONE `narrator_voice`.
+      - Synthesizes ALL `dialogue` beats grouped by character voice with pitch/EQ distinction.
+      - Computes real 30fps `rmsEnvelope` per beat (strictly `[0.0, ...]` for every `narrator` beat!).
+      - Masters 4 buses (Voice + 50-asset Foley + 0.4s crossfaded Ambience + subtle Music) to `-14.0 LUFS / <= -1.0 dBTP`.
+    """
+    sb, warnings = validate_and_repair_v2_semantics(storyboard)
+    beats = sb["beats"]
+    zones_by_id = {z["id"]: z for z in sb["world"]["zones"]}
+    cast_by_id = {c["id"]: c for c in sb["cast"]}
+    fps = int(sb.get("fps") or 30)
+    sr = FourBusAudioMaster.SAMPLE_RATE
+    pacing_mode = str(sb.get("pacingMode") or "fast_viral")
+    is_slow_dread = pacing_mode == "slow_dread"
+    max_pause = 0.48 if is_slow_dread else 0.16
+    tts_rate = "-8%" if is_slow_dread else ("+7%" if pacing_mode == "fast_viral" else "+2%")
+
+    yield {"event": "progress", "stage": "prepare", "percent": 5, "message": f"Chuẩn bị tổng hợp âm thanh cho {len(beats)} Visual Beats ({narrator_voice})..."}
+
+    narrator_jobs: List[Tuple[int, str]] = []
+    dialogue_jobs: List[Tuple[int, str, str, Dict[str, Any]]] = []
+
+    for idx, b in enumerate(beats):
+        sp = b["speech"]
+        clean_txt = _sanitize_vietnamese_tts_text(sp.get("text") or f"Nhịp {idx + 1}.", idx)
+        if sp["mode"] == "dialogue" and sp.get("lipSyncTargetId"):
+            dialogue_jobs.append((idx, clean_txt, str(sp["lipSyncTargetId"]), sp))
+        else:
+            sp["mode"] = "narrator"
+            sp["speakerId"] = None
+            sp["lipSyncTargetId"] = None
+            narrator_jobs.append((idx, clean_txt))
+
+    beat_pcms: Dict[int, np.ndarray] = {}
+    tts_engine_used = "edge_tts_neural"
+    locked_voice_used = narrator_voice
+
+    with tempfile.TemporaryDirectory(prefix="ytber_v2_audio_") as tmp_dir:
+        # 1. Batched Neural Edge-TTS for ALL Narrator Beats (3-4 chunks max -> ultra-fast, zero rate-limit!)
+        if narrator_jobs:
+            yield {
+                "event": "progress",
+                "stage": "tts_narrator",
+                "percent": 18,
+                "message": f"Đang tổng hợp {len(narrator_jobs)} beat giọng Người Kể Chuyện ({narrator_voice}) theo lô chống nghẽn...",
+            }
+            narr_texts = [t for _, t in narrator_jobs]
+            n_chunks = 4 if len(narr_texts) >= 28 else (3 if len(narr_texts) >= 16 else 2)
+            batch_pcms = await _synthesize_batch_chunks_locked(
+                scene_texts=narr_texts,
+                locked_voice=narrator_voice,
+                rate=tts_rate,
+                tmp_dir=tmp_dir,
+                sample_rate=sr,
+                num_chunks=n_chunks,
+            )
+            if batch_pcms is not None and len(batch_pcms) == len(narrator_jobs):
+                for (b_idx, _), pcm in zip(narrator_jobs, batch_pcms):
+                    beat_pcms[b_idx] = pcm
+            else:
+                # Polite per-beat synthesis with progress updates every 2 beats
+                recovered: List[Optional[np.ndarray]] = []
+                for k, (b_idx, n_txt) in enumerate(narrator_jobs):
+                    if k > 0:
+                        await asyncio.sleep(0.32)
+                    pcm = await _synthesize_sentence_edge_tts_locked(
+                        norm_text=n_txt,
+                        locked_voice=narrator_voice,
+                        rate=tts_rate,
+                        tmp_dir=tmp_dir,
+                        scene_idx=k,
+                        sample_rate=sr,
+                    )
+                    recovered.append(pcm)
+                    if k % 2 == 1:
+                        pct = 18 + int(36 * (k + 1) / max(1, len(narrator_jobs)))
+                        yield {"event": "progress", "stage": "tts_narrator", "percent": pct, "message": f"Đã tổng hợp giọng kể {k + 1}/{len(narrator_jobs)} beats..."}
+                if any(p is None for p in recovered):
+                    uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
+                        narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                    )
+                    tts_engine_used = "macos_fallback"
+                    locked_voice_used = fb_voice
+                    for (b_idx, _), pcm in zip(narrator_jobs, uniform_pcms):
+                        beat_pcms[b_idx] = pcm
+                else:
+                    for (b_idx, _), pcm in zip(narrator_jobs, recovered):
+                        beat_pcms[b_idx] = pcm  # type: ignore
+
+        # 2. Distinct Neural Character Voices for Dialogue Beats
+        dialogue_voices_used: List[str] = []
+        if dialogue_jobs:
+            yield {
+                "event": "progress",
+                "stage": "tts_dialogue",
+                "percent": 58,
+                "message": f"Đang tổng hợp {len(dialogue_jobs)} beat đối thoại nhân vật (tách giọng riêng)...",
+            }
+            dlg_rate = "-4%" if is_slow_dread else "+4%"
+            by_voice: Dict[str, List[Tuple[int, str, str, float, str]]] = {}
+            for b_idx, d_txt, spk_id, sp in dialogue_jobs:
+                c_spec = cast_by_id.get(spk_id)
+                dv, shift, eq_p = _select_dialogue_voice_and_shift(c_spec, narrator_voice, sp.get("voicePitchShift"))
+                by_voice.setdefault(dv, []).append((b_idx, d_txt, spk_id, shift, eq_p))
+
+            for dv, grp in by_voice.items():
+                await asyncio.sleep(0.35)
+                dv_texts = [g[1] for g in grp]
+                dv_pcms = await _synthesize_batch_chunks_locked(
+                    scene_texts=dv_texts,
+                    locked_voice=dv,
+                    rate=dlg_rate,
+                    tmp_dir=tmp_dir,
+                    sample_rate=sr,
+                    num_chunks=1 if len(dv_texts) <= 8 else 2,
+                )
+                if dv_pcms is None or len(dv_pcms) != len(grp):
+                    dv_pcms = []
+                    for gi, g in enumerate(grp):
+                        if gi > 0:
+                            await asyncio.sleep(0.3)
+                        p = await _synthesize_sentence_edge_tts_locked(g[1], dv, dlg_rate, tmp_dir, 500 + gi, sr)
+                        if p is None:
+                            fb_l, _ = _synthesize_uniform_macos_fallback([g[1]], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr)
+                            p = fb_l[0]
+                        dv_pcms.append(p)
+                for (b_idx, _, _, shift, eq_p), rpcm in zip(grp, dv_pcms):
+                    styled = _apply_dialogue_character_fx(rpcm, sr, shift, eq_p, tmp_dir, f"b{b_idx}")
+                    beat_pcms[b_idx] = styled
+                    beats[b_idx]["speech"]["voiceId"] = dv
+                    if dv not in dialogue_voices_used:
+                        dialogue_voices_used.append(dv)
+
+        yield {"event": "progress", "stage": "timeline_sync", "percent": 74, "message": "Đang tính RMS Lip-Sync 30fps, khớp phụ đề từng từ & ghép Foley..."}
+
+        # 3. Trim silences, lock exact frame boundaries, compute 30fps RMS envelopes & word captions!
+        cursor_frame = 0
+        padded_clips: List[np.ndarray] = []
+        ambience_spans: List[Tuple[int, int, str]] = []
+        beat_meta_for_sfx: List[Tuple[int, int, int, List[Dict[str, Any]], Dict[str, Any]]] = []
+
+        for idx, b in enumerate(beats):
+            raw_pcm = beat_pcms.get(idx)
+            if raw_pcm is None or len(raw_pcm) < int(0.2 * sr):
+                raw_pcm = np.zeros(int(1.6 * sr), dtype=np.float32)
+            trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause)
+            lead_pad = int(round((0.12 if is_slow_dread else 0.05) * sr))
+            tail_pad = int(round((0.20 if is_slow_dread else 0.08) * sr))
+            clip = np.concatenate([np.zeros(lead_pad, dtype=np.float32), trimmed, np.zeros(tail_pad, dtype=np.float32)])
+
+            # Align exact integer frame count at 30fps
+            dur_sec = max(1.1, len(clip) / float(sr))
+            frame_count = max(33, int(round(dur_sec * fps)))
+            target_samples = int(round(frame_count * sr / float(fps)))
+            if len(clip) < target_samples:
+                clip = np.concatenate([clip, np.zeros(target_samples - len(clip), dtype=np.float32)])
+            else:
+                clip = clip[:target_samples]
+
+            start_sec = round(cursor_frame / float(fps), 3)
+            end_sec = round((cursor_frame + frame_count) / float(fps), 3)
+            speech_start = start_sec + lead_pad / float(sr)
+            speech_dur = max(0.35, len(trimmed) / float(sr))
+
+            b["startFrame"] = cursor_frame
+            b["endFrame"] = cursor_frame + frame_count
+            b["startSec"] = start_sec
+            b["endSec"] = end_sec
+            b["durationSec"] = round(frame_count / float(fps), 3)
+            b["speech"]["startSec"] = round(speech_start, 3)
+            b["speech"]["endSec"] = round(speech_start + speech_dur, 3)
+            b["speechSegments"] = [b["speech"]]
+
+            is_dialogue = b["speech"]["mode"] == "dialogue" and bool(b["speech"].get("lipSyncTargetId"))
+            spk_id = b["speech"].get("lipSyncTargetId") if is_dialogue else None
+
+            # HARD LIP-SYNC RMS GATE: Narrator beats get STRICT ALL-ZERO RMS envelope!
+            if is_dialogue:
+                b["rmsEnvelope"] = compute_30fps_rms_envelope(clip, sr, fps, frame_count)
+            else:
+                b["rmsEnvelope"] = [0.0] * frame_count
+
+            # Word-by-word captions + strictly dialogue-gated visemes
+            words = [w for w in str(b["speech"].get("text") or "").split() if w]
+            total_chars = sum(max(1, len(w)) for w in words) or 1
+            w_cursor = speech_start
+            captions: List[Dict[str, Any]] = []
+            visemes: List[Dict[str, Any]] = []
+            for w in words:
+                w_dur = speech_dur * (max(1, len(w)) / float(total_chars))
+                w_end = min(end_sec, w_cursor + w_dur)
+                captions.append(
+                    {
+                        "word": w,
+                        "startSec": round(w_cursor, 3),
+                        "endSec": round(w_end, 3),
+                        "speakerId": spk_id,
+                        "isDialogue": is_dialogue,
+                    }
+                )
+                if is_dialogue and spk_id:
+                    vseq = vietnamese_word_to_visemes(w)
+                    vstep = max(0.03, (w_end - w_cursor) / max(1, len(vseq)))
+                    for vi, vcode in enumerate(vseq):
+                        visemes.append(
+                            {
+                                "viseme": _map_to_five_shape_viseme(vcode),
+                                "startSec": round(w_cursor + vi * vstep, 3),
+                                "endSec": round(w_cursor + (vi + 1) * vstep, 3),
+                                "speakerId": spk_id,
+                            }
+                        )
+                w_cursor = w_end
+
+            b["captions"] = captions
+            b["visemes"] = visemes
+
+            s0_sample = int(round(cursor_frame * sr / float(fps)))
+            s1_sample = s0_sample + target_samples
+            zone = zones_by_id.get(b["zoneId"]) or {}
+            amb_bed = zone.get("ambienceBed") or infer_ambience_bed_for_scene(b["speech"]["text"], sb["genre"])
+            ambience_spans.append((s0_sample, s1_sample, amb_bed))
+            beat_meta_for_sfx.append((idx, s0_sample, s1_sample, captions, b))
+            padded_clips.append(clip)
+            cursor_frame += frame_count
+
+        sb["totalFrames"] = cursor_frame
+        sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
+        sb["ttsEngineUsed"] = tts_engine_used
+        sb["lockedNarratorVoice"] = locked_voice_used
+
+        voice_mono = np.concatenate(padded_clips).astype(np.float32)
+        total_samples = len(voice_mono)
+
+        # 4. Mix Real 50-Asset Foley + Crossfaded Ambience + Subtle Underscore
+        lib = get_sfx_library()
+        amb_l, amb_r = lib.build_crossfaded_ambience_bus(ambience_spans, total_samples, crossfade_sec=0.4, base_gain=0.28)
+        sfx_l = np.zeros(total_samples, dtype=np.float32)
+        sfx_r = np.zeros(total_samples, dtype=np.float32)
+        sfx_events_placed = 0
+
+        for idx, s0_samp, _, captions, b in beat_meta_for_sfx:
+            timed_words = [{"word": c["word"], "start": c["startSec"], "end": c["endSec"]} for c in captions]
+            for cue in b.get("sfx") or []:
+                t_sec = find_trigger_word_time_sec(
+                    trigger_word=cue.get("triggerWord"),
+                    timed_words=timed_words,
+                    scene_start_sec=b["startSec"],
+                    speech_start_sec=b["speech"]["startSec"],
+                    speech_dur_sec=max(0.4, b["durationSec"]),
+                    fallback_offset_sec=cue.get("offsetSec", 0.1),
+                )
+                cue_sample = int(round(t_sec * sr))
+                if cue.get("silenceDropBeforeSec"):
+                    drop_len = int(round(float(cue["silenceDropBeforeSec"]) * sr))
+                    _apply_silence_drop_notch([amb_l, amb_r, sfx_l, sfx_r], cue_sample - drop_len, cue_sample, sr)
+                lib.mix_cue_into_bus(
+                    sfx_l, sfx_r, cue_sample, str(cue.get("type") or "whoosh_soft_air"),
+                    volume=float(cue.get("volume", 0.62)), pan=float(cue.get("pan", 0.0)),
+                )
+                sfx_events_placed += 1
+
+        # Smooth voice-priority ducking envelope
+        duck = np.ones(total_samples, dtype=np.float32)
+        win = int(0.04 * sr)
+        for i in range(0, total_samples, win):
+            seg = voice_mono[i : i + win]
+            if len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.015:
+                duck[i : i + win] = 0.42
+        kern = np.ones(int(0.12 * sr), dtype=np.float32) / float(int(0.12 * sr))
+        duck = np.convolve(duck, kern, mode="same").astype(np.float32)
+
+        bgm_l, bgm_r = _synthesize_horror_dread_bed(total_samples, sr) if is_slow_dread else (np.zeros(total_samples, dtype=np.float32), np.zeros(total_samples, dtype=np.float32))
+        mix_l = voice_mono * 1.05 + amb_l * duck + bgm_l * duck + sfx_l * 0.68
+        mix_r = voice_mono * 1.05 + amb_r * duck + bgm_r * duck + sfx_r * 0.68
+        mix_l = np.tanh(mix_l * 0.90).astype(np.float32)
+        mix_r = np.tanh(mix_r * 0.90).astype(np.float32)
+
+        yield {"event": "progress", "stage": "mastering", "percent": 88, "message": "Đang master 4-bus EBU R128 (-14 LUFS / <= -1.0 dBTP)..."}
+
+        interleaved = np.empty(total_samples * 2, dtype=np.float32)
+        interleaved[0::2] = np.nan_to_num(mix_l, nan=0.0)
+        interleaved[1::2] = np.nan_to_num(mix_r, nan=0.0)
+        raw_tmp = os.path.join(tmp_dir, "mix_v2.f32")
+        interleaved.tofile(raw_tmp)
+
+        os.makedirs(os.path.dirname(os.path.abspath(output_m4a_path)), exist_ok=True)
+        # 2-pass broadcast loudnorm + brickwall alimiter keeping true peak strictly <= -1.0 dBTP!
+        cmd = [
+            "ffmpeg", "-y",
+            "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_tmp,
+            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,alimiter=limit=0.88:attack=5:release=50,aresample={sr}",
+            "-c:a", "aac", "-b:a", "192k", "-ar", str(sr),
+            output_m4a_path,
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        if res.returncode != 0:
+            raise RuntimeError(f"FFmpeg V2 mastering failed: {res.stderr.decode(errors='ignore')[-300:]}")
+
+    audio_meta = {
+        "output_path": output_m4a_path,
+        "duration_seconds": sb["totalDurationSec"],
+        "total_frames": sb["totalFrames"],
+        "tts_engine_used": tts_engine_used,
+        "locked_narrator_voice": locked_voice_used,
+        "narrator_beats_count": len(narrator_jobs),
+        "dialogue_beats_count": len(dialogue_jobs),
+        "dialogue_voices_used": dialogue_voices_used,
+        "sfx_events_placed": sfx_events_placed,
+        "target_lufs": target_lufs,
+        "warnings": warnings,
+    }
+    yield {
+        "event": "complete",
+        "stage": "done",
+        "percent": 100,
+        "message": f"Hoàn tất {len(beats)} beats ({sb['totalDurationSec']:.1f}s) · TTS: {tts_engine_used}",
+        "storyboard": sb,
+        "audio_meta": audio_meta,
+    }

@@ -539,3 +539,196 @@ async def serve_story_25d_audio(audio_id: str):
     if not os.path.exists(path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp âm thanh 2.5D")
     return FileResponse(path, media_type="audio/mp4", filename=f"{safe_id}.m4a")
+
+
+# ---------------------------------------------------------------------------
+# Engine V2 ("Rick Clips Standard"): Two-Stage Director + SSE Streaming Audio
+# ---------------------------------------------------------------------------
+
+class DirectorV2OutlineRequest(BaseModel):
+    script_text: str = Field(..., min_length=10, description="Kịch bản tiếng Việt bất kỳ")
+    target_duration_sec: float = Field(default=55.0, ge=15.0, le=180.0)
+    pacing_mode: Optional[str] = Field(default=None, description="fast_viral | slow_dread | balanced")
+    gemini_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: str = Field(default="llama3.1")
+
+
+class DirectorV2BeatsBatchRequest(BaseModel):
+    outline: Dict[str, Any]
+    start_index: int = Field(default=0, ge=0)
+    batch_size: int = Field(default=6, ge=1, le=12)
+    gemini_api_key: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    ollama_url: Optional[str] = None
+    ollama_model: str = Field(default="llama3.1")
+
+
+class DirectorV2ImportRequest(BaseModel):
+    raw_json_text: str = Field(..., min_length=10)
+    pacing_mode: Optional[str] = None
+
+
+class DirectorV2AudioRequest(BaseModel):
+    storyboard: Dict[str, Any]
+    narrator_voice: str = Field(default="vi-VN-NamMinhNeural")
+    target_lufs: float = Field(default=-14.0, ge=-20.0, le=-10.0)
+
+
+@router.post("/v2/outline")
+async def create_v2_outline(req: DirectorV2OutlineRequest):
+    """
+    Engine V2 Stage 1: Lightweight World Map (spatial zones) + Cast + 20–36+ Visual Beat Outline.
+    Fast & bounded — eliminates single-request LLM timeouts.
+    """
+    from backend.providers.director_v2 import DirectorV2Engine
+    from backend.providers.story_art_director import LLMConfig
+
+    try:
+        llm_cfg = LLMConfig(
+            gemini_api_key=req.gemini_api_key,
+            openai_api_key=req.openai_api_key,
+            ollama_url=req.ollama_url,
+            ollama_model=req.ollama_model,
+        )
+        engine = DirectorV2Engine()
+        outline = await engine.generate_outline(
+            script_text=req.script_text,
+            target_duration_sec=req.target_duration_sec,
+            pacing_mode_override=req.pacing_mode,
+            llm_cfg=llm_cfg,
+        )
+        return {"outline": outline}
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as exc:
+        logger.error("Director V2 outline failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Lỗi Stage 1 Outline V2: {str(exc)}")
+
+
+@router.post("/v2/beats-batch")
+async def create_v2_beats_batch(req: DirectorV2BeatsBatchRequest):
+    """
+    Engine V2 Stage 2: Expands 6–8 beats per batch with cross-beat camera moves,
+    articulated staging (`attachedTo`, `action`), propAnimations, VFX, and Foley.
+    """
+    from backend.providers.director_v2 import DirectorV2Engine
+    from backend.providers.story_art_director import LLMConfig
+
+    try:
+        llm_cfg = LLMConfig(
+            gemini_api_key=req.gemini_api_key,
+            openai_api_key=req.openai_api_key,
+            ollama_url=req.ollama_url,
+            ollama_model=req.ollama_model,
+        )
+        engine = DirectorV2Engine()
+        batch = await engine.generate_beats_batch(
+            outline=req.outline,
+            start_index=req.start_index,
+            batch_size=req.batch_size,
+            llm_cfg=llm_cfg,
+        )
+        return batch
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as exc:
+        logger.error("Director V2 beats-batch failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Lỗi Stage 2 Beats Batch V2: {str(exc)}")
+
+
+@router.post("/v2/import-json")
+async def import_v2_json(req: DirectorV2ImportRequest):
+    """
+    Engine V2 Free AI Bridge Importer: Accepts BOTH native V2 JSON (`world.zones` + `beats`)
+    AND legacy V1 JSON (`locations`/`shots`/`scenes`), enforces Semantic Validator & Narrator Lip-Sync Lock.
+    """
+    from backend.providers.director_v2 import DirectorV2Engine
+
+    try:
+        engine = DirectorV2Engine()
+        storyboard, warnings = engine.import_v2_or_v1_json(
+            raw_text=req.raw_json_text,
+            pacing_mode_override=req.pacing_mode,
+        )
+        return {"storyboard": storyboard, "warnings": warnings}
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    except Exception as exc:
+        logger.error("Director V2 import-json failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Lỗi Import JSON V2: {str(exc)}")
+
+
+@router.post("/v2/audio/stream")
+async def synthesize_v2_audio_sse(req: DirectorV2AudioRequest):
+    """
+    Engine V2 SSE Streaming Audio Pipeline:
+    Streams real-time Server-Sent Events (`event: progress` ... `event: complete`) while
+    synthesizing 20–36+ beats in anti-throttled batches, computing real 30fps PCM RMS
+    lip-sync envelopes, and mastering to -14 LUFS — preventing `Failed to fetch` / proxy timeouts!
+    """
+    import json as _json
+    from fastapi.responses import StreamingResponse
+    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
+
+    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
+    os.makedirs(audio_dir, exist_ok=True)
+    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or f"storyv2_{uuid.uuid4().hex[:8]}"))
+    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
+
+    async def event_gen():
+        try:
+            async for item in synthesize_v2_storyboard_audio_stream(
+                storyboard=req.storyboard,
+                output_m4a_path=out_path,
+                narrator_voice=req.narrator_voice,
+                target_lufs=req.target_lufs,
+            ):
+                if item.get("event") == "complete" and isinstance(item.get("storyboard"), dict):
+                    item["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
+                ev_name = item.get("event", "progress")
+                yield f"event: {ev_name}\ndata: {_json.dumps(item, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            logger.error("Director V2 SSE audio stream error: %s", exc, exc_info=True)
+            err_payload = {"event": "error", "message": f"Lỗi tổng hợp âm thanh V2: {str(exc)}"}
+            yield f"event: error\ndata: {_json.dumps(err_payload, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/v2/audio")
+async def synthesize_v2_audio_json(req: DirectorV2AudioRequest):
+    """Non-streaming JSON wrapper around the V2 batched RMS audio synthesizer (useful for tests/CLI)."""
+    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
+
+    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
+    os.makedirs(audio_dir, exist_ok=True)
+    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or f"storyv2_{uuid.uuid4().hex[:8]}"))
+    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
+
+    final_payload: Optional[Dict[str, Any]] = None
+    try:
+        async for item in synthesize_v2_storyboard_audio_stream(
+            storyboard=req.storyboard,
+            output_m4a_path=out_path,
+            narrator_voice=req.narrator_voice,
+            target_lufs=req.target_lufs,
+        ):
+            if item.get("event") == "complete":
+                final_payload = item
+        if not final_payload:
+            raise RuntimeError("Audio synthesis completed without final payload.")
+        final_payload["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
+        return {
+            "storyboard": final_payload["storyboard"],
+            "audio_meta": final_payload["audio_meta"],
+            "tts_engine_used": final_payload["audio_meta"].get("tts_engine_used", "edge_tts_neural"),
+        }
+    except Exception as exc:
+        logger.error("Director V2 audio failed: %s", exc, exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Lỗi tổng hợp âm thanh V2: {str(exc)}")

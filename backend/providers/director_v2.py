@@ -63,6 +63,11 @@ from backend.providers.story_art_director import (
     sanitize_custom_svg,
     sanitize_custom_svg_scenery_layers,
 )
+from backend.providers.diorama_builder import (
+    build_universal_diorama_zones,
+    make_custom_prop_svg,
+    parse_structured_tagged_script,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +85,7 @@ VALID_THEMES_V2 = (
     "canyon_rail",
     "dark_forest",
     "custom_procedural",
+    "universal_diorama",
 )
 VALID_LIGHTING_MOODS_V2 = (
     "moonlit_cold",
@@ -167,6 +173,7 @@ VALID_PROP_ANIMS_V2 = (
     "floating_bob",
     "scale_pop",
     "ship_pitch",
+    "needle_sweep",
 )
 VALID_VFX_V2 = (
     "slanted_rain",
@@ -232,12 +239,22 @@ def _hash_int(text: str) -> int:
     return int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:12], 16)
 
 
-def classify_v2_story_genre(script_text: str) -> Dict[str, Any]:
+def classify_v2_story_genre(script_text: str, setting_hint: str = "") -> Dict[str, Any]:
     """
-    Generalized multi-genre classifier (NEVER silently defaults to `business_drama` / `modern_suit`!).
+    Generalized multi-genre classifier:
+      - Routes specialized built-in 3D worlds when matched clearly.
+      - Routes ANY novel/unfamiliar setting (Emergency Room, Ancient Egypt, Cafe, School,
+        Submarine, custom topic) cleanly to `universal_diorama` (Layered 2.5D SVG Diorama)
+        instead of EVER silently falling back to corporate office or city traffic!
     """
-    low = (script_text or "").lower()
+    low = f"{setting_hint} {script_text or ''}".lower()
     buckets: Dict[str, List[str]] = {
+        "universal_diorama": [
+            "cấp cứu", "bệnh viện", "bác sĩ", "y tá", "điều dưỡng", "phòng mổ", "nhịp tim",
+            "giường bệnh", "hồi sức", "xe cứu thương", "kim tự tháp", "ai cập", "pharaoh",
+            "nhân sư", "quán phở", "quán ăn", "nhà hàng", "quán cà phê", "lớp học", "trường học",
+            "tàu ngầm", "đáy biển", "thợ lặn", "chợ đêm", "đầu bếp",
+        ],
         "horror_folklore": [
             "nhà gỗ", "bàn thờ", "ảnh thờ", "đèn dầu", "bà lão", "ma", "quỷ", "rùng rợn",
             "oan hồn", "nửa đêm", "kẹt mở", "chớp mắt", "lời nguyền", "nghĩa địa", "lỗ khóa",
@@ -245,9 +262,8 @@ def classify_v2_story_genre(script_text: str) -> Dict[str, Any]:
         ],
         "explainer_traffic_city": [
             "giao thông", "kẹt xe", "tắc đường", "cao tốc", "lái xe", "ô tô", "vô lăng",
-            "làn đường", "đèn đỏ", "đèn xanh", "phanh gấp", "tài xế", "bảng đếm", "số lượng",
-            "hiệu ứng", "tại sao", "bí mật đằng sau", "thành phố", "đô thị", "xăng", "tốc độ",
-            "ban công", "công sở", "phố phường", "xe cộ", "dòng xe", "chậm lại",
+            "làn đường", "đèn đỏ", "đèn xanh", "phanh gấp", "tài xế", "bảng đếm",
+            "đô thị", "tốc độ", "ban công", "xe cộ", "dòng xe", "sóng ma giao thông",
         ],
         "maritime_disaster": [
             "titanic", "tàu thủy", "đại dương", "tảng băng", "bắc đại tây dương", "chòi canh",
@@ -270,7 +286,7 @@ def classify_v2_story_genre(script_text: str) -> Dict[str, Any]:
         "science_space": [
             "vũ trụ", "lỗ đen", "hành tinh", "sao hỏa", "phi hành gia", "tàu vũ trụ",
             "lượng tử", "phòng thí nghiệm", "tiến sĩ", "tế bào", "dna", "mạch máu", "thuật toán",
-            "trí tuệ nhân tạo", "robot", "nguyên tử", "vật lý",
+            "trí tuệ nhân tạo", "robot", "nguyên tử",
         ],
         "business_drama": [
             "công ty", "chủ tịch", "tỷ đô", "sáp nhập", "cổ phiếu", "phá sản", "hợp đồng",
@@ -281,16 +297,24 @@ def classify_v2_story_genre(script_text: str) -> Dict[str, Any]:
     scores = {k: sum(1 for kw in kws if kw in low) for k, kws in buckets.items()}
     best = max(scores, key=lambda k: scores[k])
     if scores[best] == 0:
-        # Neutral everyday explainer fallback (casual street / city, NOT corporate vest!)
-        best = "explainer_traffic_city"
+        # Unknown/novel setting -> build a Pure-Code Universal 2.5D Diorama (NEVER office/city!)
+        best = "universal_diorama"
     return {"genre": best, "scores": scores}
 
 
-def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
+def _build_dynamic_zones_v2(
+    script_text: str,
+    genre: str,
+    setting_hint: str = "",
+    title: str = "",
+) -> List[Dict[str, Any]]:
     """
-    Dynamically assembles 3–5 interconnected 3D spatial zones (`worldOffset: [x, y, z]`)
-    matched to the script's actual settings & objects — NEVER hardcoding Test A/B!
+    Dynamically assembles interconnected 3D spatial zones (`worldOffset: [x, y, z]`)
+    matched to the script's actual settings & objects — routing novel settings to
+    Pure-Code Universal 2.5D Diorama (`universal_diorama`)!
     """
+    if genre == "universal_diorama":
+        return build_universal_diorama_zones(script_text, setting_hint=setting_hint, title=title)
     low = script_text.lower()
     zones: List[Dict[str, Any]] = []
 
@@ -368,6 +392,11 @@ def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]
             "#6EE2C8",
         )
     elif genre == "explainer_traffic_city":
+        highway_sign_label = "CAO TỐC ĐÔ THỊ · 80 KM/H"
+        if "sóng ma" in low:
+            highway_sign_label = "CAO TỐC · SÓNG MA 80 KM/H"
+        elif "lối ra" in low:
+            highway_sign_label = "LỐI RA TRUNG TÂM ↑"
         add_zone(
             "zone_highway",
             "Đại Lộ Cao Tốc Đô Thị",
@@ -378,7 +407,9 @@ def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]
             "city_traffic_distant",
             [
                 {"id": "prop_hero_car", "kind": "sedan_car", "label": "Xe Con Làn Giữa", "localPos": [0.0, 0.0, 0.0], "rotationY": 0.0, "scale": 1.0},
-                {"id": "prop_traffic_counter", "kind": "flip_counter_board", "label": "ĐẾM SỐ XE", "localPos": [2.4, 2.2, -3.5], "rotationY": -0.25, "scale": 1.0, "initialValue": "001", "targetValue": "148"},
+                {"id": "prop_highway_sign", "kind": "highway_sign", "label": highway_sign_label, "localPos": [0.0, 3.35, -4.6], "rotationY": 0.0, "scale": 1.0},
+                {"id": "prop_traffic_counter", "kind": "flip_counter_board", "label": "XE QUA / PHÚT", "localPos": [1.85, 2.25, -3.4], "rotationY": -0.22, "scale": 0.85, "initialValue": "012", "targetValue": "148"},
+                {"id": "prop_speedometer", "kind": "speedometer", "label": "KM/H", "localPos": [-1.85, 1.95, -2.9], "rotationY": 0.22, "scale": 0.9, "initialValue": "80", "targetValue": "00"},
             ],
             "#FFB84D",
         )
@@ -386,13 +417,13 @@ def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]
             "zone_car_cabin",
             "Khoang Lái Ô Tô",
             "car_interior",
-            [0.0, 0.0, -14.0],
+            [48.0, 0.0, 0.0],
             "golden_daylight",
             "day_gradient",
             "city_traffic_distant",
             [
                 {"id": "prop_cabin_car", "kind": "sedan_car", "label": "Vô Lăng & Ghế Lái", "localPos": [0.0, 0.0, 0.0], "rotationY": 0.0, "scale": 1.15},
-                {"id": "prop_speed_counter", "kind": "flip_counter_board", "label": "GIÂY TRỄ", "localPos": [1.35, 1.45, -1.8], "rotationY": -0.2, "scale": 0.72, "initialValue": "00s", "targetValue": "45s"},
+                {"id": "prop_cabin_speedo", "kind": "speedometer", "label": "TỐC ĐỘ KM/H", "localPos": [1.35, 1.45, -1.8], "rotationY": -0.2, "scale": 0.78, "initialValue": "80", "targetValue": "05"},
             ],
             "#5CE1FF",
         )
@@ -590,15 +621,73 @@ def _build_dynamic_zones_v2(script_text: str, genre: str) -> List[Dict[str, Any]
     return zones
 
 
-def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
+def _extract_cast_v2(
+    script_text: str,
+    genre: str,
+    character_hints: Optional[List[str]] = None,
+    tagged_speakers: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     """
-    Extracts character names from the Vietnamese script and assigns genre-accurate
-    outfits, hairstyles, props, and distinct TTS voices (NEVER silently defaulting to `modern_suit`!).
+    Extracts character names from the Vietnamese script (supporting BOTH free-form prose
+    AND explicit `[NHÂN VẬT]:` / `[THOẠI - Tên]:` tags) and assigns genre-accurate outfits,
+    distinct voices, and strictly individual heldProps (NEVER copying one character's prop
+    onto another character!).
     """
     low = script_text.lower()
     found: List[Tuple[str, str]] = []
 
+    def _infer_arch(nm: str, desc: str = "") -> str:
+        dl = f"{nm} {desc}".lower()
+        if any(k in dl for k in ("bác sĩ", "y tá", "điều dưỡng", "phẫu thuật")):
+            return "medical"
+        if any(k in dl for k in ("bà lão", "cụ bà", "bà cụ", "bà nội", "bà tư")):
+            return "elder_woman"
+        if any(k in dl for k in ("ông lão", "cụ ông", "ông nội")):
+            return "elder_man"
+        if any(k in dl for k in ("tài xế", "người lái xe", "lái xe")):
+            return "driver"
+        if any(k in dl for k in ("chuyên gia", "người dẫn", "nhà nghiên cứu")):
+            return "explainer_host"
+        if any(k in dl for k in ("thẩm phán", "luật sư")):
+            return "legal"
+        if any(k in dl for k in ("thuyền trưởng", "thủy thủ", "sĩ quan")):
+            return "sailor"
+        if any(k in dl for k in ("tiến sĩ", "giáo sư", "nhà khoa học")):
+            return "scientist"
+        if any(k in dl for k in ("chủ tịch", "giám đốc", "quản đốc")):
+            return "boss"
+        if any(k in dl for k in ("pharaoh", "kiến trúc sư cổ", "nô lệ", "thợ xây")):
+            return "ancient_worker"
+        return "protagonist"
+
+    # 1. Explicit `[NHÂN VẬT]:` hints (highest priority!)
+    char_desc_by_name: Dict[str, str] = {}
+    for hint_line in (character_hints or []):
+        for seg in re.split(r"[;|]+", hint_line):
+            seg = seg.strip()
+            if not seg:
+                continue
+            if "(" in seg and ")" in seg:
+                nm = seg.split("(", 1)[0].strip(" -:")
+                desc = seg.split("(", 1)[1].rsplit(")", 1)[0].strip()
+            elif "-" in seg:
+                nm, desc = seg.split("-", 1)
+                nm, desc = nm.strip(), desc.strip()
+            else:
+                nm, desc = seg.strip(), ""
+            if nm and all(nm.lower() != e[0].lower() for e in found):
+                char_desc_by_name[nm.lower()] = desc
+                found.append((nm, _infer_arch(nm, desc)))
+
+    # 2. Explicit `[THOẠI - Tên]:` speakers
+    for spk in (tagged_speakers or []):
+        spk_clean = spk.strip()
+        if spk_clean and all(spk_clean.lower() != e[0].lower() and spk_clean.lower() not in e[0].lower() for e in found):
+            found.append((spk_clean, _infer_arch(spk_clean)))
+
+    # 3. Free-form prose NLP extraction (ONLY if still need cast members)
     patterns = [
+        (r"\b(Bác [Ss]ĩ(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)?|Y [Tt]á(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)?|Điều dưỡng(?:\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)?)\b", "medical", 0),
         (r"\b(Bà Lão|Cụ Bà|Bà Cụ|Bà Tư|Bà Hai|Bà Nội)\b", "elder_woman", re.IGNORECASE),
         (r"\b(Ông Lão|Cụ Ông|Ông Tư|Ông Nội)\b", "elder_man", re.IGNORECASE),
         (r"\b(Thẩm phán\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+|Luật sư\s+[A-ZĐÀ-Ỹ][a-zà-ỹ]+)\b", "legal", 0),
@@ -609,28 +698,35 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
         (r"\b(Chủ tịch|Giám đốc|Quản đốc)\b", "boss", re.IGNORECASE),
         (r"\b(Minh|Lan|Hùng|An|Linh|Nam|Tuấn|Hương|Mai|Tâm|Hoàng|Khang|Dũng|Hải)\b", "protagonist", 0),
     ]
-    for pat, archetype, flg in patterns:
-        for m in re.finditer(pat, script_text, flags=flg):
-            nm = m.group(1).strip()
-            if nm and all(nm.lower() != existing[0].lower() and archetype != existing[1] for existing in found):
+    if not character_hints:
+        raw_matches: List[Tuple[int, str, str]] = []
+        for pat, archetype, flg in patterns:
+            for m in re.finditer(pat, script_text, flags=flg):
+                nm = m.group(1).strip()
+                if nm and all(nm.lower() != existing[1].lower() and (archetype == "medical" or archetype != existing[2]) for existing in raw_matches):
+                    raw_matches.append((m.start(), nm, archetype))
+        # Order cast strictly by FIRST appearance in the script so the protagonist who opens the story is cast[0]!
+        raw_matches.sort(key=lambda x: x[0])
+        for _, nm, archetype in raw_matches:
+            if all(nm.lower() != e[0].lower() for e in found):
                 found.append((nm, archetype))
 
-    # Also inspect explicit bare `Speaker: "..."` dialogue prefixes (NEVER capture full verb clauses!)
-    for dm in re.finditer(r'(?:^|\n)\s*([A-ZĐÀ-Ỹ][A-Za-zÀ-ỹĐđ\s]{1,22}):\s*["\u201c«]', script_text):
-        nm = dm.group(1).strip()
-        nm_low = nm.lower()
-        if (
-            nm
-            and len(nm.split()) <= 3
-            and not any(v in nm_low for v in _SPEECH_ATTRIBUTION_VERBS)
-            and not any(k in nm_low for k in ("run rẩy", "giật mình", "nhìn", "quay", "giải thích", "hỏi gấp", "bước"))
-            and all(nm_low != existing[0].lower() and not nm_low.startswith(existing[0].lower() + " ") for existing in found)
-        ):
-            arch = "elder_woman" if any(k in nm_low for k in ("bà", "cụ bà")) else "protagonist"
-            found.append((nm, arch))
+        # Also inspect explicit bare `Speaker: "..."` dialogue prefixes (NEVER capture full verb clauses!)
+        for dm in re.finditer(r'(?:^|\n)\s*([A-ZĐÀ-Ỹ][A-Za-zÀ-ỹĐđ\s]{1,22}):\s*["\u201c«]', script_text):
+            nm = dm.group(1).strip()
+            nm_low = nm.lower()
+            if (
+                nm
+                and len(nm.split()) <= 3
+                and not any(v in nm_low for v in _SPEECH_ATTRIBUTION_VERBS)
+                and not any(k in nm_low for k in ("run rẩy", "giật mình", "nhìn", "quay", "giải thích", "hỏi gấp", "bước"))
+                and all(nm_low != existing[0].lower() and not nm_low.startswith(existing[0].lower() + " ") for existing in found)
+            ):
+                found.append((nm, _infer_arch(nm)))
 
     # Genre-accurate defaults if script didn't name 2+ characters explicitly
     defaults_map: Dict[str, List[Tuple[str, str]]] = {
+        "universal_diorama": [("Bác Sĩ Trực Ca", "medical"), ("Y Tá Trực", "medical")] if any(w in low for w in ("cấp cứu", "bệnh viện", "bác sĩ")) else [("Nhân Vật Chính", "protagonist"), ("Người Đồng Hành", "explainer_host")],
         "horror_folklore": [("Minh", "village_youth"), ("Bà Lão Hàng Xóm", "elder_woman")],
         "explainer_traffic_city": [("Tài Xế", "driver"), ("Chuyên Gia Giao Thông", "explainer_host")],
         "maritime_disaster": [("Thủy Thủ Quan Sát", "sailor"), ("Sĩ Quan Trực Ca", "sailor_officer")],
@@ -640,24 +736,39 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
         "science_space": [("Tiến Sĩ Khoa Học", "scientist"), ("Kỹ Sư Không Gian", "scientist")],
         "business_drama": [("Nhà Sáng Lập Trẻ", "exec_hero"), ("Chủ Tịch Tập Đoàn", "boss")],
     }
-    for nm, arch in defaults_map.get(genre, defaults_map["explainer_traffic_city"]):
+    for nm, arch in defaults_map.get(genre, defaults_map["universal_diorama"]):
         if len(found) >= 2:
             break
-        if all(nm.lower() != x[0].lower() and arch != x[1] for x in found):
+        if all(nm.lower() != x[0].lower() and (arch == "medical" or arch != x[1]) for x in found):
             found.append((nm, arch))
 
     cast: List[Dict[str, Any]] = []
     for idx, (name, arch) in enumerate(found[:3]):
         nm_low = name.lower()
-        is_female = any(k in nm_low for k in ("bà", "cô", "chị", "lan", "linh", "hương", "mai", "nữ", "tiểu thư")) or arch == "elder_woman"
-        is_elder = arch in ("elder_woman", "elder_man") or any(k in nm_low for k in ("bà lão", "cụ", "ông lão"))
+        desc_low = char_desc_by_name.get(nm_low, "").lower()
+        is_female = any(k in f"{nm_low} {desc_low}" for k in ("bà", "cô", "chị", "lan", "linh", "hương", "mai", "nữ", "tiểu thư", "y tá", "điều dưỡng")) or arch == "elder_woman"
+        is_elder = arch in ("elder_woman", "elder_man") or any(k in f"{nm_low} {desc_low}" for k in ("bà lão", "cụ", "ông lão", "tóc bạc"))
+        custom_prop_svg: Optional[str] = None
 
-        # Pick outfit strictly faithful to genre + character archetype!
-        if arch == "elder_woman" or (genre == "horror_folklore" and is_elder):
-            outfit, hair, hair_col, headgear, prop = "traditional_ao_ba_ba", "bun", "#C8CCD4", "none", "lantern"
+        # Pick outfit & strictly individual heldProp faithful to genre + THIS character's role!
+        if arch == "medical":
+            is_nurse = any(k in f"{nm_low} {desc_low}" for k in ("y tá", "điều dưỡng"))
+            outfit = "casual_street" if is_nurse else "lab_coat"
+            hair, hair_col = ("bun" if is_female else "short"), "#231B1E"
+            headgear = "glasses" if not is_nurse else "none"
+            prop = "tablet" if is_nurse else "stethoscope"
+            p_col, s_col, a_col = ("#2B7A8B", "#E6F4F7", "#5CE1FF") if is_nurse else ("#2A5F78", "#F4F8FB", "#38B2AC")
+            if not is_nurse:
+                custom_prop_svg = make_custom_prop_svg("stethoscope")
+        elif arch == "elder_woman" or (genre == "horror_folklore" and is_elder):
+            outfit, hair, hair_col, headgear = "traditional_ao_ba_ba", "bun", "#C8CCD4", "none"
+            # ONLY Bà Lão holds the oil lamp if the script mentions an oil lamp!
+            prop = "lantern" if any(w in low for w in ("đèn dầu", "đèn lồng")) else "none"
             p_col, s_col, a_col = "#4A362C", "#D6C7B2", "#C98C44"
         elif genre == "horror_folklore":
-            outfit, hair, hair_col, headgear, prop = "casual_street", "messy", "#231B1E", "none", "lantern"
+            outfit, hair, hair_col, headgear = "casual_street", "messy", "#231B1E", "none"
+            # NEVER blindly copy Bà Lão's lantern onto Minh! Only give flashlight if script mentions flashlight!
+            prop = "flashlight" if "đèn pin" in f"{desc_low} {low}" else "none"
             p_col, s_col, a_col = "#2E3F4B", "#D8CEBC", "#E08B42"
         elif genre == "explainer_traffic_city":
             if arch == "driver":
@@ -670,13 +781,14 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
             outfit = "sailor_uniform"
             hair, hair_col, headgear, prop = "short", "#2C2224", "cap", "none"
             p_col, s_col, a_col = ("#1C2B42", "#ECE5D6", "#E2B24E") if idx % 2 == 1 else ("#2A3F5B", "#D9D0BE", "#D89A42")
-        elif genre == "historical_ancient":
-            outfit = "armor_uniform" if idx == 0 else "historical_tunic"
-            hair, hair_col, headgear, prop = "bun", "#1F1A22", "crown_turban", ("sword_hilt" if idx == 0 else "scroll")
-            p_col, s_col, a_col = ("#8C2224", "#E6C26E", "#F2C75C") if idx == 0 else ("#2A4A5E", "#EFE2C4", "#D49B3C")
+        elif genre == "historical_ancient" or arch == "ancient_worker":
+            outfit = "armor_uniform" if (genre == "historical_ancient" and idx == 0) else "historical_tunic"
+            hair, hair_col, headgear = "bun", "#1F1A22", ("crown_turban" if genre == "historical_ancient" else "none")
+            prop = "sword_hilt" if (genre == "historical_ancient" and idx == 0) else "scroll"
+            p_col, s_col, a_col = ("#8C2224", "#E6C26E", "#F2C75C") if idx == 0 else ("#9C6B3C", "#EFE2C4", "#D49B3C")
         elif genre == "courtroom_legal":
             outfit = "judge_robe" if ("thẩm phán" in nm_low or arch == "judge") else "modern_suit"
-            hair, hair_col, headgear, prop = ("short", "#7A7E8C", "glasses", "document" if False else "scroll") if outfit == "judge_robe" else ("short", "#221D24", "none", "briefcase")
+            hair, hair_col, headgear, prop = ("short", "#7A7E8C", "glasses", "scroll") if outfit == "judge_robe" else ("short", "#221D24", "none", "briefcase")
             p_col, s_col, a_col = ("#222230", "#EDE8DC", "#C89B42") if outfit == "judge_robe" else ("#26344E", "#F4F0E8", "#B83B3B")
         elif genre == "science_space":
             outfit, hair, hair_col, headgear, prop = "lab_coat", "messy", "#2A2430", "glasses", "tablet"
@@ -685,6 +797,9 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
             outfit = "worker_vest" if idx == 0 else "modern_suit"
             hair, hair_col, headgear, prop = ("short", "#352622", "pith_helmet", "blueprint") if idx == 0 else ("short", "#2A2024", "bowler_hat", "briefcase")
             p_col, s_col, a_col = ("#4B3A38", "#F6EAD5", "#CC5839") if idx == 0 else ("#562F3E", "#F7EFE2", "#C83232")
+        elif genre == "universal_diorama":
+            outfit, hair, hair_col, headgear, prop = "casual_street", "short", "#231B1E", ("glasses" if idx == 1 else "none"), "none"
+            p_col, s_col, a_col = ("#2F5D73", "#F0E9DC", "#FFB84D") if idx == 0 else ("#6B4552", "#EFE6D8", "#5CE1FF")
         else:
             outfit, hair, hair_col, headgear, prop = "modern_suit", "short", "#221C24", ("glasses" if idx == 0 else "none"), "briefcase"
             p_col, s_col, a_col = ("#23426B", "#F6F2EA", "#E69B38") if idx == 0 else ("#4D2A38", "#F4ECE0", "#C83232")
@@ -697,28 +812,30 @@ def _extract_cast_v2(script_text: str, genre: str) -> List[Dict[str, Any]]:
 
         slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or f"char_{idx + 1}"
         cid = f"char_{idx + 1}_{slug[:14]}"
-        cast.append(
-            {
-                "id": cid,
-                "name": name[:44],
-                "role": "mentor" if is_elder else ("antagonist" if arch == "boss" else ("protagonist" if idx == 0 else "supporting")),
-                "entityType": "human",
-                "bodyBuild": "slim" if is_female else ("stocky" if arch == "boss" else ("tall" if idx == 1 else "average")),
-                "skinTone": "#DEC0A4" if is_elder else ("#F4C8A2" if idx % 2 == 0 else "#E8B78E"),
-                "hairStyle": hair,
-                "hairColor": hair_col,
-                "facialHair": "none" if (is_female or idx == 0) else ("mustache" if arch in ("boss", "sailor_officer") else "stubble"),
-                "headgear": headgear,
-                "outfitStyle": outfit,
-                "primaryColor": p_col,
-                "secondaryColor": s_col,
-                "accentColor": a_col,
-                "heldProp": prop,
-                "voiceId": voice_id,
-                "voicePitchShift": pitch_shift,
-                "rimLightColor": "#FFB454" if genre == "horror_folklore" else "#FFD08A",
-            }
-        )
+        member: Dict[str, Any] = {
+            "id": cid,
+            "name": name[:44],
+            "role": "mentor" if is_elder else ("antagonist" if arch == "boss" else ("protagonist" if idx == 0 else "supporting")),
+            "entityType": "human",
+            "bodyBuild": "slim" if is_female else ("stocky" if arch == "boss" else ("tall" if idx == 1 else "average")),
+            "skinTone": "#DEC0A4" if is_elder else ("#F4C8A2" if idx % 2 == 0 else "#E8B78E"),
+            "hairStyle": hair,
+            "hairColor": hair_col,
+            "facialHair": "none" if (is_female or idx == 0) else ("mustache" if arch in ("boss", "sailor_officer") else "stubble"),
+            "headgear": headgear,
+            "outfitStyle": outfit,
+            "primaryColor": p_col,
+            "secondaryColor": s_col,
+            "accentColor": a_col,
+            "heldProp": prop,
+            "voiceId": voice_id,
+            "voicePitchShift": pitch_shift,
+            "rimLightColor": "#FFB454" if genre == "horror_folklore" else "#FFD08A",
+        }
+        if custom_prop_svg:
+            member["customPropSvg"] = custom_prop_svg
+            member["customPropAnchor"] = "hand"
+        cast.append(member)
 
     return cast
 
@@ -827,78 +944,87 @@ def split_script_into_visual_beats(
     cast: List[Dict[str, Any]],
     target_duration_sec: float = 55.0,
     pacing_mode: str = "fast_viral",
+    tagged_parsed: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """
-    Splits ANY Vietnamese script into high-density Visual Beats (1.5–2.8s each, 20–36+ beats
-    for a 45–60s video) with ZERO 13-scene cap and strict Narrator vs. Dialogue separation!
+    Dual-Mode Beat Splitter (ZERO 13-scene cap):
+      - Tagged Mode (`[KỂ]:`, `[THOẠI - Tên]:`, `(Hình: ... | SFX: ...)`):
+        Strictly obeys user's narrator vs. dialogue tags + speaker locks + inline directives!
+      - Free-Form Prose Mode: splits cleanly into 1.5–2.8s Visual Beats (20–32+ beats/min).
     """
     word_count = len((script_text or "").split())
-    # Dynamically tune words/beat so any 120–360 word script lands cleanly in the 20–32 beat sweet spot!
     if word_count > 260:
         max_words = 14 if pacing_mode == "fast_viral" else 15
     elif word_count > 160:
         max_words = 11 if pacing_mode == "fast_viral" else 12
     else:
-        max_words = 8 if pacing_mode == "fast_viral" else (9 if pacing_mode == "balanced" else 10)
-    quote_pat = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|«([^»]+)»')
-    raw_lines = [ln.strip() for ln in re.split(r"\n+", script_text.strip()) if ln.strip()]
+        max_words = 9 if pacing_mode == "fast_viral" else (10 if pacing_mode == "balanced" else 11)
 
     atoms: List[Dict[str, Any]] = []
-    for ln in raw_lines:
-        matches = list(quote_pat.finditer(ln))
-        if not matches:
-            sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if len(s.strip()) > 2]
-            for sent in sents or [ln]:
-                for chunk in _split_clause_to_beat_chunks(sent, max_words=max_words):
-                    atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
-            continue
+    if tagged_parsed and tagged_parsed.get("is_tagged"):
+        for entry in tagged_parsed.get("entries") or []:
+            e_mode = "dialogue" if entry.get("mode") == "dialogue" else "narrator"
+            spk_id = None
+            if e_mode == "dialogue":
+                spk_hint = entry.get("speakerName") or ""
+                spk_id = _match_cast_speaker(spk_hint, cast) or (cast[0]["id"] if cast else None)
+            dirs = dict(entry.get("directives") or {})
+            for chunk in _split_clause_to_beat_chunks(str(entry.get("text") or ""), max_words=max_words + 1):
+                atoms.append({"mode": e_mode, "speakerId": spk_id, "text": chunk, "directives": dirs})
+    else:
+        quote_pat = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d|«([^»]+)»')
+        raw_lines = [ln.strip() for ln in re.split(r"\n+", script_text.strip()) if ln.strip()]
 
-        pos = 0
-        for m in matches:
-            before = ln[pos : m.start()].strip()
-            q_body = (m.group(1) or m.group(2) or m.group(3) or "").strip()
-            after_peek = ln[m.end() : m.end() + 54]
-
-            if not _is_true_character_dialogue(before, q_body, after_peek):
-                # Narrator emphasis phrase in quotes -> keep strictly as NARRATOR (ZERO lip-sync!)
-                merged_narr = f'{before} "{q_body}"'.strip()
-                for chunk in _split_clause_to_beat_chunks(merged_narr, max_words=max_words):
-                    atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
-                pos = m.end()
+        for ln in raw_lines:
+            matches = list(quote_pat.finditer(ln))
+            if not matches:
+                sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if len(s.strip()) > 2]
+                for sent in sents or [ln]:
+                    for chunk in _split_clause_to_beat_chunks(sent, max_words=max_words):
+                        atoms.append({"mode": "narrator", "speakerId": None, "text": chunk, "directives": {}})
                 continue
 
-            # True spoken character dialogue!
-            bare_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*$", before)
-            is_bare = bool(bare_m and len(bare_m.group(1).split()) <= 3 and not any(v in bare_m.group(1).lower() for v in _SPEECH_ATTRIBUTION_VERBS))
-            speaker_hint = bare_m.group(1).strip() if (is_bare and bare_m) else f"{before} {after_peek}"
-            speaker_id = _match_cast_speaker(speaker_hint, cast) or (cast[0]["id"] if cast else None)
+            pos = 0
+            for m in matches:
+                before = ln[pos : m.start()].strip()
+                q_body = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+                after_peek = ln[m.end() : m.end() + 54]
 
-            if before and not is_bare:
-                clean_b = re.sub(r"[:\-\s]+$", "", before).strip()
-                if clean_b:
-                    for chunk in _split_clause_to_beat_chunks(clean_b, max_words=max_words):
-                        atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+                if not _is_true_character_dialogue(before, q_body, after_peek):
+                    merged_narr = f'{before} "{q_body}"'.strip()
+                    for chunk in _split_clause_to_beat_chunks(merged_narr, max_words=max_words):
+                        atoms.append({"mode": "narrator", "speakerId": None, "text": chunk, "directives": {}})
+                    pos = m.end()
+                    continue
 
-            if q_body:
-                for q_chunk in _split_clause_to_beat_chunks(q_body, max_words=max_words + 1):
-                    atoms.append({"mode": "dialogue", "speakerId": speaker_id, "text": q_chunk})
-            pos = m.end()
+                bare_m = re.match(r"^([A-ZĐÀ-Ỹ][^\n:]{1,24}):\s*$", before)
+                is_bare = bool(bare_m and len(bare_m.group(1).split()) <= 3 and not any(v in bare_m.group(1).lower() for v in _SPEECH_ATTRIBUTION_VERBS))
+                speaker_hint = bare_m.group(1).strip() if (is_bare and bare_m) else f"{before} {after_peek}"
+                speaker_id = _match_cast_speaker(speaker_hint, cast) or (cast[0]["id"] if cast else None)
 
-        tail = re.sub(r"^[—–\-,\s]+", "", ln[pos:].strip()).strip()
-        if tail:
-            for chunk in _split_clause_to_beat_chunks(tail, max_words=max_words):
-                atoms.append({"mode": "narrator", "speakerId": None, "text": chunk})
+                if before and not is_bare:
+                    clean_b = re.sub(r"[:\-\s]+$", "", before).strip()
+                    if clean_b:
+                        for chunk in _split_clause_to_beat_chunks(clean_b, max_words=max_words):
+                            atoms.append({"mode": "narrator", "speakerId": None, "text": chunk, "directives": {}})
+
+                if q_body:
+                    for q_chunk in _split_clause_to_beat_chunks(q_body, max_words=max_words + 1):
+                        atoms.append({"mode": "dialogue", "speakerId": speaker_id, "text": q_chunk, "directives": {}})
+                pos = m.end()
+
+            tail = re.sub(r"^[—–\-,\s]+", "", ln[pos:].strip()).strip()
+            if tail:
+                for chunk in _split_clause_to_beat_chunks(tail, max_words=max_words):
+                    atoms.append({"mode": "narrator", "speakerId": None, "text": chunk, "directives": {}})
 
     if not atoms:
-        atoms = [{"mode": "narrator", "speakerId": None, "text": script_text.strip()}]
+        atoms = [{"mode": "narrator", "speakerId": None, "text": script_text.strip(), "directives": {}}]
 
     # Ensure rich Rick-Clips beat density (~1.5–2.8s/beat, targeting 20–32 beats for 45–60s scripts!)
-    desired_min_beats = max(14, int(round(max(24.0, target_duration_sec) / 2.4)))
+    desired_min_beats = max(12, int(round(max(24.0, target_duration_sec) / 2.6)))
     while len(atoms) < desired_min_beats:
-        splittable = [
-            i for i, a in enumerate(atoms)
-            if len(a["text"].split()) >= 7
-        ]
+        splittable = [i for i, a in enumerate(atoms) if len(a["text"].split()) >= 8]
         if not splittable:
             break
         longest_i = max(splittable, key=lambda i: len(atoms[i]["text"].split()))
@@ -906,8 +1032,8 @@ def split_script_into_visual_beats(
         mid = len(ws) // 2
         orig = atoms[longest_i]
         atoms[longest_i : longest_i + 1] = [
-            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[:mid])},
-            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[mid:])},
+            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[:mid]), "directives": orig.get("directives", {})},
+            {"mode": orig["mode"], "speakerId": orig["speakerId"], "text": " ".join(ws[mid:]), "directives": orig.get("directives", {})},
         ]
 
     # Compute deterministic 1.5–2.8s durations per beat (NO artificial cap on beat count!)
@@ -922,6 +1048,7 @@ def split_script_into_visual_beats(
                 "beatId": f"beat_{idx + 1:02d}",
                 "beatIndex": idx,
                 "durationSec": est_dur,
+                "directives": a.get("directives") or {},
                 "speech": {
                     "mode": "dialogue" if is_dlg else "narrator",
                     "speakerId": a["speakerId"] if is_dlg else None,
@@ -933,36 +1060,58 @@ def split_script_into_visual_beats(
     return out_outline
 
 
-def _pick_zone_for_beat(text: str, idx: int, total: int, zones: List[Dict[str, Any]], genre: str) -> Dict[str, Any]:
-    low = text.lower()
+def _pick_zone_for_beat(
+    text: str,
+    idx: int,
+    total: int,
+    zones: List[Dict[str, Any]],
+    genre: str,
+    prev_zone: Optional[Dict[str, Any]] = None,
+    visual_directive: str = "",
+) -> Dict[str, Any]:
+    """
+    Spatial-Continuity Zone Router:
+      - Routes by explicit narrative / `(Hình: ...)` location keywords.
+      - When no new location keyword is triggered, STAYS in `prev_zone` so characters
+        NEVER teleport inexplicably between indoor rooms and outdoor forests!
+    """
+    low = f"{visual_directive} {text}".lower()
     if not zones:
         raise ValueError("world.zones must not be empty")
     if len(zones) == 1:
         return zones[0]
 
-    # Keyword-driven semantic zone routing
+    # Check high-priority specific zones FIRST (e.g. office_balcony before highway_traffic, ER main vs corridor!)
     for z in zones:
         th = z["theme"]
-        if th == "ancestral_altar" and any(w in low for w in ("bàn thờ", "ảnh thờ", "đèn dầu", "bát hương", "vách gỗ", "căn phòng", "chớp mắt")):
+        if th == "office_balcony" and any(w in low for w in ("ban công", "nhìn xuống", "văn phòng", "chuyên gia", "cao tầng")):
             return z
-        if th == "village_wooden_house" and any(w in low for w in ("hiên", "bước vào", "nhà gỗ", "đêm mưa", "mái nhà", "cánh cửa")):
+        if th == "universal_diorama" and "corridor" in z["id"] and any(w in low for w in ("bước ra hành lang", "hành lang hồi sức", "3 giờ 30", "ngoài hành lang")):
             return z
-        if th == "car_interior" and any(w in low for w in ("vô lăng", "phanh", "trong xe", "tài xế", "ghế lái", "kính chắn gió", "đạp thắng")):
+        if th == "universal_diorama" and "corridor" not in z["id"] and any(w in low for w in ("phòng cấp cứu", "máy đo", "nhịp tim", "giường", "sốc điện", "ca cấp cứu", "huyết áp")):
             return z
-        if th == "highway_traffic" and any(w in low for w in ("cao tốc", "làn đường", "dòng xe", "kẹt xe", "tắc đường", "sóng ma", "tốc độ")):
+
+    for z in zones:
+        th = z["theme"]
+        if th == "ancestral_altar" and any(w in low for w in ("bàn thờ", "ảnh thờ", "đèn dầu", "bát hương", "vách gỗ", "gian chính", "căn phòng", "chớp mắt", "khói nhang")):
             return z
-        if th == "office_balcony" and any(w in low for w in ("ban công", "nhìn xuống", "văn phòng", "công sở")):
+        if th == "village_wooden_house" and idx < 4 and any(w in low for w in ("hiên", "bước qua bậc", "nhà gỗ", "đêm mưa", "mái ngói", "cánh cửa")):
             return z
-        if th == "city_street" and any(w in low for w in ("ngã tư", "đèn đỏ", "đèn xanh", "phố", "thành phố", "đô thị")):
+        if th == "car_interior" and any(w in low for w in ("vô lăng", "khoang lái", "buồng lái", "trong xe", "đạp phanh", "nhấp thắng", "ghế lái", "kính chắn gió")):
+            return z
+        if th == "highway_traffic" and any(w in low for w in ("cao tốc", "đại lộ", "làn đường", "dòng xe", "kẹt xe", "sóng ma", "tốc độ", "nút thắt")):
+            return z
+        if th == "city_street" and any(w in low for w in ("ngã tư", "đèn đỏ", "đèn xanh", "thành phố", "đô thị")):
             return z
         if th == "ocean_ship" and any(w in low for w in ("biển", "đại dương", "tảng băng", "mạn tàu", "con tàu", "sóng")):
             return z
-        if th == "dark_forest" and any(w in low for w in ("rừng", "cuối làng", "chạy ngay", "bóng tối ngoài")):
+        if th == "dark_forest" and any(w in low for w in ("rừng tối", "bìa rừng", "chạy ra rừng", "ngõ vắng")):
             return z
 
-    # Natural multi-beat zone progression (keep 2–4 consecutive beats per zone before flying smoothly!)
-    block_idx = (idx // 3) % len(zones)
-    return zones[block_idx]
+    # Maintain rock-solid spatial continuity: stay in previous zone rather than teleporting!
+    if prev_zone is not None:
+        return prev_zone
+    return zones[0]
 
 
 def _pick_pose_and_action_v2(text: str, genre: str, mode: str, zone_theme: str) -> Tuple[str, str, str]:
@@ -1040,6 +1189,14 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             z["custom3DBlocks"] = sanitize_custom_3d_blocks(z["custom3DBlocks"], warnings)
         if z.get("customSvgLayers"):
             z["customSvgLayers"] = sanitize_custom_svg_scenery_layers(z["customSvgLayers"], warnings)
+        if z.get("dioramaLayers"):
+            clean_dl = []
+            for dl in z["dioramaLayers"][:4]:
+                if isinstance(dl, dict) and dl.get("svg"):
+                    safe_svg = sanitize_custom_svg(str(dl["svg"]))
+                    if safe_svg:
+                        clean_dl.append({**dl, "svg": safe_svg})
+            z["dioramaLayers"] = clean_dl
         zone_ids.add(z["id"])
 
     cast = sb.get("cast") or []
@@ -1245,16 +1402,39 @@ class DirectorV2Engine:
         if len(clean) < 10:
             raise ValueError("Kịch bản tiếng Việt phải có ít nhất 10 ký tự.")
 
-        cls_info = classify_v2_story_genre(clean)
+        tagged = parse_structured_tagged_script(clean)
+        setting_hint = tagged.get("setting_hint") or ""
+        tagged_speakers = [
+            str(e["speakerName"])
+            for e in (tagged.get("entries") or [])
+            if e.get("mode") == "dialogue" and e.get("speakerName")
+        ]
+
+        cls_info = classify_v2_story_genre(clean, setting_hint=setting_hint)
         genre = cls_info["genre"]
         default_pacing = "slow_dread" if genre == "horror_folklore" else "fast_viral"
         pacing_mode = _clamp(pacing_mode_override, ("fast_viral", "slow_dread", "balanced"), default_pacing) if pacing_mode_override else default_pacing
 
-        zones = _build_dynamic_zones_v2(clean, genre)
-        cast = _extract_cast_v2(clean, genre)
-        beat_outline = split_script_into_visual_beats(clean, cast, target_duration_sec=target_duration_sec, pacing_mode=pacing_mode)
+        first_line = setting_hint or (tagged["entries"][0]["text"] if tagged.get("is_tagged") and tagged.get("entries") else clean.split("\n")[0].strip())
+        title = " ".join(first_line.split()[:9])[:72]
+
+        zones = _build_dynamic_zones_v2(clean, genre, setting_hint=setting_hint, title=title)
+        cast = _extract_cast_v2(
+            clean,
+            genre,
+            character_hints=tagged.get("character_hints") or None,
+            tagged_speakers=tagged_speakers or None,
+        )
+        beat_outline = split_script_into_visual_beats(
+            clean,
+            cast,
+            target_duration_sec=target_duration_sec,
+            pacing_mode=pacing_mode,
+            tagged_parsed=tagged if tagged.get("is_tagged") else None,
+        )
 
         era_labels = {
+            "universal_diorama": setting_hint[:76] if setting_hint else "Bối Cảnh 2.5D Diorama Thuần Code",
             "horror_folklore": "Truyện Ma Dân Gian Việt Nam · Đêm Khuya",
             "explainer_traffic_city": "Giải Thích Đời Sống & Đô Thị · Phong Cách Rick Clips",
             "maritime_disaster": "Hải Trình Lịch Sử · Bắc Đại Tây Dương",
@@ -1265,14 +1445,12 @@ class DirectorV2Engine:
             "business_drama": "Thương Trường & Tài Chính Đương Đại",
         }
         era_label = era_labels.get(genre, "Kể Chuyện Hoạt Hình 2.5D")
-        first_line = clean.split("\n")[0].strip()
-        title = " ".join(first_line.split()[:9])[:72]
-        source_engine = "director_v2_two_stage_local"
+        source_engine = "director_v2_tagged_parser" if tagged.get("is_tagged") else "director_v2_two_stage_local"
 
         # Optional Stage 1 LLM enhancement (compact outline only — NEVER giant 30-beat JSON in 1 call!)
         llm_sys = (
             "You are a Rick Clips 2.5D Film Outline Architect. Return ONLY compact JSON with keys: "
-            "title, eraLabel, zones (2-4 items: id, name, theme[village_wooden_house|ancestral_altar|city_street|highway_traffic|car_interior|office_balcony|ocean_ship|courtroom|historical_hall|science_lab|canyon_rail|dark_forest], "
+            "title, eraLabel, zones (2-4 items: id, name, theme[village_wooden_house|ancestral_altar|city_street|highway_traffic|car_interior|office_balcony|ocean_ship|courtroom|historical_hall|science_lab|canyon_rail|dark_forest|universal_diorama], "
             "lightingMood, skyStyle, ambienceBed), cast (2-3 items: id, name, role, outfitStyle[traditional_ao_ba_ba|casual_street|historical_tunic|modern_suit|sailor_uniform|lab_coat|armor_uniform|worker_vest|judge_robe|hooded_cloak], hairStyle, primaryColor, accentColor). "
             "STRICT: horror folklore NEVER uses modern_suit or office_balcony."
         )
@@ -1285,10 +1463,39 @@ class DirectorV2Engine:
             if data.get("eraLabel"):
                 era_label = str(data["eraLabel"])[:80]
 
-        # Pre-assign spatial zoneId to each beat outline so batches stay coherent
+        # Pre-assign spatial zoneId with strict spatial continuity (NEVER randomly jumping between zones!)
+        prev_z: Optional[Dict[str, Any]] = None
         for b in beat_outline:
-            z = _pick_zone_for_beat(b["speech"]["text"], b["beatIndex"], len(beat_outline), zones, genre)
+            vis_dir = str((b.get("directives") or {}).get("visual") or "")
+            z = _pick_zone_for_beat(
+                b["speech"]["text"],
+                b["beatIndex"],
+                len(beat_outline),
+                zones,
+                genre,
+                prev_zone=prev_z,
+                visual_directive=vis_dir,
+            )
             b["zoneId"] = z["id"]
+            prev_z = z
+
+        # Pre-compute first introduction beat index for each cast member (Strict Character Presence!)
+        first_appearance: Dict[str, int] = {}
+        for c in cast:
+            cid = c["id"]
+            cname = str(c.get("name") or "").lower()
+            tokens = [t for t in cname.split() if len(t) >= 2]
+            found_at: Optional[int] = None
+            for b in beat_outline:
+                sp_b = b.get("speech") or {}
+                txt_b = f"{sp_b.get('text', '')} {(b.get('directives') or {}).get('visual', '')}".lower()
+                if sp_b.get("speakerId") == cid or (cname and cname in txt_b):
+                    found_at = int(b["beatIndex"])
+                    break
+                if len(tokens) >= 2 and all(t in txt_b for t in tokens[:2]):
+                    found_at = int(b["beatIndex"])
+                    break
+            first_appearance[cid] = found_at if found_at is not None else 0
 
         return {
             "version": "2.0",
@@ -1301,6 +1508,7 @@ class DirectorV2Engine:
             "lockedNarratorVoice": "vi-VN-NamMinhNeural",
             "world": {"zones": zones},
             "cast": cast,
+            "firstAppearanceByChar": first_appearance,
             "beatOutline": beat_outline,
             "totalBeats": len(beat_outline),
             "recommendedBatchSize": 6,
@@ -1332,6 +1540,7 @@ class DirectorV2Engine:
 
         prev_zone_id = beat_outline[start_index - 1].get("zoneId") if start_index > 0 else None
         prev_framing: Optional[str] = None
+        first_appearance: Dict[str, int] = dict(outline.get("firstAppearanceByChar") or {})
         framing_cycle = [
             "wide_establishing",
             "medium_chest",
@@ -1349,32 +1558,46 @@ class DirectorV2Engine:
             sp = dict(item.get("speech") or {})
             mode = "dialogue" if sp.get("mode") == "dialogue" and sp.get("speakerId") else "narrator"
             text = str(sp.get("text") or "").strip()
-            low = text.lower()
+            dirs = dict(item.get("directives") or {})
+            vis_dir = str(dirs.get("visual") or "").strip()
+            sfx_dir = str(dirs.get("sfx") or "").strip()
+            low = f"{vis_dir} {text}".lower()
 
             z_id = item.get("zoneId")
-            zone = zones_by_id.get(z_id) or _pick_zone_for_beat(text, g_idx, len(beat_outline), zones, genre)
+            prev_z_obj = zones_by_id.get(prev_zone_id) if prev_zone_id else None
+            zone = zones_by_id.get(z_id) or _pick_zone_for_beat(
+                text, g_idx, len(beat_outline), zones, genre, prev_zone=prev_z_obj, visual_directive=vis_dir
+            )
             z_id = zone["id"]
             theme = zone["theme"]
             zone_props = zone.get("props") or []
 
-            # 1. Continuous Rick Clips Camera Move selection based on spatial zone transition & beat content!
+            # 1. Continuous Rick Clips Camera Move selection + Anti-Void Cross-Zone Whip-Pan!
             zone_changed = prev_zone_id is not None and prev_zone_id != z_id
+            vis_low = vis_dir.lower()
             if g_idx == 0:
                 move_type = "dolly_in"
                 framing = "wide_establishing"
-            elif zone_changed and theme in ("ancestral_altar", "car_interior"):
-                move_type = "dolly_through"
-                framing = "medium_chest"
             elif zone_changed:
-                move_type = "smooth_fly_pan"
-                framing = "wide_establishing"
+                # NEVER smooth_fly_pan through empty void between separated spatial zones!
+                move_type = "whip_pan"
+                framing = "closeup_face" if mode == "dialogue" else ("medium_chest" if theme in ("ancestral_altar", "car_interior") else "wide_establishing")
             elif mode == "dialogue":
                 move_type = "whip_pan" if prev_framing in ("closeup_face", "over_shoulder") else "smooth_fly_pan"
-                framing = "over_shoulder" if len(cast) >= 2 and g_idx % 2 == 0 else "closeup_face"
+                framing = "closeup_face" if prev_framing != "closeup_face" else "medium_chest"
+            elif vis_low and any(w in vis_low for w in ("cận", "close-up", "closeup", "gương mặt", "khuôn mặt")):
+                move_type = "dolly_in"
+                framing = "closeup_face"
+            elif vis_low and any(w in vis_low for w in ("macro", "máy đo", "nhịp tim", "đồng hồ", "bảng đếm", "tấm ảnh", "đèn dầu")):
+                move_type = "punch_zoom"
+                framing = "macro_prop"
+            elif vis_low and any(w in vis_low for w in ("toàn cảnh", "wide", "rộng")):
+                move_type = "smooth_fly_pan"
+                framing = "wide_establishing"
             elif theme in ("highway_traffic", "car_interior") and any(w in low for w in ("chạy", "xe", "làn", "tốc độ", "cao tốc", "dòng xe")):
                 move_type = "tracking_follow"
-                framing = "wide_establishing" if theme == "highway_traffic" else "medium_chest"
-            elif any(w in low for w in ("bảng", "con số", "đếm", "phút", "giây", "tấm ảnh", "đèn dầu", "đồng hồ", "chìa khóa")):
+                framing = "wide_establishing" if (theme == "highway_traffic" and prev_framing != "wide_establishing") else "medium_chest"
+            elif any(w in low for w in ("bảng đếm", "con số", "lưu lượng", "tốc độ trung bình", "tấm ảnh", "đèn dầu", "đồng hồ", "máy đo nhịp tim", "chìa khóa")):
                 move_type = "punch_zoom"
                 framing = "macro_prop"
             elif any(w in low for w in ("bỗng", "giật mình", "chớp mắt", "phanh gấp", "xé toạc", "kinh hoàng", "chạy ngay")):
@@ -1386,45 +1609,98 @@ class DirectorV2Engine:
                 if framing == prev_framing:
                     framing = framing_cycle[(g_idx + 1) % len(framing_cycle)]
 
-            # 2. Articulated Character Staging + Parent Attachment (`attachedTo`)
+            # 2. Strict Character Presence + Zone & Seat Consistency (ZERO premature spawning / ZERO highway pedestrians!)
             pose, action, look_at = _pick_pose_and_action_v2(text, genre, mode, theme)
             staging: List[Dict[str, Any]] = []
-            if framing not in ("macro_prop",) or mode == "dialogue":
-                lead_id = sp["speakerId"] if (mode == "dialogue" and sp.get("speakerId")) else (
-                    cast[1]["id"] if (len(cast) >= 2 and any(k in low for k in (str(cast[1]["name"]).lower(), "bà lão", "chuyên gia", "sĩ quan"))) else cast[0]["id"]
-                )
-                sec_id = next((c["id"] for c in cast if c["id"] != lead_id), None)
+
+            def _is_mentioned(c_obj: Dict[str, Any]) -> bool:
+                cname = str(c_obj.get("name") or "").lower()
+                if not cname:
+                    return False
+                if cname in low:
+                    return True
+                toks = [t for t in cname.split() if len(t) >= 2]
+                return len(toks) >= 2 and all(t in low for t in toks[:2])
+
+            def _is_eligible(c_obj: Dict[str, Any]) -> bool:
+                cid = c_obj["id"]
+                intro_at = first_appearance.get(cid, 0)
+                return g_idx >= intro_at or _is_mentioned(c_obj) or (mode == "dialogue" and sp.get("speakerId") == cid)
+
+            eligible_cast = [c for c in cast if _is_eligible(c)]
+            if not eligible_cast and cast:
+                # If no character has entered yet on Beat 0, ONLY allow the earliest-entering protagonist (NEVER late-arriving characters!)
+                earliest = min(cast, key=lambda c: first_appearance.get(c["id"], 999))
+                if first_appearance.get(earliest["id"], 999) <= g_idx + 1:
+                    eligible_cast = [earliest]
+
+            # On pure wide highway establishing shots with NO mentioned character, keep ONLY seated driver inside hero car (never pedestrians!)
+            should_stage = (framing != "macro_prop") or (mode == "dialogue")
+            if should_stage and eligible_cast:
+                if mode == "dialogue" and sp.get("speakerId"):
+                    lead_char = next((c for c in cast if c["id"] == sp["speakerId"]), eligible_cast[0])
+                else:
+                    # Pick character explicitly mentioned in this beat, OR role-matched to this zone!
+                    mentioned_here = [c for c in eligible_cast if _is_mentioned(c)]
+                    if mentioned_here:
+                        lead_char = mentioned_here[0]
+                    elif theme == "office_balcony":
+                        lead_char = next((c for c in eligible_cast if any(k in c["name"].lower() for k in ("chuyên gia", "sếp", "chủ tịch"))), eligible_cast[-1])
+                    elif theme in ("car_interior", "highway_traffic"):
+                        lead_char = next((c for c in eligible_cast if any(k in c["name"].lower() for k in ("tài xế", "lái xe"))), eligible_cast[0])
+                    else:
+                        lead_char = eligible_cast[0]
+
+                lead_id = lead_char["id"]
+                # Only add a second character when BOTH are already introduced AND genuinely share THIS zone!
+                sec_char = None
+                if theme not in ("car_interior", "highway_traffic", "office_balcony"):
+                    other_eligible = [c for c in eligible_cast if c["id"] != lead_id]
+                    if other_eligible and (
+                        mode == "dialogue"
+                        or any(_is_mentioned(oc) for oc in other_eligible)
+                        or any(w in low for w in ("sau lưng", "quay sang", "bên cạnh", "cả hai", "cùng nhau"))
+                    ):
+                        sec_char = next((oc for oc in other_eligible if _is_mentioned(oc)), other_eligible[0])
 
                 # Attach character physically to 3D car / altar / balcony for authentic Z-depth occlusion!
                 attached_to = None
                 attach_slot = "standing"
-                local_pos = [-0.25, 0.0, 1.05]
+                local_pos = [-0.22, 0.0, 0.95]
                 end_local_pos = None
 
-                if theme == "car_interior":
+                if theme in ("car_interior", "highway_traffic"):
                     car_prop = next((p for p in zone_props if p["kind"] == "sedan_car"), None)
-                    attached_to = car_prop["id"] if car_prop else "prop_cabin_car"
+                    attached_to = car_prop["id"] if car_prop else ("prop_cabin_car" if theme == "car_interior" else "prop_hero_car")
                     attach_slot = "driver_seat"
                     action = "drive"
-                    local_pos = [-0.35, 0.35, 0.1]
+                    local_pos = [-0.34, 0.5, 0.02]
                 elif theme == "ancestral_altar":
+                    # Stand cleanly IN FRONT of the altar table so characters NEVER get hidden behind the brass incense burner!
                     altar_prop = next((p for p in zone_props if p["kind"] == "ancestral_altar_table"), None)
                     attached_to = altar_prop["id"] if altar_prop else None
-                    attach_slot = "behind_desk" if any(w in low for w in ("sau bàn thờ", "ảnh thờ")) else "standing"
-                    local_pos = [-0.35, 0.0, 0.85]
+                    attach_slot = "standing"
+                    local_pos = [-0.28, 0.0, 0.85]
                 elif theme == "office_balcony":
                     rail_prop = next((p for p in zone_props if p["kind"] == "balcony_railing"), None)
                     attached_to = rail_prop["id"] if rail_prop else None
                     attach_slot = "on_balcony"
-                    local_pos = [-0.2, 0.0, 0.15]
+                    local_pos = [-0.15, 0.0, 0.15]
                 elif theme == "courtroom":
                     bench_prop = next((p for p in zone_props if p["kind"] == "judge_bench"), None)
                     attached_to = bench_prop["id"] if bench_prop else None
                     attach_slot = "behind_desk"
                     local_pos = [0.0, 0.0, -2.0]
+                elif theme == "city_street" and genre == "explainer_traffic_city":
+                    # Stand safely on sidewalk (never in the middle of live road lanes!)
+                    local_pos = [-2.45, 0.0, 0.85]
                 elif action == "walk":
-                    local_pos = [-0.95, 0.0, 1.35]
-                    end_local_pos = [0.15, 0.0, 0.85]
+                    local_pos = [-0.85, 0.0, 1.25]
+                    end_local_pos = [0.15, 0.0, 0.82]
+
+                # Never give `clutch_lantern` action to a character who doesn't hold a lantern!
+                if action == "clutch_lantern" and lead_char.get("heldProp") != "lantern":
+                    action = "look_around" if genre == "horror_folklore" else "idle"
 
                 staging.append(
                     {
@@ -1433,25 +1709,29 @@ class DirectorV2Engine:
                         "pose": pose,
                         "localPos": local_pos,
                         "endLocalPos": end_local_pos,
-                        "facingYaw": 0.12 if sec_id else 0.0,
+                        "facingYaw": 0.12 if sec_char else 0.0,
                         "lookAtTarget": look_at,
                         "attachedTo": attached_to,
                         "attachSlot": attach_slot,
                         "expressionTriggerNorm": 0.32,
                         "secondaryPose": pose,
+                        "customPropSvg": lead_char.get("customPropSvg"),
+                        "customPropAnchor": lead_char.get("customPropAnchor") or "hand",
                     }
                 )
-                if sec_id and (mode == "dialogue" or framing in ("over_shoulder", "wide_establishing") or any(w in low for w in ("sau lưng", "quay sang", "bên cạnh", "cả hai"))):
+                if sec_char is not None:
                     staging.append(
                         {
-                            "characterId": sec_id,
-                            "action": "whisper" if "thì thầm" in low else "idle",
+                            "characterId": sec_char["id"],
+                            "action": "whisper" if "thì thầm" in low else ("clutch_lantern" if sec_char.get("heldProp") == "lantern" else "idle"),
                             "pose": "worried" if genre == "horror_folklore" else "thinking",
-                            "localPos": [0.75, 0.0, -0.35],
-                            "facingYaw": -0.25,
+                            "localPos": [0.78, 0.0, -0.35],
+                            "facingYaw": -0.22,
                             "lookAtTarget": "left",
                             "attachedTo": None,
                             "attachSlot": "standing",
+                            "customPropSvg": sec_char.get("customPropSvg"),
+                            "customPropAnchor": sec_char.get("customPropAnchor") or "hand",
                         }
                     )
 
@@ -1466,8 +1746,10 @@ class DirectorV2Engine:
                     prop_anims.append({"propId": pid, "type": "hinge_door", "triggerNorm": 0.15, "durationNorm": 0.72, "fromValue": 0, "toValue": 78, "intensity": 1.0})
                 elif pkind == "flip_counter_board":
                     prop_anims.append({"propId": pid, "type": "flip_counter", "triggerNorm": 0.18, "durationNorm": 0.68, "fromValue": zp.get("initialValue", "001"), "toValue": zp.get("targetValue", "128"), "intensity": 1.0})
+                elif pkind == "speedometer":
+                    prop_anims.append({"propId": pid, "type": "needle_sweep", "triggerNorm": 0.12, "durationNorm": 0.76, "fromValue": zp.get("initialValue", "80"), "toValue": zp.get("targetValue", "00"), "intensity": 1.0})
                 elif pkind == "sedan_car":
-                    prop_anims.append({"propId": pid, "type": "wheel_spin", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 0.25 if "phanh" in low or "kẹt" in low else 1.35})
+                    prop_anims.append({"propId": pid, "type": "wheel_spin", "triggerNorm": 0.0, "durationNorm": 1.0, "intensity": 0.15 if any(w in low for w in ("phanh", "thắng", "kẹt", "dừng", "tắc")) else 1.35})
                 elif pkind == "office_chair" and any(w in low for w in ("đứng dậy", "giật mình", "lùi")):
                     prop_anims.append({"propId": pid, "type": "chair_slide", "triggerNorm": 0.25, "durationNorm": 0.55, "intensity": 1.0})
                 elif pkind == "grandfather_clock":
@@ -1497,12 +1779,35 @@ class DirectorV2Engine:
             if move_type == "whip_pan":
                 vfx.append({"kind": "whip_motion_blur", "intensity": 0.85, "triggerNorm": 0.0})
 
-            # 5. Contextual real Foley cues
-            sfx_cues = infer_vietnamese_foley_cues(text, domain=genre, pacing_mode=pacing_mode, max_cues=3)
+            # 5. Contextual real Foley cues (include explicit inline `SFX:` directive if provided!)
+            sfx_query = f"{sfx_dir} {text}".strip()
+            sfx_cues = infer_vietnamese_foley_cues(sfx_query, domain=genre, pacing_mode=pacing_mode, max_cues=3)
+
+            # Pick exact macro focus prop matching narration/visual directive!
+            macro_prop_id = None
+            if framing == "macro_prop" and zone_props:
+                if any(w in low for w in ("tốc độ", "đồng hồ", "km/h", "tụt")):
+                    sp_p = next((p for p in zone_props if p["kind"] == "speedometer"), None)
+                    macro_prop_id = sp_p["id"] if sp_p else None
+                elif any(w in low for w in ("bảng đếm", "lưu lượng", "con số", "ca cấp cứu")):
+                    fc_p = next((p for p in zone_props if p["kind"] == "flip_counter_board"), None)
+                    macro_prop_id = fc_p["id"] if fc_p else None
+                elif any(w in low for w in ("nhịp tim", "máy đo", "ecg", "bản vẽ")):
+                    sv_p = next((p for p in zone_props if p["kind"] == "custom_svg_prop"), None)
+                    macro_prop_id = sv_p["id"] if sv_p else None
+                elif any(w in low for w in ("ảnh thờ", "tấm ảnh")):
+                    ap_p = next((p for p in zone_props if p["kind"] == "framed_altar_portrait"), None)
+                    macro_prop_id = ap_p["id"] if ap_p else None
+                elif any(w in low for w in ("đèn dầu", "ngọn đèn")):
+                    ol_p = next((p for p in zone_props if p["kind"] == "oil_lamp"), None)
+                    macro_prop_id = ol_p["id"] if ol_p else None
+                if not macro_prop_id:
+                    non_car = next((p for p in zone_props if p["kind"] not in ("sedan_car", "highway_sign")), zone_props[0])
+                    macro_prop_id = non_car["id"]
 
             focus_target = (
-                zone_props[0]["id"]
-                if (framing == "macro_prop" and zone_props)
+                macro_prop_id
+                if (framing == "macro_prop" and macro_prop_id)
                 else (staging[0]["characterId"] if staging else None)
             )
 
@@ -1529,12 +1834,12 @@ class DirectorV2Engine:
                     "camera": {
                         "moveType": move_type,
                         "framing": framing,
-                        "transitionDurationSec": 0.24 if move_type == "whip_pan" else 0.48,
+                        "transitionDurationSec": 0.18 if move_type == "whip_pan" else 0.48,
                         "focusTargetId": focus_target,
                         "dutchDeg": 7.5 if framing == "dutch_tilt" else 0.0,
                         "shakeIntensity": 0.08 if move_type == "punch_zoom" else 0.0,
                         "punchAtNorm": 0.35 if move_type == "punch_zoom" else None,
-                        "motionBlurStrength": 0.72 if move_type == "whip_pan" else 0.0,
+                        "motionBlurStrength": 0.78 if move_type == "whip_pan" else 0.0,
                     },
                     "staging": staging,
                     "propAnimations": prop_anims,

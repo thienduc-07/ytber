@@ -570,12 +570,15 @@ async def main() -> None:
             mid, res_b = await _run_preset_scenario(
                 ws, mid, preset_index=1, tag="testB_traffic", out_mp4=OUT_DIR / "testB_traffic_v2.mp4"
             )
+            mid, res_c = await _run_preset_scenario(
+                ws, mid, preset_index=2, tag="testC_er_diorama", out_mp4=OUT_DIR / "testC_er_diorama_v2.mp4"
+            )
 
-            summary = {"testA_horror": res_a, "testB_traffic": res_b}
+            summary = {"testA_horror": res_a, "testB_traffic": res_b, "testC_er_diorama": res_c}
             (OUT_DIR / "e2e_summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            print("\n=== ALL ENGINE V2 LIVE E2E SCENARIOS COMPLETE ===")
+            print("\n=== ALL ENGINE V2 CHẶNG 3 LIVE E2E SCENARIOS (A, B, C) COMPLETE ===")
             print(json.dumps(summary, ensure_ascii=False, indent=2))
     finally:
         for p in (chrome_proc, fe_proc, be_proc):

@@ -33,8 +33,36 @@ export const WorldZoneThemeSchema = z.enum([
   'canyon_rail',
   'dark_forest',
   'custom_procedural',
+  'universal_diorama',
 ]);
 export type WorldZoneTheme = z.infer<typeof WorldZoneThemeSchema>;
+
+export const UniversalStageShellSchema = z.enum([
+  'indoor_room',
+  'street_exterior',
+  'open_nature',
+  'water_vessel',
+  'vehicle_cabin',
+]);
+export type UniversalStageShell = z.infer<typeof UniversalStageShellSchema>;
+
+export const DioramaLayerV2Schema = z.object({
+  depthBand: z.enum(['far_backdrop', 'mid_architecture', 'set_props', 'foreground_frame']).default('mid_architecture'),
+  z: z.number().optional(),
+  yOffset: z.number().optional(),
+  scale: z.number().min(0.2).max(5.0).optional(),
+  svg: z.string().min(10),
+});
+export type DioramaLayerV2 = z.infer<typeof DioramaLayerV2Schema>;
+
+export const UniversalStageSpecV2Schema = z.object({
+  shell: UniversalStageShellSchema.default('indoor_room'),
+  floorColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2F3644'),
+  wallColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#222B3B'),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#5CE1FF'),
+  weather: z.enum(['none', 'rain', 'fog', 'dust', 'sparks']).default('none'),
+});
+export type UniversalStageSpecV2 = z.infer<typeof UniversalStageSpecV2Schema>;
 
 export const LightingMoodSchema = z.enum([
   'moonlit_cold',
@@ -147,6 +175,7 @@ export const PropAnimationTypeSchema = z.enum([
   'floating_bob',
   'scale_pop',
   'ship_pitch',
+  'needle_sweep',
 ]);
 export type PropAnimationType = z.infer<typeof PropAnimationTypeSchema>;
 
@@ -190,6 +219,8 @@ export const ZoneInteractivePropSchema = z.object({
     'oil_lamp',
     'framed_altar_portrait',
     'flip_counter_board',
+    'speedometer',
+    'highway_sign',
     'sedan_car',
     'office_chair',
     'grandfather_clock',
@@ -218,6 +249,8 @@ export const WorldZoneSpecV2Schema = z.object({
   skyStyle: SkyStyleSchema.default('interior_enclosed'),
   ambienceBed: z.string().default('eerie_house_drone'),
   accentHex: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  universalStage: UniversalStageSpecV2Schema.optional(),
+  dioramaLayers: z.array(DioramaLayerV2Schema).max(4).optional(),
   props: z.array(ZoneInteractivePropSchema).default([]),
   custom3DBlocks: z.array(Custom3DBlockV2Schema).max(30).optional(),
   customSvgLayers: z.array(CustomSvgLayerV2Schema).max(3).optional(),
@@ -249,8 +282,24 @@ export const CastMemberV2Schema = z.object({
   secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#E5DCCB'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#D98A3C'),
   heldProp: z
-    .enum(['none', 'scroll', 'blueprint', 'tablet', 'lantern', 'sword_hilt', 'newspaper', 'flask', 'briefcase', 'bolt'])
+    .enum([
+      'none',
+      'scroll',
+      'blueprint',
+      'tablet',
+      'lantern',
+      'sword_hilt',
+      'newspaper',
+      'flask',
+      'briefcase',
+      'bolt',
+      'flashlight',
+      'stethoscope',
+      'key',
+    ])
     .default('none'),
+  customPropSvg: z.string().nullable().optional(),
+  customPropAnchor: z.enum(['hand', 'head']).optional(),
   voiceId: z.string().default('vi-VN-NamMinhNeural'),
   voicePitchShift: z.number().min(-6).max(6).default(0),
   rimLightColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -312,6 +361,8 @@ export const CharacterStagingV2Schema = z.object({
   attachSlot: z.enum(['driver_seat', 'passenger_seat', 'behind_desk', 'on_balcony', 'standing']).optional(),
   expressionTriggerNorm: z.number().min(0).max(1).optional(),
   secondaryPose: CharacterPoseV2Schema.optional(),
+  customPropSvg: z.string().nullable().optional(),
+  customPropAnchor: z.enum(['hand', 'head']).optional(),
 });
 export type CharacterStagingV2 = z.infer<typeof CharacterStagingV2Schema>;
 

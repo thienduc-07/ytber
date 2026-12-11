@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { PainterlyTextureLibrary } from '../engine25d/painterlyTextures';
 import { addInkContourEdges } from '../engine25d/architecturalSets';
 import { createVolumetricLightShaft, evaluateHorrorLightFlicker } from '../engine25d/lightingRig';
+import { sanitizeSvgString } from '../engine25d/propBuilder';
 import type {
+  DioramaLayerV2,
   PropAnimationV2,
   StoryboardV2,
   VfxCueV2,
@@ -54,6 +56,16 @@ interface InteractivePropHandle {
     label: string;
     lastRenderedText: string;
   };
+  speedometer?: {
+    needlePivot: THREE.Group;
+    readoutCanvas: HTMLCanvasElement;
+    readoutCtx: CanvasRenderingContext2D;
+    readoutTex: THREE.CanvasTexture;
+    label: string;
+    lastVal: string;
+  };
+  customSvgMat?: THREE.MeshStandardMaterial;
+  customSvgRaw?: string;
   basePos: THREE.Vector3;
   baseRotY: number;
   slots: Record<string, THREE.Object3D>;
@@ -290,21 +302,241 @@ function drawFlipCounterCanvas(
     ctx.lineWidth = 7;
     ctx.stroke();
 
-    // Big bold vintage mechanical digit
+    // Subtle soft split crease BEHIND the digit (NEVER an opaque black bar cutting through the number!)
+    ctx.fillStyle = 'rgba(26, 22, 20, 0.14)';
+    ctx.fillRect(cx + 6, cardY + cardH * 0.5 - 1, cardW - 12, 2);
+
+    // Big bold vintage mechanical digit (100% unobstructed!)
     ctx.fillStyle = '#1A1614';
-    ctx.font = '900 128px "Montserrat", "Arial Black", sans-serif';
+    ctx.font = '900 124px "Montserrat", "Arial Black", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(ch, cx + cardW * 0.5, cardY + cardH * 0.52);
 
-    // Center mechanical split hinge bar + flip shadow
-    ctx.fillStyle = '#1A1614';
-    ctx.fillRect(cx - 2, cardY + cardH * 0.5 - 3, cardW + 4, 6);
     if (flipPhase > 0.05 && flipPhase < 0.95) {
-      const shade = Math.sin(flipPhase * Math.PI) * 0.28;
+      const shade = Math.sin(flipPhase * Math.PI) * 0.22;
       ctx.fillStyle = `rgba(20, 24, 42, ${shade.toFixed(2)})`;
-      ctx.fillRect(cx + 3, cardY + cardH * 0.5 + 3, cardW - 6, cardH * 0.5 - 6);
+      ctx.fillRect(cx + 3, cardY + cardH * 0.5 + 2, cardW - 6, cardH * 0.5 - 5);
     }
+  });
+}
+
+function createHighwaySignTexture(label: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 280;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#156A46';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 16;
+  ctx.strokeRect(18, 18, c.width - 36, c.height - 36);
+  ctx.strokeStyle = '#1A1614';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+
+  const txt = (label || 'CAO TỐC ĐÔ THỊ · 80 KM/H').toUpperCase().slice(0, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 54px "Montserrat", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, c.width * 0.5, 112);
+
+  // Clean downward lane arrows
+  ctx.fillStyle = '#FFE169';
+  for (const ax of [260, 512, 764]) {
+    ctx.beginPath();
+    ctx.moveTo(ax, 232);
+    ctx.lineTo(ax - 26, 194);
+    ctx.lineTo(ax - 10, 194);
+    ctx.lineTo(ax - 10, 168);
+    ctx.lineTo(ax + 10, 168);
+    ctx.lineTo(ax + 10, 194);
+    ctx.lineTo(ax + 26, 194);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function drawSpeedometerCanvas(ctx: CanvasRenderingContext2D, label: string, kmhStr: string): void {
+  const w = 512;
+  const h = 512;
+  ctx.clearRect(0, 0, w, h);
+  const cx = 256;
+  const cy = 256;
+
+  // Metallic dark bezel
+  ctx.fillStyle = '#1D2432';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 240, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#1A1614';
+  ctx.lineWidth = 14;
+  ctx.stroke();
+
+  // Cream/charcoal analog dial face
+  const g = ctx.createRadialGradient(cx, cy - 30, 18, cx, cy, 212);
+  g.addColorStop(0, '#283244');
+  g.addColorStop(1, '#151B26');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 212, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Red danger zone arc (90–120 km/h)
+  ctx.strokeStyle = '#E63946';
+  ctx.lineWidth = 18;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 178, -Math.PI * 0.15, Math.PI * 0.22);
+  ctx.stroke();
+
+  // Tick marks & numbers 0..120
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const ang = THREE.MathUtils.degToRad(135 + t * 270);
+    const x0 = cx + Math.cos(ang) * 155;
+    const y0 = cy + Math.sin(ang) * 155;
+    const x1 = cx + Math.cos(ang) * 190;
+    const y1 = cy + Math.sin(ang) * 190;
+    ctx.strokeStyle = i >= 9 ? '#FF6B6B' : '#F4EFE4';
+    ctx.lineWidth = i % 2 === 0 ? 7 : 4;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    if (i % 2 === 0) {
+      ctx.fillStyle = '#F4EFE4';
+      ctx.font = '800 28px "Montserrat", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(i * 10), cx + Math.cos(ang) * 124, cy + Math.sin(ang) * 124);
+    }
+  }
+
+  // Digital readout pill at bottom
+  ctx.fillStyle = '#0D131D';
+  ctx.beginPath();
+  ctx.roundRect(cx - 88, cy + 72, 176, 68, 12);
+  ctx.fill();
+  ctx.strokeStyle = '#FFB84D';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = '#FFE169';
+  ctx.font = '900 44px "Montserrat", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(kmhStr.slice(0, 4), cx, cy + 106);
+
+  ctx.fillStyle = '#9EC5E8';
+  ctx.font = '800 22px "Montserrat", Arial, sans-serif';
+  ctx.fillText((label || 'KM/H').toUpperCase().slice(0, 12), cx, cy + 168);
+}
+
+async function rasterizeHighResSvgTexture(rawSvg: string, size = 1024): Promise<THREE.CanvasTexture | null> {
+  const safe = sanitizeSvgString(rawSvg);
+  if (!safe) return null;
+  const blob = new Blob([safe], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = (e) => reject(e);
+      el.src = url;
+    });
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(img, 0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function createSmoothGradientSkyMaterial(
+  topHex: string,
+  midHex: string,
+  horHex: string,
+  showStars: boolean,
+  showSun: boolean
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color(topHex) },
+      uMidColor: { value: new THREE.Color(midHex) },
+      uHorColor: { value: new THREE.Color(horHex) },
+      uShowStars: { value: showStars ? 1.0 : 0.0 },
+      uShowSun: { value: showSun ? 1.0 : 0.0 },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorColor;
+      uniform float uShowStars;
+      uniform float uShowSun;
+      varying vec3 vWorldDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        vec3 d = normalize(vWorldDir);
+        float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+        // Ultra-smooth 3-stop atmospheric sky gradient (ZERO banding, ZERO pixel blocks!)
+        vec3 col = mix(uHorColor, uMidColor, smoothstep(0.46, 0.66, h));
+        col = mix(col, uTopColor, smoothstep(0.64, 0.96, h));
+
+        // Soft stylized cloud bands in upper-mid sky
+        float cloudBand = sin(d.x * 6.5 + d.z * 3.2) * cos(d.z * 5.1 - d.x * 2.4);
+        float cloudMask = smoothstep(0.52, 0.72, h) * (1.0 - smoothstep(0.75, 0.94, h));
+        col += vec3(0.08, 0.07, 0.06) * smoothstep(0.25, 0.85, cloudBand) * cloudMask * (0.4 + 0.6 * uShowSun);
+
+        // Crisp procedural pinprick stars for night/horror/cosmos skies
+        if (uShowStars > 0.5 && d.y > 0.08) {
+          vec2 uv = floor((d.xz / (d.y + 0.35)) * 180.0);
+          float r = hash21(uv);
+          if (r > 0.994) {
+            col += vec3(0.85, 0.92, 1.0) * smoothstep(0.08, 0.35, d.y);
+          }
+        }
+
+        // Soft warm atmospheric solar glow near horizon
+        if (uShowSun > 0.5) {
+          vec3 sunDir = normalize(vec3(-0.35, 0.24, -0.9));
+          float sd = max(0.0, dot(d, sunDir));
+          col += vec3(1.0, 0.86, 0.58) * pow(sd, 18.0) * 0.45;
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
 }
 
@@ -336,9 +568,10 @@ export class WorldBuilder {
   private readonly zones = new Map<string, ZoneRuntimeHandle>();
   private readonly props = new Map<string, InteractivePropHandle>();
   private readonly vfxGroup = new THREE.Group();
+  private pendingSvgMounts: Array<{ svg: string; mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; size: number }> = [];
 
   // Global sky & atmospheric lighting handles
-  private skyMat: THREE.MeshBasicMaterial | null = null;
+  private skyMat: THREE.ShaderMaterial | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
   private dirLight: THREE.DirectionalLight | null = null;
   private rimLight: THREE.DirectionalLight | null = null;
@@ -373,6 +606,24 @@ export class WorldBuilder {
     }
 
     this.buildAtmosphericVfxPools();
+  }
+
+  /**
+   * Asynchronously rasterizes ALL sanitized SVG diorama layers (`dioramaLayers[]`) and
+   * bespoke `custom_svg_prop` meshes at crisp 1024px resolution BEFORE frame 0 renders!
+   */
+  public async prepareSvgAssets(): Promise<void> {
+    const queue = this.pendingSvgMounts.splice(0, this.pendingSvgMounts.length);
+    await Promise.all(
+      queue.map(async (item) => {
+        const tex = await rasterizeHighResSvgTexture(item.svg, item.size);
+        if (tex) {
+          this.textures.push(tex);
+          item.mat.map = tex;
+          item.mat.needsUpdate = true;
+        }
+      })
+    );
   }
 
   public getZoneWorldOffset(zoneId: string): THREE.Vector3 {
@@ -433,39 +684,32 @@ export class WorldBuilder {
     const isHorror = mood === 'oil_lamp_flicker' || mood === 'moonlit_cold';
     const isSciFi = mood === 'neon_sci_fi';
 
-    const fogHex = isDay ? 0x9ec0df : isHorror ? 0x10182e : isSciFi ? 0x182048 : 0x18253e;
+    const fogHex = isDay ? 0x9ec0df : isHorror ? 0x16223c : isSciFi ? 0x14243e : 0x18253e;
     this.scene.background = new THREE.Color(fogHex);
-    this.scene.fog = new THREE.FogExp2(fogHex, isHorror ? 0.018 : 0.0085);
+    this.scene.fog = new THREE.FogExp2(fogHex, isHorror ? 0.014 : 0.0075);
 
-    // Rich gradient sky dome spanning the entire multi-zone world
-    const skyTop = isDay ? '#2A6BC4' : isHorror ? '#090F22' : isSciFi ? '#0D1438' : '#121D38';
-    const skyMid = isDay ? '#76B2E6' : isHorror ? '#15223E' : isSciFi ? '#262568' : '#263B60';
-    const skyHor = isDay ? '#FDE4BA' : isHorror ? '#263A5A' : isSciFi ? '#3AB8DA' : '#6A84A8';
-    const skyTex = this.texLib.createStyleSkyTexture(
-      skyTop,
-      skyMid,
-      skyHor,
-      isDay ? 'golden' : isHorror ? 'horror' : isSciFi ? 'cosmos' : 'noir',
-      901
-    );
-    const skyGeo = new THREE.SphereGeometry(140, 28, 18);
-    this.skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false });
+    // Smooth GLSL Shader Gradient Sky Dome (ZERO pixelation / ZERO blocky skybox artifacts!)
+    const skyTop = isDay ? '#2666C2' : isHorror ? '#0C1630' : isSciFi ? '#0D1838' : '#121D38';
+    const skyMid = isDay ? '#76B4EA' : isHorror ? '#1C2E52' : isSciFi ? '#1E355B' : '#263B60';
+    const skyHor = isDay ? '#FDE4BA' : isHorror ? '#2F466C' : isSciFi ? '#2E6282' : '#6A84A8';
+    const skyGeo = new THREE.SphereGeometry(185, 36, 24);
+    this.skyMat = createSmoothGradientSkyMaterial(skyTop, skyMid, skyHor, !isDay, isDay);
     this.geometries.push(skyGeo);
     this.materials.push(this.skyMat);
     const skyDome = new THREE.Mesh(skyGeo, this.skyMat);
     this.rootGroup.add(skyDome);
 
-    // Motivated colored lighting (ZERO #000000 shadows!)
+    // Motivated colored lighting (ZERO #000000 crushed night shadows! Cool moonlight rim keeps night wood legible!)
     this.hemiLight = new THREE.HemisphereLight(
-      isDay ? 0xfff2dc : isHorror ? 0x6ea0d4 : 0xa0c8f8,
-      isDay ? 0x3b486b : 0x161f38,
-      isDay ? 1.45 : isHorror ? 0.95 : 1.15
+      isDay ? 0xfff2dc : isHorror ? 0x82b2e6 : 0xa6d0fa,
+      isDay ? 0x3b486b : 0x243050,
+      isDay ? 1.48 : isHorror ? 1.25 : 1.28
     );
     this.rootGroup.add(this.hemiLight);
 
     this.dirLight = new THREE.DirectionalLight(
-      isDay ? 0xfff0cc : isHorror ? 0xffb862 : 0xd8ecff,
-      isDay ? 2.45 : isHorror ? 1.65 : 2.1
+      isDay ? 0xfff0cc : isHorror ? 0xffbe70 : 0xd8ecff,
+      isDay ? 2.45 : isHorror ? 1.85 : 2.15
     );
     this.dirLight.position.set(-14, 18, 16);
     this.dirLight.castShadow = true;
@@ -474,10 +718,10 @@ export class WorldBuilder {
     this.rootGroup.add(this.dirLight);
 
     this.rimLight = new THREE.DirectionalLight(
-      isHorror ? 0x76c2ff : isSciFi ? 0xff6ed8 : 0xffbe74,
-      1.35
+      isHorror ? 0x8acbff : isSciFi ? 0x5ce1ff : 0xffbe74,
+      isHorror ? 1.65 : 1.35
     );
-    this.rimLight.position.set(12, 10, -18);
+    this.rimLight.position.set(12, 11, -18);
     this.rootGroup.add(this.rimLight);
   }
 
@@ -541,10 +785,19 @@ export class WorldBuilder {
       case 'canyon_rail':
         this.buildCanyonRailZone(group, seed);
         break;
+      case 'universal_diorama':
+      case 'custom_procedural':
+        this.buildUniversalDioramaZone(group, spec, seed);
+        break;
       case 'dark_forest':
       default:
         this.buildDarkForestZone(group, seed);
         break;
+    }
+
+    // Mount any layered 2.5D SVG diorama parallax planes (supports ANY zone or Universal Stage!)
+    if (spec.dioramaLayers && spec.dioramaLayers.length > 0) {
+      this.mountDioramaSvgLayers(group, spec.dioramaLayers);
     }
 
     // Mount all declared interactive props inside this zone
@@ -800,45 +1053,79 @@ export class WorldBuilder {
       }
     }
 
-    // Overhead highway gantry bridge + painted city skyline behind
-    const postGeo = new THREE.CylinderGeometry(0.14, 0.16, 4.8, 10);
-    const crossGeo = new THREE.BoxGeometry(10.6, 0.28, 0.3);
-    const boardGeo = new THREE.BoxGeometry(4.2, 1.1, 0.16);
-    this.geometries.push(postGeo, crossGeo, boardGeo);
+    // Overhead highway gantry bridge (dynamic `highway_sign` prop mounts cleanly onto this beam!)
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.16, 4.6, 10);
+    const crossGeo = new THREE.BoxGeometry(10.6, 0.24, 0.28);
+    this.geometries.push(postGeo, crossGeo);
     for (const px of [-5.1, 5.1]) {
       const p = new THREE.Mesh(postGeo, steelMat);
-      p.position.set(px, 2.4, -7.2);
+      p.position.set(px, 2.3, -4.75);
       group.add(p);
     }
     const cross = new THREE.Mesh(crossGeo, steelMat);
-    cross.position.set(0, 4.6, -7.2);
-    const board = new THREE.Mesh(boardGeo, signGreenMat);
-    board.position.set(-0.6, 4.5, -7.05);
-    addInkContourEdges(board, this.geometries, this.materials, 32, 0.65);
-    group.add(cross, board);
+    cross.position.set(0, 4.45, -4.75);
+    group.add(cross);
 
-    // Stylized background traffic cars trailing behind hero car in adjacent lanes!
-    const bgColors = [0xd6483e, 0x3b78b8, 0xe8b43c, 0x5c687c];
-    const bgCarBodyGeo = new THREE.BoxGeometry(1.55, 0.58, 3.0);
-    const bgCarTopGeo = new THREE.BoxGeometry(1.32, 0.48, 1.55);
-    this.geometries.push(bgCarBodyGeo, bgCarTopGeo);
+    // Sculpted background traffic cars with sloped windshields, round wheels, white headlights & GLOWING EMISSIVE RED BRAKE LIGHTS!
+    const bgColors = [0xd6483e, 0x3b78b8, 0xe8b43c, 0x5c687c, 0xc75c38];
+    const bgCarBodyGeo = new THREE.BoxGeometry(1.62, 0.56, 3.1);
+    const bgCarTopGeo = new THREE.BoxGeometry(1.36, 0.46, 1.5);
+    const bgGlassGeo = new THREE.BoxGeometry(1.32, 0.36, 0.12);
+    const bgWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.2, 14);
+    bgWheelGeo.rotateZ(Math.PI / 2);
+    const bgLightGeo = new THREE.BoxGeometry(0.32, 0.14, 0.08);
+    const bgGlassMat = new THREE.MeshStandardMaterial({ color: 0x1b2838, roughness: 0.2, metalness: 0.5 });
+    const bgTireMat = new THREE.MeshStandardMaterial({ color: 0x181a22, roughness: 0.9 });
+    const bgHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff3cc, emissive: 0xffe49c, emissiveIntensity: 1.4 });
+    const bgBrakeMat = new THREE.MeshStandardMaterial({ color: 0xff2a30, emissive: 0xff1e24, emissiveIntensity: 2.3 });
+    this.geometries.push(bgCarBodyGeo, bgCarTopGeo, bgGlassGeo, bgWheelGeo, bgLightGeo);
+    this.materials.push(bgGlassMat, bgTireMat, bgHeadMat, bgBrakeMat);
+
     const bgPositions: Array<[number, number, number]> = [
-      [-2.8, 0, -4.5],
-      [2.8, 0, -3.2],
-      [-2.8, 0, -9.2],
-      [0.1, 0, -6.4],
+      [-2.85, 0, -4.4],
+      [2.85, 0, -3.1],
+      [-2.85, 0, -9.0],
+      [0.05, 0, -6.5],
+      [2.85, 0, -8.4],
     ];
     bgPositions.forEach(([cx, , cz], bi) => {
-      const cMat = new THREE.MeshStandardMaterial({ color: bgColors[bi % bgColors.length], roughness: 0.45, metalness: 0.25 });
+      const carG = new THREE.Group();
+      carG.position.set(cx, 0, cz);
+      const cMat = new THREE.MeshStandardMaterial({ color: bgColors[bi % bgColors.length], roughness: 0.42, metalness: 0.28 });
       this.materials.push(cMat);
       const b1 = new THREE.Mesh(bgCarBodyGeo, cMat);
-      b1.position.set(cx, 0.48, cz);
+      b1.position.set(0, 0.52, 0);
       b1.castShadow = true;
       addInkContourEdges(b1, this.geometries, this.materials, 34, 0.58);
       const b2 = new THREE.Mesh(bgCarTopGeo, cMat);
-      b2.position.set(cx, 0.96, cz - 0.15);
+      b2.position.set(0, 0.98, -0.18);
       addInkContourEdges(b2, this.geometries, this.materials, 34, 0.55);
-      group.add(b1, b2);
+      // Sloped windshield panel
+      const ws = new THREE.Mesh(bgGlassGeo, bgGlassMat);
+      ws.position.set(0, 0.96, 0.62);
+      ws.rotation.x = -0.45;
+      carG.add(b1, b2, ws);
+      // 4 circular tires
+      for (const wx of [-0.82, 0.82]) {
+        for (const wz of [0.95, -0.95]) {
+          const wh = new THREE.Mesh(bgWheelGeo, bgTireMat);
+          wh.position.set(wx, 0.32, wz);
+          carG.add(wh);
+        }
+      }
+      // White front headlights & glowing RED tail/brake lights facing camera along the traffic wave!
+      for (const lx of [-0.52, 0.52]) {
+        const hl = new THREE.Mesh(bgLightGeo, bgHeadMat);
+        hl.position.set(lx, 0.58, 1.56);
+        const tl = new THREE.Mesh(bgLightGeo, bgBrakeMat);
+        tl.position.set(lx, 0.64, -1.56);
+        // Also glow brake light reflection on rear fender corner visible from front-3/4 view!
+        const brkAccent = new THREE.Mesh(bgLightGeo, bgBrakeMat);
+        brkAccent.position.set(lx, 0.86, 0.56);
+        brkAccent.scale.set(0.55, 0.45, 0.6);
+        carG.add(hl, tl, brkAccent);
+      }
+      group.add(carG);
     });
 
     // Distant skyline silhouettes
@@ -1097,6 +1384,118 @@ export class WorldBuilder {
       m.position.set(mx, 2.4, mz);
       m.scale.set(1.1, 1.35, 1.0);
       group.add(m);
+    }
+  }
+
+  // --- UNIVERSAL PARAMETRIC STAGE + LAYERED 2.5D SVG DIORAMA (ANY NOVEL TOPIC, ZERO AI IMAGES!) ---
+  private buildUniversalDioramaZone(group: THREE.Group, spec: WorldZoneSpecV2, seed: number): void {
+    const stage = spec.universalStage || {
+      shell: 'indoor_room' as const,
+      floorColor: '#2B3848',
+      wallColor: '#1B2838',
+      accentColor: '#5CE1FF',
+      weather: 'none' as const,
+    };
+
+    const floorTex =
+      stage.shell === 'open_nature'
+        ? this.texLib.createGroundTexturePair(4, 4, seed + 201)
+        : stage.shell === 'water_vessel'
+          ? this.texLib.createWaterTexturePair(5, 6, seed + 202)
+          : stage.shell === 'street_exterior'
+            ? this.texLib.createCobblestoneTexturePair(4, 4, seed + 203)
+            : this.texLib.createMarbleTexturePair(4, 4, seed + 204);
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex.map,
+      color: new THREE.Color(stage.floorColor),
+      roughness: stage.shell === 'indoor_room' ? 0.55 : 0.85,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(stage.wallColor),
+      roughness: 0.78,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(stage.accentColor),
+      emissive: new THREE.Color(stage.accentColor),
+      emissiveIntensity: 0.35,
+      roughness: 0.45,
+    });
+    this.materials.push(floorMat, wallMat, trimMat);
+
+    const floorGeo = new THREE.PlaneGeometry(18, 22);
+    floorGeo.rotateX(-Math.PI / 2);
+    this.geometries.push(floorGeo);
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.receiveShadow = true;
+    group.add(floor);
+
+    if (stage.shell === 'indoor_room' || stage.shell === 'vehicle_cabin') {
+      // Enclosed 3D side walls + ceiling + subtle accent strip (keeps camera completely framed inside room!)
+      const sideWallGeo = new THREE.BoxGeometry(0.28, 5.2, 16);
+      const backWallGeo = new THREE.BoxGeometry(11.6, 5.2, 0.3);
+      const ceilGeo = new THREE.PlaneGeometry(11.6, 16);
+      ceilGeo.rotateX(Math.PI / 2);
+      const trimGeo = new THREE.BoxGeometry(11.2, 0.08, 0.08);
+      this.geometries.push(sideWallGeo, backWallGeo, ceilGeo, trimGeo);
+
+      for (const sx of [-5.6, 5.6]) {
+        const sw = new THREE.Mesh(sideWallGeo, wallMat);
+        sw.position.set(sx, 2.6, -2.5);
+        group.add(sw);
+      }
+      const bw = new THREE.Mesh(backWallGeo, wallMat);
+      bw.position.set(0, 2.6, -10.4);
+      const ceil = new THREE.Mesh(ceilGeo, wallMat);
+      ceil.position.set(0, 5.15, -2.5);
+      const strip = new THREE.Mesh(trimGeo, trimMat);
+      strip.position.set(0, 4.75, -9.2);
+      group.add(bw, ceil, strip);
+
+      // Motivated practical overhead light for indoor room clarity
+      const roomLight = new THREE.PointLight(new THREE.Color(stage.accentColor), 3.6, 14, 1.4);
+      roomLight.position.set(0, 4.1, -1.2);
+      group.add(roomLight);
+    }
+  }
+
+  private mountDioramaSvgLayers(group: THREE.Group, layers: DioramaLayerV2[]): void {
+    const defaultZ: Record<DioramaLayerV2['depthBand'], number> = {
+      far_backdrop: -10.0,
+      mid_architecture: -5.5,
+      set_props: -2.5,
+      foreground_frame: 1.5,
+    };
+    const defaultSize: Record<DioramaLayerV2['depthBand'], [number, number]> = {
+      far_backdrop: [9.2, 7.6],
+      mid_architecture: [7.4, 6.2],
+      set_props: [5.4, 4.0],
+      foreground_frame: [5.8, 5.6],
+    };
+
+    for (const layer of layers.slice(0, 4)) {
+      const z = layer.z ?? defaultZ[layer.depthBand] ?? -5.5;
+      const [bw, bh] = defaultSize[layer.depthBand] ?? [6.5, 5.2];
+      const sc = layer.scale ?? 1.0;
+      const geo = new THREE.PlaneGeometry(bw * sc, bh * sc);
+      const mat = new THREE.MeshStandardMaterial({
+        transparent: true,
+        alphaTest: 0.12,
+        roughness: 0.72,
+        side: THREE.DoubleSide,
+      });
+      this.geometries.push(geo);
+      this.materials.push(mat);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(0, layer.yOffset ?? bh * sc * 0.45, z);
+      mesh.receiveShadow = layer.depthBand !== 'foreground_frame';
+      group.add(mesh);
+
+      this.pendingSvgMounts.push({
+        svg: layer.svg,
+        mat,
+        size: layer.depthBand === 'far_backdrop' ? 1024 : 768,
+      });
     }
   }
 
@@ -1424,14 +1823,24 @@ export class WorldBuilder {
       }
       handle.wheels = wheels;
 
-      // Front headlights
+      // Front headlights + glowing emissive RED rear brake/tail lights!
       const hlGeo = new THREE.BoxGeometry(0.32, 0.16, 0.1);
-      this.geometries.push(hlGeo);
+      const brakeMat = new THREE.MeshStandardMaterial({ color: 0xff2228, emissive: 0xff1e24, emissiveIntensity: 2.2 });
+      const wsGlassGeo = new THREE.BoxGeometry(1.66, 0.72, 0.05);
+      const wsGlassMat = new THREE.MeshStandardMaterial({ color: 0x8ad0ff, transparent: true, opacity: 0.18, roughness: 0.1 });
+      this.geometries.push(hlGeo, wsGlassGeo);
+      this.materials.push(brakeMat, wsGlassMat);
       for (const hx of [-0.66, 0.66]) {
         const hl = new THREE.Mesh(hlGeo, lampMat);
         hl.position.set(hx, 0.72, 1.93);
-        root.add(hl);
+        const tl = new THREE.Mesh(hlGeo, brakeMat);
+        tl.position.set(hx, 0.72, -1.93);
+        root.add(hl, tl);
       }
+      const wsPane = new THREE.Mesh(wsGlassGeo, wsGlassMat);
+      wsPane.position.set(0, 1.56, 0.76);
+      wsPane.rotation.x = -0.22;
+      root.add(wsPane);
 
       root.add(chassis, hood, dash, steeringWheel, roof, seatBack);
 
@@ -1551,6 +1960,79 @@ export class WorldBuilder {
         addInkContourEdges(fn, this.geometries, this.materials, 36, 0.5);
         root.add(fn);
       }
+    } else if (spec.kind === 'highway_sign') {
+      const signTex = createHighwaySignTexture(spec.label || 'CAO TỐC ĐÔ THỊ · 80 KM/H');
+      this.textures.push(signTex);
+      const boardGeo = new THREE.BoxGeometry(4.4, 1.18, 0.16);
+      const faceGeo = new THREE.PlaneGeometry(4.32, 1.12);
+      const backMat = new THREE.MeshStandardMaterial({ color: 0x165e3f, roughness: 0.55 });
+      const faceMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 });
+      this.geometries.push(boardGeo, faceGeo);
+      this.materials.push(backMat, faceMat);
+      const b = new THREE.Mesh(boardGeo, backMat);
+      addInkContourEdges(b, this.geometries, this.materials, 32, 0.65);
+      const f = new THREE.Mesh(faceGeo, faceMat);
+      f.position.z = 0.086;
+      root.add(b, f);
+    } else if (spec.kind === 'speedometer') {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d')!;
+      const initStr = spec.initialValue || '80';
+      drawSpeedometerCanvas(ctx, spec.label || 'KM/H', initStr);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      this.textures.push(tex);
+
+      const discGeo = new THREE.CylinderGeometry(0.72, 0.72, 0.12, 28);
+      discGeo.rotateX(Math.PI / 2);
+      const faceGeo = new THREE.CircleGeometry(0.69, 28);
+      const needleGeo = new THREE.BoxGeometry(0.04, 0.52, 0.03);
+      needleGeo.translate(0, 0.2, 0);
+      const capGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.06, 14);
+      capGeo.rotateX(Math.PI / 2);
+      const bezelMat = new THREE.MeshStandardMaterial({ color: 0x1e2533, roughness: 0.4, metalness: 0.6 });
+      const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45 });
+      const needleMat = new THREE.MeshStandardMaterial({ color: 0xff3b42, emissive: 0xd9262e, emissiveIntensity: 0.9 });
+      this.geometries.push(discGeo, faceGeo, needleGeo, capGeo);
+      this.materials.push(bezelMat, faceMat, needleMat);
+
+      const bezel = new THREE.Mesh(discGeo, bezelMat);
+      addInkContourEdges(bezel, this.geometries, this.materials, 36, 0.6);
+      const face = new THREE.Mesh(faceGeo, faceMat);
+      face.position.z = 0.065;
+      const needlePivot = new THREE.Group();
+      needlePivot.position.set(0, 0, 0.085);
+      const needle = new THREE.Mesh(needleGeo, needleMat);
+      const cap = new THREE.Mesh(capGeo, bezelMat);
+      needlePivot.add(needle, cap);
+      root.add(bezel, face, needlePivot);
+
+      handle.speedometer = {
+        needlePivot,
+        readoutCanvas: c,
+        readoutCtx: ctx,
+        readoutTex: tex,
+        label: spec.label || 'KM/H',
+        lastVal: initStr,
+      };
+    } else if (spec.kind === 'custom_svg_prop' && spec.customSvg) {
+      const geo = new THREE.PlaneGeometry(1.75, 1.35);
+      const mat = new THREE.MeshStandardMaterial({
+        transparent: true,
+        alphaTest: 0.14,
+        roughness: 0.58,
+        side: THREE.DoubleSide,
+      });
+      this.geometries.push(geo);
+      this.materials.push(mat);
+      const mesh = new THREE.Mesh(geo, mat);
+      root.add(mesh);
+      handle.customSvgMat = mat;
+      handle.customSvgRaw = spec.customSvg;
+      this.pendingSvgMounts.push({ svg: spec.customSvg, mat, size: 768 });
     } else if (spec.kind === 'iceberg') {
       const iceMat = new THREE.MeshStandardMaterial({ color: 0x9cd4ee, roughness: 0.34, flatShading: true });
       this.materials.push(iceMat);
@@ -1656,11 +2138,7 @@ export class WorldBuilder {
     // Update ambient zone motion (highway lane scroll, ocean wave heave, lamp flicker)
     for (const z of this.zones.values()) {
       if (z.roadStripeMeshes.length > 0) {
-        const speed = 11.5;
-        for (const st of z.roadStripeMeshes) {
-          st.position.z = ((st.position.z + 12 + speed * 0.033) % 24) - 12;
-        }
-        // Keep deterministic position purely from globalSec!
+        // Purely deterministic position from globalSec (ZERO stateful drift!)
         z.roadStripeMeshes.forEach((st, si) => {
           const baseZ = ((si * 3.1 + globalSec * 9.5) % 22) - 11;
           st.position.z = baseZ;
@@ -1752,6 +2230,19 @@ export class WorldBuilder {
     } else if (anim.type === 'ship_pitch') {
       p.root.rotation.z = Math.sin(globalSec * 0.9) * 0.04 + eased * 0.14 * anim.intensity;
       p.root.rotation.x = eased * 0.08 * anim.intensity;
+    } else if (anim.type === 'needle_sweep' && p.speedometer) {
+      const v0 = parseFloat(String(anim.fromValue ?? '80').replace(/[^0-9.]/g, '')) || 80;
+      const v1 = parseFloat(String(anim.toValue ?? '0').replace(/[^0-9.]/g, '')) || 0;
+      const curKmh = Math.max(0, Math.min(120, v0 + (v1 - v0) * eased));
+      // 0 km/h => +135deg, 120 km/h => -135deg clockwise rotation!
+      const deg = 135 - (curKmh / 120) * 270;
+      p.speedometer.needlePivot.rotation.z = THREE.MathUtils.degToRad(deg);
+      const disp = String(Math.round(curKmh)).padStart(2, '0');
+      if (disp !== p.speedometer.lastVal) {
+        drawSpeedometerCanvas(p.speedometer.readoutCtx, p.speedometer.label, disp);
+        p.speedometer.readoutTex.needsUpdate = true;
+        p.speedometer.lastVal = disp;
+      }
     } else if (anim.type === 'scale_pop') {
       const pop = 1 + Math.sin(eased * Math.PI) * 0.18 * anim.intensity;
       p.root.scale.setScalar(pop);

@@ -40,7 +40,21 @@ import {
   Video,
   ShieldCheck,
   Clapperboard,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Wand2,
 } from 'lucide-react';
+
+const TAGGED_SCRIPT_TEMPLATE = `[BỐI CẢNH]: Phòng cấp cứu bệnh viện lúc 3 giờ sáng, ánh đèn huỳnh quang xanh lạnh, máy đo nhịp tim phát sáng giữa màn đêm.
+[NHÂN VẬT]: Bác sĩ Hải (áo blouse trắng, đeo kính, ống nghe) | Y tá Linh (đồng phục xanh ngọc, cầm máy tính bảng)
+[KỂ]: Đúng 3 giờ sáng tại phòng cấp cứu bệnh viện, hành lang tưởng như im ắng nhưng thực chất là khung giờ căng thẳng nhất trong ngày. (Hình: toàn cảnh phòng cấp cứu ánh đèn xanh | SFX: tiếng máy đo nhịp tim bíp nhẹ)
+[KỂ]: Trên màn hình máy đo nhịp tim, nhịp sinh học của cơ thể người rơi xuống mức thấp nhất khiến hàng loạt ca nguy kịch ập đến cùng lúc. (Hình: macro máy đo nhịp tim nhấp nháy | SFX: nhịp tim nhanh)
+[THOẠI - Bác sĩ Hải]: "Chuẩn bị máy sốc điện ngay, nhịp tim bệnh nhân giường số ba vừa vọt lên 142 rồi!" (Hình: cận mặt bác sĩ Hải căng thẳng | SFX: tiếng còi báo động)
+[THOẠI - Y tá Linh]: "Em đã nạp sẵn máy rồi bác sĩ, huyết áp đang tụt rất nhanh!" (Hình: cận mặt y tá Linh vội vã | SFX: bước chân gấp)
+[KỂ]: Chỉ trong mười lăm phút sinh tử giữa ca trực đêm, bảng đếm số ca cấp cứu nhảy vọt không ngừng nghỉ. (Hình: macro bảng đếm số ca cấp cứu | SFX: tiếng lật bảng cơ học)
+[KỂ]: Bước ra hành lang hồi sức khi kim đồng hồ nhích qua 3 giờ 30, ánh đèn lạnh hắt dài bóng của những người gác đêm thầm lặng. (Hình: hành lang hồi sức có đồng hồ 3 giờ sáng | SFX: tiếng đồng hồ tích tắc)
+[THOẠI - Bác sĩ Hải]: "Qua cơn nguy kịch rồi. Ba giờ sáng không đáng sợ vì ma quỷ, mà vì mỗi giây trễ đều đổi bằng một mạng người." (Hình: cận mặt bác sĩ Hải thở phào | SFX: tiếng thở nhẹ)`;
 
 export const SCRIPT_PRESETS: Array<{
   id: string;
@@ -85,6 +99,13 @@ Chiếc bảng đếm số cơ học lập tức nhảy số điên cuồng, t�
 Ngay cả khi chiếc xe đầu tiên đã phóng đi xa tít tắp, hàng trăm tài xế phía sau vẫn phải chôn chân suốt nửa tiếng đồng hồ.
 Chuyên gia trên ban công chỉ tay xuống dòng xe tắc nghẽn giải thích: "Chỉ cần một người giữ khoảng cách đều, cả làn sóng ma sẽ tan biến!"
 Vì vậy lần tới khi lái xe ngoài cao tốc, giữ đều chân ga không chỉ giúp bạn đỡ mệt, mà còn cứu cả thành phố khỏi cơn kẹt xe vô hình.`,
+  },
+  {
+    id: 'test_c_er_3am_diorama',
+    label: 'Test C · Phòng Cấp Cứu Lúc 3h Sáng (2.5D Diorama Thuần Code · Thẻ [KỂ]/[THOẠI])',
+    badge: 'V2 Diorama · Tagged',
+    defaultPacing: 'balanced',
+    script: TAGGED_SCRIPT_TEMPLATE,
   },
   {
     id: 'historical_vn',
@@ -150,6 +171,11 @@ function castMemberToPortraitDna(ch: CastMemberV2): CharacterDNASpec {
     mentor: 'mentor',
     supporting: 'mentor',
   };
+  const heldPropMap: Partial<Record<CastMemberV2['heldProp'], CharacterDNASpec['heldProp']>> = {
+    flashlight: 'lantern',
+    stethoscope: 'none',
+    key: 'none',
+  };
   return {
     id: ch.id,
     name: ch.name,
@@ -165,7 +191,7 @@ function castMemberToPortraitDna(ch: CastMemberV2): CharacterDNASpec {
     primaryColor: ch.primaryColor || '#3B4C59',
     secondaryColor: ch.secondaryColor || '#E5DCCB',
     accentColor: ch.accentColor || '#D98A3C',
-    heldProp: ch.heldProp || 'none',
+    heldProp: heldPropMap[ch.heldProp] ?? (ch.heldProp as CharacterDNASpec['heldProp']) ?? 'none',
     rimLightColor: '#FFD08A',
   };
 }
@@ -263,7 +289,8 @@ export const StoryStudio25DPage: React.FC = () => {
   const [showCaptions, setShowCaptions] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'auto' | 'free_bridge'>('auto');
 
-  // Optional direct API keys
+  // Optional direct API keys & Script Format Helper state
+  const [showFormatGuide, setShowFormatGuide] = useState<boolean>(false);
   const [showLlmConfig, setShowLlmConfig] = useState<boolean>(false);
   const [geminiKey, setGeminiKey] = useState<string>('');
   const [openaiKey, setOpenaiKey] = useState<string>('');
@@ -759,14 +786,62 @@ export const StoryStudio25DPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Script Textarea */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#b8aed0]">Kịch bản tiếng Việt:</label>
+            {/* Script Textarea + Collapsible Dual-Mode Format Guide & Insert Template Button */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-[#b8aed0]">
+                  Kịch bản tiếng Việt (Văn xuôi tự do hoặc Thẻ chuẩn):
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="btn-toggle-format-guide"
+                    onClick={() => setShowFormatGuide((v) => !v)}
+                    className="px-2 py-1 rounded-lg bg-[#251f38] hover:bg-[#332b4d] border border-[#433966] text-[10px] font-bold text-[#9be8ff] flex items-center gap-1 transition"
+                  >
+                    <BookOpen className="w-3 h-3" />
+                    Hướng dẫn thẻ
+                    {showFormatGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-insert-tagged-template"
+                    onClick={() => {
+                      setScriptText(TAGGED_SCRIPT_TEMPLATE);
+                      setPacingMode('balanced');
+                      setShowFormatGuide(true);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[#ffae4a]/20 hover:bg-[#ffae4a]/30 border border-[#ffae4a]/50 text-[10px] font-bold text-[#ffd08a] flex items-center gap-1 transition"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    Chèn mẫu kịch bản chuẩn
+                  </button>
+                </div>
+              </div>
+
+              {showFormatGuide && (
+                <div
+                  data-testid="script-format-guide"
+                  className="rounded-xl bg-[#131020] border border-[#3a305c] p-3 text-[11px] space-y-1.5 text-[#d9d0f2]"
+                >
+                  <div className="font-bold text-[#ffd08a]">
+                    Hỗ trợ nhập văn xuôi tự do HOẶC 4 thẻ hướng dẫn nhẹ (ưu tiên tuân thủ 100%):
+                  </div>
+                  <div className="font-mono text-[10px] space-y-1 text-[#b7add0]">
+                    <div><span className="text-[#88ffe2]">[BỐI CẢNH]:</span> Mô tả không gian (tự dựng 2.5D Diorama nếu là bối cảnh lạ)</div>
+                    <div><span className="text-[#88ffe2]">[NHÂN VẬT]:</span> Tên (trang phục, đạo cụ) | Tên 2 (...)</div>
+                    <div><span className="text-[#ffd08a]">[KỂ]:</span> Lời dẫn chuyện → Khóa cứng miệng khép 100% (`lipSyncTargetId = null`)</div>
+                    <div><span className="text-[#9be8ff]">[THOẠI - Tên]:</span> Lời thoại → Khóa lip-sync RMS & ép góc máy cận mặt người nói</div>
+                    <div><span className="text-[#ffb5f4]">(Hình: ... | SFX: ...)</span> Chỉ đạo góc máy, đạo cụ, hiệu ứng âm thanh cuối dòng (tùy chọn)</div>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 rows={6}
                 value={scriptText}
                 onChange={(e) => setScriptText(e.target.value)}
-                placeholder="Dán bất kỳ kịch bản tiếng Việt nào (có thể kèm lời thoại trong dấu ngoặc kép)..."
+                placeholder="Dán văn xuôi tự do HOẶC dùng thẻ [BỐI CẢNH], [NHÂN VẬT], [KỂ], [THOẠI - Tên] + (Hình: ... | SFX: ...)..."
                 className="w-full rounded-xl bg-[#120f1c] border border-[#352c4f] p-3 text-sm text-[#f4eee5] focus:outline-none focus:border-[#ffae4a] leading-relaxed"
               />
             </div>

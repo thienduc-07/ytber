@@ -10,14 +10,14 @@
     ],
     "cast": [
       {
-        "name": "Bà Lão",
-        "outfit": "traditional_ao_ba_ba",
-        "voice": "vi-VN-HoaiMyNeural"
-      },
-      {
         "name": "Minh",
         "outfit": "casual_street",
         "voice": "vi-VN-NamMinhNeural"
+      },
+      {
+        "name": "Bà Lão",
+        "outfit": "traditional_ao_ba_ba",
+        "voice": "vi-VN-HoaiMyNeural"
       }
     ],
     "narrator_beats": 21,
@@ -28,19 +28,19 @@
     "total_duration_sec": 77.1,
     "export_meta": {
       "done": true,
-      "fileSizeBytes": 74236923,
+      "fileSizeBytes": 74053492,
       "totalFrames": 2313,
       "durationSec": 77.1,
       "codecUsed": "avc1.64002a",
-      "renderSeconds": 27.75,
-      "peakMemoryMb": 135.9,
+      "renderSeconds": 28.73,
+      "peakMemoryMb": 135,
       "totalBeats": 25,
       "zonesCount": 3,
-      "banner": "Xuất MP4 V2 thành công 70.80 MB (2313 frames · 77.1s · 25 beats / 3 zones · avc1.64002a) trong 27.75s · Peak RAM: 135.9 MB"
+      "banner": "Xuất MP4 V2 thành công 70.62 MB (2313 frames · 77.1s · 25 beats / 3 zones · avc1.64002a) trong 28.73s · Peak RAM: 135 MB"
     },
     "loudness": {
       "integrated_lufs": -12.8,
-      "true_peak_dbtp": -0.4
+      "true_peak_dbtp": 0.5
     },
     "stills": [
       "testA_horror_beat_01_intro.png",
@@ -81,19 +81,19 @@
     "total_duration_sec": 83.833,
     "export_meta": {
       "done": true,
-      "fileSizeBytes": 80359870,
+      "fileSizeBytes": 80314436,
       "totalFrames": 2515,
       "durationSec": 83.833,
       "codecUsed": "avc1.64002a",
-      "renderSeconds": 28.35,
-      "peakMemoryMb": 144,
+      "renderSeconds": 32.24,
+      "peakMemoryMb": 144.8,
       "totalBeats": 33,
       "zonesCount": 4,
-      "banner": "Xuất MP4 V2 thành công 76.64 MB (2515 frames · 83.8s · 33 beats / 4 zones · avc1.64002a) trong 28.35s · Peak RAM: 144 MB"
+      "banner": "Xuất MP4 V2 thành công 76.59 MB (2515 frames · 83.8s · 33 beats / 4 zones · avc1.64002a) trong 32.24s · Peak RAM: 144.8 MB"
     },
     "loudness": {
       "integrated_lufs": -12.9,
-      "true_peak_dbtp": -0.4
+      "true_peak_dbtp": -0.3
     },
     "stills": [
       "testB_traffic_beat_01_intro.png",
@@ -102,6 +102,56 @@
       "testB_traffic_narrator_mouth_closed.png",
       "testB_traffic_dialogue_mouth_open.png",
       "testB_traffic_late_zone_beat.png"
+    ]
+  },
+  "testC_er_diorama": {
+    "tag": "testC_er_diorama",
+    "beats_count": 21,
+    "zones_count": 2,
+    "zone_themes": [
+      "universal_diorama",
+      "universal_diorama"
+    ],
+    "cast": [
+      {
+        "name": "Bác sĩ Hải",
+        "outfit": "lab_coat",
+        "voice": "vi-VN-NamMinhNeural"
+      },
+      {
+        "name": "Y tá Linh",
+        "outfit": "casual_street",
+        "voice": "vi-VN-HoaiMyNeural"
+      }
+    ],
+    "narrator_beats": 13,
+    "dialogue_beats": 8,
+    "narrator_lip_sync_violations": [],
+    "tts_engine_used": "edge_tts_neural",
+    "locked_narrator_voice": "vi-VN-NamMinhNeural",
+    "total_duration_sec": 40.133,
+    "export_meta": {
+      "done": true,
+      "fileSizeBytes": 38667244,
+      "totalFrames": 1204,
+      "durationSec": 40.133,
+      "codecUsed": "avc1.64002a",
+      "renderSeconds": 15.13,
+      "peakMemoryMb": 98.5,
+      "totalBeats": 21,
+      "zonesCount": 2,
+      "banner": "Xuất MP4 V2 thành công 36.88 MB (1204 frames · 40.1s · 21 beats / 2 zones · avc1.64002a) trong 15.13s · Peak RAM: 98.5 MB"
+    },
+    "loudness": {
+      "integrated_lufs": -12.8,
+      "true_peak_dbtp": -0.4
+    },
+    "stills": [
+      "testC_er_diorama_beat_01_intro.png",
+      "testC_er_diorama_prop_flip_counter.png",
+      "testC_er_diorama_narrator_mouth_closed.png",
+      "testC_er_diorama_dialogue_mouth_open.png",
+      "testC_er_diorama_late_zone_beat.png"
     ]
   }
 }

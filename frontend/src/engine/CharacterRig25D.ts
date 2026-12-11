@@ -6,6 +6,7 @@ import type {
   LookAtTarget,
 } from '../schema/storyboardV2';
 import type { FrameLipSyncState, MouthShapeV2 } from './AudioSyncManager';
+import { rasterizeSvgToCanvasTexture } from '../engine25d/propBuilder';
 
 /**
  * Engine V2 2.5D Hybrid Articulated Character Rig (`src/engine/CharacterRig25D.ts`)
@@ -343,6 +344,30 @@ function drawLimbSegmentCanvas(
   return c;
 }
 
+function drawPelvisBlockCanvas(trouserCol: string): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const g = ctx.createLinearGradient(34, 20, 222, 130);
+  g.addColorStop(0, shade(trouserCol, 1.08));
+  g.addColorStop(0.6, trouserCol);
+  g.addColorStop(1, shade(trouserCol, 0.8));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.roundRect(36, 16, 184, 122, 34);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 10;
+  ctx.stroke();
+  // Subtle belt line
+  ctx.fillStyle = '#241D20';
+  ctx.fillRect(42, 24, 172, 20);
+  return c;
+}
+
 export class CharacterRig25D {
   public readonly dna: CastMemberV2;
   public readonly rootGroup = new THREE.Group();
@@ -357,6 +382,9 @@ export class CharacterRig25D {
   private readonly leftElbowPivot = new THREE.Group();
   private readonly rightShoulderPivot = new THREE.Group();
   private readonly rightElbowPivot = new THREE.Group();
+  private pelvisMesh: THREE.Mesh | null = null;
+  private hangingPropPivot: THREE.Group | null = null;
+  private customPropMat: THREE.MeshStandardMaterial | null = null;
 
   private readonly headCanvas: HTMLCanvasElement;
   private readonly headCtx: CanvasRenderingContext2D;
@@ -378,7 +406,7 @@ export class CharacterRig25D {
     this.pelvisGroup.position.set(0, 0.72, 0);
     this.rootGroup.add(this.pelvisGroup);
 
-    // 1. Articulated Legs (pivoted cleanly at hip joints — coherent dark trouser color on BOTH legs!)
+    // 1. Overlapping Pelvis/Hip Block + Articulated Legs (ZERO detached floating leg gap in ANY pose!)
     const trouserCol =
       dna.outfitStyle === 'traditional_ao_ba_ba'
         ? '#26232C'
@@ -388,23 +416,29 @@ export class CharacterRig25D {
             ? shade(dna.secondaryColor, 0.72)
             : '#3D4250';
 
+    const pelvisCanvas = drawPelvisBlockCanvas(trouserCol);
+    const pelvisBuilt = createBodyPartMesh(pelvisCanvas, 0.48, 0.28, 0, -0.02, -0.008, this.geometries, this.materials, this.textures);
+    this.pelvisMesh = pelvisBuilt.mesh;
+    this.pelvisGroup.add(this.pelvisMesh);
+
     const leftLegCanvas = drawLimbSegmentCanvas(trouserCol, '#2E2324', true, false, dna.skinTone);
     const rightLegCanvas = drawLimbSegmentCanvas(shade(trouserCol, 0.92), '#2E2324', true, false, dna.skinTone);
 
-    this.leftHipPivot.position.set(-0.14, 0.02, -0.014);
-    this.rightHipPivot.position.set(0.14, 0.02, -0.014);
+    this.leftHipPivot.position.set(-0.125, -0.02, -0.015);
+    this.rightHipPivot.position.set(0.125, -0.02, -0.015);
     this.pelvisGroup.add(this.leftHipPivot, this.rightHipPivot);
 
-    const lLeg = createBodyPartMesh(leftLegCanvas, 0.36, 0.74, 0, -0.34, 0, this.geometries, this.materials, this.textures);
-    const rLeg = createBodyPartMesh(rightLegCanvas, 0.36, 0.74, 0, -0.34, 0, this.geometries, this.materials, this.textures);
+    // Leg top overlaps cleanly INTO the pelvis block (+0.07 above hip pivot!) so 0px gap ever opens!
+    const lLeg = createBodyPartMesh(leftLegCanvas, 0.34, 0.76, 0, -0.27, 0, this.geometries, this.materials, this.textures);
+    const rLeg = createBodyPartMesh(rightLegCanvas, 0.34, 0.76, 0, -0.27, 0, this.geometries, this.materials, this.textures);
     this.leftHipPivot.add(lLeg.mesh);
     this.rightHipPivot.add(rLeg.mesh);
 
-    // 2. Organic Torso (pivoted at waist y = 0)
+    // 2. Organic Torso (pivoted at waist y = 0, cleanly overlapping the top of the pelvis block!)
     this.torsoGroup.position.set(0, 0.0, 0);
     this.pelvisGroup.add(this.torsoGroup);
     const torsoCanvas = drawTorsoCanvas(dna);
-    const torsoMesh = createBodyPartMesh(torsoCanvas, 0.68, 0.76, 0, 0.34, 0, this.geometries, this.materials, this.textures);
+    const torsoMesh = createBodyPartMesh(torsoCanvas, 0.68, 0.76, 0, 0.32, 0, this.geometries, this.materials, this.textures);
     this.torsoGroup.add(torsoMesh.mesh);
 
     // 3. Articulated 2-Joint Arms (Shoulder Pivot -> Upper Arm -> Elbow Pivot -> Forearm & Hand!)
@@ -413,8 +447,8 @@ export class CharacterRig25D {
     const forearmCanvas = drawLimbSegmentCanvas(sleeveCol, dna.secondaryColor, false, true, dna.skinTone);
 
     const shoulderX = dna.bodyBuild === 'stocky' ? 0.195 : 0.165;
-    this.leftShoulderPivot.position.set(-shoulderX, 0.545, 0.014);
-    this.rightShoulderPivot.position.set(shoulderX, 0.545, 0.014);
+    this.leftShoulderPivot.position.set(-shoulderX, 0.535, 0.014);
+    this.rightShoulderPivot.position.set(shoulderX, 0.535, 0.014);
     this.torsoGroup.add(this.leftShoulderPivot, this.rightShoulderPivot);
 
     const lUpper = createBodyPartMesh(upperArmCanvas, 0.23, 0.34, 0, -0.105, 0, this.geometries, this.materials, this.textures);
@@ -431,25 +465,77 @@ export class CharacterRig25D {
     const rFore = createBodyPartMesh(forearmCanvas, 0.23, 0.36, 0, -0.115, 0, this.geometries, this.materials, this.textures);
     this.rightElbowPivot.add(rFore.mesh);
 
-    // Optional physical handheld lantern mounted cleanly to left hand when heldProp === 'lantern'!
+    // Gravity-aligned handheld lantern (ALWAYS hangs vertically straight down, NEVER sideways!)
     if (dna.heldProp === 'lantern') {
-      const lanGroup = new THREE.Group();
-      lanGroup.position.set(0, -0.26, 0.06);
-      const cageGeo = new THREE.CylinderGeometry(0.065, 0.08, 0.17, 10);
-      const capGeo = new THREE.ConeGeometry(0.1, 0.07, 10);
+      const hangPivot = new THREE.Group();
+      hangPivot.position.set(0, -0.25, 0.055);
+      const wireGeo = new THREE.TorusGeometry(0.045, 0.009, 6, 12);
+      const cageGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.16, 10);
+      const capGeo = new THREE.ConeGeometry(0.095, 0.065, 10);
+      const baseGeo = new THREE.CylinderGeometry(0.078, 0.085, 0.04, 10);
       const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd67a });
       const cageMat = new THREE.MeshStandardMaterial({ color: 0x3b2c26, roughness: 0.6 });
-      this.geometries.push(cageGeo, capGeo);
+      this.geometries.push(wireGeo, cageGeo, capGeo, baseGeo);
       this.materials.push(bulbMat, cageMat);
-      const bulb = new THREE.Mesh(cageGeo, bulbMat);
+      const ring = new THREE.Mesh(wireGeo, cageMat);
+      ring.position.y = -0.02;
       const cap = new THREE.Mesh(capGeo, cageMat);
-      cap.position.y = 0.11;
-      lanGroup.add(bulb, cap);
-      this.leftElbowPivot.add(lanGroup);
+      cap.position.y = -0.075;
+      const bulb = new THREE.Mesh(cageGeo, bulbMat);
+      bulb.position.y = -0.17;
+      const base = new THREE.Mesh(baseGeo, cageMat);
+      base.position.y = -0.26;
+      hangPivot.add(ring, cap, bulb, base);
+      this.leftElbowPivot.add(hangPivot);
+      this.hangingPropPivot = hangPivot;
+    } else if (dna.heldProp === 'flashlight') {
+      const flGroup = new THREE.Group();
+      flGroup.position.set(0, -0.25, 0.06);
+      const bodyGeo = new THREE.CylinderGeometry(0.032, 0.028, 0.18, 10);
+      bodyGeo.rotateX(Math.PI / 2);
+      const lensGeo = new THREE.CylinderGeometry(0.046, 0.034, 0.04, 10);
+      lensGeo.rotateX(Math.PI / 2);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x262d3a, roughness: 0.45, metalness: 0.55 });
+      const lensMat = new THREE.MeshBasicMaterial({ color: 0xfff4c2 });
+      this.geometries.push(bodyGeo, lensGeo);
+      this.materials.push(bodyMat, lensMat);
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      const lens = new THREE.Mesh(lensGeo, lensMat);
+      lens.position.z = 0.095;
+      flGroup.add(body, lens);
+      this.rightElbowPivot.add(flGroup);
+    }
+
+    // Optional custom SVG prop attached cleanly to character hand/chest (`customPropSvg`)
+    if (dna.customPropSvg) {
+      const pGeo = new THREE.PlaneGeometry(0.38, 0.38);
+      const pMat = new THREE.MeshStandardMaterial({
+        transparent: true,
+        alphaTest: 0.15,
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+      });
+      this.geometries.push(pGeo);
+      this.materials.push(pMat);
+      const pMesh = new THREE.Mesh(pGeo, pMat);
+      if (dna.customPropAnchor === 'head') {
+        pMesh.position.set(0, 0.55, 0.04);
+        this.neckPivot.add(pMesh);
+      } else {
+        // Stethoscope drapes cleanly across upper chest/collar; other hand props mount on right hand
+        if (dna.heldProp === 'stethoscope') {
+          pMesh.position.set(0, 0.42, 0.032);
+          this.torsoGroup.add(pMesh);
+        } else {
+          pMesh.position.set(0, -0.26, 0.04);
+          this.rightElbowPivot.add(pMesh);
+        }
+      }
+      this.customPropMat = pMat;
     }
 
     // 4. High-Resolution Expressive 2D Head (512×512 canvas pivoted snugly at neck!)
-    this.neckPivot.position.set(0, 0.635, 0.026);
+    this.neckPivot.position.set(0, 0.615, 0.026);
     this.torsoGroup.add(this.neckPivot);
     this.headCanvas = document.createElement('canvas');
     this.headCanvas.width = 512;
@@ -461,6 +547,16 @@ export class CharacterRig25D {
 
     // Initial neutral closed-mouth draw
     this.redrawHead('neutral', 'camera', false, 'closed', 0);
+  }
+
+  public async prepareCustomProp(): Promise<void> {
+    if (!this.dna.customPropSvg || !this.customPropMat) return;
+    const tex = await rasterizeSvgToCanvasTexture(this.dna.customPropSvg, { painterlyPass: false });
+    if (tex) {
+      this.textures.push(tex);
+      this.customPropMat.map = tex;
+      this.customPropMat.needsUpdate = true;
+    }
   }
 
   public getEyeWorldPosition(): THREE.Vector3 {
@@ -494,16 +590,22 @@ export class CharacterRig25D {
     const camYaw = Math.atan2(dx, dz);
     this.rootGroup.rotation.y = isSeatedAttached ? facingYaw : camYaw + facingYaw * 0.25;
 
+    // Hide legs cleanly below hip when physically seated inside a vehicle cabin (ZERO legs clipping through doors/windshield!)
+    const hideLegs = Boolean(isSeatedAttached);
+    this.leftHipPivot.visible = !hideLegs;
+    this.rightHipPivot.visible = !hideLegs;
+    if (this.pelvisMesh) this.pelvisMesh.visible = !hideLegs;
+
     // Reset all joint pivots deterministically (ZERO Math.random(), ZERO robotic whole-body sine wobble!)
-    this.pelvisGroup.position.set(0, isSeatedAttached ? 0.44 : 0.72, 0);
+    this.pelvisGroup.position.set(0, isSeatedAttached ? 0.36 : 0.72, 0);
     this.torsoGroup.rotation.set(0, 0, 0);
     this.neckPivot.rotation.set(0, 0, 0);
     this.leftHipPivot.rotation.set(0, 0, 0);
     this.rightHipPivot.rotation.set(0, 0, 0);
-    this.leftShoulderPivot.rotation.set(0, 0, 0.14);
-    this.leftElbowPivot.rotation.set(0, 0, -0.18);
-    this.rightShoulderPivot.rotation.set(0, 0, -0.14);
-    this.rightElbowPivot.rotation.set(0, 0, 0.18);
+    this.leftShoulderPivot.rotation.set(0, 0, 0.12);
+    this.leftElbowPivot.rotation.set(0, 0, -0.14);
+    this.rightShoulderPivot.rotation.set(0, 0, -0.12);
+    this.rightElbowPivot.rotation.set(0, 0, 0.14);
 
     // Subtle organic breathing chest lift
     const breath = Math.sin(globalSec * 2.1) * 0.008;
@@ -512,22 +614,21 @@ export class CharacterRig25D {
     // Articulated limb kinematics per `action`!
     if (action === 'walk') {
       const stride = Math.sin(globalSec * 7.2);
-      this.leftHipPivot.rotation.z = stride * 0.28;
-      this.rightHipPivot.rotation.z = -stride * 0.28;
-      this.pelvisGroup.position.y += Math.abs(Math.cos(globalSec * 7.2)) * 0.04;
-      this.leftShoulderPivot.rotation.z = 0.18 - stride * 0.34;
-      this.rightShoulderPivot.rotation.z = -0.18 + stride * 0.34;
-      this.leftElbowPivot.rotation.z = -0.35;
-      this.rightElbowPivot.rotation.z = 0.35;
-    } else if (action === 'drive') {
-      // Seated inside car cabin: both arms raised forward gripping the steering wheel!
-      this.leftHipPivot.rotation.z = 0.1;
-      this.rightHipPivot.rotation.z = -0.1;
-      this.leftShoulderPivot.rotation.z = -0.45;
-      this.leftElbowPivot.rotation.z = -0.52;
-      this.rightShoulderPivot.rotation.z = 0.45;
-      this.rightElbowPivot.rotation.z = 0.52;
-      this.torsoGroup.rotation.z = Math.sin(globalSec * 3.8) * 0.015;
+      this.leftHipPivot.rotation.z = stride * 0.26;
+      this.rightHipPivot.rotation.z = -stride * 0.26;
+      this.pelvisGroup.position.y += Math.abs(Math.cos(globalSec * 7.2)) * 0.035;
+      this.leftShoulderPivot.rotation.z = 0.15 - stride * 0.32;
+      this.rightShoulderPivot.rotation.z = -0.15 + stride * 0.32;
+      this.leftElbowPivot.rotation.z = -0.32;
+      this.rightElbowPivot.rotation.z = 0.32;
+    } else if (action === 'drive' || isSeatedAttached) {
+      // Natural 10-and-2 driving posture: BOTH arms reach forward onto the steering wheel rim (NEVER sticking sideways!)
+      const steerTurn = Math.sin(globalSec * 2.6) * 0.07;
+      this.leftShoulderPivot.rotation.set(-0.92, 0.16, 0.26 + steerTurn);
+      this.leftElbowPivot.rotation.set(-0.42, 0, 0.18);
+      this.rightShoulderPivot.rotation.set(-0.92, -0.16, -0.26 + steerTurn);
+      this.rightElbowPivot.rotation.set(-0.42, 0, -0.18);
+      this.torsoGroup.rotation.z = steerTurn * 0.18;
     } else if (action === 'point') {
       // Right arm points decisively outward; left arm rests naturally
       this.rightShoulderPivot.rotation.z = 1.25;
@@ -566,6 +667,13 @@ export class CharacterRig25D {
       this.neckPivot.rotation.z = Math.sin(globalSec * 1.9) * 0.08;
       this.rightShoulderPivot.rotation.z = 0.58;
       this.rightElbowPivot.rotation.z = 1.28; // Hand thoughtfully on chin
+    }
+
+    // Counter-rotate hanging lantern so it ALWAYS hangs straight down with gravity (NEVER sticking sideways!)
+    if (this.hangingPropPivot) {
+      const sway = Math.sin(globalSec * 2.8) * 0.04;
+      this.hangingPropPivot.rotation.z =
+        -(this.leftShoulderPivot.rotation.z + this.leftElbowPivot.rotation.z + this.torsoGroup.rotation.z) + sway;
     }
 
     // Subtle snappy 2-frame pop at beat start

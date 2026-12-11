@@ -135,56 +135,62 @@ export class CameraDirector {
     const midZ = hasTwo ? primaryAnchor.z * 0.62 + secondaryAnchor!.z * 0.38 : primaryAnchor.z;
     const midY = primaryAnchor.y;
 
+    const isDialogueBeat = beat.speech?.mode === 'dialogue' && Boolean(beat.speech?.lipSyncTargetId);
     const st0 = beat.staging?.[0];
     const isCarSeated = Boolean(st0 && (st0.attachSlot === 'driver_seat' || st0.attachSlot === 'passenger_seat'));
     const isBehindDesk = Boolean(st0 && st0.attachSlot === 'behind_desk');
+
+    // Enforce diverse camera angles (prevent identical straight-on shot repeating >2 beats in a row!)
+    const angleVarietyBias = ((beat.beatIndex % 3) - 1) * 0.14;
+    const effectiveFraming =
+      isDialogueBeat && framing === 'wide_establishing' ? 'medium_chest' : framing;
 
     const pos = new THREE.Vector3();
     const target = new THREE.Vector3();
     let fov = cam.fov ?? 42;
     let roll = THREE.MathUtils.degToRad(cam.dutchDeg ?? 0);
 
-    if (isCarSeated && !isPropFocus && framing !== 'wide_establishing') {
+    if (isCarSeated && !isPropFocus && effectiveFraming !== 'wide_establishing') {
       // Unobstructed front-windshield framing for seated car characters:
-      // Always sits cleanly in front of the hood (radius >= 2.75) and centered between A-pillars (|ang| <= 0.08)!
-      const isTight = framing === 'extreme_eyes' || framing === 'closeup_face';
-      const ang = (isTight ? -0.04 + 0.08 * eu : -0.08 + 0.16 * eu) * flip;
+      // Always sits cleanly in front of the hood (radius >= 2.75) and centered between A-pillars (|ang| <= 0.10)!
+      const isTight = effectiveFraming === 'extreme_eyes' || effectiveFraming === 'closeup_face' || isDialogueBeat;
+      const ang = (isTight ? -0.04 + 0.08 * eu : -0.07 + 0.14 * eu) * flip;
       const radius = isTight ? 2.85 - 0.16 * eu : 3.45 - 0.24 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
-        primaryAnchor.y + (isTight ? 0.16 : 0.24) - 0.04 * eu,
+        primaryAnchor.y + (isTight ? 0.14 : 0.22) - 0.04 * eu,
         primaryAnchor.z + Math.cos(ang) * radius
       );
-      target.set(primaryAnchor.x, primaryAnchor.y - (isTight ? 0.06 : 0.12), primaryAnchor.z);
-      fov = framing === 'extreme_eyes' ? 24.5 - 1.5 * eu : isTight ? 29.5 - 1.8 * eu : 36.5 - 1.8 * eu;
-      if (framing === 'dutch_tilt') {
+      target.set(primaryAnchor.x, primaryAnchor.y - (isTight ? 0.08 : 0.14), primaryAnchor.z);
+      fov = effectiveFraming === 'extreme_eyes' ? 24.5 - 1.5 * eu : isTight ? 29.0 - 1.8 * eu : 36.5 - 1.8 * eu;
+      if (effectiveFraming === 'dutch_tilt') {
         roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(6.0);
       }
     } else if (isPropFocus) {
-      // Safe 9:16 macro framing: keeps entire flip counter / portrait / oil lamp cleanly inside frame!
-      const ang = (-0.11 + 0.22 * eu) * flip;
-      const radius = 3.55 - 0.34 * eu;
+      // Safe 9:16 macro framing: keeps entire flip counter / speedometer / ECG / portrait cleanly inside 9:16 frame!
+      const ang = (-0.09 + 0.18 * eu) * flip;
+      const radius = 3.6 - 0.3 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
-        primaryAnchor.y + 0.22 - 0.06 * eu,
+        primaryAnchor.y + 0.18 - 0.06 * eu,
         primaryAnchor.z + Math.cos(ang) * radius
       );
       target.set(primaryAnchor.x, primaryAnchor.y - 0.04, primaryAnchor.z);
-      fov = 41.5 - 2.0 * eu;
-    } else if (framing === 'wide_establishing') {
+      fov = 42.0 - 1.8 * eu;
+    } else if (effectiveFraming === 'wide_establishing') {
       const zOff = world.getZoneWorldOffset(beat.zoneId);
-      const ang = (-0.18 + 0.36 * eu) * flip;
-      const radius = move === 'tracking_follow' ? 6.2 - 0.55 * eu : 6.9 - 0.8 * eu;
+      const ang = (-0.16 + 0.32 * eu) * flip + angleVarietyBias * 0.5;
+      const radius = move === 'tracking_follow' ? 6.1 - 0.5 * eu : 6.7 - 0.75 * eu;
       pos.set(
         zOff.x + Math.sin(ang) * radius,
-        zOff.y + 2.45 - 0.32 * eu,
-        zOff.z + Math.cos(ang) * radius + 1.2
+        zOff.y + 2.38 - 0.3 * eu,
+        zOff.z + Math.cos(ang) * radius + 1.0
       );
-      target.set(zOff.x, zOff.y + 1.35, zOff.z - 1.2);
-      fov = 47.5 - 2.2 * eu;
-    } else if (framing === 'extreme_eyes') {
+      target.set(zOff.x, zOff.y + 1.38, zOff.z - 1.2);
+      fov = 47.0 - 2.0 * eu;
+    } else if (effectiveFraming === 'extreme_eyes') {
       const ang = (-0.05 + 0.1 * eu) * flip;
-      const radius = (isBehindDesk ? 2.45 : 1.35) - 0.12 * eu;
+      const radius = (isBehindDesk ? 2.45 : 1.42) - 0.12 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
         primaryAnchor.y + (isBehindDesk ? 0.18 : 0.14),
@@ -192,19 +198,17 @@ export class CameraDirector {
       );
       target.set(primaryAnchor.x, primaryAnchor.y + 0.06, primaryAnchor.z);
       fov = (isBehindDesk ? 22.0 : 30.0) - 1.6 * eu;
-    } else if (framing === 'closeup_face') {
-      const ang = (-0.08 + 0.16 * eu) * flip;
-      const radius = (isBehindDesk ? 2.62 : 1.98) - 0.18 * eu;
+    } else if (effectiveFraming === 'closeup_face') {
+      const ang = (-0.08 + 0.16 * eu) * flip + angleVarietyBias * 0.4;
+      const radius = (isBehindDesk ? 2.62 : 2.02) - 0.18 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
         primaryAnchor.y + (isBehindDesk ? 0.14 : 0.06),
         primaryAnchor.z + Math.cos(ang) * radius
       );
-      // Slight downward target bias lifts face comfortably ABOVE the lower kinetic subtitle zone!
       target.set(primaryAnchor.x, primaryAnchor.y - 0.12, primaryAnchor.z);
       fov = (isBehindDesk ? 29.5 : 36.5) - 1.8 * eu;
-    } else if (framing === 'over_shoulder' && hasTwo) {
-      // Unobstructed 2-character OTS depth composition (left foreground + right midground, ZERO face overlap!)
+    } else if (effectiveFraming === 'over_shoulder' && hasTwo) {
       pos.set(
         primaryAnchor.x + 0.42 + 0.14 * eu,
         midY + 0.10 - 0.04 * eu,
@@ -212,22 +216,22 @@ export class CameraDirector {
       );
       target.set(midX, midY - 0.14, secondaryAnchor!.z * 0.5 + primaryAnchor.z * 0.5);
       fov = 43.0 - 1.8 * eu;
-    } else if (framing === 'low_angle_hero') {
-      const ang = (-0.11 + 0.22 * eu) * flip;
+    } else if (effectiveFraming === 'low_angle_hero') {
+      const ang = (-0.11 + 0.22 * eu) * flip + angleVarietyBias * 0.5;
       const radius = (hasTwo ? 3.65 : isBehindDesk ? 3.1 : 2.8) - 0.24 * eu;
-      pos.set(midX + Math.sin(ang) * radius, midY - (isBehindDesk ? 0.12 : 0.48), midZ + Math.cos(ang) * radius);
+      pos.set(midX + Math.sin(ang) * radius, midY - (isBehindDesk ? 0.12 : 0.44), midZ + Math.cos(ang) * radius);
       target.set(midX, midY - 0.06, midZ);
       fov = 41.5 - 2.0 * eu;
-    } else if (framing === 'dutch_tilt') {
-      roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(7.0);
-      const ang = (-0.12 + 0.24 * eu) * flip;
+    } else if (effectiveFraming === 'dutch_tilt') {
+      roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(6.8);
+      const ang = (-0.12 + 0.24 * eu) * flip + angleVarietyBias * 0.4;
       const radius = (hasTwo ? 3.5 : 2.68) - 0.26 * eu;
       pos.set(midX + Math.sin(ang) * radius, midY + (isBehindDesk ? 0.12 : -0.02), midZ + Math.cos(ang) * radius);
       target.set(midX, midY - 0.14, midZ);
       fov = 39.5 - 2.2 * eu;
     } else {
       // `medium_chest` (classic Rick Clips chest-up framing — head & upper torso safely above subtitles!)
-      const ang = (hasTwo ? -0.09 + 0.18 * eu : -0.13 + 0.26 * eu) * flip;
+      const ang = (hasTwo ? -0.09 + 0.18 * eu : -0.13 + 0.26 * eu) * flip + angleVarietyBias;
       const radius = (hasTwo ? 3.55 : isBehindDesk ? 2.95 : 2.75) - 0.24 * eu;
       pos.set(
         midX + Math.sin(ang) * radius,
@@ -237,6 +241,11 @@ export class CameraDirector {
       target.set(midX, midY - 0.16, midZ);
       fov = (hasTwo ? 42.5 : 39.0) - 1.8 * eu;
     }
+
+    // Wall-Avoidance Clamp: keep camera safely inside the zone's horizontal bounds so it NEVER clips side walls!
+    const zOffClamp = world.getZoneWorldOffset(beat.zoneId);
+    pos.x = THREE.MathUtils.clamp(pos.x, zOffClamp.x - 4.4, zOffClamp.x + 4.4);
+    pos.y = Math.max(zOffClamp.y + 0.72, pos.y);
 
     // Extra tracking lateral glide during `tracking_follow`
     if (move === 'tracking_follow') {
@@ -269,39 +278,66 @@ export class CameraDirector {
     let finalRoll = currPose.roll;
     let whipBlurAmount = 0;
 
-    // Seamless cross-beat camera interpolation from previous beat's exact end pose!
-    if (beat.beatIndex > 0 && beatLocalSec < transDur) {
+    // Seamless cross-beat camera transition WITH HARD ANTI-VOID GUARD!
+    if (beat.beatIndex > 0) {
       const prevBeat = storyboard.beats[beat.beatIndex - 1];
       const prevEnd = this.computeLocalBeatPose(prevBeat, 1.0, world);
-      const rawT = beatLocalSec / transDur;
+      const dist = prevEnd.position.distanceTo(currPose.position);
+      const isSeparatedZoneCut = prevBeat.zoneId !== beat.zoneId || dist > 14.0;
 
-      if (move === 'whip_pan') {
-        const wt = easeOutQuart(rawT);
-        finalPos.lerpVectors(prevEnd.position, currPose.position, wt);
-        finalTarget.lerpVectors(prevEnd.target, currPose.target, wt);
-        finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, wt) + Math.sin(rawT * Math.PI) * 5.0;
-        finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, wt);
-        whipBlurAmount = Math.sin(rawT * Math.PI) * (beat.camera.motionBlurStrength ?? 0.72);
-      } else if (move === 'dolly_through') {
-        // Straight accelerating forward push straight through doorway / windshield!
-        const dt = easeInOutCubic(rawT);
-        finalPos.lerpVectors(prevEnd.position, currPose.position, dt);
-        finalTarget.lerpVectors(prevEnd.target, currPose.target, dt);
-        finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, dt) - Math.sin(rawT * Math.PI) * 3.2;
-        finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, dt);
-      } else {
-        // `smooth_fly_pan` (default): elevated Cubic Bezier arc across spatial 3D zones!
-        const bt = easeInOutCubic(rawT);
-        const dist = prevEnd.position.distanceTo(currPose.position);
-        const arcLift = Math.min(2.4, dist * 0.12);
-        const cp1 = prevEnd.position.clone().lerp(currPose.position, 0.33);
-        cp1.y += arcLift;
-        const cp2 = prevEnd.position.clone().lerp(currPose.position, 0.67);
-        cp2.y += arcLift * 0.7;
-        finalPos = evalCubicBezierVec3(prevEnd.position, cp1, cp2, currPose.position, bt);
-        finalTarget.lerpVectors(prevEnd.target, currPose.target, bt);
-        finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, bt);
-        finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, bt);
+      if (isSeparatedZoneCut) {
+        // NEVER fly through empty void between separated spatial zones!
+        // Execute a crisp 0.18s in-zone whip-pan match-cut (swivel out -> cut at blur peak -> settle in)!
+        const whipDur = Math.min(0.18, beat.durationSec * 0.22);
+        if (beatLocalSec < whipDur) {
+          const rawT = beatLocalSec / Math.max(0.05, whipDur);
+          whipBlurAmount = Math.sin(rawT * Math.PI) * 0.9;
+          if (rawT < 0.5) {
+            // First 90ms: stay inside prevZone and whip laterally out
+            const outE = easeInOutCubic(rawT * 2);
+            finalPos.copy(prevEnd.position);
+            finalTarget.copy(prevEnd.target);
+            finalTarget.x += outE * 2.4;
+            finalFov = prevEnd.fov + outE * 4.5;
+            finalRoll = prevEnd.roll;
+          } else {
+            // Second 90ms: match-cut cleanly inside new zone and whip-settle onto subject!
+            const inE = easeOutQuart((rawT - 0.5) * 2);
+            finalPos.copy(currPose.position);
+            finalTarget.copy(currPose.target);
+            finalTarget.x -= (1 - inE) * 2.2;
+            finalFov = currPose.fov + (1 - inE) * 4.0;
+            finalRoll = currPose.roll;
+          }
+        }
+      } else if (beatLocalSec < transDur) {
+        const rawT = beatLocalSec / transDur;
+        if (move === 'whip_pan') {
+          const wt = easeOutQuart(rawT);
+          finalPos.lerpVectors(prevEnd.position, currPose.position, wt);
+          finalTarget.lerpVectors(prevEnd.target, currPose.target, wt);
+          finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, wt) + Math.sin(rawT * Math.PI) * 4.5;
+          finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, wt);
+          whipBlurAmount = Math.sin(rawT * Math.PI) * (beat.camera.motionBlurStrength ?? 0.72);
+        } else if (move === 'dolly_through') {
+          const dt = easeInOutCubic(rawT);
+          finalPos.lerpVectors(prevEnd.position, currPose.position, dt);
+          finalTarget.lerpVectors(prevEnd.target, currPose.target, dt);
+          finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, dt) - Math.sin(rawT * Math.PI) * 3.0;
+          finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, dt);
+        } else {
+          // Same-zone `smooth_fly_pan`: smooth Cubic Bezier arc strictly inside the active zone!
+          const bt = easeInOutCubic(rawT);
+          const arcLift = Math.min(1.4, dist * 0.1);
+          const cp1 = prevEnd.position.clone().lerp(currPose.position, 0.33);
+          cp1.y += arcLift;
+          const cp2 = prevEnd.position.clone().lerp(currPose.position, 0.67);
+          cp2.y += arcLift * 0.7;
+          finalPos = evalCubicBezierVec3(prevEnd.position, cp1, cp2, currPose.position, bt);
+          finalTarget.lerpVectors(prevEnd.target, currPose.target, bt);
+          finalFov = THREE.MathUtils.lerp(prevEnd.fov, currPose.fov, bt);
+          finalRoll = THREE.MathUtils.lerp(prevEnd.roll, currPose.roll, bt);
+        }
       }
     }
 

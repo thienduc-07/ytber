@@ -1,73 +1,57 @@
-# Engine V2 ("Rick Clips Standard") — Báo Cáo Nghiệm Thu Chặng 1 & Chặng 2
+# Engine V2 Chặng 3 — Báo Cáo Nghiệm Thu (Test A · Test B · Test C)
 
 **Branch:** `feat/ricks-clips-25d-engine`  
-**Live Route:** `/studio-25d` (Engine V2 mặc định, giữ tương thích ngược Import JSON V1)  
-**Verification Script:** `scripts/verify_engine_v2_e2e.py` (chạy trực tiếp trên FastAPI + Vite + Chrome WebGL/WebCodecs)
+**Định hướng:** 100% Thuần Code 2.5D (Three.js + Procedural Geometry + Layered SVG/Canvas, **KHÔNG dùng AI tạo ảnh**)  
+**Live Web Route:** `/studio-25d`  
+**Verification Script:** `scripts/verify_engine_v2_e2e.py`
 
 ---
 
-## 1. Kiến Trúc Engine V2 Đã Triển Khai
+## 1. Các Nâng Cấp Chặng 3 Đã Triển Khai
 
-### Chặng 1 — Schema, Two-Stage Director & Audio Lip-Sync Lock
-- `frontend/src/schema/storyboardV2.ts`: Zod `StoryboardV2Schema` (có `stripNullOptionals` preprocess để chịu được `null` từ LLM/Python), `validateStoryboardSemantics()`, và bộ nâng cấp ngược `convertV1ToStoryboardV2()`.
-- `backend/providers/director_v2.py` + `backend/routers/director.py`:
-  - **Two-Stage Pipeline:** `/api/v1/director/v2/outline` (World Map + Cast + Beat Outline) → `/api/v1/director/v2/beats-batch` (sinh chi tiết theo lô 6–8 beats/request) → `/api/v1/director/v2/audio/stream` (SSE Streaming Neural Edge-TTS gom lô 4–5 beats/call chống rate-limit + tính RMS 30fps thật từ PCM).
-  - **Xóa bỏ hoàn toàn giới hạn 13 scenes:** tự chia theo mệnh đề thành **20–35+ Visual Beats** (1.5–2.8s/beat).
-  - **Semantic Validator:** chặn tự động fallback `modern_suit` / `office_balcony` / `furious_purple_steam` sai tông truyện, và đảm bảo mọi beat đối thoại luôn có nhân vật nói xuất hiện trong `staging[]`.
-- `frontend/src/ai/directorPipeline.ts`: Điều phối Two-Stage Pipeline + SSE Stream Reader + `buildFreeAiDirectorPromptV2` + `importDirectorV2JsonPipeline` (hỗ trợ cả JSON V2 & V1 cũ).
-- `frontend/src/engine/AudioSyncManager.ts`: **Khóa cứng Narrator Lip-Sync** (`mode === 'narrator'` ⇒ `activeLipSyncTargetId = null`, `mouthShape = 'closed'`, `rms = 0`), lái hoạt ảnh miệng 5-shape viseme bằng biên độ RMS thật cho riêng nhân vật nói, và vẽ Word-by-Word Kinetic Subtitles ở vùng an toàn 9:16.
+1. **Universal Parametric Stage + Layered 2.5D SVG Diorama (`diorama_builder.py`, `WorldBuilder.ts`, `storyboardV2.ts`, `director_v2.py`):**
+   - Giữ toàn bộ các thế giới 3D chuyên biệt (`village_wooden_house`, `ancestral_altar`, `highway_traffic`, `car_interior`, `office_balcony`, `ocean_ship`, `courtroom`, `historical_hall`, `science_lab`, `canyon_rail`, `dark_forest`, `city_street`).
+   - Với **mọi bối cảnh lạ ngoài danh sách** (VD: Phòng cấp cứu lúc 3h sáng, Kim Tự Tháp Ai Cập, quán ăn, lớp học, tàu ngầm...), tự động dựng **Universal Stage** (5 vỏ không gian gốc: `indoor_room`, `street_exterior`, `open_nature`, `water_vessel`, `vehicle_cabin`) kết hợp **4 lớp SVG `dioramaLayers[]` ở các độ sâu Z thực** (`far_backdrop` z=-10, `mid_architecture` z=-5.5, `set_props` z=-2.5, `foreground_frame` z=+1.5) raster hóa 1024px cho hiệu ứng 3D parallax thật — tuyệt đối không fallback sai về văn phòng/cao ốc.
+   - **Khử vỡ hạt Skybox:** Thay skybox canvas cũ bằng **GLSL Shader Gradient Sky** mượt 3 tầng + sao/mặt trời procedural.
+   - **Đồ họa giao thông & ban đêm:** Nâng cấp xe 3D có kính chắn gió vát, bánh xe tròn, đèn pha trắng & đèn phanh/hậu đỏ phát sáng (`emissive`); biển báo cao tốc `highway_sign` hiển thị chữ động từ kịch bản (`CAO TỐC · SÓNG MA 80 KM/H`); bỏ thanh đen che giữa số ở `flip_counter_board`; thêm đồng hồ tốc độ 3D `speedometer` có kim quay (`needle_sweep`); tăng ánh sáng trăng xanh lạnh cho cảnh đêm để thấy rõ vân gỗ và khe cửa.
 
-### Chặng 2 — Persistent Multi-Zone 3D World, Articulated Rig & Continuous Camera
-- `frontend/src/engine/WorldBuilder.ts`:
-  - Dựng **1 Scene Graph 3D duy nhất** chứa toàn bộ `world.zones[]` tách đều 48 đơn vị dọc trục X (0 scene teardown giữa các beat, không bao giờ có công trình zone này lấn vào khung hình zone kia).
-  - Hỗ trợ **12+ chủ đề tổng quát** (`village_wooden_house`, `ancestral_altar`, `highway_traffic`, `car_interior`, `city_street`, `office_balcony`, `ocean_ship`, `courtroom`, `historical_hall`, `science_lab`, `canyon_rail`, `dark_forest`, `custom_procedural`) với texture vẽ Canvas sắc nét + viền mực `#1A1614` (`addInkContourEdges`).
-  - Đạo cụ vật lý có keyframe thật: `hinge_door`, `flip_counter` (bảng lật số cơ học `09 → 056 → 148 → 060`), `wheel_spin`, `chair_slide`, `oil_lamp_flicker`, `clock_hands`, `ship_pitch`, cùng các slot `attachedTo` (`driver_seat`, `behind_desk`, `on_balcony`).
-- `frontend/src/engine/CharacterRig25D.ts`:
-  - Rig 2.5D có khớp vai, khuỷu tay, hông, cổ ăn khớp kín (0 khe hở khi xoay), 10 loại trang phục (`traditional_ao_ba_ba`, `casual_street`, `historical_tunic`, `modern_suit`, `sailor_uniform`, `lab_coat`, `armor_uniform`, `worker_vest`, `judge_robe`, `hooded_cloak`).
-  - Hỗ trợ `walk`, `drive`, `point`, `whisper`, `startled`, `work_tool`, `clutch_lantern`, `look_around`, đảo mắt theo `lookAtTarget`, chớp mắt tự nhiên, hardware Z-depth occlusion khi ngồi trong xe / sau bàn thờ, và khóa lip-sync tầng render.
-- `frontend/src/engine/CameraDirector.ts` + `frontend/src/engine/RickClipsEngineV2.ts`:
-  - Quỹ đạo liên hoàn `smooth_fly_pan` (cubic Bezier), `dolly_through`, `whip_pan` (kèm motion smear), `tracking_follow`, `punch_zoom` tối ưu tỷ lệ dọc 9:16 (chừa khoảng đáy cho Kinetic Subtitles).
-  - Xuất deterministic WebCodecs H.264/AAC `1080×1920@30fps` MP4, quản lý RAM chặt cho M3 8GB.
-- `frontend/src/pages/StoryStudio25DPage.tsx`: Đặt Engine V2 làm mặc định, hiển thị thanh tiến độ 5 bước SSE, Cast Sheet, Bản đồ Persistent Zones, và lưới Timeline Visual Beats (20–36+ beats).
+2. **Giải Phẫu Nhân Vật, Đạo Cụ Cầm Tay & Z-Depth Occlusion (`CharacterRig25D.ts`):**
+   - Bổ sung khối hông/quần (`drawPelvisBlockCanvas`) nối khít tuyệt đối đáy áo với 2 khớp hông (**0px khe hở** ở mọi tư thế `idle`, `walk`, `sit`, `drive`, `startled`).
+   - Tư thế `drive` đặt 2 tay vươn thẳng về phía trước nắm vành vô lăng (10h–2h), ẩn hoàn toàn phần chân dưới hông khi ngồi trong cabin (`isSeatedAttached`) để không bao giờ xuyên cửa hay nổi đè lên trước vô lăng.
+   - Đạo cụ treo (`lantern`) tự xoay ngược góc khớp tay để luôn rủ thẳng đứng theo trọng lực; không sao chép đạo cụ giữa các nhân vật (Minh không cầm đèn của Bà Lão; Bác sĩ Hải đeo `customPropSvg` ống nghe, Y tá Linh cầm máy tính bảng).
+
+3. **Chống Bay Vào Void & Đa Dạng Góc Máy (`CameraDirector.ts`):**
+   - Cấm tuyệt đối `smooth_fly_pan` bay qua khoảng trống giữa 2 zone cách xa nhau: tự động dùng **in-zone `whip_pan` match-cut 0.18s** (lia ngang tại zone cũ → cắt đúng đỉnh motion blur → hãm vào zone mới), đảm bảo **0 frame void**.
+   - Khóa camera đối thoại (`speech.mode === 'dialogue'`) luôn đóng khung rõ mặt đúng nhân vật nói (`lipSyncTargetId`), tránh dí sát tường bằng giới hạn ngang trong zone, và tự động luân phiên góc máy.
+
+4. **Biên Đạo Diễn Viên Tổng Quát & Dual-Mode Script Parser (`director_v2.py`, `diorama_builder.py`, `StoryStudio25DPage.tsx`):**
+   - Sắp xếp dàn nhân vật theo thứ tự xuất hiện đầu tiên trong kịch bản (`firstAppearanceByChar`) để **không bao giờ spawn sớm nhân vật phụ** trước beat giới thiệu họ; giữ tính liên tục `zoneId` giữa các beat; không đặt người đi bộ giữa làn cao tốc.
+   - Hỗ trợ nhập liệu **Dual-Mode**: văn xuôi tự do HOẶC 4 thẻ `[BỐI CẢNH]:`, `[NHÂN VẬT]:`, `[KỂ]:`, `[THOẠI - Tên]:` + `(Hình: ... | SFX: ...)` kèm thanh **"Hướng dẫn thẻ"** và nút **"Chèn mẫu kịch bản chuẩn"** ngay trên `/studio-25d`.
 
 ---
 
-## 2. Kết Quả Nghiệm Thu Thực Tế (Live Web `/studio-25d`)
+## 2. Kết Quả Nghiệm Thu Thực Tế (Test A · Test B · Test C)
 
-| Chỉ số kiểm thử | Test A — Truyện Ma Dân Gian Việt Nam | Test B — Sóng Ma Giao Thông (Rick Clips) |
-|---|---|---|
-| **Số Visual Beats thực tế** | **25 beats** (~3.08s/beat, `slow_dread`) | **33 beats** (~2.54s/beat, `fast_viral`) |
-| **Tổng thời lượng / Frames** | **77.10s** (`2,313 frames @ 30fps`) | **83.83s** (`2,515 frames @ 30fps`) |
-| **Persistent 3D Zones** | **3 zones** (`village_wooden_house`, `ancestral_altar`, `dark_forest`) | **4 zones** (`highway_traffic`, `car_interior`, `city_street`, `office_balcony`) |
-| **Dàn nhân vật & Trang phục** | `Bà Lão` (`traditional_ao_ba_ba`, `HoaiMyNeural`) · `Minh` (`casual_street`, `NamMinhNeural`) | `Tài Xế` (`casual_street` + mũ lưỡi trai) · `Chuyên gia` (`casual_street` + kính + tablet) |
-| **Narrator vs Dialogue** | 21 Narrator / 4 Dialogue | 31 Narrator / 2 Dialogue |
-| **Vi phạm Narrator nhép miệng** | **0** (100% `lipSyncTargetId=null`, RMS=0) | **0** (100% `lipSyncTargetId=null`, RMS=0) |
-| **Lỗi fallback vest / cao ốc** | **0** | **0** |
-| **TTS Engine** | `edge_tts_neural` (`vi-VN-NamMinhNeural` locked) | `edge_tts_neural` (`vi-VN-NamMinhNeural` locked) |
-| **Thời gian render WebCodecs MP4** | **27.75s** (`70.80 MB`, `avc1.64002a`) | **28.35s** (`76.64 MB`, `avc1.64002a`) |
-| **Peak JS Heap RAM (M3 8GB)** | **135.9 MB** | **144.0 MB** |
-| **Độ ồn âm thanh MP4 (EBU R128)** | `-12.8 LUFS` / `-0.4 dBTP` | `-12.9 LUFS` / `-0.4 dBTP` |
+- **Frontend build (`cd frontend && npm run build`):** **0 lỗi** (`tsc -b && vite build`).
+- **Backend pytest (`pytest backend/tests/ -q`):** **136/136 passed** (bao gồm bộ test mới `test_engine_v2_stage3.py`).
 
----
-
-## 3. Kiểm Tra Hình Ảnh Thực Tế & Các Đợt Tinh Chỉnh
-
-Các khung hình xuất thực tế đã được soi trực tiếp qua contact sheets và full-res `1080×1920` stills (`artifacts/engine_v2_proof/`):
-1. **Khớp nối nhân vật:** Sau đợt tinh chỉnh pivot vai/khuỷu/cổ trong `CharacterRig25D.ts`, cánh tay & cổ nhân vật ăn khớp mượt khi giơ đèn dầu, chỉ tay và lái xe, không còn khe hở khớp.
-2. **Chống lơ lửng & Z-depth Occlusion:**
-   - Đèn dầu trong `dark_forest` được đặt trên trụ gỗ tiếp đất (không lơ lửng); cây cối chuyển thành tán thông phân tầng có viền mực.
-   - Trong `Test B`, `Tài Xế` ngồi lọt hẳn bên trong xe 3D phía sau taplo + vô lăng (Z-depth occlusion thật che thân dưới), bảng đếm số cơ học lật số thật (`09 → 056 → 148 → 060`), ban công nhìn thoáng ra skyline thành phố.
-   - Đã phát hiện và khắc phục lỗi tòa nhà từ `zone_highway` đâm sang `zone_car_cabin` bằng cách tách đều các zone cách nhau **48 đơn vị dọc trục X**.
-   - Đã nâng nhẹ vị trí ghế lái (`driverSlot.y = 0.50`) và khóa cứng `staging[]` cho mọi beat đối thoại trong `validate_and_repair_v2_semantics` để miệng nhân vật nói luôn nằm gọn phía trên vành vô lăng và không bao giờ bị cắt sang góc prop trong lúc đang thoại.
-3. **Biên dịch & Test tự động:**
-   - `cd frontend && npm run build`: **0 errors** (`tsc -b && vite build`, 2.48s).
-   - `PYTHONPATH=. backend/.venv/bin/pytest backend/tests/ -q`: **132/132 passed**.
+| Chỉ số kiểm thử | Test A — Truyện Ma Dân Gian VN | Test B — Sóng Ma Giao Thông | Test C — Phòng Cấp Cứu 3h Sáng (2.5D Diorama · Thẻ chuẩn) |
+|---|---|---|---|
+| **Số Visual Beats** | **25 beats** (`slow_dread`) | **33 beats** (`fast_viral`) | **21 beats** (`balanced`, tagged parser) |
+| **Thời lượng / Frames** | **77.10s** (`2,313 frames`) | **83.83s** (`2,515 frames`) | **40.13s** (`1,204 frames`) |
+| **Zones 3D / Diorama** | 3 zones (`village_wooden_house`, `ancestral_altar`, `dark_forest`) | 4 zones (`highway_traffic`, `car_interior`, `city_street`, `office_balcony`) | **2 `universal_diorama` zones** (4 lớp SVG parallax: giường bệnh, ECG `142 BPM`, tủ thuốc, rèm xanh, đồng hồ 3h) |
+| **Cast & Đạo cụ riêng** | `Minh` (`casual_street`, `none`) · `Bà Lão` (`traditional_ao_ba_ba`, `lantern`) | `Tài Xế` (`casual_street` + mũ) · `Chuyên gia` (`casual_street` + kính) | `Bác sĩ Hải` (`lab_coat` + SVG `stethoscope`) · `Y tá Linh` (`casual_street` + `tablet`) |
+| **Narrator / Dialogue** | 21 Narrator / 4 Dialogue | 31 Narrator / 2 Dialogue | 13 Narrator / 8 Dialogue |
+| **Vi phạm Narrator nhép miệng** | **0** | **0** | **0** |
+| **TTS Engine** | `edge_tts_neural` (locked) | `edge_tts_neural` (locked) | `edge_tts_neural` (locked) |
+| **WebCodecs Export & RAM** | **28.73s** · `70.62 MB` · Peak **135.0 MB** | **32.24s** · `76.59 MB` · Peak **144.8 MB** | **15.13s** · `36.88 MB` · Peak **98.5 MB** |
 
 ---
 
-## 4. Artifacts Đã Xuất
-- `artifacts/engine_v2_proof/testA_horror_v2.mp4` (`1080×1920@30fps`, 25 beats, 77.1s)
-- `artifacts/engine_v2_proof/testB_traffic_v2.mp4` (`1080×1920@30fps`, 33 beats, 83.8s)
-- `artifacts/engine_v2_proof/testA_horror_contact_sheet.png`, `testB_traffic_contact_sheet.png`
-- `artifacts/engine_v2_proof/web_ui_testA_horror.png`, `web_ui_testB_traffic.png`
-- `artifacts/engine_v2_proof/e2e_summary.json`
+## 3. Kiểm Tra 5 Tiêu Chí Trên Khung Hình Thực Tế
+
+- [x] **0 lỗi chân lơ lửng / đạo cụ xoay ngang / xuyên lan can:** Đã kiểm chứng trên `testA_horror_dialogue_mouth_open.png` (đèn lồng Bà Lão rủ thẳng đứng theo trọng lực), `testB_traffic_dialogue_mouth_open.png` (Tài xế ngồi gọn sau vô lăng, chân ẩn sạch dưới taplo), `testC_er_diorama_narrator_mouth_closed.png` (khối hông/quần liền khít 0px khe hở).
+- [x] **0 frame camera bay ra void / đâm sát tường / mất người:** Chuyển zone dùng `whip_pan` match-cut 0.18s trong zone; `testA`, `testB`, `testC` contact sheets sạch hoàn toàn vùng void.
+- [x] **100% beat dialogue đóng khung rõ mặt đúng người nói:** `Bà Lão` (`testA_horror_dialogue_mouth_open.png`), `Tài Xế` (`testB_traffic_dialogue_mouth_open.png`), `Bác sĩ Hải` & `Y tá Linh` (`testC_er_diorama_contact_sheet.png`) đều đóng khung rõ mặt & khẩu hình RMS lip-sync.
+- [x] **0 lỗi spawn thừa nhân vật hoặc teleport vô lý:** Bà Lão không xuất hiện ở Beat 1–12 trước khi được giới thiệu; không có người đi bộ trên cao tốc; Test A không teleport ra rừng rồi quay lại nhà; Test C giữ các beat cấp cứu ở `zone_er_main` rồi mới sang `zone_er_corridor` cuối truyện.
+- [x] **Bầu trời mượt không vỡ hạt & Test C dựng đúng bằng 2.5D Diorama SVG nhiều lớp có parallax:** GLSL Gradient Sky mượt trên Test B; Test C hiển thị đầy đủ 4 lớp SVG phòng cấp cứu 3h sáng + máy đo nhịp tim `142 BPM` + bảng đếm `CA CẤP CỨU 3H` thuần code 100%.

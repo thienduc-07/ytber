@@ -128,12 +128,14 @@ export class RickClipsEngineV2 {
     }
     this.rigs.clear();
 
-    // Build unified multi-zone persistent 3D world
+    // Build unified multi-zone persistent 3D world + rasterize ALL 1024px SVG diorama layers & custom props!
     this.worldBuilder.buildWorld(storyboard);
+    await this.worldBuilder.prepareSvgAssets();
 
-    // Build 1 persistent articulated `CharacterRig25D` per cast member
+    // Build 1 persistent articulated `CharacterRig25D` per cast member + custom SVG handheld props
     for (const member of storyboard.cast) {
       const rig = new CharacterRig25D(member);
+      await rig.prepareCustomProp();
       rig.rootGroup.visible = false;
       this.scene.add(rig.rootGroup);
       this.rigs.set(member.id, rig);

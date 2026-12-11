@@ -305,12 +305,15 @@ def apply_post_speed_and_master_eq(
     word_timings: List[WordTiming],
     post_speed: float = 1.08,
     normalize_loudness: bool = True,
+    eq_preset: str = "clean",
+    pitch_factor: float = 1.0,
 ) -> Tuple[int, List[WordTiming]]:
     """
-    Apply CapCut-style pitch-preserving speed (`atempo`) + vocal presence EQ/loudnorm,
-    scaling all `word_timings` cleanly by `1 / post_speed` and probing real duration.
+    Apply CapCut-style pitch-preserving speed (`atempo`) + distinct Persona timbre EQ/formant nuance
+    + broadcast vocal clarity (`loudnorm`), scaling all `word_timings` by `1 / post_speed`.
     """
     spd = max(0.80, min(1.40, float(post_speed or 1.0)))
+    pf = max(0.92, min(1.08, float(pitch_factor or 1.0)))
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         if in_wav.resolve() != out_wav.resolve():
@@ -318,11 +321,29 @@ def apply_post_speed_and_master_eq(
         return measure_wav_ms(out_wav), word_timings
 
     filters: List[str] = []
+    # Subtle natural formant/timbre nuance for 8 voice personas (duration invariant!)
+    if abs(pf - 1.0) > 0.005:
+        shifted_sr = int(round(SAMPLE_RATE * pf))
+        filters.append(f"asetrate={shifted_sr}")
+        filters.append(f"aresample={SAMPLE_RATE}")
+        filters.append(f"atempo={1.0 / pf:.4f}")
+
     if abs(spd - 1.0) > 0.005:
         filters.append(f"atempo={spd:.4f}")
+
     if normalize_loudness:
         filters.append("highpass=f=85")
-        filters.append("equalizer=f=3200:t=q:w=1.4:g=2.5")
+        if eq_preset == "deep_uncle":
+            filters.append("equalizer=f=180:t=q:w=1.2:g=3.2")
+            filters.append("equalizer=f=2800:t=q:w=1.4:g=1.5")
+        elif eq_preset == "bright_pop":
+            filters.append("equalizer=f=3600:t=q:w=1.3:g=3.5")
+        elif eq_preset == "crisp_sarcastic":
+            filters.append("equalizer=f=2400:t=q:w=1.5:g=3.0")
+        elif eq_preset == "dramatic_mid":
+            filters.append("equalizer=f=1600:t=q:w=1.2:g=2.8")
+        else:  # warm_story / clean
+            filters.append("equalizer=f=3200:t=q:w=1.4:g=2.5")
         filters.append("loudnorm=I=-16:TP=-1.5:LRA=9")
 
     if not filters:
@@ -397,11 +418,13 @@ def postprocess_tts_audio(
     trim_end_ms: int = 0,
     cut_ranges: Optional[List[List[int]]] = None,
     work_dir: Optional[Path] = None,
+    eq_preset: str = "clean",
+    pitch_factor: float = 1.0,
 ) -> Tuple[int, List[WordTiming], List[float]]:
     """
     Full 3-stage CapCut post-processing chain:
       1. Smart silence trim (trailing tail preserved) -> remaps word_timings
-      2. Pitch-preserving speed (`atempo`) + vocal EQ/loudnorm -> scales word_timings & probes actual duration
+      2. Pitch-preserving speed (`atempo`) + Persona EQ/formant nuance + loudnorm -> scales word_timings & probes actual duration
       3. Manual trim/cut ranges (applied in post-speed timeline coordinates for exact UI waveform editing!)
     """
     tmp_base = work_dir or final_wav.parent
@@ -424,6 +447,8 @@ def postprocess_tts_audio(
         cur_timings,
         post_speed=post_speed,
         normalize_loudness=True,
+        eq_preset=eq_preset,
+        pitch_factor=pitch_factor,
     )
     cur_path = step2
 

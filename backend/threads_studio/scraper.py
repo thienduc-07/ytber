@@ -424,11 +424,12 @@ def _parse_single_sjs_post(post: Dict[str, Any], parent_id: Optional[str] = None
         reply_cnt = int(tpai.get("direct_reply_count") or 0)
 
     key = pid or code or f"{username}:{text[:40]}"
+    full_name = str(user_obj.get("full_name") or "").strip()
     return {
         "id": pid or code or hashlib.md5(key.encode("utf-8")).hexdigest()[:10],
         "code": code,
         "username": username,
-        "displayName": str(user_obj.get("full_name") or username),
+        "displayName": full_name if full_name else username,
         "avatarUrl": user_obj.get("profile_pic_url"),
         "isVerified": bool(user_obj.get("is_verified", False)),
         "likeCount": int(post.get("like_count") or 0),

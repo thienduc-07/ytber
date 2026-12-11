@@ -1,4 +1,4 @@
-"""Cross-platform path configuration for Threads Reader Studio."""
+"""Cross-platform path configuration for Threads Reader Studio V3."""
 
 from __future__ import annotations
 
@@ -9,11 +9,15 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 BACKEND_DIR: Path = REPO_ROOT / "backend"
 ASSETS_DIR: Path = REPO_ROOT / "assets"
 STICKERS_DIR: Path = ASSETS_DIR / "stickers"
+REACTIONS_DIR: Path = ASSETS_DIR / "reactions"
+REACTIONS_THUMBS_DIR: Path = REACTIONS_DIR / ".thumbs"
+REACTIONS_META_FILE: Path = REACTIONS_DIR / "reactions_meta.json"
 BGM_DIR: Path = ASSETS_DIR / "bgm"
 BACKGROUNDS_DIR: Path = ASSETS_DIR / "backgrounds"
 BACKGROUNDS_THUMBS_DIR: Path = BACKGROUNDS_DIR / ".thumbs"
 BACKGROUNDS_META_FILE: Path = BACKGROUNDS_DIR / "backgrounds_meta.json"
 SFX_DIR: Path = ASSETS_DIR / "sfx"
+SFX_META_FILE: Path = SFX_DIR / "sfx_meta.json"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
 
 # Existing sound library can act as fallback SFX source
@@ -38,12 +42,24 @@ EMOTIONS: Tuple[str, ...] = (
     "neutral",
 )
 
+REACTION_EMOTIONS: Tuple[str, ...] = (
+    "laugh",
+    "shock",
+    "disgust",
+    "cry",
+    "angry",
+    "slap",
+    "plot_twist",
+)
+
 
 def ensure_threads_directories() -> None:
-    """Create all required asset, cache, and static output directories cleanly."""
+    """Create all required asset, reaction, cache, and static output directories cleanly."""
     for d in (
         ASSETS_DIR,
         STICKERS_DIR,
+        REACTIONS_DIR,
+        REACTIONS_THUMBS_DIR,
         BGM_DIR,
         BACKGROUNDS_DIR,
         BACKGROUNDS_THUMBS_DIR,
@@ -59,3 +75,5 @@ def ensure_threads_directories() -> None:
         d.mkdir(parents=True, exist_ok=True)
     for emotion in EMOTIONS:
         (STICKERS_DIR / emotion).mkdir(parents=True, exist_ok=True)
+    for r_emo in REACTION_EMOTIONS:
+        (REACTIONS_DIR / r_emo).mkdir(parents=True, exist_ok=True)

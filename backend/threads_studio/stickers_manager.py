@@ -20,6 +20,7 @@ from .paths import (
     BGM_DIR,
     EMOTIONS,
     SFX_DIR,
+    SFX_META_FILE,
     STICKERS_DIR,
     ensure_threads_directories,
 )
@@ -27,8 +28,11 @@ from .schemas import (
     BgmAssetInfo,
     BackgroundAssetInfo,
     EmotionType,
+    SfxAssetInfo,
     StickerAssetInfo,
 )
+
+SUPPORTED_SFX_EXTS = {".wav", ".mp3", ".ogg", ".m4a"}
 
 SUPPORTED_STICKER_EXTS = {".png", ".webp", ".gif"}
 SUPPORTED_BGM_EXTS = {".mp3", ".wav", ".m4a", ".ogg"}
@@ -291,42 +295,222 @@ def _write_stereo_wav(path: Path, samples_lr: np.ndarray, sr: int = 44100) -> No
 
 def _generate_starter_sfx() -> None:
     sr = 44100
-    # 1. pop.wav — crisp woody Threads card pop-in
-    pop_path = SFX_DIR / "pop.wav"
-    if not pop_path.exists():
-        n = int(0.16 * sr)
-        t = np.linspace(0.0, 0.16, n, endpoint=False)
-        freq = 320.0 + 480.0 * np.exp(-t * 36.0)
-        phase = 2.0 * np.pi * np.cumsum(freq) / sr
-        env = np.exp(-t * 28.0) * np.minimum(1.0, t / 0.005)
-        sig = 0.42 * np.sin(phase) * env
-        _write_stereo_wav(pop_path, np.stack([sig, sig], axis=-1), sr)
+    rng = np.random.default_rng(2026)
 
-    # 2. boing.wav — elastic sticker hop sound
-    boing_path = SFX_DIR / "boing.wav"
-    if not boing_path.exists():
-        n = int(0.28 * sr)
-        t = np.linspace(0.0, 0.28, n, endpoint=False)
-        freq = 260.0 + 210.0 * (1.0 - np.exp(-t * 14.0)) + 28.0 * np.sin(2.0 * np.pi * 16.0 * t)
-        phase = 2.0 * np.pi * np.cumsum(freq) / sr
-        env = np.exp(-t * 9.5) * np.minimum(1.0, t / 0.006)
-        sig = 0.35 * (np.sin(phase) + 0.25 * np.sin(2.0 * phase)) * env
-        _write_stereo_wav(boing_path, np.stack([sig, sig], axis=-1), sr)
+    def _save_mono_or_stereo(name: str, sig: np.ndarray) -> None:
+        p = SFX_DIR / name
+        if p.exists():
+            return
+        if sig.ndim == 1:
+            _write_stereo_wav(p, np.stack([sig, sig], axis=-1), sr)
+        else:
+            _write_stereo_wav(p, sig, sr)
 
-    # 3. whoosh.wav — gentle soft air transition swoosh (filtered noise, zero sci-fi chirp)
-    whoosh_path = SFX_DIR / "whoosh.wav"
-    if not whoosh_path.exists():
-        rng = np.random.default_rng(2026)
-        n = int(0.26 * sr)
-        t = np.linspace(0.0, 0.26, n, endpoint=False)
-        noise = rng.normal(0.0, 1.0, n)
-        # Simple 2-stage moving average low-pass to make warm air sound
-        kernel = np.ones(42) / 42.0
-        warm = np.convolve(noise, kernel, mode="same")
-        warm = np.convolve(warm, kernel, mode="same")
-        env = np.sin(np.pi * t / 0.26) ** 1.6
-        sig = 0.55 * warm * env / (np.max(np.abs(warm)) + 1e-6)
-        _write_stereo_wav(whoosh_path, np.stack([sig * 0.92, sig], axis=-1), sr)
+    # 1. pop.wav & pop_bright.wav — crisp woody pop
+    n = int(0.16 * sr)
+    t = np.linspace(0.0, 0.16, n, endpoint=False)
+    phase = 2.0 * np.pi * np.cumsum(320.0 + 480.0 * np.exp(-t * 36.0)) / sr
+    pop_sig = 0.45 * np.sin(phase) * np.exp(-t * 28.0) * np.minimum(1.0, t / 0.005)
+    _save_mono_or_stereo("pop.wav", pop_sig)
+    t2 = np.linspace(0.0, 0.15, int(0.15 * sr), endpoint=False)
+    ph2 = 2.0 * np.pi * np.cumsum(480.0 + 620.0 * np.exp(-t2 * 40.0)) / sr
+    _save_mono_or_stereo("pop_bright.wav", 0.48 * np.sin(ph2) * np.exp(-t2 * 30.0) * np.minimum(1.0, t2 / 0.004))
+
+    # 2. boing.wav & boing_comic.wav
+    nb = int(0.28 * sr)
+    tb = np.linspace(0.0, 0.28, nb, endpoint=False)
+    ph_b = 2.0 * np.pi * np.cumsum(260.0 + 210.0 * (1.0 - np.exp(-tb * 14.0)) + 28.0 * np.sin(2.0 * np.pi * 16.0 * tb)) / sr
+    boing_sig = 0.36 * (np.sin(ph_b) + 0.25 * np.sin(2.0 * ph_b)) * np.exp(-tb * 9.5) * np.minimum(1.0, tb / 0.006)
+    _save_mono_or_stereo("boing.wav", boing_sig)
+    _save_mono_or_stereo("boing_comic.wav", boing_sig * 1.15)
+
+    # 3. whoosh.wav, whoosh_fast.wav, swish_card.wav
+    nw = int(0.26 * sr)
+    tw = np.linspace(0.0, 0.26, nw, endpoint=False)
+    ker = np.ones(42) / 42.0
+    warm = np.convolve(np.convolve(rng.normal(0.0, 1.0, nw), ker, mode="same"), ker, mode="same")
+    whoosh_sig = 0.55 * warm * (np.sin(np.pi * tw / 0.26) ** 1.6) / (np.max(np.abs(warm)) + 1e-6)
+    _save_mono_or_stereo("whoosh.wav", np.stack([whoosh_sig * 0.92, whoosh_sig], axis=-1))
+
+    nf = int(0.18 * sr)
+    tf = np.linspace(0.0, 0.18, nf, endpoint=False)
+    ker_f = np.ones(20) / 20.0
+    fast_n = np.convolve(rng.normal(0.0, 1.0, nf), ker_f, mode="same")
+    _save_mono_or_stereo("whoosh_fast.wav", 0.55 * fast_n * (np.sin(np.pi * tf / 0.18) ** 1.8) / (np.max(np.abs(fast_n)) + 1e-6))
+
+    ker_s = np.ones(14) / 14.0
+    swish_n = np.convolve(rng.normal(0.0, 1.0, nf), ker_s, mode="same")
+    _save_mono_or_stereo("swish_card.wav", 0.45 * swish_n * np.exp(-tf * 18.0) / (np.max(np.abs(swish_n)) + 1e-6))
+
+    # 4. vine_boom.wav — heavy punchy sub-bass thud
+    nv = int(0.95 * sr)
+    tv = np.linspace(0.0, 0.95, nv, endpoint=False)
+    freq_v = 48.0 + 95.0 * np.exp(-tv * 28.0)
+    ph_v = 2.0 * np.pi * np.cumsum(freq_v) / sr
+    punch_n = np.convolve(rng.normal(0, 1, nv), np.ones(18) / 18.0, mode="same") * np.exp(-tv * 42.0) * 0.4
+    vine_sig = np.tanh(1.8 * (np.sin(ph_v) * np.exp(-tv * 2.8) + punch_n)) * 0.72 * np.minimum(1.0, tv / 0.004)
+    _save_mono_or_stereo("vine_boom.wav", vine_sig)
+
+    # 5. record_scratch.wav — rhythmic vinyl zip-stop
+    nr = int(0.42 * sr)
+    tr = np.linspace(0.0, 0.42, nr, endpoint=False)
+    f_r = 220.0 + 880.0 * np.sin(2.0 * np.pi * 6.5 * tr) * np.exp(-tr * 3.5)
+    ph_r = 2.0 * np.pi * np.cumsum(f_r) / sr
+    grit = np.convolve(rng.normal(0, 1, nr), np.ones(8) / 8.0, mode="same") * 0.28
+    rec_sig = (np.tanh(2.5 * np.sin(ph_r)) * 0.42 + grit) * np.exp(-tr * 4.5) * np.minimum(1.0, tr / 0.01)
+    _save_mono_or_stereo("record_scratch.wav", rec_sig)
+
+    # 6. bruh_drop.wav — deadpan descending brass/bass drop
+    nd = int(0.55 * sr)
+    td = np.linspace(0.0, 0.55, nd, endpoint=False)
+    fd = 175.0 - 95.0 * (td / 0.55) ** 0.7
+    ph_d = 2.0 * np.pi * np.cumsum(fd) / sr
+    bruh_sig = 0.50 * (np.sin(ph_d) + 0.4 * np.sin(2.0 * ph_d) + 0.2 * np.sin(3.0 * ph_d)) * np.sin(np.pi * td / 0.55) ** 0.6
+    _save_mono_or_stereo("bruh_drop.wav", bruh_sig)
+
+    # 7. slap_cartoon.wav — sharp whip snap + slap thwack
+    nsl = int(0.24 * sr)
+    tsl = np.linspace(0.0, 0.24, nsl, endpoint=False)
+    snap_n = rng.normal(0, 1, nsl) * np.exp(-tsl * 48.0)
+    whip_ph = 2.0 * np.pi * np.cumsum(900.0 * np.exp(-tsl * 35.0) + 180.0) / sr
+    slap_sig = np.clip(0.58 * snap_n + 0.42 * np.sin(whip_ph) * np.exp(-tsl * 24.0), -0.9, 0.9)
+    _save_mono_or_stereo("slap_cartoon.wav", slap_sig)
+
+    # 8. shock_sting.wav — dramatic tense stinger chord
+    nsh = int(0.75 * sr)
+    tsh = np.linspace(0.0, 0.75, nsh, endpoint=False)
+    chord = sum(np.sin(2.0 * np.pi * f * tsh) for f in (311.13, 440.0, 622.25, 880.0)) * 0.16
+    shock_sig = chord * np.exp(-tsh * 3.8) * np.minimum(1.0, tsh / 0.012)
+    _save_mono_or_stereo("shock_sting.wav", shock_sig)
+
+    # 9. laugh_giggle.wav — playful staccato marimba giggle burst
+    nl = int(0.48 * sr)
+    tl = np.linspace(0.0, 0.48, nl, endpoint=False)
+    giggle = np.zeros(nl)
+    for bi, freq in enumerate((587.3, 698.5, 659.2, 784.0, 880.0)):
+        st = int(bi * 0.08 * sr)
+        ln = min(int(0.075 * sr), nl - st)
+        if ln > 0:
+            tt = np.linspace(0, ln / sr, ln, endpoint=False)
+            giggle[st : st + ln] += 0.35 * np.sin(2.0 * np.pi * freq * tt) * np.exp(-tt * 28.0)
+    _save_mono_or_stereo("laugh_giggle.wav", giggle)
+
+    # 10. fart_comic.wav — low sputtering comic buzz
+    nf_c = int(0.38 * sr)
+    tf_c = np.linspace(0.0, 0.38, nf_c, endpoint=False)
+    fc_freq = 72.0 - 26.0 * (tf_c / 0.38) + 14.0 * np.sin(2.0 * np.pi * 24.0 * tf_c)
+    fc_ph = 2.0 * np.pi * np.cumsum(fc_freq) / sr
+    fart_sig = 0.45 * np.tanh(3.2 * np.sin(fc_ph)) * (0.6 + 0.4 * np.sin(2.0 * np.pi * 26.0 * tf_c)) * np.exp(-tf_c * 3.2)
+    _save_mono_or_stereo("fart_comic.wav", fart_sig)
+
+    # 11. alert_ding.wav — bright crisp Topic Hook bell chime
+    na = int(0.55 * sr)
+    ta = np.linspace(0.0, 0.55, na, endpoint=False)
+    ding = (0.35 * np.sin(2.0 * np.pi * 987.77 * ta) + 0.22 * np.sin(2.0 * np.pi * 1480.0 * ta)) * np.exp(-ta * 7.5) * np.minimum(1.0, ta / 0.005)
+    _save_mono_or_stereo("alert_ding.wav", ding)
+
+    # 12. tv_static_short.wav — 0.20s crisp CRT glitch burst
+    nt_s = int(0.20 * sr)
+    tt_s = np.linspace(0.0, 0.20, nt_s, endpoint=False)
+    crackle = rng.normal(0.0, 1.0, nt_s) * (0.48 + 0.25 * np.sin(2.0 * np.pi * 120.0 * tt_s))
+    beep_gl = 0.14 * np.sin(2.0 * np.pi * 1000.0 * tt_s) * (tt_s < 0.07)
+    _save_mono_or_stereo("tv_static_short.wav", np.clip(crackle * 0.42 + beep_gl, -0.9, 0.9))
+
+    # 13. tv_static_outro.wav — 0.85s classic TV static hiss + 1kHz test tone + CRT power-off snap
+    nt_o = int(0.85 * sr)
+    tt_o = np.linspace(0.0, 0.85, nt_o, endpoint=False)
+    # Pink-ish textured white noise
+    raw_n = rng.normal(0.0, 1.0, nt_o)
+    hum_60 = 0.08 * np.sin(2.0 * np.pi * 60.0 * tt_o)
+    # 0.15..0.65: crisp snow noise + classic 1kHz faint beep
+    snow_env = np.where(tt_o < 0.66, 0.44, np.exp(-(tt_o - 0.66) * 28.0) * 0.40)
+    tone_1k = np.where((tt_o >= 0.14) & (tt_o < 0.65), 0.14 * np.sin(2.0 * np.pi * 1000.0 * tt_o), 0.0)
+    # 0.65..0.85: descending CRT flyback whistle + hard click off
+    crt_drop = np.where(
+        tt_o >= 0.65,
+        0.32 * np.sin(2.0 * np.pi * (1400.0 * np.exp(-(tt_o - 0.65) * 18.0)) * tt_o) * np.exp(-(tt_o - 0.65) * 16.0),
+        0.0,
+    )
+    tv_out_l = np.clip(raw_n * snow_env + hum_60 + tone_1k + crt_drop, -0.9, 0.9)
+    tv_out_r = np.clip(np.roll(raw_n, 47) * snow_env + hum_60 + tone_1k + crt_drop, -0.9, 0.9)
+    _save_mono_or_stereo("tv_static_outro.wav", np.stack([tv_out_l, tv_out_r], axis=-1))
+
+
+_SFX_CATALOG_LABELS: Dict[str, Tuple[str, str]] = {
+    "pop_bright.wav": ("Pop Sáng (Vào Thẻ)", "transition"),
+    "whoosh_fast.wav": ("Whoosh Nhanh (Chuyển Cảnh)", "transition"),
+    "swish_card.wav": ("Swish Thẻ (Trượt Nhẹ)", "transition"),
+    "boing_comic.wav": ("Boing Đàn Hồi (Sticker)", "transition"),
+    "vine_boom.wav": ("Vine Boom (Chốt Sốc)", "comedy"),
+    "record_scratch.wav": ("Record Scratch (Khựng Lại)", "comedy"),
+    "bruh_drop.wav": ("Bruh Drop (Cà Khịa/Tụt Mood)", "comedy"),
+    "slap_cartoon.wav": ("Bốp Hoạt Hình (Tát Hài)", "comedy"),
+    "shock_sting.wav": ("Shock Sting (Bất Ngờ)", "comedy"),
+    "laugh_giggle.wav": ("Tiếng Cười Chime (Hài)", "comedy"),
+    "fart_comic.wav": ("Fart Hài (Troll)", "comedy"),
+    "alert_ding.wav": ("Ding Mở Màn (Topic Hook)", "transition"),
+    "tv_static_short.wav": ("TV Glitch Ngắn (0.2s)", "tv"),
+    "tv_static_outro.wav": ("Tắt TV Nhiễu Sóng (Outro)", "tv"),
+    "pop.wav": ("Pop Chuẩn", "transition"),
+    "boing.wav": ("Boing Chuẩn", "transition"),
+    "whoosh.wav": ("Whoosh Chuẩn", "transition"),
+}
+
+
+def list_sfx_assets() -> List[SfxAssetInfo]:
+    ensure_default_starter_assets()
+    out: List[SfxAssetInfo] = []
+    for f in sorted(SFX_DIR.iterdir()):
+        if not f.is_file() or f.suffix.lower() not in SUPPORTED_SFX_EXTS:
+            continue
+        label, cat = _SFX_CATALOG_LABELS.get(f.name, (f.stem.replace("_", " ").title(), "custom"))
+        is_custom = f.name not in _SFX_CATALOG_LABELS
+        dur_s = 0.0
+        if f.suffix.lower() == ".wav":
+            try:
+                with wave.open(str(f), "rb") as wf:
+                    if wf.getframerate() > 0:
+                        dur_s = round(wf.getnframes() / float(wf.getframerate()), 2)
+            except Exception:
+                pass
+        out.append(
+            SfxAssetInfo(
+                id=f.name,
+                name=label,
+                filename=f.name,
+                url=f"/api/v1/threads/sfx/file/{f.name}",
+                category=cat,
+                durationSec=dur_s,
+                isCustom=is_custom,
+            )
+        )
+    return out
+
+
+def save_uploaded_sfx(file_bytes: bytes, original_filename: str, display_name: Optional[str] = None) -> SfxAssetInfo:
+    ensure_threads_directories()
+    if len(file_bytes) > 20 * 1024 * 1024:
+        raise ValueError("File SFX tối đa 20MB.")
+    clean = Path(original_filename or "sfx.wav").name
+    ext = Path(clean).suffix.lower()
+    if ext not in SUPPORTED_SFX_EXTS:
+        raise ValueError(f"Định dạng SFX không hỗ trợ ({ext}). Chỉ nhận WAV, MP3, OGG hoặc M4A.")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(clean).stem).strip("_") or "custom_sfx"
+    out_name = f"custom_{stem}_{uuid.uuid4().hex[:5]}{ext}"
+    out_path = (SFX_DIR / out_name).resolve()
+    if not out_path.is_relative_to(SFX_DIR.resolve()):
+        raise ValueError("Tên file không hợp lệ.")
+    out_path.write_bytes(file_bytes)
+    label = (display_name or "").strip() or Path(clean).stem.replace("_", " ").title()
+    return SfxAssetInfo(
+        id=out_name,
+        name=label,
+        filename=out_name,
+        url=f"/api/v1/threads/sfx/file/{out_name}",
+        category="custom",
+        durationSec=0.0,
+        isCustom=True,
+    )
 
 
 def _generate_starter_bgm() -> None:

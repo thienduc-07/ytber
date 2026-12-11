@@ -437,17 +437,30 @@ async def _elevenlabs_synthesize(
     return False, []
 
 
-def _pick_eleven_voice_id(item: ThreadsItem, cfg: TTSEngineConfig) -> str:
+def _pick_eleven_voice_id(item: ThreadsItem, cfg: TTSEngineConfig, item_index: int = 0) -> str:
     if item.voiceProfile.voiceId and not item.voiceProfile.voiceId.endswith("Neural"):
         return item.voiceProfile.voiceId
-    if item.gender == "male" and cfg.maleVoiceId:
-        return cfg.maleVoiceId
-    if cfg.femaleVoiceId:
-        return cfg.femaleVoiceId
-    if cfg.maleVoiceId:
-        return cfg.maleVoiceId
-    # Default ElevenLabs public multilingual voice ID fallback when user provides only API key
-    return "21m00Tcm4TlvDq8ikWAM" if item.gender == "female" else "ErXwobaYiN019PkySvjV"
+    male_pool = [v.strip() for v in (getattr(cfg, "maleVoiceIds", None) or []) if v and v.strip()]
+    if not male_pool and cfg.maleVoiceId and cfg.maleVoiceId.strip():
+        male_pool = [cfg.maleVoiceId.strip()]
+    female_pool = [v.strip() for v in (getattr(cfg, "femaleVoiceIds", None) or []) if v and v.strip()]
+    if not female_pool and cfg.femaleVoiceId and cfg.femaleVoiceId.strip():
+        female_pool = [cfg.femaleVoiceId.strip()]
+
+    if item.gender == "male":
+        if male_pool:
+            return male_pool[item_index % len(male_pool)]
+        if female_pool:
+            return female_pool[item_index % len(female_pool)]
+        default_males = ["ErXwobaYiN019PkySvjV", "TxGEqnHWrfWFTfGW9XjX", "VR6AewLTigWG4xSOukaG"]
+        return default_males[item_index % len(default_males)]
+
+    if female_pool:
+        return female_pool[item_index % len(female_pool)]
+    if male_pool:
+        return male_pool[item_index % len(male_pool)]
+    default_females = ["21m00Tcm4TlvDq8ikWAM", "EXAVITQu4vr4xnSDxMaL", "MF3mGyEYCl7XYWbV9V6O"]
+    return default_females[item_index % len(default_females)]
 
 
 async def synthesize_item_tts(
@@ -471,9 +484,12 @@ async def synthesize_item_tts(
     vp = item.voiceProfile
 
     cuts_sig = json.dumps(item.cutRanges or [])
-    el_vid = _pick_eleven_voice_id(item, cfg) if cfg.provider == "elevenlabs_v3" else ""
+    vp_persona = getattr(vp, "personaId", "custom") or "custom"
+    vp_eq = getattr(vp, "eqPreset", "neutral") or "neutral"
+    vp_pf = float(getattr(vp, "pitchFactor", 1.0) or 1.0)
+    el_vid = _pick_eleven_voice_id(item, cfg, item_index=item_index) if cfg.provider == "elevenlabs_v3" else ""
     sig = hashlib.sha1(
-        f"{raw_tts_text}|{cfg.provider}|{vp.voiceId}|{vp.rate}|{vp.pitch}|{el_vid}|{cfg.elevenModelId}|{cfg.stabilityMode}|{cfg.postSpeed:.3f}|{cfg.smartTrimSilence}|{item.trimStartMs}|{item.trimEndMs}|{cuts_sig}|{sample_rate}".encode(
+        f"{raw_tts_text}|{cfg.provider}|{vp.voiceId}|{vp.rate}|{vp.pitch}|{vp_persona}|{vp_eq}|{vp_pf:.3f}|{el_vid}|{cfg.elevenModelId}|{cfg.stabilityMode}|{cfg.postSpeed:.3f}|{cfg.smartTrimSilence}|{item.trimStartMs}|{item.trimEndMs}|{cuts_sig}|{sample_rate}".encode(
             "utf-8"
         )
     ).hexdigest()[:18]
@@ -575,7 +591,7 @@ async def synthesize_item_tts(
             engine_used = "synthetic_offline_fallback"
             dur_syn, raw_timings = _synthesize_fallback_cadence_wav(clean_fallback_text, raw_wav, sr=sample_rate)
 
-    # 2. CapCut Post-Processing (smart silence trim + pitch-preserving atempo speed + manual trim/cutRanges + EQ)
+    # 2. CapCut Post-Processing (smart silence trim + pitch-preserving atempo speed + manual trim/cutRanges + persona EQ/formant)
     final_ms, final_timings, peaks = postprocess_tts_audio(
         raw_wav=raw_wav,
         final_wav=cached_final_wav,
@@ -585,6 +601,8 @@ async def synthesize_item_tts(
         trim_start_ms=item.trimStartMs,
         trim_end_ms=item.trimEndMs,
         cut_ranges=item.cutRanges,
+        eq_preset=vp_eq,
+        pitch_factor=vp_pf,
         work_dir=work_dir,
     )
 

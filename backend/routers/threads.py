@@ -1,8 +1,9 @@
-"""FastAPI router for Threads Reader Studio V2 (/api/v1/threads/*)."""
+"""FastAPI router for Threads Reader Studio V3 (/api/v1/threads/*)."""
 
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import shutil
 import threading
@@ -10,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from backend.threads_studio.backgrounds_manager import (
@@ -23,17 +24,28 @@ from backend.threads_studio.paths import (
     BACKGROUNDS_THUMBS_DIR,
     BGM_DIR,
     EMOTIONS,
+    REACTION_EMOTIONS,
+    REACTIONS_DIR,
+    REACTIONS_THUMBS_DIR,
+    SFX_DIR,
     STICKERS_DIR,
     THREADS_JOBS_DIR,
     TTS_PREVIEW_DIR,
     ensure_threads_directories,
 )
 from backend.threads_studio.planner import (
+    ALL_VOICE_PERSONAS,
     COMMENTER_VOICE_PROFILES,
     EMOTION_TAGS,
     OP_VOICE_PROFILE,
     normalize_vietnamese_for_tts,
     plan_threads_items,
+)
+from backend.threads_studio.reactions_manager import (
+    delete_reaction_asset,
+    list_reaction_assets,
+    resolve_reaction_for_emotion,
+    save_uploaded_reaction,
 )
 from backend.threads_studio.renderer import render_threads_video
 from backend.threads_studio.schemas import (
@@ -42,25 +54,33 @@ from backend.threads_studio.schemas import (
     ElevenVoiceInfo,
     ElevenVoicesRequest,
     EmotionType,
+    EnvironmentHealthResponse,
     FetchThreadsRequest,
     FetchThreadsResponse,
     JobStatusResponse,
     OneClickRequest,
     PreviewTtsRequest,
     PreviewTtsResponse,
+    ReactionAssetInfo,
+    ReactionEmotionType,
     RenderSettings,
     RenderThreadsRequest,
+    SfxAssetInfo,
     StickerAssetInfo,
     ThreadsItem,
     ThreadsPostData,
+    YouTubeBgSearchResult,
+    YouTubeDownloadRequest,
 )
 from backend.threads_studio.scraper import fetch_threads_post
 from backend.threads_studio.stickers_manager import (
     delete_sticker_asset,
     ensure_default_starter_assets,
     list_bgm_assets,
+    list_sfx_assets,
     list_stickers_by_emotion,
     resolve_sticker_for_emotion,
+    save_uploaded_sfx,
     save_uploaded_sticker,
 )
 from backend.threads_studio.tts_sync import (
@@ -69,6 +89,7 @@ from backend.threads_studio.tts_sync import (
     synthesize_all_items,
     synthesize_item_tts,
 )
+from backend.threads_studio.youtube_bg import download_youtube_background, search_youtube_parkour
 
 router = APIRouter(prefix="/api/v1/threads", tags=["Threads Reader Studio"])
 
@@ -139,6 +160,28 @@ def _rehydrate_sticker_paths(items: List[ThreadsItem]) -> None:
                 item.stickerUrl = resolved["url"]
 
 
+def _rehydrate_reaction_paths(items: List[ThreadsItem]) -> None:
+    """Resolve reaction punchline file paths from assetId or emotion."""
+    for idx, item in enumerate(items):
+        rp = getattr(item, "reactionPunchline", None)
+        if rp is None or not rp.enabled:
+            continue
+        if rp.assetId and "/" in rp.assetId:
+            emo_p, fn_p = rp.assetId.split("/", 1)
+            cand = REACTIONS_DIR / Path(emo_p).name / Path(fn_p).name
+            if cand.is_file():
+                rp.assetPath = str(cand)
+                rp.assetUrl = f"/api/v1/threads/reactions/file/{Path(emo_p).name}/{Path(fn_p).name}"
+                continue
+        if not rp.assetPath or not Path(rp.assetPath).is_file():
+            found = resolve_reaction_for_emotion(rp.emotion or item.emotion or "laugh", index=idx)
+            if found:
+                rp.assetId = found.id
+                rp.assetPath = found.filePath
+                rp.assetUrl = found.url
+                rp.type = found.type
+
+
 async def _execute_render_pipeline(
     job_id: str,
     post: ThreadsPostData,
@@ -159,6 +202,9 @@ async def _execute_render_pipeline(
                 it.wiggleStyle = settings.defaultWiggleStyle
 
         _rehydrate_sticker_paths(enabled)
+        _rehydrate_reaction_paths(enabled)
+
+        res_str = "1920x1080" if getattr(settings, "aspectRatio", "16:9") == "16:9" else "1080x1920"
 
         def _update_tts_prog(done_n: int, total_n: int) -> None:
             pct = 26 + int(round((done_n / max(1, total_n)) * 32))
@@ -188,7 +234,7 @@ async def _execute_render_pipeline(
         if j:
             j.status = "rendering"
             j.progress = 60
-            j.message = "Đang vẽ thẻ Threads & Sticker lắc lắc (1080x1920)..."
+            j.message = f"Đang vẽ thẻ Threads V3 & Meme Cutaway ({res_str})..."
             j.meta.update(tts_meta)
             _save_job(j)
 
@@ -213,7 +259,8 @@ async def _execute_render_pipeline(
         done_job = _load_job(job_id) or JobStatusResponse(jobId=job_id, status="done", progress=100)
         done_job.status = "done"
         done_job.progress = 100
-        done_job.message = "Hoàn tất! Video 9:16 đã sẵn sàng xem trước và tải về."
+        ar = getattr(settings, "aspectRatio", "16:9") or "16:9"
+        done_job.message = f"Hoàn tất! Video {ar} ({res_str}) đã sẵn sàng xem trước và tải về."
         done_job.videoUrl = f"/static/{out_mp4.name}"
         done_job.durationSec = dur_sec
         done_job.itemCount = len(synth_items)
@@ -221,9 +268,14 @@ async def _execute_render_pipeline(
         done_job.meta.update(
             {
                 "theme": settings.theme,
+                "aspectRatio": ar,
+                "hideThreadId": bool(getattr(settings, "hideThreadId", True)),
+                "enableTopicHook": bool(getattr(settings, "enableTopicHook", True)),
+                "enableTvStaticOutro": bool(getattr(settings, "enableTvStaticOutro", True)),
+                "transitionStyle": getattr(settings, "transitionStyle", "tv_glitch_flash"),
                 "backgroundType": settings.backgroundType,
                 "opCardSize": settings.opCardSize,
-                "resolution": "1080x1920",
+                "resolution": res_str,
                 "fps": 30,
                 "postSpeed": settings.ttsConfig.postSpeed,
                 "ttsProvider": settings.ttsConfig.provider,
@@ -356,15 +408,66 @@ async def get_threads_job_status(job_id: str):
     return job
 
 
+@router.get("/health", response_model=EnvironmentHealthResponse)
+async def get_threads_environment_health():
+    """Check runtime readiness for Playwright/Chromium, yt-dlp, and FFmpeg with copyable 1-line install command."""
+    pw_ok = importlib.util.find_spec("playwright") is not None
+    yt_ok = importlib.util.find_spec("yt_dlp") is not None
+    ff_ok = shutil.which("ffmpeg") is not None
+
+    chromium_ready = False
+    if pw_ok:
+        for base_dir in (
+            Path.home() / "Library" / "Caches" / "ms-playwright",
+            Path.home() / ".cache" / "ms-playwright",
+        ):
+            if base_dir.is_dir() and any(
+                p.is_dir() and p.name.startswith("chromium") for p in base_dir.iterdir()
+            ):
+                chromium_ready = True
+                break
+
+    missing: List[str] = []
+    if not pw_ok:
+        missing.append("playwright")
+    if not chromium_ready:
+        missing.append("playwright-chromium")
+    if not yt_ok:
+        missing.append("yt-dlp")
+    if not ff_ok:
+        missing.append("ffmpeg")
+
+    cmd_parts: List[str] = []
+    if not pw_ok or not yt_ok:
+        pkgs = " ".join([x for x in ("playwright" if not pw_ok else "", "yt-dlp" if not yt_ok else "") if x])
+        cmd_parts.append(f"backend/.venv/bin/pip install {pkgs}")
+    if not chromium_ready:
+        cmd_parts.append("backend/.venv/bin/playwright install chromium")
+    if not ff_ok:
+        cmd_parts.append("brew install ffmpeg")
+    install_cmd = " && ".join(cmd_parts) if cmd_parts else "backend/.venv/bin/pip install playwright yt-dlp && backend/.venv/bin/playwright install chromium"
+
+    return EnvironmentHealthResponse(
+        playwrightInstalled=pw_ok,
+        chromiumReady=chromium_ready,
+        ytDlpReady=yt_ok,
+        ffmpegReady=ff_ok,
+        missing=missing,
+        installCommand=install_cmd,
+    )
+
+
 @router.get("/assets", response_model=AssetsInventoryResponse)
 async def get_threads_assets():
-    """Return stickers grouped by emotion, BGM tracks, gameplay backgrounds, voice profiles, and 15 emotion tags."""
+    """Return stickers, reactions, 14+ SFX, BGM tracks, gameplay backgrounds, 8 voice personas, and emotion tags."""
     ensure_default_starter_assets()
     return AssetsInventoryResponse(
         stickersByEmotion=list_stickers_by_emotion(),
         bgmList=list_bgm_assets(),
+        sfxList=list_sfx_assets(),
         backgrounds=list_background_assets(),
-        voiceProfiles=[OP_VOICE_PROFILE, *COMMENTER_VOICE_PROFILES],
+        reactions=list_reaction_assets(),
+        voiceProfiles=[OP_VOICE_PROFILE, *ALL_VOICE_PERSONAS],
         emotionTags=EMOTION_TAGS,
     )
 
@@ -550,6 +653,120 @@ async def preview_single_comment_tts(req: PreviewTtsRequest):
         )
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@router.get("/sfx/file/{filename}")
+async def serve_sfx_file(filename: str):
+    ensure_default_starter_assets()
+    target = (SFX_DIR / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(SFX_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="SFX file not found")
+    return FileResponse(path=str(target))
+
+
+@router.post("/sfx/upload", response_model=SfxAssetInfo)
+async def upload_threads_sfx(
+    file: UploadFile = File(...),
+    name: Optional[str] = Form(None),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="File SFX rỗng.")
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File SFX tối đa 8MB.")
+    try:
+        return save_uploaded_sfx(raw, file.filename or "sfx.wav", display_name=name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# YouTube Minecraft Background Search & Download
+# ---------------------------------------------------------------------------
+
+
+@router.get("/backgrounds/youtube-search", response_model=List[YouTubeBgSearchResult])
+async def youtube_search_minecraft_backgrounds(
+    q: str = Query("minecraft game parkour no copyright gameplay"),
+    limit: int = Query(8, ge=1, le=15),
+):
+    try:
+        return await asyncio.to_thread(search_youtube_parkour, query=q, limit=limit)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/backgrounds/youtube-download", response_model=BackgroundAssetInfo)
+async def youtube_download_minecraft_background(req: YouTubeDownloadRequest):
+    if not req.url or not req.url.strip():
+        raise HTTPException(status_code=400, detail="Thiếu URL video YouTube.")
+    try:
+        return await asyncio.to_thread(
+            download_youtube_background,
+            req.url.strip(),
+            req.customName,
+            req.maxDurationSec,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Reaction Meme Cutaways (`assets/reactions/<emotion>/`)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/reactions", response_model=List[ReactionAssetInfo])
+async def list_threads_reactions():
+    return list_reaction_assets()
+
+
+@router.post("/reactions/upload", response_model=ReactionAssetInfo)
+async def upload_threads_reaction(
+    file: UploadFile = File(...),
+    emotion: ReactionEmotionType = Form("laugh"),
+    name: Optional[str] = Form(None),
+):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="File reaction meme rỗng.")
+    if len(raw) > 35 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File reaction meme tối đa 35MB.")
+    try:
+        return await asyncio.to_thread(
+            save_uploaded_reaction,
+            raw,
+            file.filename or "reaction.png",
+            emotion,
+            name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/reactions/{emotion}/{filename}")
+async def remove_threads_reaction(emotion: ReactionEmotionType, filename: str):
+    if not delete_reaction_asset(f"{emotion}/{filename}"):
+        raise HTTPException(status_code=404, detail="Không tìm thấy file reaction.")
+    return {"deleted": True, "id": f"{emotion}/{filename}"}
+
+
+@router.get("/reactions/file/{emotion}/{filename}")
+async def serve_reaction_file(emotion: ReactionEmotionType, filename: str):
+    target = (REACTIONS_DIR / Path(emotion).name / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(REACTIONS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Reaction asset not found")
+    return FileResponse(path=str(target))
+
+
+@router.get("/reactions/thumb/{filename}")
+async def serve_reaction_thumb(filename: str):
+    target = (REACTIONS_THUMBS_DIR / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(REACTIONS_THUMBS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Reaction thumbnail not found")
+    return FileResponse(path=str(target), media_type="image/jpeg")
 
 
 @router.get("/preview-audio/{filename}")

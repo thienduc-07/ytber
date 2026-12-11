@@ -2,11 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Header } from '../components/layout/Header';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
+  EyeOff,
   Film,
+  Flame,
   FlipHorizontal,
   Gamepad2,
   Image as ImageIcon,
@@ -14,21 +19,26 @@ import {
   Link2,
   Loader2,
   MessageSquare,
+  Monitor,
   Move,
   Music,
   Palette,
   Play,
   Plus,
   Scissors,
+  Search,
   Sliders,
+  Smartphone,
   Sparkles,
   Sticker,
   Subtitles,
   Trash2,
+  Tv,
   Upload,
   Volume2,
   Wand2,
   X,
+  Youtube,
   Zap,
 } from 'lucide-react';
 
@@ -42,6 +52,10 @@ type EmotionType =
   | 'sarcastic'
   | 'neutral';
 
+type ReactionEmotionType = 'laugh' | 'shock' | 'disgust' | 'cry' | 'angry' | 'slap' | 'plot_twist';
+type AspectRatio = '16:9' | '9:16';
+type TransitionStyle = 'tv_glitch_flash' | 'cut';
+
 type WiggleStyle =
   | 'wiggle_pendulum'
   | 'bounce_hop'
@@ -50,7 +64,7 @@ type WiggleStyle =
 
 type AnchorCorner = 'top_right' | 'bottom_right' | 'bottom_left';
 type ThemeMode = 'light' | 'dark';
-type BackgroundType = 'video' | 'gradient' | 'post_media';
+type BackgroundType = 'youtube_minecraft' | 'video' | 'gradient' | 'post_media';
 type OpCardSize = 'large' | 'compact' | 'hidden';
 type BackgroundBlurLevel = 'none' | 'light' | 'medium';
 type StickerZone =
@@ -70,16 +84,32 @@ type TTSProviderType = 'edge_tts_expressive' | 'elevenlabs_v3';
 type ElevenStabilityMode = 'creative' | 'natural' | 'robust';
 
 interface VoiceProfile {
+  personaId?: string;
+  gender?: 'male' | 'female' | 'neutral';
   voiceId: string;
   rate: string;
   pitch: string;
+  eqPreset?: string;
+  pitchFactor?: number;
   label: string;
 }
 
 interface WordTiming {
   word: string;
-  startMs: int;
-  endMs: int;
+  startMs: number;
+  endMs: number;
+}
+
+interface ReactionPunchlineSpec {
+  enabled: boolean;
+  assetId?: string | null;
+  assetPath?: string | null;
+  assetUrl?: string | null;
+  type: 'video' | 'image';
+  emotion: ReactionEmotionType;
+  sfxId: string;
+  durationSec: number;
+  useAssetAudio: boolean;
 }
 
 interface StickerPlacement {
@@ -103,6 +133,8 @@ interface TTSEngineConfig {
   stabilityMode: ElevenStabilityMode;
   maleVoiceId?: string;
   femaleVoiceId?: string;
+  maleVoiceIds?: string[];
+  femaleVoiceIds?: string[];
   postSpeed: number;
   smartTrimSilence: boolean;
   autoProsodyTags: boolean;
@@ -133,6 +165,8 @@ interface ThreadsItem {
   stickerPath?: string | null;
   stickerUrl?: string | null;
   stickers: StickerPlacement[];
+  sfxTransitionId?: string | null;
+  reactionPunchline?: ReactionPunchlineSpec | null;
   voiceProfile: VoiceProfile;
   enabled: boolean;
   audioDurationMs?: number | null;
@@ -147,12 +181,19 @@ interface ThreadsItem {
 interface ThreadsPostData {
   url: string;
   source: 'playwright' | 'http' | 'manual' | 'mock';
+  topicTitle?: string | null;
   op: ThreadsItem;
   comments: ThreadsItem[];
   warnings: string[];
 }
 
 interface RenderSettings {
+  aspectRatio: AspectRatio;
+  hideThreadId: boolean;
+  enableTopicHook: boolean;
+  enableTvStaticOutro: boolean;
+  transitionStyle: TransitionStyle;
+  enableReactionPunchlines: boolean;
   theme: ThemeMode;
   backgroundType: BackgroundType;
   backgroundAsset?: string | null;
@@ -168,6 +209,43 @@ interface RenderSettings {
   maxComments: number;
   targetDurationSec: number;
   ttsConfig: TTSEngineConfig;
+}
+
+interface SfxAssetInfo {
+  id: string;
+  name: string;
+  filename: string;
+  url: string;
+  category: string;
+}
+
+interface ReactionAssetInfo {
+  id: string;
+  name: string;
+  emotion: ReactionEmotionType;
+  filename: string;
+  url: string;
+  thumbnailUrl?: string | null;
+  type: 'video' | 'image';
+  isCustom: boolean;
+}
+
+interface YouTubeBgSearchResult {
+  videoId: string;
+  title: string;
+  channel: string;
+  durationSec: number;
+  thumbnailUrl?: string | null;
+  url: string;
+}
+
+interface EnvironmentHealth {
+  playwrightInstalled: boolean;
+  chromiumReady: boolean;
+  ytDlpReady: boolean;
+  ffmpegReady: boolean;
+  missing: string[];
+  installCommand: string;
 }
 
 interface StickerAssetInfo {
@@ -209,7 +287,9 @@ interface ElevenVoiceInfo {
 interface AssetsInventory {
   stickersByEmotion: Record<string, StickerAssetInfo[]>;
   bgmList: BgmAssetInfo[];
+  sfxList?: SfxAssetInfo[];
   backgrounds: BackgroundAssetInfo[];
+  reactions?: ReactionAssetInfo[];
   voiceProfiles: VoiceProfile[];
   emotionTags: Record<string, string>;
 }
@@ -224,9 +304,37 @@ interface JobStatus {
   itemCount: number;
   error?: string | null;
   post?: ThreadsPostData | null;
+  meta?: Record<string, any>;
 }
 
-type int = number;
+const REACTION_EMOTION_LABELS: Record<ReactionEmotionType, string> = {
+  laugh: '😂 Cười xỉu',
+  shock: '😱 Sốc / Đứng hình',
+  disgust: '🤢 Eo ơi / Kỳ cục',
+  cry: '😭 Khóc / Tủi',
+  angry: '😡 Tức / Cọc',
+  slap: '💥 Vả mặt / Hài',
+  plot_twist: '🌀 Plot Twist',
+};
+
+function isHandleLikeName(dn: string, un: string): boolean {
+  const cleanDn = (dn || '').trim();
+  const cleanUn = (un || '').trim().replace(/^@+/, '');
+  if (!cleanDn || cleanDn.startsWith('@')) return true;
+  if (cleanUn && cleanDn.replace(/^@+/, '').toLowerCase() === cleanUn.toLowerCase()) {
+    if (!cleanDn.includes(' ') || /[_.\d]/.test(cleanDn)) return true;
+  }
+  return !cleanDn.includes(' ') && cleanDn.length <= 30 && (/_/.test(cleanDn) || /\.[a-z0-9]{1,8}$/.test(cleanDn) || /[a-z]\d{2,}/.test(cleanDn));
+}
+
+export function resolvePreviewVisibleName(item: ThreadsItem, hideThreadId: boolean): string {
+  if (!hideThreadId) return item.displayName || item.username;
+  if (!isHandleLikeName(item.displayName, item.username)) {
+    const cleaned = (item.displayName || '').replace(/@[A-Za-z0-9_.]+/g, '').trim();
+    if (cleaned) return cleaned;
+  }
+  return item.role === 'op' || item.isAuthorReply ? 'Chủ bài viết' : 'Bạn đọc ẩn danh';
+}
 
 const DEFAULT_EMOTION_TAGS: Record<string, string> = {
   shouting: 'hô to',
@@ -323,9 +431,23 @@ export const ThreadsStudioPage: React.FC = () => {
     const savedBase = localStorage.getItem('ytber_threads_eleven_base_url') || 'https://api.elevenlabs.io';
     const savedMale = localStorage.getItem('ytber_threads_eleven_male') || '';
     const savedFemale = localStorage.getItem('ytber_threads_eleven_female') || '';
+    const savedMales = (localStorage.getItem('ytber_threads_eleven_males') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const savedFemales = (localStorage.getItem('ytber_threads_eleven_females') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     return {
+      aspectRatio: '16:9',
+      hideThreadId: true,
+      enableTopicHook: true,
+      enableTvStaticOutro: true,
+      transitionStyle: 'tv_glitch_flash',
+      enableReactionPunchlines: true,
       theme: 'dark',
-      backgroundType: 'video',
+      backgroundType: 'youtube_minecraft',
       backgroundAsset: null,
       backgroundBlur: 'none',
       randomStartOffset: true,
@@ -346,6 +468,8 @@ export const ThreadsStudioPage: React.FC = () => {
         stabilityMode: 'creative',
         maleVoiceId: savedMale,
         femaleVoiceId: savedFemale,
+        maleVoiceIds: savedMales,
+        femaleVoiceIds: savedFemales,
         postSpeed: 1.08,
         smartTrimSilence: true,
         autoProsodyTags: true,
@@ -353,6 +477,9 @@ export const ThreadsStudioPage: React.FC = () => {
       },
     };
   });
+
+  const [envHealth, setEnvHealth] = useState<EnvironmentHealth | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
 
   const [assets, setAssets] = useState<AssetsInventory | null>(null);
   const [elevenVoices, setElevenVoices] = useState<ElevenVoiceInfo[]>([]);
@@ -380,14 +507,27 @@ export const ThreadsStudioPage: React.FC = () => {
   const [isUploadingSticker, setIsUploadingSticker] = useState(false);
   const stickerUploadInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Gameplay Background Manager Modal state
+  // Gameplay Background Manager Modal + YouTube Search
   const [showBgModal, setShowBgModal] = useState(false);
+  const [bgModalTab, setBgModalTab] = useState<'library' | 'youtube'>('library');
+  const [ytQuery, setYtQuery] = useState('minecraft game parkour no copyright gameplay');
+  const [ytResults, setYtResults] = useState<YouTubeBgSearchResult[]>([]);
+  const [searchingYt, setSearchingYt] = useState(false);
+  const [downloadingYtId, setDownloadingYtId] = useState<string | null>(null);
   const [bgUploadName, setBgUploadName] = useState('');
   const [bgUploadCat, setBgUploadCat] = useState('minecraft');
   const [isUploadingBg, setIsUploadingBg] = useState(false);
   const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Interactive 9:16 Drag & Drop Sticker Preview state
+  // Reaction Meme & 14+ SFX Modal
+  const [showReactionsModal, setShowReactionsModal] = useState(false);
+  const [reactionUploadEmotion, setReactionUploadEmotion] = useState<ReactionEmotionType>('laugh');
+  const [reactionUploadName, setReactionUploadName] = useState('');
+  const [isUploadingReaction, setIsUploadingReaction] = useState(false);
+  const reactionUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const sfxUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Interactive Drag & Drop Sticker Preview state
   const miniCanvasRef = useRef<HTMLDivElement | null>(null);
   const [draggingSlot, setDraggingSlot] = useState<{ itemId: string; slotIdx: number } | null>(null);
 
@@ -408,6 +548,12 @@ export const ThreadsStudioPage: React.FC = () => {
 
   useEffect(() => {
     loadAssets();
+    fetch('/api/v1/threads/health')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setEnvHealth(d);
+      })
+      .catch(() => {});
   }, []);
 
   // Persist ElevenLabs keys safely in localStorage
@@ -417,11 +563,15 @@ export const ThreadsStudioPage: React.FC = () => {
     if (tc.elevenBaseUrl) localStorage.setItem('ytber_threads_eleven_base_url', tc.elevenBaseUrl);
     if (tc.maleVoiceId !== undefined) localStorage.setItem('ytber_threads_eleven_male', tc.maleVoiceId);
     if (tc.femaleVoiceId !== undefined) localStorage.setItem('ytber_threads_eleven_female', tc.femaleVoiceId);
+    if (tc.maleVoiceIds) localStorage.setItem('ytber_threads_eleven_males', tc.maleVoiceIds.join(','));
+    if (tc.femaleVoiceIds) localStorage.setItem('ytber_threads_eleven_females', tc.femaleVoiceIds.join(','));
   }, [
     settings.ttsConfig.elevenApiKey,
     settings.ttsConfig.elevenBaseUrl,
     settings.ttsConfig.maleVoiceId,
     settings.ttsConfig.femaleVoiceId,
+    settings.ttsConfig.maleVoiceIds,
+    settings.ttsConfig.femaleVoiceIds,
   ]);
 
   // Poll active render job until terminal state
@@ -757,6 +907,107 @@ export const ThreadsStudioPage: React.FC = () => {
     }
   };
 
+  const handleSearchYoutubeBg = async () => {
+    setSearchingYt(true);
+    setErrorMsg(null);
+    try {
+      const q = encodeURIComponent(ytQuery.trim() || 'minecraft game parkour no copyright gameplay');
+      const resp = await fetch(`/api/v1/threads/backgrounds/youtube-search?q=${q}&limit=8`);
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || 'Tìm kiếm YouTube thất bại.');
+      setYtResults(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi tìm kiếm YouTube Minecraft.');
+    } finally {
+      setSearchingYt(false);
+    }
+  };
+
+  const handleDownloadYoutubeBg = async (yt: YouTubeBgSearchResult) => {
+    setDownloadingYtId(yt.videoId);
+    setErrorMsg(null);
+    try {
+      const resp = await fetch('/api/v1/threads/backgrounds/youtube-download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: yt.url, customName: yt.title.slice(0, 48), maxDurationSec: 180 }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || 'Tải video YouTube thất bại.');
+      await loadAssets();
+      setSettings((prev) => ({
+        ...prev,
+        backgroundType: 'youtube_minecraft',
+        backgroundAsset: data.id,
+      }));
+      setBgModalTab('library');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi tải clip Minecraft từ YouTube.');
+    } finally {
+      setDownloadingYtId(null);
+    }
+  };
+
+  const handleUploadReaction = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingReaction(true);
+    setErrorMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('emotion', reactionUploadEmotion);
+      if (reactionUploadName.trim()) fd.append('name', reactionUploadName.trim());
+      const resp = await fetch('/api/v1/threads/reactions/upload', { method: 'POST', body: fd });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || 'Upload meme reaction thất bại.');
+      setReactionUploadName('');
+      await loadAssets();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi tải lên meme reaction.');
+    } finally {
+      setIsUploadingReaction(false);
+      if (reactionUploadInputRef.current) reactionUploadInputRef.current.value = '';
+    }
+  };
+
+  const handleDeleteReaction = async (rc: ReactionAssetInfo) => {
+    try {
+      const resp = await fetch(
+        `/api/v1/threads/reactions/${encodeURIComponent(rc.emotion)}/${encodeURIComponent(rc.filename)}`,
+        { method: 'DELETE' }
+      );
+      if (resp.ok) await loadAssets();
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleUploadSfx = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const resp = await fetch('/api/v1/threads/sfx/upload', { method: 'POST', body: fd });
+      if (resp.ok) await loadAssets();
+    } catch {
+      // Ignore
+    } finally {
+      if (sfxUploadInputRef.current) sfxUploadInputRef.current.value = '';
+    }
+  };
+
+  const playSfxSample = (url: string) => {
+    try {
+      const aud = new Audio(url);
+      aud.volume = 0.75;
+      void aud.play();
+    } catch {
+      // Ignore playback block
+    }
+  };
+
   const allItems: ThreadsItem[] = useMemo(() => {
     if (!post) return [];
     return [post.op, ...post.comments];
@@ -849,19 +1100,48 @@ export const ThreadsStudioPage: React.FC = () => {
       <Header />
 
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5 flex-1">
+        {/* Dependency Health Warning Banner */}
+        {envHealth && envHealth.missing.length > 0 && (
+          <div className="bg-amber-500/12 border border-amber-400/40 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-amber-100">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  Thiếu công cụ hệ thống: <code className="text-amber-300">{envHealth.missing.join(', ')}</code>
+                </p>
+                <p className="text-[11px] text-amber-200/80 mt-0.5 font-mono break-all">
+                  {envHealth.installCommand}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(envHealth.installCommand);
+                setCopiedCmd(true);
+                window.setTimeout(() => setCopiedCmd(false), 1800);
+              }}
+              className="inline-flex items-center gap-1.5 bg-amber-400 text-slate-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shrink-0 hover:bg-amber-300 transition"
+            >
+              {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedCmd ? 'Đã copy lệnh!' : 'Copy 1 lệnh cài'}
+            </button>
+          </div>
+        )}
+
         {/* Hero Input & Quick Controls */}
         <section className="bg-studio-surface border border-studio-border rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-fuchsia-300 bg-fuchsia-500/15 border border-fuchsia-500/30 px-3 py-1 rounded-full mb-2">
                 <MessageSquare className="w-3.5 h-3.5" />
-                Threads Reader Studio V2 • 9:16 + Minecraft + Eleven v3 / CapCut Audio
+                Threads Reader Studio V3 • Viral 16:9 / 9:16 + Meme Cutaway + TV Static
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Biến bài viết &amp; comment Threads thành Video 9:16 cuốn hút
+                Biến bài viết &amp; comment Threads thành Video Viral 16:9 &amp; 9:16
               </h1>
               <p className="text-sm text-gray-400 mt-1">
-                Hỗ trợ link <code className="text-fuchsia-300">/share/...</code> chống trùng comment, thẻ Chủ thớt lớn, nền Minecraft, Sticker vùng trống &amp; giọng AI 15 thẻ cảm xúc.
+                Tự tìm Minecraft Parkour YouTube, mở đầu Topic Hook, chèn Meme Cutaway giảm nhạc -30dB, ẩn @ID sạch sẽ &amp; 8 Persona đa giọng.
               </p>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
@@ -869,10 +1149,10 @@ export const ThreadsStudioPage: React.FC = () => {
                 type="button"
                 onClick={() => handleFetchComments(true)}
                 disabled={isFetching || !!isRenderingNow}
-                className="inline-flex items-center gap-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl transition disabled:opacity-50"
+                className="inline-flex items-center gap-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold px-3.5 py-2.5 rounded-xl transition disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
-                Thử dữ liệu mẫu Threads (Demo Mock)
+                Demo Mock
               </button>
               <button
                 type="button"
@@ -880,17 +1160,25 @@ export const ThreadsStudioPage: React.FC = () => {
                   setPickerContext({ itemId: null, slotIdx: 0 });
                   setPickerEmotionFilter('all');
                 }}
-                className="inline-flex items-center gap-1.5 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition"
+                className="inline-flex items-center gap-1.5 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold px-3 py-2.5 rounded-xl transition"
               >
                 <Sticker className="w-4 h-4" />
-                Kho Sticker
+                Sticker
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowReactionsModal(true)}
+                className="inline-flex items-center gap-1.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-bold px-3 py-2.5 rounded-xl transition"
+              >
+                <Flame className="w-4 h-4" />
+                Meme &amp; 14+ SFX
               </button>
               <button
                 type="button"
                 onClick={() => setShowBgModal(true)}
-                className="inline-flex items-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold px-3.5 py-2.5 rounded-xl transition"
+                className="inline-flex items-center gap-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-xs font-bold px-3 py-2.5 rounded-xl transition"
               >
-                <Gamepad2 className="w-4 h-4" />
+                <Youtube className="w-4 h-4" />
                 Nền Minecraft ({assets?.backgrounds.length || 0})
               </button>
             </div>
@@ -952,8 +1240,38 @@ export const ThreadsStudioPage: React.FC = () => {
             </div>
           )}
 
-          {/* Quick Studio Controls */}
+          {/* Quick Studio Controls V3 */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 pt-2 border-t border-studio-border/70">
+            <div className="space-y-1">
+              <span className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold block">
+                Khung hình
+              </span>
+              <div className="grid grid-cols-2 bg-studio-card border border-studio-border rounded-lg p-0.5 gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSettings({ ...settings, aspectRatio: '16:9' })}
+                  className={`py-1.5 px-1.5 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                    settings.aspectRatio === '16:9'
+                      ? 'bg-indigo-500 text-white'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-3 h-3" /> 16:9
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettings({ ...settings, aspectRatio: '9:16' })}
+                  className={`py-1.5 px-1.5 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                    settings.aspectRatio === '9:16'
+                      ? 'bg-fuchsia-500 text-white'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3" /> 9:16
+                </button>
+              </div>
+            </div>
+
             <label className="space-y-1">
               <span className="text-[11px] uppercase tracking-wider text-gray-400 flex items-center gap-1 font-semibold">
                 <Palette className="w-3 h-3" /> Giao diện Thẻ
@@ -963,7 +1281,7 @@ export const ThreadsStudioPage: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, theme: e.target.value as ThemeMode })}
                 className="w-full bg-studio-card border border-studio-border rounded-lg px-2 py-2 text-xs text-white"
               >
-                <option value="dark">Threads Tối (Dark)</option>
+                <option value="dark">Threads Tối (#121212)</option>
                 <option value="light">Threads Sáng (Light)</option>
               </select>
             </label>
@@ -992,24 +1310,10 @@ export const ThreadsStudioPage: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, backgroundType: e.target.value as BackgroundType })}
                 className="w-full bg-studio-card border border-studio-border rounded-lg px-2 py-2 text-xs text-white"
               >
-                <option value="video">Video Gameplay (Minecraft)</option>
+                <option value="youtube_minecraft">Minecraft Parkour (Auto)</option>
+                <option value="video">Video Đã Tải (Kho)</option>
                 <option value="gradient">Gradient Động Đẹp</option>
                 <option value="post_media">Ảnh Bài Viết (Blur)</option>
-              </select>
-            </label>
-
-            <label className="space-y-1">
-              <span className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold block">
-                Độ mờ Nền
-              </span>
-              <select
-                value={settings.backgroundBlur}
-                onChange={(e) => setSettings({ ...settings, backgroundBlur: e.target.value as BackgroundBlurLevel })}
-                className="w-full bg-studio-card border border-studio-border rounded-lg px-2 py-2 text-xs text-white"
-              >
-                <option value="none">Rõ nét (Scrim 26%)</option>
-                <option value="light">Làm mờ nhẹ</option>
-                <option value="medium">Làm mờ vừa</option>
               </select>
             </label>
 
@@ -1082,6 +1386,70 @@ export const ThreadsStudioPage: React.FC = () => {
                 {settings.ttsConfig.provider === 'elevenlabs_v3' ? 'Eleven v3' : 'Giọng & Hậu kỳ'}
               </button>
             </div>
+          </div>
+
+          {/* V3 Format & Privacy Bar (Hide @ID + Topic Hook + Meme Cutaway + TV Static Outro) */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 border-t border-studio-border/50 text-xs">
+            <label className="inline-flex items-center gap-2 text-emerald-200 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.hideThreadId}
+                onChange={(e) => setSettings({ ...settings, hideThreadId: e.target.checked })}
+                className="accent-emerald-500"
+              />
+              <EyeOff className="w-3.5 h-3.5 text-emerald-400" />
+              Ẩn @ID Threads (Chỉ hiện Avatar &amp; Tên)
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-gray-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.enableTopicHook}
+                onChange={(e) => setSettings({ ...settings, enableTopicHook: e.target.checked })}
+                className="accent-amber-400"
+              />
+              Mở đầu Topic Hook (0.9s)
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-gray-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.enableReactionPunchlines}
+                onChange={(e) => setSettings({ ...settings, enableReactionPunchlines: e.target.checked })}
+                className="accent-rose-500"
+              />
+              Reaction Meme + Duck nhạc -30dB
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-gray-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.enableTvStaticOutro}
+                onChange={(e) => setSettings({ ...settings, enableTvStaticOutro: e.target.checked })}
+                className="accent-sky-400"
+              />
+              <Tv className="w-3.5 h-3.5 text-sky-300" /> TV Static Outro (0.85s)
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-gray-300">
+              <span>Chuyển cảnh:</span>
+              <select
+                value={settings.transitionStyle}
+                onChange={(e) => setSettings({ ...settings, transitionStyle: e.target.value as TransitionStyle })}
+                className="bg-studio-card border border-studio-border rounded-lg px-2 py-1 text-xs text-white"
+              >
+                <option value="tv_glitch_flash">TV Glitch Flash (160ms)</option>
+                <option value="cut">Cắt thẳng mượt</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-gray-300">
+              <span>Mờ nền:</span>
+              <select
+                value={settings.backgroundBlur}
+                onChange={(e) => setSettings({ ...settings, backgroundBlur: e.target.value as BackgroundBlurLevel })}
+                className="bg-studio-card border border-studio-border rounded-lg px-2 py-1 text-xs text-white"
+              >
+                <option value="none">Rõ nét</option>
+                <option value="light">Mờ nhẹ</option>
+                <option value="medium">Mờ vừa</option>
+              </select>
+            </label>
           </div>
 
           {/* Dual-Engine TTS & CapCut Audio Post-Processing Settings Bar */}
@@ -1223,53 +1591,69 @@ export const ThreadsStudioPage: React.FC = () => {
                   </label>
 
                   <label className="md:col-span-6 space-y-1">
-                    <span className="text-[11px] text-gray-400 block">Voice ID Nam mặc định</span>
-                    {elevenVoices.length > 0 ? (
-                      <select
-                        value={settings.ttsConfig.maleVoiceId || ''}
-                        onChange={(e) => updateTtsCfg({ maleVoiceId: e.target.value })}
-                        className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
-                      >
-                        <option value="">-- Chọn Voice Nam --</option>
-                        {elevenVoices.map((v) => (
-                          <option key={v.voiceId} value={v.voiceId}>
-                            {v.name} ({v.voiceId.slice(0, 8)}…)
-                          </option>
+                    <span className="text-[11px] text-gray-400 block">
+                      Danh sách Voice ID Nam (cách nhau dấu phẩy để xoay vòng không lặp)
+                    </span>
+                    <input
+                      type="text"
+                      value={(settings.ttsConfig.maleVoiceIds || []).join(', ') || settings.ttsConfig.maleVoiceId || ''}
+                      onChange={(e) => {
+                        const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                        updateTtsCfg({ maleVoiceIds: list, maleVoiceId: list[0] || '' });
+                      }}
+                      placeholder="VD: ErXwobaYiN019PkySvjV, TxGEqnHWrfWFTfGW9XjX"
+                      className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
+                    />
+                    {elevenVoices.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {elevenVoices.slice(0, 6).map((v) => (
+                          <button
+                            key={`m-${v.voiceId}`}
+                            type="button"
+                            onClick={() => {
+                              const cur = settings.ttsConfig.maleVoiceIds || [];
+                              const next = cur.includes(v.voiceId) ? cur : [...cur, v.voiceId];
+                              updateTtsCfg({ maleVoiceIds: next, maleVoiceId: next[0] || v.voiceId });
+                            }}
+                            className="text-[10px] px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/30 text-indigo-200 hover:bg-indigo-500/30"
+                          >
+                            + {v.name}
+                          </button>
                         ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={settings.ttsConfig.maleVoiceId || ''}
-                        onChange={(e) => updateTtsCfg({ maleVoiceId: e.target.value })}
-                        placeholder="Nhập Voice ID nam (VD: ErXwobaYiN019PkySvjV)"
-                        className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
-                      />
+                      </div>
                     )}
                   </label>
                   <label className="md:col-span-6 space-y-1">
-                    <span className="text-[11px] text-gray-400 block">Voice ID Nữ mặc định</span>
-                    {elevenVoices.length > 0 ? (
-                      <select
-                        value={settings.ttsConfig.femaleVoiceId || ''}
-                        onChange={(e) => updateTtsCfg({ femaleVoiceId: e.target.value })}
-                        className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
-                      >
-                        <option value="">-- Chọn Voice Nữ --</option>
-                        {elevenVoices.map((v) => (
-                          <option key={v.voiceId} value={v.voiceId}>
-                            {v.name} ({v.voiceId.slice(0, 8)}…)
-                          </option>
+                    <span className="text-[11px] text-gray-400 block">
+                      Danh sách Voice ID Nữ (cách nhau dấu phẩy để xoay vòng không lặp)
+                    </span>
+                    <input
+                      type="text"
+                      value={(settings.ttsConfig.femaleVoiceIds || []).join(', ') || settings.ttsConfig.femaleVoiceId || ''}
+                      onChange={(e) => {
+                        const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                        updateTtsCfg({ femaleVoiceIds: list, femaleVoiceId: list[0] || '' });
+                      }}
+                      placeholder="VD: 21m00Tcm4TlvDq8ikWAM, EXAVITQu4vr4xnSDxMaL"
+                      className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
+                    />
+                    {elevenVoices.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {elevenVoices.slice(0, 6).map((v) => (
+                          <button
+                            key={`f-${v.voiceId}`}
+                            type="button"
+                            onClick={() => {
+                              const cur = settings.ttsConfig.femaleVoiceIds || [];
+                              const next = cur.includes(v.voiceId) ? cur : [...cur, v.voiceId];
+                              updateTtsCfg({ femaleVoiceIds: next, femaleVoiceId: next[0] || v.voiceId });
+                            }}
+                            className="text-[10px] px-2 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-400/30 text-fuchsia-200 hover:bg-fuchsia-500/30"
+                          >
+                            + {v.name}
+                          </button>
                         ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={settings.ttsConfig.femaleVoiceId || ''}
-                        onChange={(e) => updateTtsCfg({ femaleVoiceId: e.target.value })}
-                        placeholder="Nhập Voice ID nữ (VD: 21m00Tcm4TlvDq8ikWAM)"
-                        className="w-full bg-studio-surface border border-studio-border rounded-lg px-2.5 py-2 text-xs text-white"
-                      />
+                      </div>
                     )}
                   </label>
                 </div>
@@ -1286,18 +1670,18 @@ export const ThreadsStudioPage: React.FC = () => {
 
         {/* Main 2-Column Workspace */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Cards Editor with 15 Emotion Tags + Preview/Trim/Cut + Multi-Sticker Controls */}
-          <div className="lg:col-span-7 space-y-4">
+          {/* Left: Cards Editor */}
+          <div className={`${settings.aspectRatio === '16:9' ? 'lg:col-span-6' : 'lg:col-span-7'} space-y-4`}>
             <div className="flex items-center justify-between bg-studio-surface border border-studio-border rounded-2xl px-4 py-3">
               <div>
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">
                   <Film className="w-4 h-4 text-indigo-400" />
-                  Kịch bản thẻ Threads &amp; Sticker ({allItems.filter((i) => i.enabled).length} thẻ bật)
+                  Kịch bản V3 ({allItems.filter((i) => i.enabled).length} thẻ • {settings.aspectRatio})
                 </h2>
                 <p className="text-xs text-gray-400">
                   {post
-                    ? `Nguồn: ${post.source.toUpperCase()} • ${selectedBgObj ? `Nền: ${selectedBgObj.name}` : 'Gradient'} • ~${estimatedSec}s`
-                    : 'Bấm "Lấy Comment để duyệt trước" hoặc "Thử dữ liệu mẫu Threads (Demo Mock)".'}
+                    ? `Nguồn: ${post.source.toUpperCase()} • ${selectedBgObj ? `Nền: ${selectedBgObj.name}` : 'Minecraft / Gradient'} • ~${estimatedSec}s`
+                    : 'Bấm "Lấy Comment để duyệt trước" hoặc "Demo Mock".'}
                 </p>
               </div>
               {post && (
@@ -1308,10 +1692,25 @@ export const ThreadsStudioPage: React.FC = () => {
                   className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-4 py-2.5 rounded-xl shadow transition disabled:opacity-50"
                 >
                   {isRenderingNow ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-                  Xuất Video MP4
+                  Xuất Video {settings.aspectRatio}
                 </button>
               )}
             </div>
+
+            {post && settings.enableTopicHook && (
+              <div className="bg-sky-950/35 border border-sky-400/35 rounded-2xl p-3.5 space-y-1.5">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-amber-300 block">
+                  Tiêu đề Topic Hook (Hiện 0.9s mở đầu video)
+                </label>
+                <input
+                  type="text"
+                  value={post.topicTitle || ''}
+                  onChange={(e) => setPost({ ...post, topicTitle: e.target.value })}
+                  placeholder="Nhập tiêu đề giật tít cho thẻ Topic đầu video..."
+                  className="w-full bg-studio-bg border border-studio-border focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-white font-semibold outline-none"
+                />
+              </div>
+            )}
 
             {!post ? (
               <div className="bg-studio-surface/60 border border-dashed border-studio-border rounded-2xl p-10 text-center space-y-3">
@@ -1357,9 +1756,9 @@ export const ThreadsStudioPage: React.FC = () => {
                           : 'bg-studio-surface border-studio-border hover:border-studio-border/90'
                       } ${!item.enabled ? 'opacity-55' : ''}`}
                     >
-                      {/* Top Bar */}
+                      {/* Top Bar with editable Display Name & @ID privacy indicator */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="checkbox"
                             checked={item.enabled}
@@ -1377,8 +1776,21 @@ export const ThreadsStudioPage: React.FC = () => {
                           >
                             {isOp ? 'Chủ Thớt (OP)' : item.isAuthorReply ? 'Tác giả Rep' : `Comment #${commentIdx + 1}`}
                           </span>
-                          <span className="text-sm font-bold text-white">{item.displayName}</span>
-                          <span className="text-xs text-gray-400">@{item.username}</span>
+                          <input
+                            type="text"
+                            value={item.displayName}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => updateItem(item.id, { displayName: e.target.value })}
+                            placeholder="Tên hiển thị (sửa tự do)"
+                            className="bg-studio-bg border border-studio-border focus:border-indigo-400 rounded-lg px-2 py-0.5 text-xs font-bold text-white w-36 sm:w-44 outline-none"
+                          />
+                          {settings.hideThreadId ? (
+                            <span className="text-[10px] text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                              Đã ẩn @ID
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">@{item.username}</span>
+                          )}
                           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${emoMeta.badge}`}>
                             {emoMeta.label}
                           </span>
@@ -1500,21 +1912,29 @@ export const ThreadsStudioPage: React.FC = () => {
                             </select>
                           ) : (
                             <select
-                              value={`${item.voiceProfile.voiceId}|${item.voiceProfile.pitch}`}
+                              value={
+                                item.voiceProfile.personaId ||
+                                `${item.voiceProfile.voiceId}|${item.voiceProfile.rate}|${item.voiceProfile.pitch}`
+                              }
                               onChange={(e) => {
-                                const [vid, pch] = e.target.value.split('|');
+                                const val = e.target.value;
                                 const found = assets?.voiceProfiles.find(
-                                  (vp) => vp.voiceId === vid && vp.pitch === pch
+                                  (vp) =>
+                                    (vp.personaId && vp.personaId === val) ||
+                                    `${vp.voiceId}|${vp.rate}|${vp.pitch}` === val
                                 );
                                 if (found) updateItem(item.id, { voiceProfile: found });
                               }}
-                              className="flex-1 min-w-[180px] bg-studio-surface border border-studio-border rounded-lg px-2 py-1.5 text-[11px] text-white"
+                              className="flex-1 min-w-[200px] bg-studio-surface border border-studio-border rounded-lg px-2 py-1.5 text-[11px] text-white"
                             >
-                              {(assets?.voiceProfiles || [item.voiceProfile]).map((vp) => (
-                                <option key={`${vp.voiceId}-${vp.pitch}`} value={`${vp.voiceId}|${vp.pitch}`}>
-                                  🎙 {vp.label}
-                                </option>
-                              ))}
+                              {(assets?.voiceProfiles || [item.voiceProfile]).map((vp) => {
+                                const k = vp.personaId || `${vp.voiceId}|${vp.rate}|${vp.pitch}`;
+                                return (
+                                  <option key={k} value={k}>
+                                    🎙 {vp.label}
+                                  </option>
+                                );
+                              })}
                             </select>
                           )}
 
@@ -2133,6 +2553,103 @@ export const ThreadsStudioPage: React.FC = () => {
               </button>
             </div>
 
+            <div className="px-5 pt-3 pb-2 border-b border-studio-border flex items-center gap-2 bg-studio-bg/50">
+              <button
+                type="button"
+                onClick={() => setBgModalTab('library')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  bgModalTab === 'library'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-studio-card text-gray-300 hover:text-white'
+                }`}
+              >
+                Kho nền trong máy ({(assets?.backgrounds || []).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBgModalTab('youtube')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  bgModalTab === 'youtube'
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-studio-card text-gray-300 hover:text-white'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5" />
+                Tìm YouTube Minecraft Parkour
+              </button>
+            </div>
+
+            {bgModalTab === 'youtube' ? (
+              <div className="p-5 overflow-y-auto flex-1 space-y-4">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={ytQuery}
+                    onChange={(e) => setYtQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSearchYoutubeBg();
+                    }}
+                    placeholder="Nhập từ khóa YouTube (VD: minecraft game parkour no copyright)"
+                    className="flex-1 bg-studio-bg border border-studio-border rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSearchYoutubeBg()}
+                    disabled={searchingYt}
+                    className="inline-flex items-center gap-1.5 bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold px-4 py-2 rounded-xl transition disabled:opacity-50"
+                  >
+                    {searchingYt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                    Tìm YouTube
+                  </button>
+                </div>
+
+                {ytResults.length === 0 ? (
+                  <p className="text-xs text-gray-400 text-center py-8">
+                    Bấm <strong>Tìm YouTube</strong> để lấy danh sách clip Minecraft game parkour tải thẳng vào kho nền.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {ytResults.map((yt) => (
+                      <div
+                        key={yt.videoId}
+                        className="rounded-xl border border-studio-border bg-studio-bg overflow-hidden flex flex-col"
+                      >
+                        <div className="aspect-video bg-black relative overflow-hidden">
+                          {yt.thumbnailUrl ? (
+                            <img src={yt.thumbnailUrl} alt={yt.title} className="w-full h-full object-cover" />
+                          ) : null}
+                          <span className="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+                            {Math.floor((yt.durationSec || 0) / 60)}:{String(Math.floor((yt.durationSec || 0) % 60)).padStart(2, '0')}
+                          </span>
+                        </div>
+                        <div className="p-3 flex flex-col gap-2 flex-1 justify-between">
+                          <div>
+                            <p className="text-xs font-bold text-white line-clamp-2">{yt.title}</p>
+                            <p className="text-[11px] text-gray-400 truncate mt-0.5">{yt.channel}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadYoutubeBg(yt)}
+                            disabled={downloadingYtId !== null}
+                            className="w-full inline-flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-lg transition disabled:opacity-50"
+                          >
+                            {downloadingYtId === yt.videoId ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                Đang tải về kho nền...
+                              </>
+                            ) : (
+                              '⬇ Tải về làm nền'
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+            <>
             <div className="p-5 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-4 flex-1">
               {(assets?.backgrounds || []).map((bg) => {
                 const isSelected = settings.backgroundAsset === bg.id;
@@ -2222,6 +2739,158 @@ export const ThreadsStudioPage: React.FC = () => {
                 {isUploadingBg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                 + Tải lên video Minecraft / Gameplay của bạn
               </button>
+            </div>
+            </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showReactionsModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowReactionsModal(false)}
+        >
+          <div
+            className="bg-studio-surface border border-studio-border rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-studio-border flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  🎬 Kho Reaction Meme Cutaway & Sound Effects (SFX)
+                </h3>
+                <p className="text-xs text-gray-400">
+                  Tải clip meme ngắn (.mp4/.webm/.gif/.png) chèn cuối comment và nghe thử / thêm SFX hài hước.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReactionsModal(false)}
+                className="p-1.5 rounded-lg hover:bg-studio-card text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-6 flex-1">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-amber-300">
+                    1. Reaction Meme ({(assets?.reactions || []).length})
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={reactionUploadEmotion}
+                      onChange={(e) => setReactionUploadEmotion(e.target.value as ReactionEmotionType)}
+                      className="bg-studio-card border border-studio-border rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    >
+                      {(Object.entries(REACTION_EMOTION_LABELS) as [ReactionEmotionType, string][]).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={reactionUploadName}
+                      onChange={(e) => setReactionUploadName(e.target.value)}
+                      placeholder="Tên meme (tùy chọn)"
+                      className="bg-studio-card border border-studio-border rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      ref={reactionUploadInputRef}
+                      type="file"
+                      accept=".mp4,.webm,.gif,.png,.webp,video/mp4,video/webm,image/gif,image/png,image/webp"
+                      onChange={handleUploadReaction}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => reactionUploadInputRef.current?.click()}
+                      disabled={isUploadingReaction}
+                      className="inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-lg transition disabled:opacity-50"
+                    >
+                      {isUploadingReaction ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                      + Thêm Meme
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {(assets?.reactions || []).map((rc) => (
+                    <div
+                      key={rc.id}
+                      className="rounded-xl border border-studio-border bg-studio-bg overflow-hidden relative group"
+                    >
+                      <div className="aspect-video bg-black flex items-center justify-center overflow-hidden relative">
+                        {rc.thumbnailUrl || rc.url ? (
+                          <img
+                            src={rc.thumbnailUrl || rc.url}
+                            alt={rc.name}
+                            className="w-full h-full object-contain"
+                          />
+                        ) : null}
+                        {rc.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteReaction(rc)}
+                            className="absolute top-1.5 right-1.5 p-1 rounded-md bg-rose-500/85 hover:bg-rose-500 text-white opacity-0 group-hover:opacity-100 transition"
+                            title="Xóa meme"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="p-2">
+                        <p className="text-[11px] font-bold text-white truncate">{rc.name}</p>
+                        <p className="text-[10px] text-gray-400 truncate">
+                          {REACTION_EMOTION_LABELS[rc.emotion] || rc.emotion}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-studio-border pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-bold text-cyan-300">
+                    2. Kho Sound Effects ({(assets?.sfxList || []).length})
+                  </h4>
+                  <div>
+                    <input
+                      ref={sfxUploadInputRef}
+                      type="file"
+                      accept=".wav,.mp3,.ogg,.m4a,audio/*"
+                      onChange={handleUploadSfx}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => sfxUploadInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-lg transition"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      + Tải SFX (.wav/.mp3)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(assets?.sfxList || []).map((sfx) => (
+                    <button
+                      key={sfx.id}
+                      type="button"
+                      onClick={() => playSfxSample(sfx.url)}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-studio-border bg-studio-bg hover:border-cyan-400/60 hover:bg-studio-card text-left transition"
+                    >
+                      <span className="text-xs text-gray-200 truncate">{sfx.name || sfx.filename}</span>
+                      <span className="text-[11px] font-bold text-cyan-300 shrink-0">▶ Nghe</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>

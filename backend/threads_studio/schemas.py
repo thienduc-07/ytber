@@ -1,4 +1,4 @@
-"""Pydantic schemas for Threads Reader Studio (100% V1 backward compatible + V2 upgrades)."""
+"""Pydantic schemas for Threads Reader Studio V3 (16:9 & 9:16, YouTube Minecraft, Reactions, TV Outro, Privacy Override)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,16 @@ EmotionType = Literal[
     "neutral",
 ]
 
+ReactionEmotionType = Literal[
+    "laugh",
+    "shock",
+    "disgust",
+    "cry",
+    "angry",
+    "slap",
+    "plot_twist",
+]
+
 WiggleStyle = Literal[
     "wiggle_pendulum",
     "bounce_hop",
@@ -25,9 +35,11 @@ WiggleStyle = Literal[
 
 AnchorCorner = Literal["top_right", "bottom_right", "bottom_left"]
 ThemeMode = Literal["light", "dark"]
-BackgroundType = Literal["video", "gradient", "post_media"]
+AspectRatio = Literal["16:9", "9:16"]
+BackgroundType = Literal["youtube_minecraft", "video", "gradient", "post_media"]
 OpCardSize = Literal["large", "compact", "hidden"]
 BackgroundBlurLevel = Literal["none", "light", "medium"]
+TransitionStyle = Literal["cut", "tv_glitch_flash"]
 
 StickerZone = Literal[
     "auto_free_space",
@@ -46,12 +58,26 @@ StickerZone = Literal[
 TTSProviderType = Literal["edge_tts_expressive", "elevenlabs_v3"]
 ElevenStabilityMode = Literal["creative", "natural", "robust"]
 
+PersonaId = Literal[
+    "female_storyteller",
+    "female_energetic",
+    "female_sarcastic",
+    "female_high_drama",
+    "male_chill",
+    "male_hyper",
+    "male_deep_uncle",
+    "male_sarcastic",
+]
+
 
 class VoiceProfile(BaseModel):
     voiceId: str = "vi-VN-HoaiMyNeural"
     rate: str = "+5%"
     pitch: str = "+0Hz"
-    label: str = "Hoài Mỹ (Nữ)"
+    label: str = "Hoài Mỹ · Kể chuyện (Nữ)"
+    personaId: Optional[str] = "female_storyteller"
+    eqPreset: str = "warm_story"
+    pitchFactor: float = 1.0
 
 
 class WordTiming(BaseModel):
@@ -66,12 +92,34 @@ class StickerPlacement(BaseModel):
     stickerUrl: Optional[str] = None
     wiggleStyle: WiggleStyle = "wiggle_pendulum"
     zone: StickerZone = "auto_free_space"
-    xNorm: float = Field(default=0.78, ge=0.05, le=0.95)
-    yNorm: float = Field(default=0.76, ge=0.10, le=0.90)
+    xNorm: float = Field(default=0.78, ge=0.04, le=0.96)
+    yNorm: float = Field(default=0.76, ge=0.08, le=0.92)
     scale: float = Field(default=1.0, ge=0.4, le=2.2)
     rotationBaseDeg: float = 0.0
     flipX: bool = False
 
+
+class ReactionPunchlineSpec(BaseModel):
+    model_config = {"extra": "allow"}
+    type: Optional[str] = None
+    enabled: bool = True
+    reactionId: str = "auto"
+    durationSec: float = Field(default=1.6, ge=0.6, le=4.0)
+    sfxId: str = "auto"
+    assetPath: Optional[str] = None
+    assetUrl: Optional[str] = None
+    emotion: Optional[str] = None
+    assetType: Optional[str] = None
+    useAssetAudio: bool = True
+
+
+    @property
+    def assetId(self):
+        return self.reactionId
+
+    @assetId.setter
+    def assetId(self, value):
+        self.reactionId = value
 
 class TTSEngineConfig(BaseModel):
     provider: TTSProviderType = "edge_tts_expressive"
@@ -81,6 +129,8 @@ class TTSEngineConfig(BaseModel):
     stabilityMode: ElevenStabilityMode = "creative"
     maleVoiceId: Optional[str] = None
     femaleVoiceId: Optional[str] = None
+    maleVoiceIds: List[str] = Field(default_factory=list)
+    femaleVoiceIds: List[str] = Field(default_factory=list)
     postSpeed: float = Field(default=1.08, ge=0.80, le=1.40)
     smartTrimSilence: bool = True
     autoProsodyTags: bool = True
@@ -112,11 +162,13 @@ class ThreadsItem(BaseModel):
     stickerPath: Optional[str] = None
     stickerUrl: Optional[str] = None
     stickers: List[StickerPlacement] = Field(default_factory=list)
+    reactionPunchline: Optional[ReactionPunchlineSpec] = Field(default_factory=ReactionPunchlineSpec)
+    sfxTransitionId: Optional[str] = None
+    topicTitle: Optional[str] = None
     voiceProfile: VoiceProfile = Field(default_factory=VoiceProfile)
     enabled: bool = True
     audioDurationMs: Optional[int] = None
     wordTimings: List[WordTiming] = Field(default_factory=list)
-    # Manual audio trimming & cut ranges (ms)
     trimStartMs: int = Field(default=0, ge=0)
     trimEndMs: int = Field(default=0, ge=0)
     cutRanges: List[List[int]] = Field(default_factory=list)
@@ -133,12 +185,18 @@ class ThreadsPostData(BaseModel):
 
 
 class RenderSettings(BaseModel):
+    aspectRatio: AspectRatio = "16:9"
     theme: ThemeMode = "dark"
-    backgroundType: BackgroundType = "gradient"
+    backgroundType: BackgroundType = "youtube_minecraft"
     backgroundAsset: Optional[str] = None
     backgroundBlur: BackgroundBlurLevel = "none"
     randomStartOffset: bool = True
     opCardSize: OpCardSize = "large"
+    hideThreadId: bool = True
+    enableTopicHook: bool = True
+    enableTvStaticOutro: bool = True
+    transitionStyle: TransitionStyle = "tv_glitch_flash"
+    enableReactionPunchlines: bool = True
     showSubtitles: bool = True
     showSticker: bool = True
     defaultWiggleStyle: Optional[WiggleStyle] = None
@@ -146,7 +204,7 @@ class RenderSettings(BaseModel):
     bgmVolumeDb: float = -22.0
     sfxEnabled: bool = True
     maxComments: int = Field(default=6, ge=1, le=12)
-    targetDurationSec: int = Field(default=50, ge=15, le=90)
+    targetDurationSec: int = Field(default=55, ge=15, le=120)
     enableLlmEmotion: bool = False
     ttsConfig: TTSEngineConfig = Field(default_factory=TTSEngineConfig)
 
@@ -188,6 +246,39 @@ class StickerAssetInfo(BaseModel):
     hasOutline: bool = True
 
 
+class ReactionAssetInfo(BaseModel):
+    id: str
+    emotion: ReactionEmotionType
+    name: str
+    filename: str
+    url: str
+    thumbnailUrl: Optional[str] = None
+    kind: Literal["video", "gif", "image"] = "image"
+    durationSec: float = 1.6
+    hasAudio: bool = False
+    isCustom: bool = False
+    defaultSfxId: str = "vine_boom.wav"
+
+    @property
+    def filePath(self) -> str:
+        from .paths import REACTIONS_DIR
+        return str(REACTIONS_DIR / self.emotion / self.filename)
+
+    @property
+    def type(self) -> str:
+        return "video" if self.kind == "video" else "image"
+
+
+class SfxAssetInfo(BaseModel):
+    id: str
+    name: str
+    filename: str
+    url: str
+    category: str = "comedy"
+    durationSec: float = 0.0
+    isCustom: bool = False
+
+
 class BgmAssetInfo(BaseModel):
     id: str
     name: str
@@ -209,12 +300,41 @@ class BackgroundAssetInfo(BaseModel):
     kind: Literal["video", "image"] = "video"
 
 
+class YouTubeBgSearchResult(BaseModel):
+    videoId: str
+    title: str
+    channel: str = ""
+    durationSec: float = 0.0
+    thumbnailUrl: Optional[str] = None
+    url: str
+    alreadyDownloaded: bool = False
+
+
+class YouTubeDownloadRequest(BaseModel):
+    url: str
+    name: Optional[str] = None
+    maxDurationSec: int = Field(default=180, ge=30, le=300)
+
+
 class AssetsInventoryResponse(BaseModel):
     stickersByEmotion: Dict[str, List[StickerAssetInfo]]
     bgmList: List[BgmAssetInfo]
     backgrounds: List[BackgroundAssetInfo]
+    reactions: List[ReactionAssetInfo] = Field(default_factory=list)
+    sfxList: List[SfxAssetInfo] = Field(default_factory=list)
     voiceProfiles: List[VoiceProfile]
     emotionTags: Dict[str, str] = Field(default_factory=dict)
+
+
+class EnvironmentHealthResponse(BaseModel):
+    playwrightInstalled: bool
+    chromiumReady: bool
+    ytDlpInstalled: bool
+    ffmpegReady: bool
+    installCommand: str = (
+        "backend/.venv/bin/pip install -r backend/requirements.txt && "
+        "backend/.venv/bin/playwright install chromium"
+    )
 
 
 class ElevenVoicesRequest(BaseModel):

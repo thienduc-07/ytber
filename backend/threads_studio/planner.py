@@ -9,9 +9,11 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 
+from .reactions_manager import resolve_reaction_for_emotion
 from .schemas import (
     AnchorCorner,
     EmotionType,
+    ReactionPunchlineSpec,
     StickerPlacement,
     ThreadsItem,
     ThreadsPostData,
@@ -55,13 +57,60 @@ _VIET_MALE_NAMES = {
 }
 
 _MALE_PROFILES: List[VoiceProfile] = [
-    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+3%", pitch="+0Hz", label="Nam Minh · Chuẩn (Nam)"),
-    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+4%", pitch="-3Hz", label="Nam Minh · Trầm (Nam)"),
+    VoiceProfile(
+        voiceId="vi-VN-NamMinhNeural", rate="+2%", pitch="+0Hz",
+        label="Nam Chill · Trầm ấm (Nam)", personaId="male_chill",
+        eqPreset="warm_story", pitchFactor=1.0,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-NamMinhNeural", rate="+12%", pitch="+3Hz",
+        label="Nam Tăng Động · Hài nhanh (Nam)", personaId="male_hyper",
+        eqPreset="bright_pop", pitchFactor=1.02,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-NamMinhNeural", rate="-2%", pitch="-5Hz",
+        label="Nam Trầm Sâu · Ông Anh (Nam)", personaId="male_deep_uncle",
+        eqPreset="deep_uncle", pitchFactor=0.96,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-NamMinhNeural", rate="+6%", pitch="+1Hz",
+        label="Nam Tếu · Cà Khịa (Nam)", personaId="male_sarcastic",
+        eqPreset="crisp_sarcastic", pitchFactor=0.99,
+    ),
 ]
 
 _FEMALE_PROFILES: List[VoiceProfile] = [
-    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+4%", pitch="+3Hz", label="Hoài Mỹ · Cao nhẹ (Nữ)"),
-    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+2%", pitch="-2Hz", label="Hoài Mỹ · Dịu (Nữ)"),
+    VoiceProfile(
+        voiceId="vi-VN-HoaiMyNeural", rate="+4%", pitch="+0Hz",
+        label="Nữ Kể Chuyện · Tự nhiên (Nữ)", personaId="female_storyteller",
+        eqPreset="warm_story", pitchFactor=1.0,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-HoaiMyNeural", rate="+10%", pitch="+4Hz",
+        label="Nữ Nhí Nhảnh · Năng động (Nữ)", personaId="female_energetic",
+        eqPreset="bright_pop", pitchFactor=1.02,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-HoaiMyNeural", rate="+0%", pitch="-2Hz",
+        label="Nữ Trầm Cà Khịa (Nữ)", personaId="female_sarcastic",
+        eqPreset="crisp_sarcastic", pitchFactor=0.97,
+    ),
+    VoiceProfile(
+        voiceId="vi-VN-HoaiMyNeural", rate="+7%", pitch="+6Hz",
+        label="Nữ Dramatic · Dễ sốc (Nữ)", personaId="female_high_drama",
+        eqPreset="dramatic_mid", pitchFactor=1.03,
+    ),
+]
+
+ALL_VOICE_PERSONAS: List[VoiceProfile] = [
+    _FEMALE_PROFILES[0],
+    _MALE_PROFILES[0],
+    _FEMALE_PROFILES[1],
+    _MALE_PROFILES[1],
+    _FEMALE_PROFILES[2],
+    _MALE_PROFILES[2],
+    _FEMALE_PROFILES[3],
+    _MALE_PROFILES[3],
 ]
 
 # Configurable Vietnamese Threads/social slang normalization dictionary
@@ -110,6 +159,11 @@ VIETNAMESE_SLANG_DICT: Dict[str, str] = {
     "dg": "đang",
     "bt": "biết",
     "bth": "bình thường",
+    "wc": "nhà vệ sinh",
+    "lp": "lớp",
+    "trg": "trong",
+    "thg": "thằng",
+    "lm": "làm",
     "oke": "ô kê",
     "ok": "ô kê",
     "sp": "sản phẩm",
@@ -127,18 +181,18 @@ VIETNAMESE_SLANG_DICT: Dict[str, str] = {
     "zậy": "vậy",
 }
 
-OP_VOICE_PROFILE = VoiceProfile(
-    voiceId="vi-VN-HoaiMyNeural",
-    rate="+5%",
-    pitch="+0Hz",
-    label="Hoài Mỹ · Chủ thớt (Nữ)",
+OP_VOICE_PROFILE = _FEMALE_PROFILES[0].model_copy(
+    update={"label": "Nữ Kể Chuyện · Chủ thớt"}
 )
 
 COMMENTER_VOICE_PROFILES: List[VoiceProfile] = [
-    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+3%", pitch="+0Hz", label="Nam Minh · Chuẩn (Nam)"),
-    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+4%", pitch="+3Hz", label="Hoài Mỹ · Cao nhẹ (Nữ)"),
-    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+4%", pitch="-3Hz", label="Nam Minh · Trầm (Nam)"),
-    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+2%", pitch="-2Hz", label="Hoài Mỹ · Dịu (Nữ)"),
+    _MALE_PROFILES[0],
+    _FEMALE_PROFILES[1],
+    _MALE_PROFILES[1],
+    _FEMALE_PROFILES[2],
+    _MALE_PROFILES[2],
+    _FEMALE_PROFILES[3],
+    _MALE_PROFILES[3],
 ]
 
 _DIGITS_VI = {
@@ -207,6 +261,27 @@ def normalize_vietnamese_for_tts(text: str, extra_dict: Optional[Dict[str, str]]
     # Remove URLs and hashtags markers
     s = re.sub(r"https?://\S+|www\.\S+", " ", s)
     s = re.sub(r"#([0-9A-Za-zÀ-ỹà-ỹ_]+)", r"\1", s)
+
+    # Rejoin censored dot-split words (`d.a.o` -> `dao`, `ch.ết` -> `chết`, `t.ử` -> `tử`) while sparing decimals
+    s = re.sub(
+        r"(?<![\d.])([A-Za-zÀ-ỹà-ỹ]{1,2}(?:\.[A-Za-zÀ-ỹà-ỹ]{1,4})+)(?![\d.])",
+        lambda m: m.group(1).replace(".", ""),
+        s,
+    )
+
+    # Convert Threads laugh emoticons (`=)))`, `:)))`, `kk`, `haha`) to expressive `[chuckles]` cue
+    s = re.sub(r"(?:[:=]\){2,}|(?<![A-Za-zÀ-ỹà-ỹ])(?:kk+|haha+|hihi+)(?![A-Za-zÀ-ỹà-ỹ]))", " [chuckles] ", s, flags=re.I)
+
+    # Protect inline [tag] markers before Unicode symbol stripping
+    protected_tags: Dict[str, str] = {}
+
+    def _stash_tag(m: re.Match) -> str:
+        tok = f"__ATAG_{len(protected_tags)}__"
+        protected_tags[tok] = m.group(0).lower()
+        return tok
+
+    s = re.sub(r"\[[a-zA-Z_]{2,24}\]", _stash_tag, s)
+
     # Strip unreadable emojis / symbol codepoints (>= U+2600) while preserving Vietnamese Latin
     s = "".join(
         ch if (ord(ch) < 0x2600 or ch in "“”‘’–—…•") else " "
@@ -235,16 +310,23 @@ def normalize_vietnamese_for_tts(text: str, extra_dict: Optional[Dict[str, str]]
     vocab = dict(VIETNAMESE_SLANG_DICT)
     if extra_dict:
         vocab.update({k.lower(): v for k, v in extra_dict.items()})
+    # Context-aware `t` -> `tao` when talking tough/peer with `mày`/`nó`/`thg`, else `tui`
+    has_casual_tao_cue = bool(re.search(r"\b(mày|may|thg|thằng|nó|no|m)\b", s.lower()))
 
     def _expand_token(m: re.Match) -> str:
         tok = m.group(0)
-        rep = vocab.get(tok.lower())
+        low_t = tok.lower()
+        if low_t == "t":
+            return "tao" if has_casual_tao_cue else "tui"
+        rep = vocab.get(low_t)
         return rep if rep is not None else tok
 
     # Match standalone Latin+Vietnamese tokens bounded by non-word boundaries
     s = re.sub(r"(?<![0-9A-Za-zÀ-ỹà-ỹ_])([A-Za-zÀ-ỹà-ỹ]{1,8})(?![0-9A-Za-zÀ-ỹà-ỹ_])", _expand_token, s)
 
     for tok, replacement in protected_mentions.items():
+        s = s.replace(tok, replacement)
+    for tok, replacement in protected_tags.items():
         s = s.replace(tok, replacement)
 
     # Cleanup repeated punctuation / spacing
@@ -506,9 +588,19 @@ async def plan_threads_items(
     all_items: List[ThreadsItem] = [post.op, *post.comments]
     emotions = await classify_emotions_with_optional_llm([i.displayText for i in all_items], enable_llm=enable_llm)
 
-    last_comment_profile_idx = -1
+    last_comment_persona: Optional[str] = None
+    last_two_personas: List[str] = []
     male_rot = 0
     female_rot = 0
+    sfx_rot = ("pop_bright.wav", "whoosh_fast.wav", "swish_card.wav")
+
+    # Auto build punchy short Topic Hook title for OP if unset
+    if not post.op.topicTitle:
+        raw_words = [
+            w for w in re.split(r"\s+", re.sub(r"https?://\S+", "", post.op.displayText))
+            if w and ord(w[0]) < 0x2600
+        ]
+        post.op.topicTitle = " ".join(raw_words[:10]) + ("..." if len(raw_words) > 10 else "")
 
     for idx, item in enumerate(all_items):
         emo = emotions[idx]
@@ -528,28 +620,43 @@ async def plan_threads_items(
         if item.role == "op" or item.isAuthorReply:
             item.voiceProfile = OP_VOICE_PROFILE.model_copy()
         else:
+            pool = (
+                _MALE_PROFILES if item.gender == "male"
+                else _FEMALE_PROFILES if item.gender == "female"
+                else ALL_VOICE_PERSONAS
+            )
+            # Pick a persona NEVER equal to any of the last 2 commenters!
+            picked_vp: Optional[VoiceProfile] = None
+            start_cursor = male_rot if item.gender == "male" else (female_rot if item.gender == "female" else idx)
+            for offset in range(len(pool)):
+                cand = pool[(start_cursor + offset) % len(pool)]
+                if cand.personaId not in last_two_personas:
+                    picked_vp = cand.model_copy()
+                    break
+            if picked_vp is None:
+                picked_vp = pool[start_cursor % len(pool)].model_copy()
             if item.gender == "male":
-                cand_vp = _MALE_PROFILES[male_rot % len(_MALE_PROFILES)].model_copy()
                 male_rot += 1
-                # Avoid exact match with immediately preceding commenter
-                if idx > 1 and all_items[idx - 1].role != "op" and not all_items[idx - 1].isAuthorReply:
-                    prev_vp = all_items[idx - 1].voiceProfile
-                    if (prev_vp.voiceId, prev_vp.pitch) == (cand_vp.voiceId, cand_vp.pitch):
-                        cand_vp = _MALE_PROFILES[male_rot % len(_MALE_PROFILES)].model_copy()
-                        male_rot += 1
-                item.voiceProfile = cand_vp
             elif item.gender == "female":
-                cand_vp = _FEMALE_PROFILES[female_rot % len(_FEMALE_PROFILES)].model_copy()
                 female_rot += 1
-                if idx > 1 and all_items[idx - 1].role != "op" and not all_items[idx - 1].isAuthorReply:
-                    prev_vp = all_items[idx - 1].voiceProfile
-                    if (prev_vp.voiceId, prev_vp.pitch) == (cand_vp.voiceId, cand_vp.pitch):
-                        cand_vp = _FEMALE_PROFILES[female_rot % len(_FEMALE_PROFILES)].model_copy()
-                        female_rot += 1
-                item.voiceProfile = cand_vp
-            else:
-                last_comment_profile_idx = (last_comment_profile_idx + 1) % len(COMMENTER_VOICE_PROFILES)
-                item.voiceProfile = COMMENTER_VOICE_PROFILES[last_comment_profile_idx].model_copy()
+            item.voiceProfile = picked_vp
+            last_comment_persona = picked_vp.personaId
+            if last_comment_persona:
+                last_two_personas = (last_two_personas + [last_comment_persona])[-2:]
+
+        if not item.sfxTransitionId:
+            item.sfxTransitionId = "alert_ding.wav" if idx == 0 else sfx_rot[idx % len(sfx_rot)]
+
+        # Auto-pair Reaction Meme Cutaway on high-energy / expressive comments
+        if idx > 0 and (item.reactionPunchline is None or item.reactionPunchline.reactionId == "auto"):
+            rx = resolve_reaction_for_emotion(emo, idx)
+            if rx is not None:
+                item.reactionPunchline = ReactionPunchlineSpec(
+                    enabled=(item.reactionPunchline.enabled if item.reactionPunchline else True),
+                    reactionId=rx.id,
+                    durationSec=rx.durationSec,
+                    sfxId=rx.defaultSfxId,
+                )
 
         if sticker_resolver is not None and not item.stickerPath:
             st_info = sticker_resolver(emo, idx)
@@ -568,5 +675,5 @@ async def plan_threads_items(
                         )
                     ]
 
-    est_total = sum(estimate_speech_seconds(i.ttsText) for i in all_items if i.enabled) + 0.4
+    est_total = sum(estimate_speech_seconds(i.ttsText) for i in all_items if i.enabled) + 1.2
     return post, round(est_total, 2)

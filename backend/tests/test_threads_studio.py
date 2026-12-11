@@ -249,8 +249,8 @@ def test_api_fetch_assets_upload_and_end_to_end_render(monkeypatch):
         v_streams = [s for s in probe["streams"] if s["codec_type"] == "video"]
         a_streams = [s for s in probe["streams"] if s["codec_type"] == "audio"]
         assert len(v_streams) == 1
-        assert v_streams[0]["width"] == 1080
-        assert v_streams[0]["height"] == 1920
+        assert v_streams[0]["width"] == 1920
+        assert v_streams[0]["height"] == 1080
         assert v_streams[0]["codec_name"] == "h264"
         assert len(a_streams) == 1
         assert a_streams[0]["codec_name"] == "aac"

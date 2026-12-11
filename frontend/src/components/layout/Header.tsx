@@ -1,83 +1,75 @@
 import React from 'react';
-import { useAuth } from '../../contexts/AuthContext';
-import { Film, User, LogOut, PlusCircle, MessageSquare } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { Film, LayoutDashboard, MessageSquare } from 'lucide-react';
 
-interface HeaderProps {
-  onNewProject?: () => void;
-}
+export const Header: React.FC = () => {
+  const { pathname } = useLocation();
 
-export const Header: React.FC<HeaderProps> = ({ onNewProject }) => {
-  const { user, profile, signOut } = useAuth();
+  const navItems = [
+    {
+      to: '/',
+      label: 'Dashboard',
+      icon: LayoutDashboard,
+      isActive: pathname === '/',
+      activeClass:
+        'bg-white/15 border-white/30 text-white shadow-sm shadow-white/5',
+    },
+    {
+      to: '/studio-25d',
+      label: '2.5D Story Studio',
+      icon: Film,
+      isActive: pathname.startsWith('/studio-25d') || pathname.startsWith('/preview-25d'),
+      activeClass:
+        'bg-[#ffae4a]/20 border-[#ffae4a]/50 text-[#ffd08a] shadow-sm shadow-[#ffae4a]/10',
+    },
+    {
+      to: '/threads-studio',
+      label: 'Threads Studio',
+      icon: MessageSquare,
+      isActive: pathname.startsWith('/threads-studio'),
+      activeClass:
+        'bg-fuchsia-500/20 border-fuchsia-400/50 text-fuchsia-200 shadow-sm shadow-fuchsia-500/10',
+    },
+  ];
 
   return (
-    <header className="sticky top-0 z-40 bg-studio-surface/80 backdrop-blur-md border-b border-studio-border px-6 py-3.5 flex items-center justify-between">
-      <Link to="/" className="flex items-center gap-3 group">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-studio-primary to-studio-accent flex items-center justify-center shadow-lg group-hover:scale-105 transition">
+    <header className="sticky top-0 z-40 bg-[#0d0d12]/85 backdrop-blur-xl border-b border-white/10 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <Link to="/" className="flex items-center gap-3 group shrink-0">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-amber-400 flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition">
           <Film className="w-5 h-5 text-white" />
         </div>
         <div>
-          <span className="font-bold text-lg text-white tracking-tight flex items-center gap-1.5">
-            AI VIDEO STUDIO <span className="text-xs bg-studio-primary/20 text-studio-primary px-2 py-0.5 rounded-full font-medium">VN</span>
+          <span className="font-extrabold text-base sm:text-lg text-white tracking-tight flex items-center gap-1.5">
+            AI VIDEO STUDIO
+            <span className="text-[10px] bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 px-2 py-0.5 rounded-full font-bold">
+              VN
+            </span>
           </span>
-          <p className="text-xs text-gray-400 font-sans">Zero-Budget AI Shorts Platform</p>
+          <p className="text-[11px] text-gray-400 hidden sm:block">
+            2.5D Story & Threads Reader Hub
+          </p>
         </div>
       </Link>
 
-      <div className="flex items-center gap-4">
-        <Link
-          to="/threads-studio"
-          className="flex items-center gap-1.5 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold px-3.5 py-2 rounded-xl transition"
-        >
-          <MessageSquare className="w-3.5 h-3.5" />
-          Threads Studio
-        </Link>
-        <Link
-          to="/studio-25d"
-          className="flex items-center gap-1.5 bg-[#ffae4a]/15 hover:bg-[#ffae4a]/25 border border-[#ffae4a]/40 text-[#ffd08a] text-xs font-bold px-3.5 py-2 rounded-xl transition"
-        >
-          <Film className="w-3.5 h-3.5" />
-          2.5D Story Studio
-        </Link>
-        {user ? (
-          <>
-            {onNewProject && (
-              <button
-                onClick={onNewProject}
-                className="flex items-center gap-2 bg-gradient-to-r from-studio-primary to-indigo-600 hover:from-indigo-500 hover:to-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-md transition hover:scale-105"
-              >
-                <PlusCircle className="w-4 h-4" />
-                Tạo Video Mới
-              </button>
-            )}
-
-            <div className="flex items-center gap-3 bg-studio-card/80 border border-studio-border px-3.5 py-1.5 rounded-xl">
-              <div className="w-7 h-7 rounded-full bg-studio-border flex items-center justify-center text-xs font-bold text-studio-accent">
-                {profile?.full_name?.charAt(0) || user.email?.charAt(0).toUpperCase() || 'U'}
-              </div>
-              <div className="hidden sm:block text-left">
-                <p className="text-xs font-medium text-gray-200">{profile?.full_name || user.email?.split('@')[0]}</p>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">{profile?.tier || 'Free'}</p>
-              </div>
-              <button
-                onClick={signOut}
-                title="Đăng xuất"
-                className="text-gray-400 hover:text-red-400 ml-1 p-1 transition"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          </>
-        ) : (
-          <Link
-            to="/auth"
-            className="flex items-center gap-2 bg-studio-primary hover:bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-xl transition"
-          >
-            <User className="w-4 h-4" />
-            Đăng Nhập
-          </Link>
-        )}
-      </div>
+      <nav className="flex items-center gap-2" aria-label="Điều hướng chính">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={`flex items-center gap-2 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl border transition ${
+                item.isActive
+                  ? item.activeClass
+                  : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/10 text-gray-300 hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </header>
   );
 };

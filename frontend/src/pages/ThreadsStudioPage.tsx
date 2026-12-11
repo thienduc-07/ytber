@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Header } from '../components/layout/Header';
 import {
   ArrowDown,
@@ -168,7 +169,8 @@ const WIGGLE_CLASS_MAP: Record<WiggleStyle, string> = {
 };
 
 export const ThreadsStudioPage: React.FC = () => {
-  const [urlInput, setUrlInput] = useState('');
+  const [searchParams] = useSearchParams();
+  const [urlInput, setUrlInput] = useState(() => searchParams.get('url') || '');
   const [manualText, setManualText] = useState('');
   const [showManualFallback, setShowManualFallback] = useState(false);
 

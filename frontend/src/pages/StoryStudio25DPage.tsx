@@ -664,6 +664,15 @@ export const StoryStudio25DPage: React.FC = () => {
       a.href = url;
       a.download = `${storyboard.storyId}_v2.mp4`;
       a.click();
+      // Persist non-blocking copy to Dashboard Unified Video Library
+      try {
+        const fd = new FormData();
+        fd.append('file', res.blob, `${storyboard.storyId}_v2.mp4`);
+        fd.append('storyId', storyboard.storyId || 'story_25d');
+        fetch('/api/v1/dashboard/videos/save-25d', { method: 'POST', body: fd }).catch(() => {});
+      } catch {
+        // Non-fatal background library save
+      }
       setLastExportInfo(
         `Xuất MP4 V2 thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalBeats} beats / ${res.zonesCount} zones · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
       );

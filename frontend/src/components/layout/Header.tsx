@@ -1,6 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { Film, User, LogOut, PlusCircle } from 'lucide-react';
+import { Film, User, LogOut, PlusCircle, MessageSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 interface HeaderProps {
@@ -25,6 +25,13 @@ export const Header: React.FC<HeaderProps> = ({ onNewProject }) => {
       </Link>
 
       <div className="flex items-center gap-4">
+        <Link
+          to="/threads-studio"
+          className="flex items-center gap-1.5 bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/40 text-fuchsia-200 text-xs font-bold px-3.5 py-2 rounded-xl transition"
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          Threads Studio
+        </Link>
         <Link
           to="/studio-25d"
           className="flex items-center gap-1.5 bg-[#ffae4a]/15 hover:bg-[#ffae4a]/25 border border-[#ffae4a]/40 text-[#ffd08a] text-xs font-bold px-3.5 py-2 rounded-xl transition"

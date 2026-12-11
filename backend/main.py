@@ -15,7 +15,10 @@ from backend.routers.research import router as research_router
 from backend.routers.director import router as director_router
 from backend.routers.soundscape import router as soundscape_router
 from backend.routers.render import router as render_router
+from fastapi.staticfiles import StaticFiles
 from backend.routers.saas import router as saas_router
+from backend.routers.threads import router as threads_router
+from backend.threads_studio.paths import STATIC_DIR, ensure_threads_directories
 
 # In-memory Rate Limiting (Token Bucket / Sliding Window per IP)
 # Production rate limits: 1200 requests per minute per client IP to support rapid status polling & UI previews
@@ -143,6 +146,11 @@ app.include_router(director_router)
 app.include_router(soundscape_router)
 app.include_router(render_router)
 app.include_router(saas_router)
+app.include_router(threads_router)
+
+# Ensure Threads Studio output directory exists before mounting /static
+ensure_threads_directories()
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 @app.get("/healthz", tags=["Health & Diagnostics"])
 async def health_check():

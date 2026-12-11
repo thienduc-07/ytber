@@ -255,3 +255,281 @@ def test_api_fetch_assets_upload_and_end_to_end_render(monkeypatch):
         assert len(a_streams) == 1
         assert a_streams[0]["codec_name"] == "aac"
         assert float(probe["format"]["duration"]) > 4.0
+
+    if mp4_path.exists():
+        mp4_path.unlink()
+
+
+def test_share_sjs_parsing_and_strict_dedupe_comments():
+    from backend.threads_studio.scraper import (
+        _extract_structured_thread_from_sjs_objects,
+        dedupe_comments,
+        normalize_fingerprint,
+    )
+
+    assert normalize_fingerprint("@ban_nho: Trời ơi, cười xỉu luôn 😂!!") == "trời ơi cười xỉu luôn"
+
+    # Simulated Relay SJS JSON with containing_thread, reply_threads, AND excluded recommended_threads
+    sjs_payload = [
+        {
+            "containing_thread": {
+                "thread_items": [
+                    {
+                        "post": {
+                            "pk": "op_999",
+                            "code": "BAp8SSW8tt",
+                            "user": {"username": "chutho_vn", "full_name": "Chủ Thớt VN", "is_verified": True},
+                            "caption": {"text": "Bài viết gốc siêu cuốn hút tại Sài Gòn hôm nay!"},
+                            "like_count": 500,
+                        }
+                    }
+                ]
+            },
+            "reply_threads": [
+                {
+                    "thread_items": [
+                        {
+                            "post": {
+                                "pk": "c_101",
+                                "user": {"username": "nguoi_doc_1", "full_name": "Lan Anh"},
+                                "caption": {"text": "Nghe hợp lý quá trời luôn bạn ơi"},
+                                "like_count": 45,
+                            }
+                        }
+                    ]
+                }
+            ],
+            "recommended_threads": [
+                {
+                    "thread_items": [
+                        {
+                            "post": {
+                                "pk": "rec_777",
+                                "user": {"username": "spam_rec", "full_name": "Quảng Cáo"},
+                                "caption": {"text": "Bài đề xuất lạc đề tuyệt đối không được lấy vào"},
+                                "like_count": 9999,
+                            }
+                        }
+                    ]
+                }
+            ],
+        }
+    ]
+
+    op_raw, reply_raws = _extract_structured_thread_from_sjs_objects(sjs_payload, target_shortcode="BAp8SSW8tt")
+    assert op_raw is not None and op_raw["id"] == "op_999"
+    assert len(reply_raws) == 1 and reply_raws[0]["id"] == "c_101"
+
+    # Multi-layer dedupe_comments: strips UI noise, OP clones, duplicate IDs, and fuzzy text repeats
+    op_item = ThreadsItem(
+        id="op_999",
+        role="op",
+        username="chutho_vn",
+        displayName="Chủ Thớt VN",
+        displayText="Bài viết gốc siêu cuốn hút tại Sài Gòn hôm nay!",
+    )
+    noisy_comments = [
+        ThreadsItem(id="ui1", username="x", displayName="X", displayText="Xem bản dịch"),
+        ThreadsItem(id="ui2", username="x", displayName="X", displayText="Trả lời"),
+        ThreadsItem(id="op_clone_id", username="chutho_vn", displayName="OP", displayText="Bài viết gốc siêu cuốn hút tại Sài Gòn hôm nay!"),
+        ThreadsItem(id="op_999", username="chutho_vn", displayName="OP", displayText="Khác text chút nhưng trùng ID OP"),
+        ThreadsItem(id="c_101", username="lan_anh", displayName="Lan Anh", displayText="Nghe hợp lý quá trời luôn bạn ơi", likeCount=12),
+        ThreadsItem(id="c_101", username="lan_anh", displayName="Lan Anh", displayText="Nghe hợp lý quá trời luôn bạn ơi", likeCount=88, avatarUrl="https://example.com/a.jpg"),
+        ThreadsItem(id="c_dup_fuzzy", username="nguoi_khac", displayName="Người Khác", displayText="@lan_anh Nghe hợp lý quá trời luôn bạn ơi 😂"),
+        ThreadsItem(id="c_unique_2", username="tuan_minh", displayName="Tuấn Minh", displayText="Tui đồng ý hoàn toàn với quan điểm này nha!", likeCount=30),
+    ]
+    deduped = dedupe_comments(op_item, noisy_comments)
+    assert [c.id for c in deduped] == ["c_101", "c_unique_2"]
+    assert deduped[0].likeCount == 88  # Kept richer entry on ID collision
+
+
+def test_background_video_and_sticker_batch_upload_delete():
+    from backend.threads_studio.paths import BACKGROUNDS_DIR
+
+    # Generate tiny valid 0.5s MP4 in memory via ffmpeg for upload test
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None
+    tmp_bg = Path("data/threads_studio/pytest_upload_bg.mp4")
+    tmp_bg.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=#22c55e:s=360x640:d=0.5:r=15", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp_bg)],
+        check=True,
+    )
+    bg_bytes = tmp_bg.read_bytes()
+    tmp_bg.unlink()
+
+    r_up_bg = client.post(
+        "/api/v1/threads/backgrounds/upload",
+        data={"name": "Pytest Minecraft Clip", "category": "minecraft"},
+        files={"file": ("mc_clip.mp4", bg_bytes, "video/mp4")},
+    )
+    assert r_up_bg.status_code == 200
+    bg_info = r_up_bg.json()
+    assert bg_info["category"] == "minecraft"
+    assert bg_info["isCustom"] is True
+    assert (BACKGROUNDS_DIR / bg_info["filename"]).is_file()
+    if bg_info.get("thumbnailUrl"):
+        assert client.get(bg_info["thumbnailUrl"]).status_code == 200
+
+    # Delete custom background
+    r_del_bg = client.delete(f"/api/v1/threads/backgrounds/{bg_info['filename']}")
+    assert r_del_bg.status_code == 200
+    assert not (BACKGROUNDS_DIR / bg_info["filename"]).exists()
+
+    # Batch sticker upload + delete
+    up_img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(up_img).ellipse([8, 8, 56, 56], fill=(56, 189, 248, 255))
+    buf = io.BytesIO()
+    up_img.save(buf, format="PNG")
+    r_batch = client.post(
+        "/api/v1/threads/stickers/upload-batch",
+        data={"emotion": "shock", "applyOutline": "true"},
+        files=[
+            ("files", ("batch_a.png", buf.getvalue(), "image/png")),
+            ("files", ("batch_b.png", buf.getvalue(), "image/png")),
+        ],
+    )
+    assert r_batch.status_code == 200
+    items = r_batch.json()
+    assert len(items) == 2
+    for st in items:
+        r_del_st = client.delete(f"/api/v1/threads/stickers/{st['emotion']}/{st['filename']}")
+        assert r_del_st.status_code == 200
+
+
+def test_sticker_auto_free_space_zero_overlap_and_custom_coords():
+    from backend.threads_studio.renderer import (
+        HEIGHT,
+        SAFE_BOTTOM,
+        SAFE_LEFT,
+        SAFE_RIGHT,
+        SAFE_TOP,
+        WIDTH,
+        _rect_intersection_area,
+        resolve_sticker_center_in_free_space,
+    )
+
+    safe_rect = (SAFE_LEFT, SAFE_TOP, SAFE_RIGHT, SAFE_BOTTOM)
+    pinned_rect = (60, 206, 940, 420)
+    card_rect = (60, 460, 940, 1020)
+    subtitle_rect = (90, 1412, 910, 1508)
+    obstacles = [card_rect, pinned_rect, subtitle_rect]
+
+    sw, sh = 180, 180
+    for beat_idx in range(4):
+        cx, cy = resolve_sticker_center_in_free_space(
+            zone="auto_free_space",
+            sticker_w=sw,
+            sticker_h=sh,
+            safe_rect=safe_rect,
+            card_rect=card_rect,
+            obstacle_rects=obstacles,
+            beat_idx=beat_idx,
+        )
+        s_rect = (cx - sw // 2, cy - sh // 2, cx + sw // 2, cy + sh // 2)
+        assert s_rect[0] >= SAFE_LEFT and s_rect[2] <= SAFE_RIGHT
+        assert s_rect[1] >= SAFE_TOP and s_rect[3] <= SAFE_BOTTOM
+        for ob in obstacles:
+            assert _rect_intersection_area(s_rect, ob) == 0, f"Sticker {s_rect} overlapped obstacle {ob}"
+
+    # Verify custom (xNorm, yNorm)
+    cx_c, cy_c = resolve_sticker_center_in_free_space(
+        zone="custom",
+        sticker_w=160,
+        sticker_h=160,
+        safe_rect=safe_rect,
+        card_rect=card_rect,
+        obstacle_rects=obstacles,
+        custom_x_norm=0.25,
+        custom_y_norm=0.72,
+    )
+    assert abs(cx_c - int(round(0.25 * WIDTH))) <= 5
+    assert abs(cy_c - int(round(0.72 * HEIGHT))) <= 5
+
+
+def test_dual_tts_tags_and_capcut_postprocess_timestamp_remap(monkeypatch, tmp_path):
+    import numpy as np
+    from backend.threads_studio.audio_postprocess import (
+        SAMPLE_RATE,
+        postprocess_tts_audio,
+        write_stereo_wav,
+    )
+    from backend.threads_studio.schemas import WordTiming
+    from backend.threads_studio.tts_sync import parse_edge_tts_tagged_segments, prepare_tts_input_text
+
+    tagged = "[shock] Trờiii ơi sốc quáaa! [whisper] Thật sự luôn đó."
+    # Edge-TTS strips [tag] + collapses elongation; ElevenLabs v3 preserves both!
+    edge_in = prepare_tts_input_text(tagged, "edge_tts_expressive")
+    el_in = prepare_tts_input_text(tagged, "elevenlabs_v3")
+    assert "[shock]" not in edge_in and "[whisper]" not in edge_in
+    assert "quáaa" not in edge_in and "Trờiii" not in edge_in
+    assert "[shock]" in el_in and "[whisper]" in el_in and "quáaa" in el_in
+
+    segs = parse_edge_tts_tagged_segments(tagged)
+    assert len(segs) == 2
+    assert segs[0]["tag"] == "shock" and segs[1]["tag"] == "whisper"
+
+    # Build synthetic WAV: 150ms lead silence + 400ms tone ("xin") + 700ms pause + 400ms tone ("chào") + 300ms tail silence
+    sr = SAMPLE_RATE
+    t_tone = np.linspace(0, 0.4, int(0.4 * sr), endpoint=False)
+    speech_burst = np.stack([0.25 * np.sin(2 * np.pi * 240 * t_tone)] * 2, axis=-1).astype(np.float32)
+    pcm = np.concatenate([
+        np.zeros((int(0.15 * sr), 2), dtype=np.float32),
+        speech_burst,
+        np.zeros((int(0.70 * sr), 2), dtype=np.float32),
+        speech_burst,
+        np.zeros((int(0.30 * sr), 2), dtype=np.float32),
+    ])
+    raw_wav = tmp_path / "raw_capcut.wav"
+    final_wav = tmp_path / "final_capcut.wav"
+    write_stereo_wav(raw_wav, pcm, sr=sr)
+
+    raw_timings = [
+        WordTiming(word="xin", startMs=150, endMs=550),
+        WordTiming(word="chào", startMs=1250, endMs=1650),
+    ]
+    final_ms, final_timings, peaks = postprocess_tts_audio(
+        raw_wav=raw_wav,
+        final_wav=final_wav,
+        word_timings=raw_timings,
+        smart_trim=True,
+        post_speed=1.10,
+        work_dir=tmp_path,
+    )
+    assert len(final_timings) == 2
+    assert final_timings[0].word == "xin"
+    assert final_timings[1].word == "chào"
+    # Verify compression + speed reduced ~1950ms total cleanly (< 1200ms) while preserving all words inside bounds
+    assert 650 <= final_ms < 1200
+    assert 0 <= final_timings[0].startMs < final_timings[0].endMs < final_timings[1].startMs
+    assert final_timings[1].endMs <= final_ms
+    assert len(peaks) >= 16
+
+    # Also test /api/v1/threads/preview-tts endpoint
+    monkeypatch.setenv("THREADS_DISABLE_MAC_SAY", "1")
+    from backend.threads_studio import tts_sync
+
+    async def _offline_stub(text, voice, rate, pitch, out_mp3):
+        return False, []
+
+    monkeypatch.setattr(tts_sync, "_edge_tts_synthesize_single", _offline_stub)
+    r_pv = client.post(
+        "/api/v1/threads/preview-tts",
+        json={
+            "item": {
+                "id": "pv_1",
+                "role": "comment",
+                "username": "test",
+                "displayName": "Tuấn",
+                "displayText": "Cười xỉu luôn bạn ơi 😂",
+                "ttsText": "[chuckles] Cười xỉu luôn bạn ơi!",
+            },
+            "ttsConfig": {"provider": "edge_tts_expressive", "postSpeed": 1.12, "smartTrimSilence": True},
+        },
+    )
+    assert r_pv.status_code == 200
+    pv = r_pv.json()
+    assert "[chuckles]" not in pv["effectiveText"]
+    assert pv["durationMs"] > 200
+    assert len(pv["waveformPeaks"]) >= 16
+    assert client.get(pv["audioUrl"]).status_code == 200

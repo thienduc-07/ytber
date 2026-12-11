@@ -12,11 +12,57 @@ import httpx
 from .schemas import (
     AnchorCorner,
     EmotionType,
+    StickerPlacement,
     ThreadsItem,
     ThreadsPostData,
     VoiceProfile,
     WiggleStyle,
 )
+
+# 15 Standardized Inline Audio Tags (shared across ElevenLabs v3 & Edge-TTS Expressive)
+EMOTION_TAGS: Dict[str, str] = {
+    "shouting": "hô to",
+    "screaming": "hét to",
+    "excited": "hào hứng",
+    "energetic": "nhiệt huyết",
+    "explaining": "giảng giải",
+    "raised": "lên giọng",
+    "annoyed": "khó chịu",
+    "scolding": "quát mắng",
+    "sigh": "thở dài",
+    "whisper": "nói thầm",
+    "happy": "vui vẻ",
+    "sad": "buồn bã",
+    "shock": "sốc",
+    "relief": "nhẹ nhõm",
+    "chuckles": "cười khúc khích",
+}
+
+_VIET_FEMALE_NAMES = {
+    "lan", "hương", "huong", "linh", "mai", "ngọc", "ngoc", "trang", "thảo", "thao",
+    "hà", "ha", "my", "duyên", "duyen", "chi", "yến", "yen", "nhi", "vy", "ngân", "ngan",
+    "phương", "phuong", "tuyết", "tuyet", "quyên", "quyen", "trâm", "tram", "anh", "thư",
+    "thu", "hoa", "hồng", "hong", "nhung", "dung", "hiền", "hien", "tâm", "tam", "oanh",
+    "nữ", "nu", "bích", "bich", "vân", "van", "khuê", "khue", "trinh", "na",
+}
+
+_VIET_MALE_NAMES = {
+    "tuấn", "tuan", "hùng", "hung", "dũng", "dung_m", "khoa", "nam", "hải", "hai",
+    "đức", "duc", "hoàng", "hoang", "long", "khánh", "khanh", "thành", "thanh", "phong",
+    "đạt", "dat", "tài", "tai", "quân", "quan", "huy", "hiếu", "hieu", "khang", "bảo",
+    "bao", "cường", "cuong", "tuấn_anh", "sơn", "son", "trung", "vũ", "vu", "lâm", "lam",
+    "nhật", "nhat", "tân", "tan", "phúc", "phuc", "thịnh", "thinh", "triết", "triet",
+}
+
+_MALE_PROFILES: List[VoiceProfile] = [
+    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+3%", pitch="+0Hz", label="Nam Minh · Chuẩn (Nam)"),
+    VoiceProfile(voiceId="vi-VN-NamMinhNeural", rate="+4%", pitch="-3Hz", label="Nam Minh · Trầm (Nam)"),
+]
+
+_FEMALE_PROFILES: List[VoiceProfile] = [
+    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+4%", pitch="+3Hz", label="Hoài Mỹ · Cao nhẹ (Nữ)"),
+    VoiceProfile(voiceId="vi-VN-HoaiMyNeural", rate="+2%", pitch="-2Hz", label="Hoài Mỹ · Dịu (Nữ)"),
+]
 
 # Configurable Vietnamese Threads/social slang normalization dictionary
 VIETNAMESE_SLANG_DICT: Dict[str, str] = {
@@ -351,6 +397,84 @@ def select_balanced_comments(
     return selected
 
 
+def infer_vietnamese_gender(display_name: str, username: str) -> str:
+    """Infer likely Vietnamese narrator/commenter gender from name tokens cleanly."""
+    tokens = re.findall(r"[A-Za-zÀ-ỹà-ỹ]+", f"{display_name} {username}".lower())
+    # Compound hints like "tuấn anh", "minh anh", "mỹ duyên" -> check distinct tokens
+    male_hits = sum(1 for t in tokens if t in _VIET_MALE_NAMES)
+    female_hits = sum(1 for t in tokens if t in _VIET_FEMALE_NAMES)
+    # Disambiguate "Anh": if paired with Tuấn/Đức/Hoàng/Quốc/Hùng -> male; else neutral/female cue
+    last_tok = tokens[-1] if tokens else ""
+    if "anh" in tokens and any(m in tokens for m in ("tuan", "tuấn", "duc", "đức", "hoang", "hoàng", "nam", "minh_t")):
+        return "male"
+    if last_tok in _VIET_MALE_NAMES and last_tok not in _VIET_FEMALE_NAMES:
+        return "male"
+    if last_tok in _VIET_FEMALE_NAMES and last_tok not in _VIET_MALE_NAMES:
+        return "female"
+    if male_hits > female_hits:
+        return "male"
+    if female_hits > male_hits:
+        return "female"
+    return "neutral"
+
+
+def format_tts_prosody(
+    normalized_text: str,
+    emotion: EmotionType,
+    auto_prosody_tags: bool = True,
+    auto_elongate_emphasis: bool = False,
+) -> str:
+    """
+    Auto Prosody Formatter:
+      - Adds subtle `, ` clause breaks before long Vietnamese conjunctions
+      - Prepends matching `[tag]` audio emotion cue (e.g., `[chuckles]`, `[shock]`, `[sigh]`)
+      - Optionally elongates trailing expressive vowel for ElevenLabs v3
+    """
+    s = (normalized_text or "").strip()
+    if not s:
+        return s
+
+    # Optimize phrasing pauses on long comma-less clauses
+    s = re.sub(
+        r"(?<![,.!?])\s+(nhưng mà|vậy mà|xong rồi|ai ngờ|thế là|cho nên|nên là)\b",
+        r", \1",
+        s,
+        flags=re.IGNORECASE,
+    )
+
+    if auto_elongate_emphasis:
+        elong_map = {
+            "quá": "quáaa",
+            "xỉu": "xỉuuu",
+            "luôn": "luônnn",
+            "trời": "trờiii",
+            "đỉnh": "đỉnhhh",
+            "ghê": "ghêee",
+            "thật": "thậttt",
+        }
+        for k, v in elong_map.items():
+            s = re.sub(rf"\b{k}(?=[.!?,\s]|$)", v, s, count=1, flags=re.IGNORECASE)
+
+    # Prepend contextual tag if text does not already start/contain a tag
+    if auto_prosody_tags and not re.search(r"\[[a-zA-Z_]+\]", s):
+        low = s.lower()
+        tag_map: Dict[EmotionType, str] = {
+            "laugh": "chuckles",
+            "shock": "shock" if "sốc" in low or "trời" in low else "raised",
+            "angry": "scolding" if "!" in s else "annoyed",
+            "sad": "sigh",
+            "love": "happy",
+            "thinking": "explaining",
+            "sarcastic": "raised",
+            "neutral": "whisper" if len(s.split()) >= 16 and ("tâm sự" in low or "thương" in low) else "",
+        }
+        chosen = tag_map.get(emotion, "")
+        if chosen in EMOTION_TAGS:
+            s = f"[{chosen}] {s}"
+
+    return s
+
+
 async def plan_threads_items(
     post: ThreadsPostData,
     max_comments: int = 7,
@@ -358,39 +482,74 @@ async def plan_threads_items(
     enable_llm: bool = False,
     default_wiggle: Optional[WiggleStyle] = None,
     sticker_resolver=None,
+    auto_prosody_tags: bool = True,
+    auto_elongate_emphasis: bool = False,
 ) -> Tuple[ThreadsPostData, float]:
     """
-    Normalize text, classify emotions, assign contrasting non-adjacent TTS voices,
-    pick sticker paths & wiggle styles, and trim to target duration.
+    Normalize text, classify emotions, infer gender + assign contrasting TTS voices,
+    insert optional emotion audio tags, pick sticker placements (`auto_free_space`),
+    and balance duration.
     """
-    # Normalize OP first
-    post.op.ttsText = post.op.ttsText.strip() or normalize_vietnamese_for_tts(post.op.displayText)
+    # Normalize OP & comments
+    raw_op_norm = normalize_vietnamese_for_tts(post.op.displayText)
     for c in post.comments:
-        c.ttsText = c.ttsText.strip() or normalize_vietnamese_for_tts(c.displayText)
+        if not c.ttsText.strip():
+            c.ttsText = normalize_vietnamese_for_tts(c.displayText)
 
     post.comments = select_balanced_comments(
         post.comments,
         max_comments=max_comments,
         target_duration_sec=target_duration_sec,
-        op_tts_text=post.op.ttsText,
+        op_tts_text=raw_op_norm,
     )
 
     all_items: List[ThreadsItem] = [post.op, *post.comments]
     emotions = await classify_emotions_with_optional_llm([i.displayText for i in all_items], enable_llm=enable_llm)
 
     last_comment_profile_idx = -1
+    male_rot = 0
+    female_rot = 0
+
     for idx, item in enumerate(all_items):
         emo = emotions[idx]
         item.emotion = emo
         item.wiggleStyle = default_wiggle or EMOTION_TO_WIGGLE.get(emo, "wiggle_pendulum")
         item.anchorCorner = CORNER_ROTATION[idx % len(CORNER_ROTATION)]
+        item.gender = infer_vietnamese_gender(item.displayName, item.username)  # type: ignore[assignment]
+
+        base_tts = item.ttsText.strip() or normalize_vietnamese_for_tts(item.displayText)
+        item.ttsText = format_tts_prosody(
+            base_tts,
+            emotion=emo,
+            auto_prosody_tags=auto_prosody_tags,
+            auto_elongate_emphasis=auto_elongate_emphasis,
+        )
 
         if item.role == "op" or item.isAuthorReply:
             item.voiceProfile = OP_VOICE_PROFILE.model_copy()
         else:
-            # Rotate across COMMENTER_VOICE_PROFILES ensuring no 2 consecutive identical profiles
-            last_comment_profile_idx = (last_comment_profile_idx + 1) % len(COMMENTER_VOICE_PROFILES)
-            item.voiceProfile = COMMENTER_VOICE_PROFILES[last_comment_profile_idx].model_copy()
+            if item.gender == "male":
+                cand_vp = _MALE_PROFILES[male_rot % len(_MALE_PROFILES)].model_copy()
+                male_rot += 1
+                # Avoid exact match with immediately preceding commenter
+                if idx > 1 and all_items[idx - 1].role != "op" and not all_items[idx - 1].isAuthorReply:
+                    prev_vp = all_items[idx - 1].voiceProfile
+                    if (prev_vp.voiceId, prev_vp.pitch) == (cand_vp.voiceId, cand_vp.pitch):
+                        cand_vp = _MALE_PROFILES[male_rot % len(_MALE_PROFILES)].model_copy()
+                        male_rot += 1
+                item.voiceProfile = cand_vp
+            elif item.gender == "female":
+                cand_vp = _FEMALE_PROFILES[female_rot % len(_FEMALE_PROFILES)].model_copy()
+                female_rot += 1
+                if idx > 1 and all_items[idx - 1].role != "op" and not all_items[idx - 1].isAuthorReply:
+                    prev_vp = all_items[idx - 1].voiceProfile
+                    if (prev_vp.voiceId, prev_vp.pitch) == (cand_vp.voiceId, cand_vp.pitch):
+                        cand_vp = _FEMALE_PROFILES[female_rot % len(_FEMALE_PROFILES)].model_copy()
+                        female_rot += 1
+                item.voiceProfile = cand_vp
+            else:
+                last_comment_profile_idx = (last_comment_profile_idx + 1) % len(COMMENTER_VOICE_PROFILES)
+                item.voiceProfile = COMMENTER_VOICE_PROFILES[last_comment_profile_idx].model_copy()
 
         if sticker_resolver is not None and not item.stickerPath:
             st_info = sticker_resolver(emo, idx)
@@ -398,6 +557,16 @@ async def plan_threads_items(
                 item.stickerId = st_info["id"]
                 item.stickerPath = st_info["path"]
                 item.stickerUrl = st_info["url"]
+                if not item.stickers:
+                    item.stickers = [
+                        StickerPlacement(
+                            stickerId=st_info["id"],
+                            stickerPath=st_info["path"],
+                            stickerUrl=st_info["url"],
+                            wiggleStyle=item.wiggleStyle,
+                            zone="auto_free_space",
+                        )
+                    ]
 
     est_total = sum(estimate_speech_seconds(i.ttsText) for i in all_items if i.enabled) + 0.4
     return post, round(est_total, 2)

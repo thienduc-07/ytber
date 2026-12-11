@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse, urlunparse
@@ -66,6 +67,36 @@ def normalize_threads_url(raw_url: str) -> str:
     return clean
 
 
+def extract_shortcode_from_url(url: str) -> Optional[str]:
+    """Extract Threads post/share shortcode from `/@user/post/<CODE>` or `/share/<CODE>`."""
+    m = re.search(r"/(?:post|share)/([A-Za-z0-9_-]+)", url or "")
+    return m.group(1) if m else None
+
+
+async def resolve_threads_share_redirect(url: str) -> str:
+    """Follow `/share/...` redirects via HTTP to obtain canonical `/@username/post/<shortcode>` URL."""
+    norm = normalize_threads_url(url)
+    if "/share/" not in norm:
+        return norm
+    headers = {"User-Agent": DEFAULT_USER_AGENT, "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8"}
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True, headers=headers) as client:
+            resp = await client.get(norm)
+            final_url = normalize_threads_url(str(resp.url))
+            if "/post/" in final_url:
+                return final_url
+            html = resp.text[:40000] if resp.text else ""
+            canon_m = re.search(r'<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)["\']', html, re.I)
+            if canon_m and "/post/" in canon_m.group(1):
+                return normalize_threads_url(canon_m.group(1))
+            og_m = re.search(r'<meta[^>]+property=["\']og:url["\'][^>]+content=["\']([^"\']+)["\']', html, re.I)
+            if og_m and "/post/" in og_m.group(1):
+                return normalize_threads_url(og_m.group(1))
+    except Exception:
+        pass
+    return norm
+
+
 def is_valid_threads_url(url: str) -> bool:
     norm = normalize_threads_url(url)
     if not norm:
@@ -112,25 +143,149 @@ def comment_quality_score(item: ThreadsItem) -> float:
     return likes * 1.5 + replies * 3.0 + char_bonus + punctuation_bonus + author_bonus
 
 
+_UI_NOISE_FINGERPRINTS = {
+    "xem ban dich",
+    "xem bản dịch",
+    "see translation",
+    "tra loi",
+    "trả lời",
+    "reply",
+    "thich",
+    "thích",
+    "like",
+    "dang nhap",
+    "đăng nhập",
+    "log in",
+    "sign up",
+    "threads",
+    "chia se",
+    "chia sẻ",
+    "share",
+    "repost",
+    "dang lai",
+    "đăng lại",
+}
+
+_UI_TIMESTAMP_OR_COUNTER_RE = re.compile(
+    r"^(?:\d+[hdwmps]|\d+\s*(?:giờ|phút|ngày|tuần|tháng|năm|giây|likes?|lượt thích|bình luận|replies?)|[\d.,]+[km]?)$",
+    re.IGNORECASE,
+)
+
+
+def normalize_fingerprint(text: str) -> str:
+    """
+    Canonicalize comment text for multi-layer deduplication:
+      - Lowercase, collapse newlines & extra spaces
+      - Strip leading @username prefixes and URLs
+      - Strip emoji/symbol glyphs and punctuation
+    """
+    s = (text or "").strip().lower()
+    if not s:
+        return ""
+    s = _SPAM_URL_RE.sub(" ", s)
+    # Remove leading @mention chains (`@user1 @user2 hello` -> `hello`)
+    s = re.sub(r"^(?:@[a-z0-9_.]+[\s,:]+)+", "", s)
+    # Drop emojis & symbol characters, keep letters/digits/Vietnamese
+    s = "".join(ch if (ord(ch) < 0x2600 and (ch.isalnum() or ch.isspace())) else " " for ch in s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def is_ui_noise_text(text: str) -> bool:
+    """Detect scraped UI chrome strings or pure timestamps/like counters."""
+    raw = (text or "").strip()
+    if not raw:
+        return True
+    if _UI_TIMESTAMP_OR_COUNTER_RE.match(raw):
+        return True
+    fp = normalize_fingerprint(raw)
+    if not fp or fp in _UI_NOISE_FINGERPRINTS:
+        return True
+    if _UI_TIMESTAMP_OR_COUNTER_RE.match(fp):
+        return True
+    return False
+
+
+def _item_richness_key(item: ThreadsItem) -> Tuple[int, int, int]:
+    return (
+        int(bool(item.avatarUrl)),
+        max(0, int(item.likeCount or 0)),
+        len(item.displayText or ""),
+    )
+
+
+def dedupe_comments(op: ThreadsItem, raw_comments: List[ThreadsItem]) -> List[ThreadsItem]:
+    """
+    Multi-layer comment deduplication:
+      1. Drop UI chrome/noise (`Xem bản dịch`, `Trả lời`, `Thích`, `Đăng nhập`, pure counts/timestamps)
+      2. Drop OP accidentally captured in comments (`id == op.id` or fingerprint similarity >= 0.90)
+      3. Merge duplicates with identical `id`/`pk`/`code` keeping the richest entry
+      4. Sequential dedupe by `(username, fingerprint)` AND fuzzy text similarity (>= 0.88)
+    """
+    op_fp = normalize_fingerprint(op.displayText)
+    op_id = str(op.id or "").strip()
+
+    # Pass 1: filter UI noise, filter OP clones, and keep richest copy per ID
+    by_id: Dict[str, ThreadsItem] = {}
+    id_order: List[str] = []
+
+    for idx, item in enumerate(raw_comments):
+        if is_ui_noise_text(item.displayText):
+            continue
+        fp = normalize_fingerprint(item.displayText)
+        if not fp:
+            continue
+        cid = str(item.id or f"anon_{idx}").strip()
+        if op_id and cid == op_id:
+            continue
+        if op_fp and (fp == op_fp or SequenceMatcher(None, fp, op_fp).ratio() >= 0.90):
+            continue
+
+        if cid in by_id:
+            if _item_richness_key(item) > _item_richness_key(by_id[cid]):
+                by_id[cid] = item
+        else:
+            by_id[cid] = item
+            id_order.append(cid)
+
+    # Pass 2: sequential fingerprint & fuzzy similarity dedupe across distinct IDs
+    deduped: List[ThreadsItem] = []
+    seen_fps: List[str] = []
+    seen_user_fps = set()
+
+    for cid in id_order:
+        item = by_id[cid]
+        fp = normalize_fingerprint(item.displayText)
+        user_key = (item.username.lower().strip(), fp)
+        if user_key in seen_user_fps:
+            continue
+        if any(fp == sf or SequenceMatcher(None, fp, sf).ratio() >= 0.88 for sf in seen_fps):
+            continue
+        seen_user_fps.add(user_key)
+        seen_fps.append(fp)
+        deduped.append(item)
+
+    return deduped
+
+
 def filter_and_rank_comments(
     comments: List[ThreadsItem],
     op_username: str,
     max_comments: int = 8,
+    op_item: Optional[ThreadsItem] = None,
 ) -> List[ThreadsItem]:
-    """Filter spam/trivial comments and keep top ranked + paired author replies."""
-    seen_texts = set()
+    """Deduplicate, filter spam/trivial/UI noise comments, and rank with paired author replies."""
+    op_ref = op_item or ThreadsItem(id="", username=op_username, displayName=op_username, displayText="")
+    unique_comments = dedupe_comments(op_ref, comments)
+
     kept: List[ThreadsItem] = []
     by_id: Dict[str, ThreadsItem] = {}
 
-    for c in comments:
-        norm_text = re.sub(r"\s+", " ", (c.displayText or "").strip().lower())
-        if not norm_text or norm_text in seen_texts:
-            continue
+    for c in unique_comments:
         if is_spam_or_trivial_comment(c.displayText, c.likeCount):
             continue
         if not c.isAuthorReply and op_username and c.username.lower() == op_username.lower():
             c.isAuthorReply = True
-        seen_texts.add(norm_text)
         kept.append(c)
         by_id[c.id] = c
 
@@ -220,62 +375,122 @@ def _load_cookies_from_env() -> List[Dict[str, Any]]:
         return []
 
 
-def _extract_threads_posts_from_sjs_json(data: Any) -> List[Dict[str, Any]]:
-    """Recursively walk Threads <script data-sjs> JSON payload to extract thread_items posts."""
-    extracted: List[Dict[str, Any]] = []
-    seen_ids = set()
+_EXCLUDED_SJS_KEYS = {
+    "recommended_threads",
+    "related_posts",
+    "quoted_post_preview",
+    "quoted_post",
+    "embedded_post",
+    "reposted_post",
+    "upsell",
+}
+
+
+def _parse_single_sjs_post(post: Dict[str, Any], parent_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if not isinstance(post, dict):
+        return None
+    pid = str(post.get("pk") or post.get("id") or post.get("code") or "").strip()
+    code = str(post.get("code") or "").strip()
+    caption_obj = post.get("caption") or {}
+    text = str(caption_obj.get("text") or "").strip() if isinstance(caption_obj, dict) else ""
+    if not text and isinstance(post.get("text_post_app_info"), dict):
+        fragments = post["text_post_app_info"].get("text_fragments") or {}
+        if isinstance(fragments, dict):
+            fr_list = fragments.get("fragments") or []
+            if isinstance(fr_list, list):
+                text = "".join(str(fr.get("plaintext") or "") for fr in fr_list if isinstance(fr, dict)).strip()
+    user_obj = post.get("user") or {}
+    username = str(user_obj.get("username") or "").strip()
+    if not username:
+        return None
+    if not text and not post.get("image_versions2") and not post.get("carousel_media"):
+        return None
+
+    media_urls: List[str] = []
+    img_v2 = post.get("image_versions2") or {}
+    cands = img_v2.get("candidates") if isinstance(img_v2, dict) else None
+    if isinstance(cands, list) and cands and cands[0].get("url"):
+        media_urls.append(str(cands[0]["url"]))
+    for car in (post.get("carousel_media") or []):
+        if isinstance(car, dict):
+            iv = car.get("image_versions2") or {}
+            cc = iv.get("candidates") if isinstance(iv, dict) else None
+            if isinstance(cc, list) and cc and cc[0].get("url"):
+                media_urls.append(str(cc[0]["url"]))
+
+    reply_cnt = 0
+    tpai = post.get("text_post_app_info") or {}
+    if isinstance(tpai, dict):
+        reply_cnt = int(tpai.get("direct_reply_count") or 0)
+
+    key = pid or code or f"{username}:{text[:40]}"
+    return {
+        "id": pid or code or hashlib.md5(key.encode("utf-8")).hexdigest()[:10],
+        "code": code,
+        "username": username,
+        "displayName": str(user_obj.get("full_name") or username),
+        "avatarUrl": user_obj.get("profile_pic_url"),
+        "isVerified": bool(user_obj.get("is_verified", False)),
+        "likeCount": int(post.get("like_count") or 0),
+        "replyCount": reply_cnt,
+        "text": text,
+        "mediaUrls": media_urls,
+        "timeAgo": "3h",
+        "parentCommentId": parent_id,
+    }
+
+
+def _extract_structured_thread_from_sjs_objects(
+    sjs_objects: List[Any],
+    target_shortcode: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Strictly extract OP from `containing_thread` and comments from `reply_threads`,
+    ignoring `recommended_threads`, `related_posts`, and `quoted_post_preview`.
+    Falls back to bounded `thread_items` only if structured containers are absent.
+    """
+    op_candidates: List[Dict[str, Any]] = []
+    reply_candidates: List[Dict[str, Any]] = []
+    generic_candidates: List[Dict[str, Any]] = []
 
     def _walk(node: Any) -> None:
         if isinstance(node, dict):
+            # Prioritize explicit Threads thread containers
+            ct = node.get("containing_thread")
+            if isinstance(ct, dict) and isinstance(ct.get("thread_items"), list):
+                for entry in ct["thread_items"]:
+                    p = entry.get("post") if isinstance(entry, dict) else None
+                    parsed = _parse_single_sjs_post(p)
+                    if parsed:
+                        op_candidates.append(parsed)
+
+            rt = node.get("reply_threads")
+            if isinstance(rt, list):
+                for thread_blk in rt:
+                    if not isinstance(thread_blk, dict):
+                        continue
+                    t_items = thread_blk.get("thread_items")
+                    if not isinstance(t_items, list):
+                        continue
+                    parent_id: Optional[str] = None
+                    for idx, entry in enumerate(t_items):
+                        p = entry.get("post") if isinstance(entry, dict) else None
+                        parsed = _parse_single_sjs_post(p, parent_id=(parent_id if idx > 0 else None))
+                        if parsed:
+                            if idx == 0:
+                                parent_id = parsed["id"]
+                            reply_candidates.append(parsed)
+
             if "thread_items" in node and isinstance(node["thread_items"], list):
-                for entry in node["thread_items"]:
-                    post = entry.get("post") if isinstance(entry, dict) else None
-                    if isinstance(post, dict):
-                        pid = str(post.get("pk") or post.get("id") or "")
-                        caption_obj = post.get("caption") or {}
-                        text = str(caption_obj.get("text") or "").strip() if isinstance(caption_obj, dict) else ""
-                        if not text:
-                            tpai = post.get("text_post_app_info") or {}
-                            if isinstance(tpai, dict):
-                                text = str(tpai.get("direct_reply_count") and "" or "")
-                        user_obj = post.get("user") or {}
-                        username = str(user_obj.get("username") or "").strip()
-                        if username and (text or post.get("image_versions2") or post.get("carousel_media")):
-                            key = pid or f"{username}:{text[:40]}"
-                            if key not in seen_ids:
-                                seen_ids.add(key)
-                                media_urls: List[str] = []
-                                img_v2 = post.get("image_versions2") or {}
-                                cands = img_v2.get("candidates") if isinstance(img_v2, dict) else None
-                                if isinstance(cands, list) and cands:
-                                    u = cands[0].get("url")
-                                    if u:
-                                        media_urls.append(str(u))
-                                for car in (post.get("carousel_media") or []):
-                                    if isinstance(car, dict):
-                                        iv = car.get("image_versions2") or {}
-                                        cc = iv.get("candidates") if isinstance(iv, dict) else None
-                                        if isinstance(cc, list) and cc and cc[0].get("url"):
-                                            media_urls.append(str(cc[0]["url"]))
-                                reply_cnt = 0
-                                tpai = post.get("text_post_app_info") or {}
-                                if isinstance(tpai, dict):
-                                    reply_cnt = int(tpai.get("direct_reply_count") or 0)
-                                extracted.append(
-                                    {
-                                        "id": pid or hashlib.md5(key.encode("utf-8")).hexdigest()[:10],
-                                        "username": username,
-                                        "displayName": str(user_obj.get("full_name") or username),
-                                        "avatarUrl": user_obj.get("profile_pic_url"),
-                                        "isVerified": bool(user_obj.get("is_verified", False)),
-                                        "likeCount": int(post.get("like_count") or 0),
-                                        "replyCount": reply_cnt,
-                                        "text": text,
-                                        "mediaUrls": media_urls,
-                                        "timeAgo": "3h",
-                                    }
-                                )
-            for v in node.values():
+                for idx, entry in enumerate(node["thread_items"]):
+                    p = entry.get("post") if isinstance(entry, dict) else None
+                    parsed = _parse_single_sjs_post(p)
+                    if parsed:
+                        generic_candidates.append(parsed)
+
+            for k, v in node.items():
+                if k in _EXCLUDED_SJS_KEYS:
+                    continue
                 if isinstance(v, (dict, list)):
                     _walk(v)
         elif isinstance(node, list):
@@ -283,14 +498,57 @@ def _extract_threads_posts_from_sjs_json(data: Any) -> List[Dict[str, Any]]:
                 if isinstance(it, (dict, list)):
                     _walk(it)
 
-    _walk(data)
-    return extracted
+    for obj in sjs_objects:
+        _walk(obj)
+
+    chosen_op: Optional[Dict[str, Any]] = None
+    if target_shortcode:
+        for cand in op_candidates + generic_candidates:
+            if cand.get("code") == target_shortcode:
+                chosen_op = cand
+                break
+    if chosen_op is None and op_candidates:
+        chosen_op = op_candidates[0]
+
+    if chosen_op is not None:
+        comments = reply_candidates if reply_candidates else [
+            g for g in generic_candidates if g["id"] != chosen_op["id"]
+        ]
+        return chosen_op, comments
+
+    if generic_candidates:
+        return generic_candidates[0], generic_candidates[1:]
+
+    return None, []
+
+
+def _raw_dict_to_item(raw: Dict[str, Any], role: str = "comment", op_username: str = "") -> ThreadsItem:
+    uname = raw["username"]
+    return ThreadsItem(
+        id=str(raw["id"]),
+        role="reply" if (role == "comment" and raw.get("parentCommentId")) else role,  # type: ignore[arg-type]
+        username=uname,
+        displayName=raw["displayName"],
+        avatarUrl=raw.get("avatarUrl"),
+        isVerified=bool(raw.get("isVerified", False)),
+        timeAgo=str(raw.get("timeAgo") or ("3h" if role == "op" else "2h")),
+        displayText=raw["text"],
+        ttsText="",
+        likeCount=int(raw.get("likeCount") or 0),
+        replyCount=int(raw.get("replyCount") or 0),
+        mediaUrls=list(raw.get("mediaUrls") or []),
+        parentCommentId=raw.get("parentCommentId"),
+        isAuthorReply=(role != "op" and bool(op_username) and uname.lower() == op_username.lower()),
+    )
 
 
 async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], List[str]]:
-    """Tier 1/2 Playwright Chromium scraper supporting data-sjs JSON + DOM fallback."""
+    """Tier 1/2 Playwright Chromium scraper with `/share` redirect resolution & non-overlapping DOM fallback."""
     warnings: List[str] = []
-    norm_url = normalize_threads_url(url)
+    pre_resolved = await resolve_threads_share_redirect(url)
+    final_url = pre_resolved
+    target_shortcode = extract_shortcode_from_url(pre_resolved)
+
     try:
         from playwright.async_api import async_playwright
     except Exception as exc:
@@ -320,9 +578,13 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
                     await route.continue_()
 
             await page.route("**/*", _route_filter)
-            await page.goto(norm_url, wait_until="domcontentloaded", timeout=22000)
+            await page.goto(pre_resolved, wait_until="domcontentloaded", timeout=22000)
             await page.wait_for_timeout(2400)
-            # Scroll slightly to hydrate visible replies
+            # Follow client-side redirect on /share/... links
+            if page.url:
+                final_url = normalize_threads_url(page.url)
+                target_shortcode = extract_shortcode_from_url(final_url) or target_shortcode
+
             await page.mouse.wheel(0, 1200)
             await page.wait_for_timeout(1200)
 
@@ -331,6 +593,7 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
                 "els => els.map(e => e.textContent || '')",
             )
 
+            # Collect DOM blocks strictly as fallback (only parsed if JSON comments < 1)
             dom_blocks = await page.evaluate(
                 """() => {
                     const out = [];
@@ -352,34 +615,46 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
     except Exception as exc:
         return None, [f"Playwright error: {exc}"]
 
-    parsed_posts: List[Dict[str, Any]] = []
+    sjs_objects: List[Any] = []
     for raw_json in sjs_blocks:
         if not raw_json:
             continue
         try:
-            obj = json.loads(raw_json)
-            parsed_posts.extend(_extract_threads_posts_from_sjs_json(obj))
+            sjs_objects.append(json.loads(raw_json))
         except Exception:
             continue
 
-    # Deduplicate parsed_posts preserving order
-    dedup: List[Dict[str, Any]] = []
-    seen = set()
-    for pp in parsed_posts:
-        k = (pp["username"], pp["text"])
-        if k not in seen:
-            seen.add(k)
-            dedup.append(pp)
+    op_raw, json_comment_dicts = _extract_structured_thread_from_sjs_objects(
+        sjs_objects, target_shortcode=target_shortcode
+    )
 
-    if not dedup and dom_blocks:
+    op_item: Optional[ThreadsItem] = (
+        _raw_dict_to_item(op_raw, role="op") if op_raw is not None else None
+    )
+    raw_comments: List[ThreadsItem] = (
+        [_raw_dict_to_item(cr, role="comment", op_username=op_item.username) for cr in json_comment_dicts]
+        if op_item is not None
+        else []
+    )
+    if op_item is not None:
+        raw_comments = dedupe_comments(op_item, raw_comments)
+
+    # STRICT RULE: Only fall back to DOM if JSON yielded < 1 comment (NEVER merge DOM on top of JSON!)
+    if len(raw_comments) < 1 and dom_blocks:
         warnings.append("Sử dụng DOM fallback parser từ trang Threads.")
+        dom_parsed: List[Dict[str, Any]] = []
         for idx, blk in enumerate(dom_blocks):
             lines = [ln.strip() for ln in blk["rawText"].split("\n") if ln.strip()]
             uname = blk["username"]
-            body_lines = [ln for ln in lines if ln != uname and not re.match(r"^\d+[hdwm]$", ln)]
+            body_lines = [
+                ln
+                for ln in lines
+                if ln != uname
+                and not is_ui_noise_text(ln)
+            ]
             body = " ".join(body_lines[1:4] if len(body_lines) > 1 else body_lines)
-            if body:
-                dedup.append(
+            if body and not is_ui_noise_text(body):
+                dom_parsed.append(
                     {
                         "id": f"dom_{idx}",
                         "username": uname,
@@ -393,47 +668,18 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
                         "timeAgo": "2h",
                     }
                 )
+        if op_item is None and dom_parsed:
+            op_item = _raw_dict_to_item(dom_parsed[0], role="op")
+            dom_parsed = dom_parsed[1:]
+        if op_item is not None and dom_parsed:
+            dom_items = [_raw_dict_to_item(cr, role="comment", op_username=op_item.username) for cr in dom_parsed]
+            raw_comments = dedupe_comments(op_item, dom_items)
 
-    if not dedup:
+    if op_item is None:
         warnings.append("Meta Threads chặn guest view hoặc bài viết riêng tư — không lấy được nội dung.")
         return None, warnings
 
-    op_raw = dedup[0]
-    op_item = ThreadsItem(
-        id=str(op_raw["id"]),
-        role="op",
-        username=op_raw["username"],
-        displayName=op_raw["displayName"],
-        avatarUrl=op_raw.get("avatarUrl"),
-        isVerified=bool(op_raw.get("isVerified", False)),
-        timeAgo=str(op_raw.get("timeAgo") or "3h"),
-        displayText=op_raw["text"],
-        ttsText=op_raw["text"],
-        likeCount=int(op_raw.get("likeCount") or 0),
-        replyCount=int(op_raw.get("replyCount") or len(dedup) - 1),
-        mediaUrls=list(op_raw.get("mediaUrls") or []),
-    )
-    comments: List[ThreadsItem] = []
-    for idx, cr in enumerate(dedup[1:], start=1):
-        comments.append(
-            ThreadsItem(
-                id=str(cr.get("id") or f"c_{idx}"),
-                role="comment",
-                username=cr["username"],
-                displayName=cr["displayName"],
-                avatarUrl=cr.get("avatarUrl"),
-                isVerified=bool(cr.get("isVerified", False)),
-                timeAgo=str(cr.get("timeAgo") or f"{idx+1}h"),
-                displayText=cr["text"],
-                ttsText=cr["text"],
-                likeCount=int(cr.get("likeCount") or 0),
-                replyCount=int(cr.get("replyCount") or 0),
-                mediaUrls=list(cr.get("mediaUrls") or []),
-                isAuthorReply=(cr["username"].lower() == op_item.username.lower()),
-            )
-        )
-
-    return ThreadsPostData(url=norm_url, source="playwright", op=op_item, comments=comments, warnings=warnings), warnings
+    return ThreadsPostData(url=final_url, source="playwright", op=op_item, comments=raw_comments, warnings=warnings), warnings
 
 
 def parse_manual_threads_input(raw_input: str, url: str = "") -> ThreadsPostData:
@@ -644,7 +890,12 @@ async def fetch_threads_post(
     else:
         raise ValueError("Vui lòng nhập link Threads, dán nội dung thủ công, hoặc chọn Demo Mock.")
 
-    post.comments = filter_and_rank_comments(post.comments, post.op.username, max_comments=max_comments)
+    post.comments = filter_and_rank_comments(
+        post.comments,
+        post.op.username,
+        max_comments=max_comments,
+        op_item=post.op,
+    )
 
     # Cache avatars and OP media locally for crisp offline Pillow rendering
     if post.op.avatarUrl:

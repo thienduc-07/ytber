@@ -1,9 +1,10 @@
-"""FastAPI router for Threads Reader Studio (/api/v1/threads/*)."""
+"""FastAPI router for Threads Reader Studio V2 (/api/v1/threads/*)."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import threading
 import uuid
 from pathlib import Path
@@ -12,16 +13,24 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from backend.threads_studio.backgrounds_manager import (
+    delete_background_asset,
+    list_background_assets,
+    save_uploaded_background,
+)
 from backend.threads_studio.paths import (
     BACKGROUNDS_DIR,
+    BACKGROUNDS_THUMBS_DIR,
     BGM_DIR,
     EMOTIONS,
     STICKERS_DIR,
     THREADS_JOBS_DIR,
+    TTS_PREVIEW_DIR,
     ensure_threads_directories,
 )
 from backend.threads_studio.planner import (
     COMMENTER_VOICE_PROFILES,
+    EMOTION_TAGS,
     OP_VOICE_PROFILE,
     normalize_vietnamese_for_tts,
     plan_threads_items,
@@ -29,11 +38,16 @@ from backend.threads_studio.planner import (
 from backend.threads_studio.renderer import render_threads_video
 from backend.threads_studio.schemas import (
     AssetsInventoryResponse,
+    BackgroundAssetInfo,
+    ElevenVoiceInfo,
+    ElevenVoicesRequest,
     EmotionType,
     FetchThreadsRequest,
     FetchThreadsResponse,
     JobStatusResponse,
     OneClickRequest,
+    PreviewTtsRequest,
+    PreviewTtsResponse,
     RenderSettings,
     RenderThreadsRequest,
     StickerAssetInfo,
@@ -42,14 +56,19 @@ from backend.threads_studio.schemas import (
 )
 from backend.threads_studio.scraper import fetch_threads_post
 from backend.threads_studio.stickers_manager import (
+    delete_sticker_asset,
     ensure_default_starter_assets,
-    list_background_assets,
     list_bgm_assets,
     list_stickers_by_emotion,
     resolve_sticker_for_emotion,
     save_uploaded_sticker,
 )
-from backend.threads_studio.tts_sync import synthesize_all_items
+from backend.threads_studio.tts_sync import (
+    fetch_elevenlabs_voices,
+    prepare_tts_input_text,
+    synthesize_all_items,
+    synthesize_item_tts,
+)
 
 router = APIRouter(prefix="/api/v1/threads", tags=["Threads Reader Studio"])
 
@@ -93,8 +112,17 @@ def _load_job(job_id: str) -> Optional[JobStatusResponse]:
 
 
 def _rehydrate_sticker_paths(items: List[ThreadsItem]) -> None:
-    """Resolve user-selected stickerId cleanly back to local sticker file paths."""
+    """Resolve user-selected stickerId cleanly for both `stickers[]` and legacy single sticker."""
     for idx, item in enumerate(items):
+        for pl in item.stickers:
+            if pl.stickerId and "/" in pl.stickerId:
+                parts = pl.stickerId.split("/", 1)
+                emo, fname = Path(parts[0]).name, Path(parts[1]).name
+                cand = STICKERS_DIR / emo / fname
+                if cand.is_file():
+                    pl.stickerPath = str(cand)
+                    pl.stickerUrl = f"/api/v1/threads/stickers/file/{emo}/{fname}"
+
         if item.stickerId and "/" in item.stickerId:
             parts = item.stickerId.split("/", 1)
             emo, fname = Path(parts[0]).name, Path(parts[1]).name
@@ -146,10 +174,15 @@ async def _execute_render_pipeline(
             j.status = "tts"
             j.progress = 26
             j.itemCount = len(enabled)
-            j.message = f"Đang tổng hợp giọng đọc AI cho {len(enabled)} thẻ..."
+            j.message = f"Đang tổng hợp giọng đọc AI ({settings.ttsConfig.provider}) cho {len(enabled)} thẻ..."
             _save_job(j)
 
-        synth_items, tts_meta = await synthesize_all_items(enabled, work_dir=work_dir, on_progress=_update_tts_prog)
+        synth_items, tts_meta = await synthesize_all_items(
+            enabled,
+            work_dir=work_dir,
+            on_progress=_update_tts_prog,
+            tts_config=settings.ttsConfig,
+        )
 
         j = _load_job(job_id)
         if j:
@@ -189,8 +222,11 @@ async def _execute_render_pipeline(
             {
                 "theme": settings.theme,
                 "backgroundType": settings.backgroundType,
+                "opCardSize": settings.opCardSize,
                 "resolution": "1080x1920",
                 "fps": 30,
+                "postSpeed": settings.ttsConfig.postSpeed,
+                "ttsProvider": settings.ttsConfig.provider,
             }
         )
         _save_job(done_job)
@@ -208,7 +244,7 @@ async def _run_one_click_job(job_id: str, req: OneClickRequest) -> None:
         if j:
             j.status = "fetching"
             j.progress = 10
-            j.message = "Đang lấy dữ liệu bài viết & bình luận Threads..."
+            j.message = "Đang lấy dữ liệu bài viết & bình luận Threads (xử lý redirect/chống trùng)..."
             _save_job(j)
 
         post = await fetch_threads_post(
@@ -222,7 +258,7 @@ async def _run_one_click_job(job_id: str, req: OneClickRequest) -> None:
         if j:
             j.status = "planning"
             j.progress = 20
-            j.message = "Đang chuẩn hóa tiếng Việt, gán giọng đọc & chọn Sticker cảm xúc..."
+            j.message = "Đang chuẩn hóa tiếng Việt, gắn thẻ cảm xúc & chọn Sticker vùng trống..."
             _save_job(j)
 
         post, est = await plan_threads_items(
@@ -232,6 +268,8 @@ async def _run_one_click_job(job_id: str, req: OneClickRequest) -> None:
             enable_llm=req.settings.enableLlmEmotion,
             default_wiggle=req.settings.defaultWiggleStyle,
             sticker_resolver=resolve_sticker_for_emotion,
+            auto_prosody_tags=req.settings.ttsConfig.autoProsodyTags,
+            auto_elongate_emphasis=req.settings.ttsConfig.autoElongateEmphasis,
         )
 
         j = _load_job(job_id)
@@ -251,7 +289,7 @@ async def _run_one_click_job(job_id: str, req: OneClickRequest) -> None:
 
 @router.post("/fetch", response_model=FetchThreadsResponse)
 async def fetch_threads_endpoint(req: FetchThreadsRequest):
-    """Fetch OP + comments from Threads link (or manual/mock), normalize Vietnamese & auto-assign voices/stickers."""
+    """Fetch OP + deduplicated comments, normalize Vietnamese, add audio tags & assign stickers."""
     try:
         post = await fetch_threads_post(
             url=req.url,
@@ -265,6 +303,8 @@ async def fetch_threads_endpoint(req: FetchThreadsRequest):
             enable_llm=req.enableLlmEmotion,
             default_wiggle=req.defaultWiggleStyle,
             sticker_resolver=resolve_sticker_for_emotion,
+            auto_prosody_tags=req.autoProsodyTags,
+            auto_elongate_emphasis=req.autoElongateEmphasis,
         )
         return FetchThreadsResponse(post=post, estimatedDurationSec=est)
     except ValueError as exc:
@@ -293,7 +333,7 @@ async def one_click_render_endpoint(req: OneClickRequest):
 
 @router.post("/render", response_model=JobStatusResponse)
 async def render_edited_threads_endpoint(req: RenderThreadsRequest):
-    """Render edited cards, custom voices, and chosen wiggling stickers into 1080x1920 MP4."""
+    """Render edited cards, custom voices, audio cuts, and free-space wiggling stickers into MP4."""
     job_id = uuid.uuid4().hex[:10]
     job = JobStatusResponse(
         jobId=job_id,
@@ -318,14 +358,20 @@ async def get_threads_job_status(job_id: str):
 
 @router.get("/assets", response_model=AssetsInventoryResponse)
 async def get_threads_assets():
-    """Return available stickers grouped by emotion, BGM tracks, video backgrounds, and voice profiles."""
+    """Return stickers grouped by emotion, BGM tracks, gameplay backgrounds, voice profiles, and 15 emotion tags."""
     ensure_default_starter_assets()
     return AssetsInventoryResponse(
         stickersByEmotion=list_stickers_by_emotion(),
         bgmList=list_bgm_assets(),
         backgrounds=list_background_assets(),
         voiceProfiles=[OP_VOICE_PROFILE, *COMMENTER_VOICE_PROFILES],
+        emotionTags=EMOTION_TAGS,
     )
+
+
+# ---------------------------------------------------------------------------
+# Stickers Upload & Delete
+# ---------------------------------------------------------------------------
 
 
 @router.post("/stickers/upload", response_model=StickerAssetInfo)
@@ -334,7 +380,6 @@ async def upload_threads_sticker(
     emotion: EmotionType = Form("neutral"),
     applyOutline: bool = Form(True),
 ):
-    """Upload PNG/WebP/GIF sticker, auto-add 8px white sticker border + drop shadow, and save under emotion."""
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="File rỗng.")
@@ -351,6 +396,46 @@ async def upload_threads_sticker(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/stickers/upload-batch", response_model=List[StickerAssetInfo])
+async def upload_threads_stickers_batch(
+    files: List[UploadFile] = File(...),
+    emotion: EmotionType = Form("neutral"),
+    applyOutline: bool = Form(True),
+):
+    """Upload multiple PNG/WebP/GIF stickers at once into an emotion library folder."""
+    saved: List[StickerAssetInfo] = []
+    for f in files[:20]:
+        raw = await f.read()
+        if not raw or len(raw) > 10 * 1024 * 1024:
+            continue
+        try:
+            saved.append(
+                save_uploaded_sticker(
+                    file_bytes=raw,
+                    original_filename=f.filename or "sticker.png",
+                    emotion=emotion,
+                    apply_outline=applyOutline,
+                )
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not saved:
+        raise HTTPException(status_code=400, detail="Không có file sticker hợp lệ để tải lên.")
+    return saved
+
+
+@router.delete("/stickers/{emotion}/{filename}")
+async def delete_threads_sticker(emotion: str, filename: str):
+    """Safely delete a sticker from `assets/stickers/<emotion>/<filename>`."""
+    try:
+        ok = delete_sticker_asset(f"{emotion}/{filename}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sticker cần xóa.")
+    return {"deleted": True, "stickerId": f"{emotion}/{filename}"}
+
+
 @router.get("/stickers/file/{emotion}/{filename}")
 async def serve_sticker_file(emotion: str, filename: str):
     if emotion not in EMOTIONS:
@@ -358,6 +443,60 @@ async def serve_sticker_file(emotion: str, filename: str):
     target = (STICKERS_DIR / emotion / Path(filename).name).resolve()
     if not target.is_file() or not target.is_relative_to(STICKERS_DIR.resolve()):
         raise HTTPException(status_code=404, detail="Sticker file not found")
+    return FileResponse(path=str(target))
+
+
+# ---------------------------------------------------------------------------
+# Gameplay / Minecraft Video Backgrounds Upload, Thumbnails & Delete
+# ---------------------------------------------------------------------------
+
+
+@router.post("/backgrounds/upload", response_model=BackgroundAssetInfo)
+async def upload_background_video(
+    file: UploadFile = File(...),
+    name: Optional[str] = Form(None),
+    category: str = Form("minecraft"),
+):
+    """Upload custom gameplay/Minecraft `.mp4/.mov/.webm` (<=200MB) and generate thumbnail."""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Video nền rỗng.")
+    try:
+        return save_uploaded_background(
+            file_bytes=raw,
+            original_filename=file.filename or "gameplay.mp4",
+            display_name=name,
+            category=category,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/backgrounds/{bg_id}")
+async def delete_background_video(bg_id: str):
+    """Safely delete a custom video background & its thumbnail."""
+    try:
+        ok = delete_background_asset(bg_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not ok:
+        raise HTTPException(status_code=404, detail="Không tìm thấy video nền.")
+    return {"deleted": True, "bgId": bg_id}
+
+
+@router.get("/backgrounds/thumb/{filename}")
+async def serve_background_thumbnail(filename: str):
+    target = (BACKGROUNDS_THUMBS_DIR / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(BACKGROUNDS_THUMBS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    return FileResponse(path=str(target), media_type="image/jpeg")
+
+
+@router.get("/backgrounds/file/{filename}")
+async def serve_background_file(filename: str):
+    target = (BACKGROUNDS_DIR / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(BACKGROUNDS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Background file not found")
     return FileResponse(path=str(target))
 
 
@@ -369,9 +508,53 @@ async def serve_bgm_file(filename: str):
     return FileResponse(path=str(target))
 
 
-@router.get("/backgrounds/file/{filename}")
-async def serve_background_file(filename: str):
-    target = (BACKGROUNDS_DIR / Path(filename).name).resolve()
-    if not target.is_file() or not target.is_relative_to(BACKGROUNDS_DIR.resolve()):
-        raise HTTPException(status_code=404, detail="Background file not found")
-    return FileResponse(path=str(target))
+# ---------------------------------------------------------------------------
+# Dual-Engine TTS Voices & Single-Comment Audio Preview + Trim/Cut Peaks
+# ---------------------------------------------------------------------------
+
+
+@router.post("/tts/voices", response_model=List[ElevenVoiceInfo])
+async def fetch_custom_elevenlabs_voices(req: ElevenVoicesRequest):
+    """Fetch user's ElevenLabs/GenMax proxy voice catalog dynamically."""
+    try:
+        return await fetch_elevenlabs_voices(api_key=req.apiKey, base_url=req.baseUrl)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/preview-tts", response_model=PreviewTtsResponse)
+async def preview_single_comment_tts(req: PreviewTtsRequest):
+    """Synthesize + CapCut post-process 1 item returning audio URL, wordTimings & waveform peaks."""
+    ensure_threads_directories()
+    work_dir = THREADS_JOBS_DIR / f"preview_{uuid.uuid4().hex[:8]}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        item = req.item.model_copy(deep=True)
+        wav_path, dur_ms, eng = await synthesize_item_tts(
+            item=item,
+            work_dir=work_dir,
+            item_index=0,
+            tts_config=req.ttsConfig,
+        )
+        preview_name = f"pv_{uuid.uuid4().hex[:10]}.wav"
+        preview_path = TTS_PREVIEW_DIR / preview_name
+        shutil.copy2(wav_path, preview_path)
+
+        return PreviewTtsResponse(
+            audioUrl=f"/api/v1/threads/preview-audio/{preview_name}",
+            durationMs=dur_ms,
+            wordTimings=item.wordTimings,
+            waveformPeaks=item.waveformPeaks,
+            engineUsed=eng,
+            effectiveText=prepare_tts_input_text(item.ttsText or item.displayText, req.ttsConfig.provider),
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+@router.get("/preview-audio/{filename}")
+async def serve_tts_preview_audio(filename: str):
+    target = (TTS_PREVIEW_DIR / Path(filename).name).resolve()
+    if not target.is_file() or not target.is_relative_to(TTS_PREVIEW_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Preview audio not found")
+    return FileResponse(path=str(target), media_type="audio/wav")

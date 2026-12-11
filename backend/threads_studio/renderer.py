@@ -13,8 +13,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from .backgrounds_manager import ensure_minecraft_starter_background
 from .fonts import (
     extract_display_emojis,
     get_font,
@@ -23,7 +24,7 @@ from .fonts import (
     wrap_text_lines,
 )
 from .paths import BACKGROUNDS_DIR, BGM_DIR, SFX_DIR, STATIC_DIR, ensure_threads_directories
-from .schemas import RenderSettings, ThreadsItem, ThreadsPostData
+from .schemas import RenderSettings, StickerPlacement, ThreadsItem, ThreadsPostData
 from .stickers_manager import ensure_default_starter_assets, load_sticker_frames, resolve_sticker_for_emotion
 
 WIDTH = 1080
@@ -31,14 +32,22 @@ HEIGHT = 1920
 FPS = 30
 SAMPLE_RATE = 44100
 
-# Strictly enforced 9:16 Reels / TikTok / YouTube Shorts Safe Zone
-SAFE_LEFT = 60
-SAFE_RIGHT = 940
-SAFE_TOP = 220
+# Strictly enforced 9:16 Reels / TikTok / YouTube Shorts Safe Zone (top >= 200, bottom <= 1520)
+SAFE_LEFT = 50
+SAFE_RIGHT = 950
+SAFE_TOP = 200
 SAFE_BOTTOM = 1520
 
 CARD_GAP_SEC = 0.35
 END_TAIL_SEC = 0.40
+
+
+@dataclass
+class PreparedSticker:
+    frames: List[Image.Image]
+    placement: StickerPlacement
+    center_x: int
+    center_y: int
 
 
 @dataclass
@@ -52,7 +61,8 @@ class TimelineSegment:
     card_img: Image.Image
     card_x: int
     card_y: int
-    sticker_frames: List[Image.Image]
+    card_inner_rect: Tuple[int, int, int, int]
+    stickers: List[PreparedSticker]
 
 
 def _format_count(n: int) -> str:
@@ -165,16 +175,22 @@ def _draw_threads_footer_icons(
 def render_threads_card_rgba(
     item: ThreadsItem,
     theme: str = "dark",
-    card_width: int = 860,
+    card_width: int = 880,
 ) -> Image.Image:
     """
     Pre-render one ultra-crisp rounded Threads card (Light or Dark mode) with drop shadow,
     circular avatar, Threads vertical thread line, verified badge, auto-scaled Vietnamese typography,
-    and interaction footer.
+    and interaction footer. Beat 0 OP card uses extra-large readable styling (92% safe width, 44-50px text).
     """
+    is_op = item.role == "op"
     is_dark = theme == "dark"
-    card_bg = (24, 24, 29, 246) if is_dark else (255, 255, 255, 250)
-    border_col = (56, 56, 68, 255) if is_dark else (226, 232, 240, 255)
+    card_bg = (24, 24, 30, 248) if is_dark else (255, 255, 255, 252)
+    border_col = (
+        (255, 174, 74, 155) if (is_op and is_dark)
+        else (245, 158, 11, 180) if is_op
+        else (58, 58, 72, 255) if is_dark
+        else (226, 232, 240, 255)
+    )
     primary_text = (245, 245, 247, 255) if is_dark else (17, 24, 39, 255)
     secondary_text = (156, 163, 175, 255) if is_dark else (107, 114, 128, 255)
     thread_line_col = (63, 63, 75, 255) if is_dark else (209, 213, 219, 255)
@@ -183,38 +199,39 @@ def render_threads_card_rgba(
     badge_bg = (99, 102, 241, 45) if is_dark else (99, 102, 241, 28)
     badge_fg = (165, 180, 252, 255) if is_dark else (79, 70, 229, 255)
 
-    pad_x = 38
-    pad_top = 36
-    pad_bot = 34
-    avatar_size = 84
+    pad_x = 42 if is_op else 38
+    pad_top = 42 if is_op else 36
+    pad_bot = 38 if is_op else 34
+    avatar_size = 92 if is_op else 84
     col_x = pad_x + avatar_size + 24
     text_max_w = card_width - col_x - pad_x
 
-    # Measure text dynamically on scratch draw context
+    # Beat 0 OP gets prominent 44-50px text; comment cards scale cleanly 36-46px
+    min_sz, max_sz = (42, 50) if is_op else (36, 46)
     scratch = Image.new("RGBA", (card_width, 100), (0, 0, 0, 0))
     sd = ImageDraw.Draw(scratch)
     font_size, body_lines, body_font = pick_card_body_font_size(
-        sd, item.displayText, max_width=text_max_w, max_lines=8, min_size=36, max_size=46
+        sd, item.displayText, max_width=text_max_w, max_lines=9, min_size=min_sz, max_size=max_sz
     )
 
-    line_height = int(round(font_size * 1.32))
+    line_height = int(round(font_size * 1.33))
     body_h = max(line_height, len(body_lines) * line_height)
-    header_h = 84
+    header_h = avatar_size
     footer_h = 52
-    card_h = pad_top + max(header_h, 74) + 12 + body_h + 28 + footer_h + pad_bot
+    card_h = pad_top + max(header_h, 74) + 14 + body_h + 28 + footer_h + pad_bot
 
     shadow_pad = 24
     canvas = Image.new("RGBA", (card_width + shadow_pad * 2, card_h + shadow_pad * 2), (0, 0, 0, 0))
 
-    # Diffused soft card drop shadow
+    # Deeper diffused shadow to clearly separate card from gameplay background
     shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     sh_d = ImageDraw.Draw(shadow)
     sh_d.rounded_rectangle(
-        [shadow_pad, shadow_pad + 10, shadow_pad + card_width, shadow_pad + card_h + 10],
+        [shadow_pad, shadow_pad + 12, shadow_pad + card_width, shadow_pad + card_h + 12],
         radius=34,
-        fill=(0, 0, 0, 125 if is_dark else 75),
+        fill=(0, 0, 0, 165 if is_dark else 95),
     )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=18 if is_op else 14))
     canvas = Image.alpha_composite(canvas, shadow)
 
     # Card surface
@@ -226,15 +243,14 @@ def render_threads_card_rgba(
         radius=34,
         fill=card_bg,
         outline=border_col,
-        width=2,
+        width=3 if is_op else 2,
     )
 
-    # Top Threads subtle accent bar for OP vs Author Reply
-    if item.role == "op":
+    if is_op:
         cd.rounded_rectangle(
-            [ox + 28, oy + 12, ox + 124, oy + 18],
+            [ox + 32, oy + 12, ox + 150, oy + 18],
             radius=3,
-            fill=(255, 174, 74, 220),
+            fill=(255, 174, 74, 240),
         )
 
     # Avatar + signature Threads vertical spine
@@ -248,37 +264,34 @@ def render_threads_card_rgba(
         sx = av_x + avatar_size // 2
         cd.line([(sx, spine_top), (sx, spine_bot)], fill=thread_line_col, width=4)
 
-    # Header: DisplayName + Verified badge + Handle/Time + Author Reply pill
-    name_font = get_font(34, "bold")
+    # Header: DisplayName + Verified badge + CHỦ THỚT / Tác giả pill
+    name_font = get_font(36 if is_op else 34, "bold")
     handle_font = get_font(26, "regular")
     clean_name = sanitize_display_text_for_ttf(item.displayName or item.username) or item.username
     cd.text((ox + col_x, av_y + 2), clean_name, font=name_font, fill=primary_text)
     nb = cd.textbbox((ox + col_x, av_y + 2), clean_name, font=name_font)
     badge_x = nb[2] + 10
     if item.isVerified:
-        _draw_verified_badge(cd, badge_x, av_y + 7, size=28)
+        _draw_verified_badge(cd, badge_x, av_y + 8, size=28)
         badge_x += 36
 
-    if item.isAuthorReply:
-        pill_font = get_font(22, "semibold")
-        pill_txt = "Tác giả"
+    if is_op or item.isAuthorReply:
+        pill_font = get_font(22, "bold")
+        pill_txt = "CHỦ THỚT" if is_op else "Tác giả"
         pb = cd.textbbox((0, 0), pill_txt, font=pill_font)
-        pw = pb[2] - pb[0] + 22
-        cd.rounded_rectangle([badge_x, av_y + 5, badge_x + pw, av_y + 37], radius=12, fill=badge_bg)
-        cd.text((badge_x + 11, av_y + 8), pill_txt, font=pill_font, fill=badge_fg)
+        pw = pb[2] - pb[0] + 24
+        op_pill_bg = (245, 158, 11, 45) if is_op else badge_bg
+        op_pill_fg = (255, 208, 138, 255) if (is_op and is_dark) else (180, 83, 9, 255) if is_op else badge_fg
+        cd.rounded_rectangle([badge_x, av_y + 5, badge_x + pw, av_y + 39], radius=12, fill=op_pill_bg)
+        cd.text((badge_x + 12, av_y + 8), pill_txt, font=pill_font, fill=op_pill_fg)
 
     handle_str = f"@{item.username}  •  {item.timeAgo}"
-    cd.text((ox + col_x, av_y + 46), sanitize_display_text_for_ttf(handle_str), font=handle_font, fill=secondary_text)
+    cd.text((ox + col_x, av_y + 48), sanitize_display_text_for_ttf(handle_str), font=handle_font, fill=secondary_text)
 
     # Body lines
-    text_y = av_y + header_h + 12
+    text_y = av_y + header_h + 14
     for li, line in enumerate(body_lines):
         cd.text((ox + col_x, text_y + li * line_height), line, font=body_font, fill=primary_text)
-
-    # Reaction emojis indicator dots/pill if original text contained expressive emojis
-    emojis = extract_display_emojis(item.displayText, limit=3)
-    if emojis and not is_dark:
-        pass  # Keep card ultra clean; animated sticker already expresses the emotion!
 
     # Footer interaction counts
     footer_y = oy + card_h - pad_bot - 36
@@ -296,33 +309,73 @@ def render_threads_card_rgba(
     return Image.alpha_composite(canvas, card_layer)
 
 
-def render_pinned_op_header(op: ThreadsItem, theme: str = "dark", width: int = 860) -> Image.Image:
-    """Compact pinned OP header displayed at Safe Zone top during comment cards."""
-    is_dark = theme == "dark"
-    bg = (22, 24, 34, 215) if is_dark else (255, 255, 255, 232)
-    border = (255, 174, 74, 120) if is_dark else (203, 213, 225, 255)
-    title_col = (255, 208, 138, 255) if is_dark else (79, 70, 229, 255)
-    body_col = (229, 231, 235, 255) if is_dark else (55, 65, 81, 255)
+def render_pinned_op_header(
+    op: ThreadsItem,
+    theme: str = "dark",
+    width: int = 880,
+    size_mode: str = "large",
+) -> Optional[Image.Image]:
+    """
+    Pinned OP card displayed at top of Safe Zone during comment beats:
+      - `large` (default): 58x58 avatar, `CHỦ THỚT` badge, 30-32px font showing up to 4 full lines!
+      - `compact`: condensed 1-2 line header
+      - `hidden`: returns None
+    """
+    if size_mode == "hidden":
+        return None
 
-    h = 116
+    is_dark = theme == "dark"
+    bg = (22, 24, 34, 232) if is_dark else (255, 255, 255, 242)
+    border = (255, 174, 74, 150) if is_dark else (245, 158, 11, 180)
+    title_col = (255, 208, 138, 255) if is_dark else (180, 83, 9, 255)
+    body_col = (238, 242, 247, 255) if is_dark else (31, 41, 55, 255)
+
+    av_size = 58 if size_mode == "large" else 48
+    pad_x = 24
+    pad_y = 20 if size_mode == "large" else 14
+    col_x = pad_x + av_size + 18
+    text_max_w = width - col_x - pad_x
+
+    f_top = get_font(24 if size_mode == "large" else 21, "bold")
+    f_body = get_font(30 if size_mode == "large" else 24, "regular")
+    line_h = int(round((30 if size_mode == "large" else 24) * 1.35))
+
+    scratch = Image.new("RGBA", (width, 100), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(scratch)
+    clean_body = sanitize_display_text_for_ttf(op.displayText) or "(Nội dung bài viết)"
+    all_lines = wrap_text_lines(sd, clean_body, f_body, text_max_w)
+    max_lines = 4 if size_mode == "large" else 1
+    shown_lines = all_lines[:max_lines]
+    if len(all_lines) > max_lines:
+        shown_lines[-1] = shown_lines[-1].rstrip(" .") + "..."
+
+    h = max(pad_y * 2 + av_size, pad_y * 2 + 38 + len(shown_lines) * line_h + 6)
     img = Image.new("RGBA", (width, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, width - 1, h - 1], radius=24, fill=bg, outline=border, width=2)
+    d.rounded_rectangle([0, 0, width - 1, h - 1], radius=26, fill=bg, outline=border, width=2)
 
-    av = _load_circular_avatar(op, size=54)
-    img.paste(av, (20, 31), av)
+    av = _load_circular_avatar(op, size=av_size)
+    img.paste(av, (pad_x, pad_y), av)
 
-    f_top = get_font(22, "bold")
-    f_body = get_font(25, "regular")
-    op_label = sanitize_display_text_for_ttf(f"Chủ thớt • @{op.username}")
-    d.text((88, 18), op_label, font=f_top, fill=title_col)
+    # Top Threads vertical line stub extending toward bottom edge
+    cx_av = pad_x + av_size // 2
+    d.line([(cx_av, pad_y + av_size + 8), (cx_av, h - 4)], fill=(255, 174, 74, 150), width=4)
 
-    clean_body = sanitize_display_text_for_ttf(op.displayText)
-    lines = wrap_text_lines(d, clean_body, f_body, width - 114)
-    preview = lines[0]
-    if len(lines) > 1:
-        preview = preview.rstrip(" .") + "..."
-    d.text((88, 52), preview, font=f_body, fill=body_col)
+    # CHỦ THỚT badge + @username
+    pill_f = get_font(19, "bold")
+    pill_txt = "CHỦ THỚT"
+    pb = d.textbbox((0, 0), pill_txt, font=pill_f)
+    pw = pb[2] - pb[0] + 18
+    d.rounded_rectangle([col_x, pad_y, col_x + pw, pad_y + 28], radius=9, fill=(245, 158, 11, 52))
+    d.text((col_x + 9, pad_y + 3), pill_txt, font=pill_f, fill=title_col)
+
+    op_handle = sanitize_display_text_for_ttf(f"@{op.username}")
+    d.text((col_x + pw + 10, pad_y + 1), op_handle, font=f_top, fill=title_col)
+
+    text_start_y = pad_y + 36
+    for li, ln in enumerate(shown_lines):
+        d.text((col_x, text_start_y + li * line_h), ln, font=f_body, fill=body_col)
+
     return img
 
 
@@ -402,18 +455,34 @@ def render_karaoke_subtitle_pill(
 
 
 class BackgroundProvider:
-    """Provides 1080x1920 RGB backgrounds for `gradient`, `post_media`, or looping `video`."""
+    """Provides 1080x1920 RGB backgrounds for `gradient`, `post_media`, or looping gameplay `video`."""
 
-    def __init__(self, post: ThreadsPostData, settings: RenderSettings):
+    def __init__(
+        self,
+        post: ThreadsPostData,
+        settings: RenderSettings,
+        job_id: str = "job",
+        total_dur_sec: float = 30.0,
+    ):
         self.settings = settings
         self.theme = settings.theme
         self.cap: Optional[cv2.VideoCapture] = None
         self.static_bg: Optional[Image.Image] = None
+        self._start_frame_idx = 0
 
         if settings.backgroundType == "video":
             vid_path = self._find_video_path(settings.backgroundAsset)
             if vid_path:
                 self.cap = cv2.VideoCapture(str(vid_path))
+                if self.cap.isOpened() and settings.randomStartOffset:
+                    bg_fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
+                    bg_total = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                    bg_dur = bg_total / max(1.0, bg_fps)
+                    if bg_dur > total_dur_sec + 1.5 and bg_total > 30:
+                        max_offset = max(1, int((bg_dur - total_dur_sec) * bg_fps))
+                        seed_int = int(hashlib.md5(job_id.encode("utf-8")).hexdigest()[:8], 16)
+                        self._start_frame_idx = seed_int % max_offset
+                        self.cap.set(cv2.CAP_PROP_POS_FRAMES, self._start_frame_idx)
 
         elif settings.backgroundType == "post_media":
             media_path = None
@@ -427,7 +496,6 @@ class BackgroundProvider:
                 try:
                     with Image.open(media_path) as im:
                         rgb = im.convert("RGB")
-                        # Cover-crop to 9:16
                         scale = max(WIDTH / rgb.width, HEIGHT / rgb.height)
                         nw, nh = int(round(rgb.width * scale)), int(round(rgb.height * scale))
                         resized = rgb.resize((nw, nh), Image.Resampling.LANCZOS)
@@ -435,13 +503,11 @@ class BackgroundProvider:
                         ty = (nh - HEIGHT) // 2
                         cropped = resized.crop((lx, ty, lx + WIDTH, ty + HEIGHT))
                         blurred = cropped.filter(ImageFilter.GaussianBlur(radius=28))
-                        # Darken 35% for high Threads card legibility
                         arr = (np.asarray(blurred, dtype=np.float32) * 0.65).astype(np.uint8)
                         self.static_bg = Image.fromarray(arr)
                 except Exception:
                     self.static_bg = None
 
-        # Precompute normalized low-res coordinate grid (270x480 -> upscaled bilinearly per frame)
         gw, gh = 180, 320
         yy, xx = np.mgrid[0:gh, 0:gw].astype(np.float32)
         self._nx = xx / gw
@@ -456,7 +522,7 @@ class BackgroundProvider:
         for f in sorted(BACKGROUNDS_DIR.iterdir()):
             if f.is_file() and f.suffix.lower() in {".mp4", ".mov", ".webm"}:
                 return f
-        return None
+        return ensure_minecraft_starter_background()
 
     def get_frame(self, t_sec: float) -> Image.Image:
         if self.cap is not None and self.cap.isOpened():
@@ -472,9 +538,15 @@ class BackgroundProvider:
                 lx = (nw - WIDTH) // 2
                 ty = (nh - HEIGHT) // 2
                 crop = resized[ty : ty + HEIGHT, lx : lx + WIDTH]
-                # Darken by 25% & convert BGR -> RGB
-                rgb = (crop[:, :, ::-1].astype(np.float32) * 0.75).astype(np.uint8)
-                return Image.fromarray(rgb)
+                # Darken 26% scrim for high card contrast over bright Minecraft blocks
+                rgb_arr = (crop[:, :, ::-1].astype(np.float32) * 0.74).astype(np.uint8)
+                img = Image.fromarray(rgb_arr)
+                blur_lvl = getattr(self.settings, "backgroundBlur", "none")
+                if blur_lvl == "light":
+                    img = img.filter(ImageFilter.GaussianBlur(radius=6))
+                elif blur_lvl == "medium":
+                    img = img.filter(ImageFilter.GaussianBlur(radius=14))
+                return img
 
         if self.static_bg is not None:
             return self.static_bg.copy()
@@ -545,6 +617,93 @@ def _compute_wiggle_transform(
     return dx, dy, ang, sx, sy
 
 
+def _rect_intersection_area(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> int:
+    ix1 = max(a[0], b[0])
+    iy1 = max(a[1], b[1])
+    ix2 = min(a[2], b[2])
+    iy2 = min(a[3], b[3])
+    if ix2 <= ix1 or iy2 <= iy1:
+        return 0
+    return (ix2 - ix1) * (iy2 - iy1)
+
+
+def resolve_sticker_center_in_free_space(
+    zone: str,
+    sticker_w: int,
+    sticker_h: int,
+    safe_rect: Tuple[int, int, int, int],
+    card_rect: Tuple[int, int, int, int],
+    obstacle_rects: List[Tuple[int, int, int, int]],
+    custom_x_norm: float = 0.78,
+    custom_y_norm: float = 0.76,
+    beat_idx: int = 0,
+) -> Tuple[int, int]:
+    """
+    Resolve sticker center strictly inside `safe_rect` while avoiding `obstacle_rects`
+    (Pinned OP Card, Main Comment Card text & like-bar, Subtitle pill) in `auto_free_space` mode.
+    """
+    s_l, s_t, s_r, s_b = safe_rect
+    c_l, c_t, c_r, c_b = card_rect
+    hw = sticker_w // 2
+    hh = sticker_h // 2
+    min_cx, max_cx = s_l + hw, max(s_l + hw, s_r - hw)
+    min_cy, max_cy = s_t + hh, max(s_t + hh, s_b - hh)
+
+    def _clamp(cx: float, cy: float) -> Tuple[int, int]:
+        return (
+            int(round(max(min_cx, min(max_cx, cx)))),
+            int(round(max(min_cy, min(max_cy, cy)))),
+        )
+
+    if zone == "custom":
+        return _clamp(custom_x_norm * WIDTH, custom_y_norm * HEIGHT)
+
+    preset_coords: Dict[str, Tuple[float, float]] = {
+        "top_left_free": (s_l + hw + 14, s_t + hh + 12),
+        "top_right_free": (s_r - hw - 14, s_t + hh + 12),
+        "mid_left_free": (s_l + hw + 10, (s_t + s_b) * 0.5),
+        "mid_right_free": (s_r - hw - 10, (s_t + s_b) * 0.5),
+        "bottom_left_free": (s_l + hw + 14, c_b + hh + 18),
+        "bottom_right_free": (s_r - hw - 14, c_b + hh + 18),
+        "above_subtitles": (s_r - hw - 22, s_b - 115 - hh),
+        "card_top_right": (c_r - hw - 10, max(s_t + hh, c_t - hh // 2)),
+        "card_bottom_right": (c_r - hw - 10, min(s_b - 110 - hh, c_b + hh // 2)),
+    }
+    if zone in preset_coords:
+        return _clamp(*preset_coords[zone])
+
+    # `auto_free_space`: generate rich candidate slots in real empty bands around cards & subtitles
+    sub_top = s_b - 114
+    candidates: List[Tuple[int, int]] = [
+        # Below comment card (preferred airy zone above subtitles)
+        _clamp(s_r - hw - 18, min(sub_top - hh - 10, c_b + hh + 18)),
+        _clamp(s_l + hw + 18, min(sub_top - hh - 10, c_b + hh + 18)),
+        _clamp((s_l + s_r) * 0.5 + 160, min(sub_top - hh - 10, c_b + hh + 18)),
+        # Top corners / above Beat 0 OP card or empty right band
+        _clamp(s_r - hw - 16, c_t - hh - 18),
+        _clamp(s_l + hw + 16, c_t - hh - 18),
+        _clamp(s_r - hw - 14, s_t + hh + 12),
+        _clamp(s_l + hw + 14, s_t + hh + 12),
+        # Lower edge flanking subtitles cleanly
+        _clamp(s_r - hw - 12, s_b - hh - 12),
+        _clamp(s_l + hw + 12, s_b - hh - 12),
+    ]
+
+    scored: List[Tuple[int, int, Tuple[int, int]]] = []
+    for cand_idx, (cx, cy) in enumerate(candidates):
+        s_rect = (cx - hw, cy - hh, cx + hw, cy + hh)
+        overlap = sum(_rect_intersection_area(s_rect, ob) for ob in obstacle_rects)
+        # Mild tie-breaker prefers spots near main card bottom/top rather than far edges
+        dist_card = abs(cy - (c_t + c_b) // 2)
+        scored.append((overlap, dist_card, (cx, cy)))
+
+    scored.sort(key=lambda t: (t[0], t[1]))
+    best_overlap = scored[0][0]
+    zero_or_near_best = [t[2] for t in scored if t[0] <= best_overlap + 400]
+    chosen = zero_or_near_best[beat_idx % len(zero_or_near_best)]
+    return chosen
+
+
 def _paste_transformed_sticker(
     canvas_rgba: Image.Image,
     sticker: Image.Image,
@@ -553,18 +712,19 @@ def _paste_transformed_sticker(
     angle_deg: float,
     scale_x: float,
     scale_y: float,
+    flip_x: bool = False,
 ) -> None:
     if scale_x <= 0.04 or scale_y <= 0.04:
         return
-    nw = max(4, int(round(sticker.width * scale_x)))
-    nh = max(4, int(round(sticker.height * scale_y)))
-    scaled = sticker.resize((nw, nh), Image.Resampling.BILINEAR)
+    work_img = ImageOps.mirror(sticker) if flip_x else sticker
+    nw = max(4, int(round(work_img.width * scale_x)))
+    nh = max(4, int(round(work_img.height * scale_y)))
+    scaled = work_img.resize((nw, nh), Image.Resampling.BILINEAR)
     rotated = scaled.rotate(angle_deg, resample=Image.Resampling.BICUBIC, expand=True)
 
-    # Strictly clamp final sticker inside 9:16 Safe Zone [SAFE_LEFT..SAFE_RIGHT, SAFE_TOP..SAFE_BOTTOM]
     px = int(round(center_x - rotated.width / 2))
     py = int(round(center_y - rotated.height / 2))
-    px = max(SAFE_LEFT - 10, min(SAFE_RIGHT - rotated.width + 10, px))
+    px = max(SAFE_LEFT - 12, min(SAFE_RIGHT - rotated.width + 12, px))
     py = max(SAFE_TOP, min(SAFE_BOTTOM - rotated.height, py))
     canvas_rgba.paste(rotated, (px, py), rotated)
 
@@ -645,7 +805,7 @@ def build_master_audio_track(
                 end_i = min(total_samples, s_idx + len(sfx))
                 mix[s_idx:end_i] += sfx[: end_i - s_idx] * 0.34
 
-            if settings.showSticker and len(boing_pcm) > 0 and seg.sticker_frames:
+            if settings.showSticker and len(boing_pcm) > 0 and seg.stickers:
                 b_idx = min(total_samples - 1, s_idx + int(0.08 * SAMPLE_RATE))
                 end_b = min(total_samples, b_idx + len(boing_pcm))
                 mix[b_idx:end_b] += boing_pcm[: end_b - b_idx] * 0.24
@@ -705,29 +865,97 @@ def render_threads_video(
 
     segments: List[TimelineSegment] = []
     cursor_sec = 0.0
-    card_w = 856  # Fits comfortably inside [60 .. 940] with shadow margins
+    card_w = 880  # ~900px total (~92% safe width)
+    shadow_pad = 24
+
+    pinned_op_img = render_pinned_op_header(
+        post.op,
+        theme=settings.theme,
+        width=card_w,
+        size_mode=getattr(settings, "opCardSize", "large"),
+    )
+    pinned_rect = (
+        (SAFE_LEFT + 10, SAFE_TOP + 6, SAFE_LEFT + 10 + pinned_op_img.width, SAFE_TOP + 6 + pinned_op_img.height)
+        if pinned_op_img is not None
+        else None
+    )
+    subtitle_rect = (SAFE_LEFT + 40, SAFE_BOTTOM - 108, SAFE_RIGHT - 40, SAFE_BOTTOM - 12)
 
     for idx, (item, wav_path, dur_ms) in enumerate(synthesized_items):
         dur_sec = max(0.8, float(dur_ms) / 1000.0)
         seg_dur = dur_sec + CARD_GAP_SEC
         card_img = render_threads_card_rgba(item, theme=settings.theme, card_width=card_w)
 
-        # Center card nicely inside Safe Zone vertically, keeping top OP header space when comment > 0
-        avail_top = SAFE_TOP + (146 if idx > 0 else 20)
-        avail_bot = SAFE_BOTTOM - (100 if settings.showSubtitles else 20)
+        avail_top = (SAFE_TOP + 6 + pinned_op_img.height + 28) if (idx > 0 and pinned_op_img is not None) else (SAFE_TOP + 20)
+        avail_bot = SAFE_BOTTOM - (112 if settings.showSubtitles else 20)
         cy = (avail_top + avail_bot) // 2
-        card_y = max(avail_top - 12, cy - card_img.height // 2)
+        card_y = max(avail_top - 10, cy - card_img.height // 2)
         card_x = SAFE_LEFT + ((SAFE_RIGHT - SAFE_LEFT) - card_img.width) // 2
 
-        st_frames: List[Image.Image] = []
+        card_inner_rect = (
+            card_x + shadow_pad,
+            card_y + shadow_pad,
+            card_x + card_img.width - shadow_pad,
+            card_y + card_img.height - shadow_pad,
+        )
+
+        # Resolve obstacle boxes for zero-overlap `auto_free_space` sticker layout
+        obstacles: List[Tuple[int, int, int, int]] = [card_inner_rect]
+        if idx > 0 and pinned_rect is not None:
+            obstacles.append(pinned_rect)
+        if settings.showSubtitles:
+            obstacles.append(subtitle_rect)
+
+        prepared_stickers: List[PreparedSticker] = []
         if settings.showSticker:
-            st_path = item.stickerPath
-            if not st_path or not Path(st_path).is_file():
-                resolved = resolve_sticker_for_emotion(item.emotion, idx)
-                if resolved:
-                    st_path = resolved["path"]
-            if st_path:
-                st_frames = load_sticker_frames(st_path, target_size=220, apply_outline=True)
+            placements: List[StickerPlacement] = list(item.stickers or [])[:2]
+            if not placements:
+                placements = [
+                    StickerPlacement(
+                        stickerId=item.stickerId,
+                        stickerPath=item.stickerPath,
+                        stickerUrl=item.stickerUrl,
+                        wiggleStyle=item.wiggleStyle,
+                        zone="auto_free_space",
+                    )
+                ]
+
+            for p_idx, pl in enumerate(placements):
+                st_path = pl.stickerPath
+                if (not st_path or not Path(st_path).is_file()) and pl.stickerId and "/" in pl.stickerId:
+                    from .paths import STICKERS_DIR
+                    emo, fn = pl.stickerId.split("/", 1)
+                    cand = STICKERS_DIR / Path(emo).name / Path(fn).name
+                    if cand.is_file():
+                        st_path = str(cand)
+                if not st_path or not Path(st_path).is_file():
+                    resolved = resolve_sticker_for_emotion(item.emotion, idx + p_idx)
+                    if resolved:
+                        st_path = resolved["path"]
+                if not st_path:
+                    continue
+
+                base_target = max(96, min(320, int(round(205 * float(pl.scale or 1.0)))))
+                st_frames = load_sticker_frames(st_path, target_size=base_target, apply_outline=True)
+                if not st_frames:
+                    continue
+                sw, sh = st_frames[0].size
+                cx, cy_st = resolve_sticker_center_in_free_space(
+                    zone=pl.zone,
+                    sticker_w=sw,
+                    sticker_h=sh,
+                    safe_rect=(SAFE_LEFT, SAFE_TOP, SAFE_RIGHT, SAFE_BOTTOM),
+                    card_rect=card_inner_rect,
+                    obstacle_rects=obstacles,
+                    custom_x_norm=pl.xNorm,
+                    custom_y_norm=pl.yNorm,
+                    beat_idx=idx + p_idx * 3,
+                )
+                # Register placed sticker as obstacle for second sticker on same beat
+                obstacles.append((cx - sw // 2, cy_st - sh // 2, cx + sw // 2, cy_st + sh // 2))
+                prepared_stickers.append(
+                    PreparedSticker(frames=st_frames, placement=pl, center_x=cx, center_y=cy_st)
+                )
 
         segments.append(
             TimelineSegment(
@@ -740,7 +968,8 @@ def render_threads_video(
                 card_img=card_img,
                 card_x=card_x,
                 card_y=card_y,
-                sticker_frames=st_frames,
+                card_inner_rect=card_inner_rect,
+                stickers=prepared_stickers,
             )
         )
         cursor_sec += seg_dur
@@ -760,8 +989,7 @@ def render_threads_video(
         out_wav=master_wav,
     )
 
-    pinned_op_img = render_pinned_op_header(post.op, theme=settings.theme, width=856)
-    bg_provider = BackgroundProvider(post=post, settings=settings)
+    bg_provider = BackgroundProvider(post=post, settings=settings, job_id=job_id, total_dur_sec=total_dur_sec)
 
     out_mp4 = STATIC_DIR / f"threads_{job_id}.mp4"
     ffmpeg = shutil.which("ffmpeg")
@@ -829,14 +1057,21 @@ def render_threads_video(
             bg_rgb = bg_provider.get_frame(t_sec)
             frame = bg_rgb.convert("RGBA")
 
-            # Draw Pinned OP Header for all comment cards (helps scrolling context)
-            if seg.index > 0:
-                frame.paste(pinned_op_img, (SAFE_LEFT + 12, SAFE_TOP + 6), pinned_op_img)
+            # Draw Pinned OP Card + Thread connector line down to active Comment Card
+            if seg.index > 0 and pinned_op_img is not None and pinned_rect is not None:
+                px, py = pinned_rect[0], pinned_rect[1]
+                frame.paste(pinned_op_img, (px, py), pinned_op_img)
+                # Soft vertical Thread connector bridge from OP card avatar spine to Comment card
+                conn_x = px + 24 + 29
+                conn_y1 = pinned_rect[3]
+                conn_y2 = seg.card_inner_rect[1] + 6
+                if conn_y2 > conn_y1 + 4:
+                    cd_line = ImageDraw.Draw(frame)
+                    cd_line.line([(conn_x, conn_y1), (conn_x, conn_y2)], fill=(255, 174, 74, 155), width=4)
 
             # Spring pop-in & smooth transition for active Threads card
             pop_t = min(1.0, t_local / 0.26)
             if pop_t < 1.0:
-                # Overshoot curve -> crisp editorial feel
                 s = 0.88 + 0.14 * math.sin(pop_t * math.pi * 0.65) / math.sin(math.pi * 0.65)
                 if pop_t > 0.7:
                     s = 1.02 - 0.02 * ((pop_t - 0.7) / 0.3)
@@ -853,7 +1088,6 @@ def render_threads_video(
             # Synchronized lower karaoke word pill inside Safe Zone (bottom <= 1520)
             if settings.showSubtitles:
                 local_ms = int(round(t_local * 1000.0))
-                # Quantize word timing key cleanly
                 active_w = 0
                 for wi, wt in enumerate(seg.item.wordTimings):
                     if local_ms >= wt.startMs:
@@ -867,38 +1101,23 @@ def render_threads_video(
                     sy = SAFE_BOTTOM - 96
                     frame.paste(cached_sub_pill, (sx, sy), cached_sub_pill)
 
-            # Animated Wiggling White-Outlined Sticker clamped strictly inside Safe Zone
-            if settings.showSticker and seg.sticker_frames:
-                st_img = seg.sticker_frames[(f_idx // 2) % len(seg.sticker_frames)]
-                dx, dy, ang, sx_s, sy_s = _compute_wiggle_transform(
-                    seg.item.wiggleStyle, t_local=t_local, seg_dur=seg_dur
-                )
-                # Anchor corner logic relative to rendered card bounds
-                card_right = min(SAFE_RIGHT, seg.card_x + seg.card_img.width - 20)
-                card_left = max(SAFE_LEFT, seg.card_x + 20)
-                card_top = max(SAFE_TOP, seg.card_y + 20)
-                card_bot = min(SAFE_BOTTOM - 120, seg.card_y + seg.card_img.height - 20)
-
-                corner = seg.item.anchorCorner
-                if corner == "top_right":
-                    anchor_x = card_right - 95
-                    anchor_y = max(SAFE_TOP + 115, card_top + 10)
-                elif corner == "bottom_left":
-                    anchor_x = card_left + 105
-                    anchor_y = min(SAFE_BOTTOM - 175, card_bot + 16)
-                else:  # bottom_right
-                    anchor_x = card_right - 100
-                    anchor_y = min(SAFE_BOTTOM - 175, card_bot + 16)
-
-                _paste_transformed_sticker(
-                    frame,
-                    st_img,
-                    center_x=int(round(anchor_x + dx)),
-                    center_y=int(round(anchor_y + dy)),
-                    angle_deg=ang,
-                    scale_x=sx_s,
-                    scale_y=sy_s,
-                )
+            # Animated Wiggling White-Outlined Stickers (1-2 per beat in auto free-space or custom coordinates)
+            if settings.showSticker and seg.stickers:
+                for p_st in seg.stickers:
+                    st_img = p_st.frames[(f_idx // 2) % len(p_st.frames)]
+                    dx, dy, ang, sx_s, sy_s = _compute_wiggle_transform(
+                        p_st.placement.wiggleStyle, t_local=t_local, seg_dur=seg_dur
+                    )
+                    _paste_transformed_sticker(
+                        frame,
+                        st_img,
+                        center_x=int(round(p_st.center_x + dx)),
+                        center_y=int(round(p_st.center_y + dy)),
+                        angle_deg=ang + float(p_st.placement.rotationBaseDeg or 0.0),
+                        scale_x=sx_s,
+                        scale_y=sy_s,
+                        flip_x=bool(p_st.placement.flipX),
+                    )
 
             rgb_bytes = frame.convert("RGB").tobytes()
             assert proc.stdin is not None

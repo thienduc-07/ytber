@@ -11,6 +11,8 @@ ASSETS_DIR: Path = REPO_ROOT / "assets"
 STICKERS_DIR: Path = ASSETS_DIR / "stickers"
 BGM_DIR: Path = ASSETS_DIR / "bgm"
 BACKGROUNDS_DIR: Path = ASSETS_DIR / "backgrounds"
+BACKGROUNDS_THUMBS_DIR: Path = BACKGROUNDS_DIR / ".thumbs"
+BACKGROUNDS_META_FILE: Path = BACKGROUNDS_DIR / "backgrounds_meta.json"
 SFX_DIR: Path = ASSETS_DIR / "sfx"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
 
@@ -23,6 +25,7 @@ THREADS_JOBS_DIR: Path = REPO_ROOT / "data" / "threads_studio" / "jobs"
 CACHE_DIR: Path = REPO_ROOT / "data" / "threads_studio" / "cache"
 AVATARS_CACHE_DIR: Path = CACHE_DIR / "avatars"
 MEDIA_CACHE_DIR: Path = CACHE_DIR / "media"
+TTS_PREVIEW_DIR: Path = CACHE_DIR / "tts_preview"
 
 EMOTIONS: Tuple[str, ...] = (
     "laugh",
@@ -43,6 +46,7 @@ def ensure_threads_directories() -> None:
         STICKERS_DIR,
         BGM_DIR,
         BACKGROUNDS_DIR,
+        BACKGROUNDS_THUMBS_DIR,
         SFX_DIR,
         FONTS_DIR,
         STATIC_DIR,
@@ -50,6 +54,7 @@ def ensure_threads_directories() -> None:
         CACHE_DIR,
         AVATARS_CACHE_DIR,
         MEDIA_CACHE_DIR,
+        TTS_PREVIEW_DIR,
     ):
         d.mkdir(parents=True, exist_ok=True)
     for emotion in EMOTIONS:

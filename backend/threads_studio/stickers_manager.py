@@ -447,23 +447,27 @@ def list_bgm_assets() -> List[BgmAssetInfo]:
     return out
 
 
-def list_background_assets() -> List[BackgroundAssetInfo]:
-    ensure_threads_directories()
-    out: List[BackgroundAssetInfo] = []
-    for f in sorted(BACKGROUNDS_DIR.iterdir()):
-        if not f.is_file() or f.suffix.lower() not in SUPPORTED_BG_EXTS:
-            continue
-        kind = "video" if f.suffix.lower() in {".mp4", ".mov", ".webm"} else "image"
-        out.append(
-            BackgroundAssetInfo(
-                id=f.name,
-                name=f.stem.replace("_", " ").title(),
-                filename=f.name,
-                url=f"/api/v1/threads/backgrounds/file/{f.name}",
-                kind=kind,
-            )
-        )
-    return out
+def list_background_assets():
+    from .backgrounds_manager import list_background_assets as _list_bg
+
+    return _list_bg()
+
+
+def delete_sticker_asset(sticker_id: str) -> bool:
+    """Safely delete a sticker identified by `<emotion>/<filename>` within `STICKERS_DIR`."""
+    if not sticker_id or "/" not in sticker_id:
+        raise ValueError("ID sticker không hợp lệ.")
+    emo, fname = sticker_id.split("/", 1)
+    if emo not in EMOTIONS:
+        raise ValueError("Thư mục cảm xúc sticker không hợp lệ.")
+    clean_fname = Path(fname).name
+    if not clean_fname or clean_fname != fname or ".." in fname or "/" in fname or "\\" in fname:
+        raise ValueError("Tên file sticker không hợp lệ.")
+    target = (STICKERS_DIR / emo / clean_fname).resolve()
+    if not target.is_relative_to(STICKERS_DIR.resolve()) or not target.is_file():
+        return False
+    target.unlink()
+    return True
 
 
 def save_uploaded_sticker(

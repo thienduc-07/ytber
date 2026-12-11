@@ -1,0 +1,7596 @@
+{
+  "version": "2.0",
+  "storyId": "storyv2_fe926f0f14",
+  "title": "Đêm mưa gió tầm tã cuối làng, Minh bước",
+  "genre": "horror_folklore",
+  "eraLabel": "Truyện Ma Dân Gian Việt Nam · Đêm Khuya",
+  "pacingMode": "slow_dread",
+  "sourceEngine": "director_v2_two_stage_local",
+  "ttsEngineUsed": "edge_tts_neural",
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "totalDurationSec": 77.1,
+  "totalFrames": 2313,
+  "audioUrl": "/api/v1/director/story-25d/audio/storyv2_fe926f0f14",
+  "world": {
+    "zones": [
+      {
+        "id": "zone_village_ext",
+        "name": "Mặt Tiền Nhà Gỗ Cổ Đêm Mưa",
+        "theme": "village_wooden_house",
+        "worldOffset": [
+          0,
+          0,
+          0
+        ],
+        "lightingMood": "moonlit_cold",
+        "skyStyle": "horror_indigo",
+        "ambienceBed": "rain_night_heavy",
+        "accentHex": "#78B8E8",
+        "props": [
+          {
+            "id": "prop_front_door",
+            "kind": "wooden_door",
+            "label": "Cửa Gỗ Cũ",
+            "localPos": [
+              0,
+              0,
+              -3.2
+            ],
+            "rotationY": 0,
+            "scale": 1
+          },
+          {
+            "id": "prop_porch_lamp",
+            "kind": "oil_lamp",
+            "label": "Đèn Dầu Hiên Nhà",
+            "localPos": [
+              -1.45,
+              1.85,
+              -2.5
+            ],
+            "rotationY": 0,
+            "scale": 0.9
+          }
+        ]
+      },
+      {
+        "id": "zone_altar_room",
+        "name": "Gian Nhà Gỗ & Bàn Thờ Cổ",
+        "theme": "ancestral_altar",
+        "worldOffset": [
+          48,
+          0,
+          0
+        ],
+        "lightingMood": "oil_lamp_flicker",
+        "skyStyle": "interior_enclosed",
+        "ambienceBed": "eerie_house_drone",
+        "accentHex": "#FF9B42",
+        "props": [
+          {
+            "id": "prop_altar_table",
+            "kind": "ancestral_altar_table",
+            "label": "Bàn Thờ Gỗ Cổ",
+            "localPos": [
+              0,
+              0,
+              -2.4
+            ],
+            "rotationY": 0,
+            "scale": 1
+          },
+          {
+            "id": "prop_altar_portrait",
+            "kind": "framed_altar_portrait",
+            "label": "Tấm Ảnh Thờ",
+            "localPos": [
+              0,
+              1.85,
+              -2.95
+            ],
+            "rotationY": 0,
+            "scale": 1
+          },
+          {
+            "id": "prop_altar_lamp",
+            "kind": "oil_lamp",
+            "label": "Đèn Dầu Chập Chờn",
+            "localPos": [
+              -0.85,
+              1.05,
+              -2.1
+            ],
+            "rotationY": 0,
+            "scale": 0.85
+          },
+          {
+            "id": "prop_back_door",
+            "kind": "wooden_door",
+            "label": "Cánh Cửa Sau Lưng",
+            "localPos": [
+              2.2,
+              0,
+              -1.2
+            ],
+            "rotationY": -1.57,
+            "scale": 1
+          }
+        ]
+      },
+      {
+        "id": "zone_dark_woods",
+        "name": "Hàng Rào & Rừng Tối Cuối Làng",
+        "theme": "dark_forest",
+        "worldOffset": [
+          96,
+          0,
+          0
+        ],
+        "lightingMood": "moonlit_cold",
+        "skyStyle": "horror_indigo",
+        "ambienceBed": "forest_night_crickets",
+        "accentHex": "#6EE2C8",
+        "props": [
+          {
+            "id": "prop_forest_lamp",
+            "kind": "oil_lamp",
+            "label": "Ánh Đèn Xa",
+            "localPos": [
+              -1.2,
+              1.1,
+              -1.6
+            ],
+            "rotationY": 0,
+            "scale": 0.85
+          }
+        ]
+      }
+    ]
+  },
+  "cast": [
+    {
+      "id": "char_1_minh",
+      "name": "Minh",
+      "role": "protagonist",
+      "entityType": "human",
+      "bodyBuild": "average",
+      "skinTone": "#F4C8A2",
+      "hairStyle": "messy",
+      "hairColor": "#231B1E",
+      "facialHair": "none",
+      "headgear": "none",
+      "outfitStyle": "casual_street",
+      "primaryColor": "#2E3F4B",
+      "secondaryColor": "#D8CEBC",
+      "accentColor": "#E08B42",
+      "heldProp": "none",
+      "voiceId": "vi-VN-NamMinhNeural",
+      "voicePitchShift": 1.6,
+      "rimLightColor": "#FFB454"
+    },
+    {
+      "id": "char_2_b_l_o",
+      "name": "Bà Lão",
+      "role": "mentor",
+      "entityType": "human",
+      "bodyBuild": "slim",
+      "skinTone": "#DEC0A4",
+      "hairStyle": "bun",
+      "hairColor": "#C8CCD4",
+      "facialHair": "none",
+      "headgear": "none",
+      "outfitStyle": "traditional_ao_ba_ba",
+      "primaryColor": "#4A362C",
+      "secondaryColor": "#D6C7B2",
+      "accentColor": "#C98C44",
+      "heldProp": "lantern",
+      "voiceId": "vi-VN-HoaiMyNeural",
+      "voicePitchShift": -1.6,
+      "rimLightColor": "#FFB454"
+    }
+  ],
+  "beats": [
+    {
+      "beatId": "beat_01",
+      "beatIndex": 0,
+      "title": "Beat 1: Đêm mưa gió tầm tã",
+      "zoneId": "zone_village_ext",
+      "durationSec": 2.267,
+      "startSec": 0,
+      "endSec": 2.267,
+      "startFrame": 0,
+      "endFrame": 68,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Đêm mưa gió tầm tã cuối làng,",
+        "startSec": 0.12,
+        "endSec": 2.05
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Đêm mưa gió tầm tã cuối làng,",
+          "startSec": 0.12,
+          "endSec": 2.05
+        }
+      ],
+      "camera": {
+        "moveType": "dolly_in",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_porch_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "slanted_rain",
+          "intensity": 0.95,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "drifting_fog",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "thunder_distant",
+          "triggerWord": "đêm mưa",
+          "offsetSec": 0,
+          "volume": 0.56,
+          "pan": 0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "Đêm",
+          "startSec": 0.12,
+          "endSec": 0.372,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mưa",
+          "startSec": 0.372,
+          "endSec": 0.623,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gió",
+          "startSec": 0.623,
+          "endSec": 0.875,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tầm",
+          "startSec": 0.875,
+          "endSec": 1.127,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tã",
+          "startSec": 1.127,
+          "endSec": 1.295,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cuối",
+          "startSec": 1.295,
+          "endSec": 1.63,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "làng,",
+          "startSec": 1.63,
+          "endSec": 2.05,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_02",
+      "beatIndex": 1,
+      "title": "Beat 2: Minh bước qua bậc cửa",
+      "zoneId": "zone_village_ext",
+      "durationSec": 3.867,
+      "startSec": 2.267,
+      "endSec": 6.133,
+      "startFrame": 68,
+      "endFrame": 184,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Minh bước qua bậc cửa gian nhà gỗ cổ bỏ hoang từ nhiều năm trước.",
+        "startSec": 2.387,
+        "endSec": 5.917
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Minh bước qua bậc cửa gian nhà gỗ cổ bỏ hoang từ nhiều năm trước.",
+          "startSec": 2.387,
+          "endSec": 5.917
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_porch_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "slanted_rain",
+          "intensity": 0.95,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "drifting_fog",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Minh",
+          "startSec": 2.387,
+          "endSec": 2.664,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bước",
+          "startSec": 2.664,
+          "endSec": 2.941,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "qua",
+          "startSec": 2.941,
+          "endSec": 3.148,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bậc",
+          "startSec": 3.148,
+          "endSec": 3.356,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cửa",
+          "startSec": 3.356,
+          "endSec": 3.564,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gian",
+          "startSec": 3.564,
+          "endSec": 3.841,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhà",
+          "startSec": 3.841,
+          "endSec": 4.048,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gỗ",
+          "startSec": 4.048,
+          "endSec": 4.187,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cổ",
+          "startSec": 4.187,
+          "endSec": 4.325,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bỏ",
+          "startSec": 4.325,
+          "endSec": 4.463,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hoang",
+          "startSec": 4.463,
+          "endSec": 4.81,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "từ",
+          "startSec": 4.81,
+          "endSec": 4.948,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhiều",
+          "startSec": 4.948,
+          "endSec": 5.294,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "năm",
+          "startSec": 5.294,
+          "endSec": 5.502,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trước.",
+          "startSec": 5.502,
+          "endSec": 5.917,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_03",
+      "beatIndex": 2,
+      "title": "Beat 3: Tiếng mưa rơi nặng hạt",
+      "zoneId": "zone_village_ext",
+      "durationSec": 2.667,
+      "startSec": 6.133,
+      "endSec": 8.8,
+      "startFrame": 184,
+      "endFrame": 264,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Tiếng mưa rơi nặng hạt trên mái ngói rêu phong,",
+        "startSec": 6.253,
+        "endSec": 8.593
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Tiếng mưa rơi nặng hạt trên mái ngói rêu phong,",
+          "startSec": 6.253,
+          "endSec": 8.593
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_porch_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "slanted_rain",
+          "intensity": 0.95,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "drifting_fog",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "thunder_distant",
+          "triggerWord": "mưa rơi",
+          "offsetSec": 0,
+          "volume": 0.56,
+          "pan": 0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "Tiếng",
+          "startSec": 6.253,
+          "endSec": 6.561,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mưa",
+          "startSec": 6.561,
+          "endSec": 6.746,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rơi",
+          "startSec": 6.746,
+          "endSec": 6.93,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nặng",
+          "startSec": 6.93,
+          "endSec": 7.177,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hạt",
+          "startSec": 7.177,
+          "endSec": 7.361,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trên",
+          "startSec": 7.361,
+          "endSec": 7.608,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mái",
+          "startSec": 7.608,
+          "endSec": 7.792,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngói",
+          "startSec": 7.792,
+          "endSec": 8.039,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rêu",
+          "startSec": 8.039,
+          "endSec": 8.224,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phong,",
+          "startSec": 8.224,
+          "endSec": 8.593,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_04",
+      "beatIndex": 3,
+      "title": "Beat 4: luồng gió lạnh len qua",
+      "zoneId": "zone_village_ext",
+      "durationSec": 3.6,
+      "startSec": 8.8,
+      "endSec": 12.4,
+      "startFrame": 264,
+      "endFrame": 372,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "luồng gió lạnh len qua khe cửa gỗ mục làm cậu khẽ rùng mình.",
+        "startSec": 8.92,
+        "endSec": 12.2
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "luồng gió lạnh len qua khe cửa gỗ mục làm cậu khẽ rùng mình.",
+          "startSec": 8.92,
+          "endSec": 12.2
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "over_shoulder",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_porch_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "slanted_rain",
+          "intensity": 0.95,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "drifting_fog",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "wood_slide_floor",
+          "triggerWord": "khe cửa",
+          "offsetSec": 0,
+          "volume": 0.68,
+          "pan": -0.18
+        },
+        {
+          "type": "door_creak_heavy",
+          "triggerWord": "cửa gỗ",
+          "offsetSec": 0,
+          "volume": 0.64,
+          "pan": -0.22
+        }
+      ],
+      "captions": [
+        {
+          "word": "luồng",
+          "startSec": 8.92,
+          "endSec": 9.269,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gió",
+          "startSec": 9.269,
+          "endSec": 9.478,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lạnh",
+          "startSec": 9.478,
+          "endSec": 9.757,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "len",
+          "startSec": 9.757,
+          "endSec": 9.967,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "qua",
+          "startSec": 9.967,
+          "endSec": 10.176,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khe",
+          "startSec": 10.176,
+          "endSec": 10.386,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cửa",
+          "startSec": 10.386,
+          "endSec": 10.595,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gỗ",
+          "startSec": 10.595,
+          "endSec": 10.734,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mục",
+          "startSec": 10.734,
+          "endSec": 10.944,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "làm",
+          "startSec": 10.944,
+          "endSec": 11.153,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cậu",
+          "startSec": 11.153,
+          "endSec": 11.363,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khẽ",
+          "startSec": 11.363,
+          "endSec": 11.572,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rùng",
+          "startSec": 11.572,
+          "endSec": 11.851,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mình.",
+          "startSec": 11.851,
+          "endSec": 12.2,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_05",
+      "beatIndex": 4,
+      "title": "Beat 5: Bước sâu vào gian chính",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.067,
+      "startSec": 12.4,
+      "endSec": 14.467,
+      "startFrame": 372,
+      "endFrame": 434,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bước sâu vào gian chính tối om,",
+        "startSec": 12.52,
+        "endSec": 14.27
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bước sâu vào gian chính tối om,",
+          "startSec": 12.52,
+          "endSec": 14.27
+        }
+      ],
+      "camera": {
+        "moveType": "whip_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.18,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0.78
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "whip_motion_blur",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bước",
+          "startSec": 12.52,
+          "endSec": 12.8,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sâu",
+          "startSec": 12.8,
+          "endSec": 13.01,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vào",
+          "startSec": 13.01,
+          "endSec": 13.22,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gian",
+          "startSec": 13.22,
+          "endSec": 13.5,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chính",
+          "startSec": 13.5,
+          "endSec": 13.85,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tối",
+          "startSec": 13.85,
+          "endSec": 14.06,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "om,",
+          "startSec": 14.06,
+          "endSec": 14.27,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_06",
+      "beatIndex": 5,
+      "title": "Beat 6: trước mắt Minh hiện ra",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.833,
+      "startSec": 14.467,
+      "endSec": 18.3,
+      "startFrame": 434,
+      "endFrame": 549,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "trước mắt Minh hiện ra chiếc bàn thờ tổ tiên phủ đầy bụi mạng nhện.",
+        "startSec": 14.587,
+        "endSec": 18.097
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "trước mắt Minh hiện ra chiếc bàn thờ tổ tiên phủ đầy bụi mạng nhện.",
+          "startSec": 14.587,
+          "endSec": 18.097
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_table",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "trước",
+          "startSec": 14.587,
+          "endSec": 14.918,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mắt",
+          "startSec": 14.918,
+          "endSec": 15.117,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "Minh",
+          "startSec": 15.117,
+          "endSec": 15.382,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hiện",
+          "startSec": 15.382,
+          "endSec": 15.647,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ra",
+          "startSec": 15.647,
+          "endSec": 15.779,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chiếc",
+          "startSec": 15.779,
+          "endSec": 16.11,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bàn",
+          "startSec": 16.11,
+          "endSec": 16.309,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thờ",
+          "startSec": 16.309,
+          "endSec": 16.508,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tổ",
+          "startSec": 16.508,
+          "endSec": 16.64,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tiên",
+          "startSec": 16.64,
+          "endSec": 16.905,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phủ",
+          "startSec": 16.905,
+          "endSec": 17.104,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đầy",
+          "startSec": 17.104,
+          "endSec": 17.302,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bụi",
+          "startSec": 17.302,
+          "endSec": 17.501,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mạng",
+          "startSec": 17.501,
+          "endSec": 17.766,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhện.",
+          "startSec": 17.766,
+          "endSec": 18.097,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_07",
+      "beatIndex": 6,
+      "title": "Beat 7: Ngọn đèn dầu cũ kỹ",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.733,
+      "startSec": 18.3,
+      "endSec": 22.033,
+      "startFrame": 549,
+      "endFrame": 661,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Ngọn đèn dầu cũ kỹ đặt bên góc bàn thờ bỗng cháy lập lòe,",
+        "startSec": 18.42,
+        "endSec": 21.85
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Ngọn đèn dầu cũ kỹ đặt bên góc bàn thờ bỗng cháy lập lòe,",
+          "startSec": 18.42,
+          "endSec": 21.85
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_lamp",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "match_ignite",
+          "triggerWord": "đèn dầu",
+          "offsetSec": 0,
+          "volume": 0.58,
+          "pan": -0.15
+        }
+      ],
+      "captions": [
+        {
+          "word": "Ngọn",
+          "startSec": 18.42,
+          "endSec": 18.732,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đèn",
+          "startSec": 18.732,
+          "endSec": 18.966,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dầu",
+          "startSec": 18.966,
+          "endSec": 19.2,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cũ",
+          "startSec": 19.2,
+          "endSec": 19.355,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "kỹ",
+          "startSec": 19.355,
+          "endSec": 19.511,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đặt",
+          "startSec": 19.511,
+          "endSec": 19.745,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bên",
+          "startSec": 19.745,
+          "endSec": 19.979,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "góc",
+          "startSec": 19.979,
+          "endSec": 20.213,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bàn",
+          "startSec": 20.213,
+          "endSec": 20.447,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thờ",
+          "startSec": 20.447,
+          "endSec": 20.681,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bỗng",
+          "startSec": 20.681,
+          "endSec": 20.993,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cháy",
+          "startSec": 20.993,
+          "endSec": 21.304,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lập",
+          "startSec": 21.304,
+          "endSec": 21.538,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lòe,",
+          "startSec": 21.538,
+          "endSec": 21.85,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_08",
+      "beatIndex": 7,
+      "title": "Beat 8: hắt thứ ánh sáng vàng",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.167,
+      "startSec": 22.033,
+      "endSec": 25.2,
+      "startFrame": 661,
+      "endFrame": 756,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "hắt thứ ánh sáng vàng vọt lên tấm ảnh thờ mờ đục.",
+        "startSec": 22.153,
+        "endSec": 25.003
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "hắt thứ ánh sáng vàng vọt lên tấm ảnh thờ mờ đục.",
+          "startSec": 22.153,
+          "endSec": 25.003
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_portrait",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "hắt",
+          "startSec": 22.153,
+          "endSec": 22.378,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thứ",
+          "startSec": 22.378,
+          "endSec": 22.603,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ánh",
+          "startSec": 22.603,
+          "endSec": 22.828,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sáng",
+          "startSec": 22.828,
+          "endSec": 23.128,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vàng",
+          "startSec": 23.128,
+          "endSec": 23.428,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vọt",
+          "startSec": 23.428,
+          "endSec": 23.653,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lên",
+          "startSec": 23.653,
+          "endSec": 23.878,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tấm",
+          "startSec": 23.878,
+          "endSec": 24.103,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ảnh",
+          "startSec": 24.103,
+          "endSec": 24.328,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thờ",
+          "startSec": 24.328,
+          "endSec": 24.553,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mờ",
+          "startSec": 24.553,
+          "endSec": 24.703,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đục.",
+          "startSec": 24.703,
+          "endSec": 25.003,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_09",
+      "beatIndex": 8,
+      "title": "Beat 9: Minh nheo mắt tiến lại",
+      "zoneId": "zone_altar_room",
+      "durationSec": 1.767,
+      "startSec": 25.2,
+      "endSec": 26.967,
+      "startFrame": 756,
+      "endFrame": 809,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Minh nheo mắt tiến lại gần,",
+        "startSec": 25.32,
+        "endSec": 26.78
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Minh nheo mắt tiến lại gần,",
+          "startSec": 25.32,
+          "endSec": 26.78
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "prop",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "tiến lại gần",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "Minh",
+          "startSec": 25.32,
+          "endSec": 25.585,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nheo",
+          "startSec": 25.585,
+          "endSec": 25.851,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mắt",
+          "startSec": 25.851,
+          "endSec": 26.05,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tiến",
+          "startSec": 26.05,
+          "endSec": 26.315,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lại",
+          "startSec": 26.315,
+          "endSec": 26.515,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gần,",
+          "startSec": 26.515,
+          "endSec": 26.78,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_10",
+      "beatIndex": 9,
+      "title": "Beat 10: cảm giác như có ai",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.867,
+      "startSec": 26.967,
+      "endSec": 29.833,
+      "startFrame": 809,
+      "endFrame": 895,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "cảm giác như có ai đó vẫn đang lặng lẽ dõi",
+        "startSec": 27.087,
+        "endSec": 29.647
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "cảm giác như có ai đó vẫn đang lặng lẽ dõi",
+          "startSec": 27.087,
+          "endSec": 29.647
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "cảm",
+          "startSec": 27.087,
+          "endSec": 27.327,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giác",
+          "startSec": 27.327,
+          "endSec": 27.647,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "như",
+          "startSec": 27.647,
+          "endSec": 27.887,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "có",
+          "startSec": 27.887,
+          "endSec": 28.047,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ai",
+          "startSec": 28.047,
+          "endSec": 28.207,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đó",
+          "startSec": 28.207,
+          "endSec": 28.367,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vẫn",
+          "startSec": 28.367,
+          "endSec": 28.607,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đang",
+          "startSec": 28.607,
+          "endSec": 28.927,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lặng",
+          "startSec": 28.927,
+          "endSec": 29.247,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lẽ",
+          "startSec": 29.247,
+          "endSec": 29.407,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dõi",
+          "startSec": 29.407,
+          "endSec": 29.647,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_11",
+      "beatIndex": 10,
+      "title": "Beat 11: theo từng bước chân của",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.667,
+      "startSec": 29.833,
+      "endSec": 32.5,
+      "startFrame": 895,
+      "endFrame": 975,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "theo từng bước chân của mình trong căn phòng kín.",
+        "startSec": 29.953,
+        "endSec": 32.313
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "theo từng bước chân của mình trong căn phòng kín.",
+          "startSec": 29.953,
+          "endSec": 32.313
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "bước chân",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "theo",
+          "startSec": 29.953,
+          "endSec": 30.189,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "từng",
+          "startSec": 30.189,
+          "endSec": 30.425,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bước",
+          "startSec": 30.425,
+          "endSec": 30.661,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chân",
+          "startSec": 30.661,
+          "endSec": 30.897,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "của",
+          "startSec": 30.897,
+          "endSec": 31.074,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mình",
+          "startSec": 31.074,
+          "endSec": 31.31,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trong",
+          "startSec": 31.31,
+          "endSec": 31.605,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "căn",
+          "startSec": 31.605,
+          "endSec": 31.782,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phòng",
+          "startSec": 31.782,
+          "endSec": 32.077,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "kín.",
+          "startSec": 32.077,
+          "endSec": 32.313,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_12",
+      "beatIndex": 11,
+      "title": "Beat 12: Bất chợt cánh cửa gỗ",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.133,
+      "startSec": 32.5,
+      "endSec": 35.633,
+      "startFrame": 975,
+      "endFrame": 1069,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bất chợt cánh cửa gỗ phía sau kẹt mở chậm rãi,",
+        "startSec": 32.62,
+        "endSec": 35.45
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bất chợt cánh cửa gỗ phía sau kẹt mở chậm rãi,",
+          "startSec": 32.62,
+          "endSec": 35.45
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "over_shoulder",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        },
+        {
+          "propId": "prop_back_door",
+          "type": "hinge_door",
+          "triggerNorm": 0.15,
+          "durationNorm": 0.72,
+          "fromValue": 0,
+          "toValue": 78,
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "door_creak_heavy",
+          "triggerWord": "cánh cửa",
+          "offsetSec": 0,
+          "volume": 0.64,
+          "pan": -0.22
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bất",
+          "startSec": 32.62,
+          "endSec": 32.856,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chợt",
+          "startSec": 32.856,
+          "endSec": 33.17,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cánh",
+          "startSec": 33.17,
+          "endSec": 33.485,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cửa",
+          "startSec": 33.485,
+          "endSec": 33.721,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gỗ",
+          "startSec": 33.721,
+          "endSec": 33.878,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phía",
+          "startSec": 33.878,
+          "endSec": 34.192,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sau",
+          "startSec": 34.192,
+          "endSec": 34.428,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "kẹt",
+          "startSec": 34.428,
+          "endSec": 34.664,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mở",
+          "startSec": 34.664,
+          "endSec": 34.821,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chậm",
+          "startSec": 34.821,
+          "endSec": 35.136,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rãi,",
+          "startSec": 35.136,
+          "endSec": 35.45,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_13",
+      "beatIndex": 12,
+      "title": "Beat 13: không gian lạnh toát khiến",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.3,
+      "startSec": 35.633,
+      "endSec": 38.933,
+      "startFrame": 1069,
+      "endFrame": 1168,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "không gian lạnh toát khiến làn khói nhang mỏng cuộn ngược lại.",
+        "startSec": 35.753,
+        "endSec": 38.723
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "không gian lạnh toát khiến làn khói nhang mỏng cuộn ngược lại.",
+          "startSec": 35.753,
+          "endSec": 38.723
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "low_angle_hero",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "không",
+          "startSec": 35.753,
+          "endSec": 36.044,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gian",
+          "startSec": 36.044,
+          "endSec": 36.277,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lạnh",
+          "startSec": 36.277,
+          "endSec": 36.51,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "toát",
+          "startSec": 36.51,
+          "endSec": 36.743,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khiến",
+          "startSec": 36.743,
+          "endSec": 37.034,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "làn",
+          "startSec": 37.034,
+          "endSec": 37.209,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khói",
+          "startSec": 37.209,
+          "endSec": 37.442,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhang",
+          "startSec": 37.442,
+          "endSec": 37.733,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mỏng",
+          "startSec": 37.733,
+          "endSec": 37.966,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cuộn",
+          "startSec": 37.966,
+          "endSec": 38.199,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngược",
+          "startSec": 38.199,
+          "endSec": 38.49,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lại.",
+          "startSec": 38.49,
+          "endSec": 38.723,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_14",
+      "beatIndex": 13,
+      "title": "Beat 14: Bà Lão hàng xóm mặc",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.933,
+      "startSec": 38.933,
+      "endSec": 42.867,
+      "startFrame": 1168,
+      "endFrame": 1286,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bà Lão hàng xóm mặc áo bà ba tối màu xuất hiện ngay ngưỡng cửa,",
+        "startSec": 39.053,
+        "endSec": 42.663
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bà Lão hàng xóm mặc áo bà ba tối màu xuất hiện ngay ngưỡng cửa,",
+          "startSec": 39.053,
+          "endSec": 42.663
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_table",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bà",
+          "startSec": 39.053,
+          "endSec": 39.2,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "Lão",
+          "startSec": 39.2,
+          "endSec": 39.421,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hàng",
+          "startSec": 39.421,
+          "endSec": 39.716,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "xóm",
+          "startSec": 39.716,
+          "endSec": 39.937,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mặc",
+          "startSec": 39.937,
+          "endSec": 40.158,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "áo",
+          "startSec": 40.158,
+          "endSec": 40.305,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bà",
+          "startSec": 40.305,
+          "endSec": 40.453,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ba",
+          "startSec": 40.453,
+          "endSec": 40.6,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tối",
+          "startSec": 40.6,
+          "endSec": 40.821,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "màu",
+          "startSec": 40.821,
+          "endSec": 41.042,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "xuất",
+          "startSec": 41.042,
+          "endSec": 41.337,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hiện",
+          "startSec": 41.337,
+          "endSec": 41.632,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngay",
+          "startSec": 41.632,
+          "endSec": 41.926,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngưỡng",
+          "startSec": 41.926,
+          "endSec": 42.368,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cửa,",
+          "startSec": 42.368,
+          "endSec": 42.663,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_15",
+      "beatIndex": 14,
+      "title": "Beat 15: giọng khàn đặc thì thầm",
+      "zoneId": "zone_altar_room",
+      "durationSec": 1.667,
+      "startSec": 42.867,
+      "endSec": 44.533,
+      "startFrame": 1286,
+      "endFrame": 1336,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "giọng khàn đặc thì thầm",
+        "startSec": 42.987,
+        "endSec": 44.317
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "giọng khàn đặc thì thầm",
+          "startSec": 42.987,
+          "endSec": 44.317
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "whisper",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "right",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whisper_eerie",
+          "triggerWord": "thì thầm",
+          "offsetSec": 0,
+          "volume": 0.6,
+          "pan": -0.3
+        }
+      ],
+      "captions": [
+        {
+          "word": "giọng",
+          "startSec": 42.987,
+          "endSec": 43.337,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khàn",
+          "startSec": 43.337,
+          "endSec": 43.617,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đặc",
+          "startSec": 43.617,
+          "endSec": 43.827,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thì",
+          "startSec": 43.827,
+          "endSec": 44.037,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thầm",
+          "startSec": 44.037,
+          "endSec": 44.317,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_16",
+      "beatIndex": 15,
+      "title": "Beat 16: Đừng bao giờ nhìn thẳng",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.9,
+      "startSec": 44.533,
+      "endSec": 48.433,
+      "startFrame": 1336,
+      "endFrame": 1453,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_2_b_l_o",
+        "lipSyncTargetId": "char_2_b_l_o",
+        "text": "Đừng bao giờ nhìn thẳng vào đôi mắt trên tấm ảnh thờ sau nửa đêm!",
+        "voiceId": "vi-VN-HoaiMyNeural",
+        "startSec": 44.653,
+        "endSec": 48.233
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_2_b_l_o",
+          "lipSyncTargetId": "char_2_b_l_o",
+          "text": "Đừng bao giờ nhìn thẳng vào đôi mắt trên tấm ảnh thờ sau nửa đêm!",
+          "voiceId": "vi-VN-HoaiMyNeural",
+          "startSec": 44.653,
+          "endSec": 48.233
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_2_b_l_o",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_2_b_l_o",
+          "action": "whisper",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_1_minh",
+          "action": "idle",
+          "pose": "worried",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_fast",
+          "triggerWord": "nhìn thẳng",
+          "offsetSec": 0,
+          "volume": 0.68,
+          "pan": 0
+        },
+        {
+          "type": "clock_chime_midnight",
+          "triggerWord": "nửa đêm",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": 0.28
+        }
+      ],
+      "captions": [
+        {
+          "word": "Đừng",
+          "startSec": 44.653,
+          "endSec": 44.934,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "bao",
+          "startSec": 44.934,
+          "endSec": 45.144,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "giờ",
+          "startSec": 45.144,
+          "endSec": 45.355,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "nhìn",
+          "startSec": 45.355,
+          "endSec": 45.636,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "thẳng",
+          "startSec": 45.636,
+          "endSec": 45.987,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "vào",
+          "startSec": 45.987,
+          "endSec": 46.197,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "đôi",
+          "startSec": 46.197,
+          "endSec": 46.408,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "mắt",
+          "startSec": 46.408,
+          "endSec": 46.618,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "trên",
+          "startSec": 46.618,
+          "endSec": 46.899,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "tấm",
+          "startSec": 46.899,
+          "endSec": 47.11,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "ảnh",
+          "startSec": 47.11,
+          "endSec": 47.32,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "thờ",
+          "startSec": 47.32,
+          "endSec": 47.531,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "sau",
+          "startSec": 47.531,
+          "endSec": 47.742,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "nửa",
+          "startSec": 47.742,
+          "endSec": 47.952,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "đêm!",
+          "startSec": 47.952,
+          "endSec": 48.233,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0.18,
+        0.554,
+        1,
+        0.852,
+        0.393,
+        0.427,
+        0.47,
+        0.36,
+        0.236,
+        0.647,
+        0.529,
+        0.585,
+        0.666,
+        0.565,
+        0.341,
+        0.295,
+        0.615,
+        0.931,
+        0.799,
+        0.617,
+        0.472,
+        0.491,
+        0.527,
+        0.673,
+        0.558,
+        0.395,
+        0.365,
+        0.232,
+        0.219,
+        0.373,
+        0.386,
+        0.273,
+        0.264,
+        0.373,
+        0.355,
+        0,
+        0.46,
+        0.647,
+        0.584,
+        0.54,
+        0.548,
+        0.561,
+        0.446,
+        0.255,
+        0.642,
+        0.832,
+        0.733,
+        0.677,
+        0.382,
+        0.364,
+        0.508,
+        0.529,
+        0.347,
+        0,
+        0,
+        0,
+        0,
+        0.438,
+        0.911,
+        0.706,
+        0.398,
+        0.395,
+        0.185,
+        0,
+        0.526,
+        0.513,
+        0.445,
+        0.303,
+        0.378,
+        0.491,
+        0.58,
+        0.414,
+        0.293,
+        0.314,
+        0.376,
+        0,
+        0.263,
+        0.474,
+        0.478,
+        0.576,
+        0.583,
+        0.586,
+        0.413,
+        0,
+        0,
+        0,
+        0,
+        0.42,
+        0.445,
+        0.46,
+        0.451,
+        0.493,
+        0.479,
+        0.486,
+        0.469,
+        0.531,
+        0.574,
+        0.511,
+        0.375,
+        0.556,
+        0.684,
+        0.586,
+        0.536,
+        0.458,
+        0.281,
+        0.213,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 44.653,
+          "endSec": 44.747,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 44.747,
+          "endSec": 44.84,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 44.84,
+          "endSec": 44.934,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 44.934,
+          "endSec": 45.004,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 45.004,
+          "endSec": 45.074,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 45.074,
+          "endSec": 45.144,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.144,
+          "endSec": 45.25,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 45.25,
+          "endSec": 45.355,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.355,
+          "endSec": 45.425,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.425,
+          "endSec": 45.495,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.495,
+          "endSec": 45.566,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.566,
+          "endSec": 45.636,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.636,
+          "endSec": 45.723,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.723,
+          "endSec": 45.811,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 45.811,
+          "endSec": 45.899,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.899,
+          "endSec": 45.987,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 45.987,
+          "endSec": 46.057,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.057,
+          "endSec": 46.127,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 46.127,
+          "endSec": 46.197,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.197,
+          "endSec": 46.268,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 46.268,
+          "endSec": 46.338,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.338,
+          "endSec": 46.408,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 46.408,
+          "endSec": 46.478,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.478,
+          "endSec": 46.548,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.548,
+          "endSec": 46.618,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.618,
+          "endSec": 46.712,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.712,
+          "endSec": 46.806,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.806,
+          "endSec": 46.899,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 46.899,
+          "endSec": 46.969,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 46.969,
+          "endSec": 47.04,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 47.04,
+          "endSec": 47.11,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 47.11,
+          "endSec": 47.18,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.18,
+          "endSec": 47.25,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.25,
+          "endSec": 47.32,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.32,
+          "endSec": 47.391,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.391,
+          "endSec": 47.461,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 47.461,
+          "endSec": 47.531,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 47.531,
+          "endSec": 47.636,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 47.636,
+          "endSec": 47.742,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.742,
+          "endSec": 47.812,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 47.812,
+          "endSec": 47.882,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 47.882,
+          "endSec": 47.952,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 47.952,
+          "endSec": 48.046,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 48.046,
+          "endSec": 48.139,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 48.139,
+          "endSec": 48.233,
+          "speakerId": "char_2_b_l_o"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_17",
+      "beatIndex": 16,
+      "title": "Beat 17: Minh giật mình quay phắt",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.833,
+      "startSec": 48.433,
+      "endSec": 52.267,
+      "startFrame": 1453,
+      "endFrame": 1568,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Minh giật mình quay phắt lại, trán lấm tấm mồ hôi lạnh hỏi gấp",
+        "startSec": 48.553,
+        "endSec": 52.073
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Minh giật mình quay phắt lại, trán lấm tấm mồ hôi lạnh hỏi gấp",
+          "startSec": 48.553,
+          "endSec": 52.073
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "extreme_eyes",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "breath_gasp_fear",
+          "triggerWord": "giật mình",
+          "offsetSec": 0,
+          "volume": 0.58,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Minh",
+          "startSec": 48.553,
+          "endSec": 48.84,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giật",
+          "startSec": 48.84,
+          "endSec": 49.128,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mình",
+          "startSec": 49.128,
+          "endSec": 49.415,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "quay",
+          "startSec": 49.415,
+          "endSec": 49.702,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phắt",
+          "startSec": 49.702,
+          "endSec": 49.99,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lại,",
+          "startSec": 49.99,
+          "endSec": 50.277,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trán",
+          "startSec": 50.277,
+          "endSec": 50.564,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lấm",
+          "startSec": 50.564,
+          "endSec": 50.78,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tấm",
+          "startSec": 50.78,
+          "endSec": 50.995,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mồ",
+          "startSec": 50.995,
+          "endSec": 51.139,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hôi",
+          "startSec": 51.139,
+          "endSec": 51.355,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lạnh",
+          "startSec": 51.355,
+          "endSec": 51.642,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hỏi",
+          "startSec": 51.642,
+          "endSec": 51.857,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gấp",
+          "startSec": 51.857,
+          "endSec": 52.073,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_18",
+      "beatIndex": 17,
+      "title": "Beat 18: Bà ơi, rốt cuộc chuyện",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.7,
+      "startSec": 52.267,
+      "endSec": 55.967,
+      "startFrame": 1568,
+      "endFrame": 1679,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_minh",
+        "lipSyncTargetId": "char_1_minh",
+        "text": "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong gian nhà gỗ này vậy?",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 52.387,
+        "endSec": 55.777
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_minh",
+          "lipSyncTargetId": "char_1_minh",
+          "text": "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong gian nhà gỗ này vậy?",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 52.387,
+          "endSec": 55.777
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "whisper",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_2_b_l_o",
+          "action": "clutch_lantern",
+          "pose": "worried",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bà",
+          "startSec": 52.387,
+          "endSec": 52.528,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "ơi,",
+          "startSec": 52.528,
+          "endSec": 52.74,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "rốt",
+          "startSec": 52.74,
+          "endSec": 52.952,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "cuộc",
+          "startSec": 52.952,
+          "endSec": 53.234,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "chuyện",
+          "startSec": 53.234,
+          "endSec": 53.658,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "gì",
+          "startSec": 53.658,
+          "endSec": 53.799,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "đã",
+          "startSec": 53.799,
+          "endSec": 53.941,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "xảy",
+          "startSec": 53.941,
+          "endSec": 54.153,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "ra",
+          "startSec": 54.153,
+          "endSec": 54.294,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "trong",
+          "startSec": 54.294,
+          "endSec": 54.647,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "gian",
+          "startSec": 54.647,
+          "endSec": 54.929,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "nhà",
+          "startSec": 54.929,
+          "endSec": 55.141,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "gỗ",
+          "startSec": 55.141,
+          "endSec": 55.283,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "này",
+          "startSec": 55.283,
+          "endSec": 55.494,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        },
+        {
+          "word": "vậy?",
+          "startSec": 55.494,
+          "endSec": 55.777,
+          "speakerId": "char_1_minh",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.565,
+        0.529,
+        0.503,
+        0.408,
+        0.409,
+        0.448,
+        0.555,
+        0.585,
+        0.457,
+        0.297,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.47,
+        1,
+        0.949,
+        0.219,
+        0,
+        0,
+        0.654,
+        0.692,
+        0.226,
+        0,
+        0,
+        0,
+        0.496,
+        0.561,
+        0.41,
+        0.408,
+        0.45,
+        0.344,
+        0,
+        0.448,
+        0.622,
+        0.472,
+        0.405,
+        0.37,
+        0.185,
+        0.237,
+        0.612,
+        0.462,
+        0.226,
+        0.191,
+        0.353,
+        0.458,
+        0.409,
+        0.435,
+        0.224,
+        0,
+        0.64,
+        0.668,
+        0.605,
+        0.528,
+        0.319,
+        0,
+        0,
+        0.564,
+        0.514,
+        0.551,
+        0.498,
+        0,
+        0.521,
+        0.767,
+        0.721,
+        0.573,
+        0.5,
+        0.52,
+        0.512,
+        0.53,
+        0.651,
+        0.619,
+        0.459,
+        0.193,
+        0,
+        0.424,
+        0.426,
+        0.504,
+        0.488,
+        0.612,
+        0.7,
+        0.735,
+        0.648,
+        0.449,
+        0.187,
+        0.329,
+        0.555,
+        0.503,
+        0.425,
+        0.373,
+        0.284,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 52.387,
+          "endSec": 52.458,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 52.458,
+          "endSec": 52.528,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 52.528,
+          "endSec": 52.634,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 52.634,
+          "endSec": 52.74,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 52.74,
+          "endSec": 52.846,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 52.846,
+          "endSec": 52.952,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 52.952,
+          "endSec": 53.093,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 53.093,
+          "endSec": 53.234,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.234,
+          "endSec": 53.319,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 53.319,
+          "endSec": 53.404,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.404,
+          "endSec": 53.489,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.489,
+          "endSec": 53.573,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.573,
+          "endSec": 53.658,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.658,
+          "endSec": 53.799,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 53.799,
+          "endSec": 53.87,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 53.87,
+          "endSec": 53.941,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 53.941,
+          "endSec": 54.047,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.047,
+          "endSec": 54.153,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 54.153,
+          "endSec": 54.294,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.294,
+          "endSec": 54.412,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 54.412,
+          "endSec": 54.529,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.529,
+          "endSec": 54.647,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.647,
+          "endSec": 54.741,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 54.741,
+          "endSec": 54.835,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.835,
+          "endSec": 54.929,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 54.929,
+          "endSec": 55,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 55,
+          "endSec": 55.071,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 55.071,
+          "endSec": 55.141,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 55.141,
+          "endSec": 55.283,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 55.283,
+          "endSec": 55.353,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 55.353,
+          "endSec": 55.424,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 55.424,
+          "endSec": 55.494,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 55.494,
+          "endSec": 55.589,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 55.589,
+          "endSec": 55.683,
+          "speakerId": "char_1_minh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 55.683,
+          "endSec": 55.777,
+          "speakerId": "char_1_minh"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_19",
+      "beatIndex": 18,
+      "title": "Beat 19: Ngoài hiên sấm rền vang",
+      "zoneId": "zone_altar_room",
+      "durationSec": 4.867,
+      "startSec": 55.967,
+      "endSec": 60.833,
+      "startFrame": 1679,
+      "endFrame": 1825,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Ngoài hiên sấm rền vang dội, ánh chớp xanh lóe qua khung cửa sổ làm",
+        "startSec": 56.087,
+        "endSec": 60.617
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Ngoài hiên sấm rền vang dội, ánh chớp xanh lóe qua khung cửa sổ làm",
+          "startSec": 56.087,
+          "endSec": 60.617
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Ngoài",
+          "startSec": 56.087,
+          "endSec": 56.514,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hiên",
+          "startSec": 56.514,
+          "endSec": 56.856,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sấm",
+          "startSec": 56.856,
+          "endSec": 57.113,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rền",
+          "startSec": 57.113,
+          "endSec": 57.369,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vang",
+          "startSec": 57.369,
+          "endSec": 57.711,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dội,",
+          "startSec": 57.711,
+          "endSec": 58.053,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ánh",
+          "startSec": 58.053,
+          "endSec": 58.309,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chớp",
+          "startSec": 58.309,
+          "endSec": 58.651,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "xanh",
+          "startSec": 58.651,
+          "endSec": 58.993,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lóe",
+          "startSec": 58.993,
+          "endSec": 59.249,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "qua",
+          "startSec": 59.249,
+          "endSec": 59.506,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khung",
+          "startSec": 59.506,
+          "endSec": 59.933,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cửa",
+          "startSec": 59.933,
+          "endSec": 60.19,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sổ",
+          "startSec": 60.19,
+          "endSec": 60.361,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "làm",
+          "startSec": 60.361,
+          "endSec": 60.617,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_20",
+      "beatIndex": 19,
+      "title": "Beat 20: bóng chiếc bàn thờ đổ",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.7,
+      "startSec": 60.833,
+      "endSec": 63.533,
+      "startFrame": 1825,
+      "endFrame": 1906,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "bóng chiếc bàn thờ đổ dài trên vách gỗ.",
+        "startSec": 60.953,
+        "endSec": 63.323
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "bóng chiếc bàn thờ đổ dài trên vách gỗ.",
+          "startSec": 60.953,
+          "endSec": 63.323
+        }
+      ],
+      "camera": {
+        "moveType": "orbit",
+        "framing": "over_shoulder",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_minh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_minh",
+          "action": "look_around",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "bóng",
+          "startSec": 60.953,
+          "endSec": 61.259,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "chiếc",
+          "startSec": 61.259,
+          "endSec": 61.641,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bàn",
+          "startSec": 61.641,
+          "endSec": 61.87,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thờ",
+          "startSec": 61.87,
+          "endSec": 62.1,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đổ",
+          "startSec": 62.1,
+          "endSec": 62.253,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dài",
+          "startSec": 62.253,
+          "endSec": 62.482,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trên",
+          "startSec": 62.482,
+          "endSec": 62.788,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vách",
+          "startSec": 62.788,
+          "endSec": 63.094,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gỗ.",
+          "startSec": 63.094,
+          "endSec": 63.323,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_21",
+      "beatIndex": 20,
+      "title": "Beat 21: Bà Lão hạ thấp ngọn",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.067,
+      "startSec": 63.533,
+      "endSec": 65.6,
+      "startFrame": 1906,
+      "endFrame": 1968,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bà Lão hạ thấp ngọn đèn dầu,",
+        "startSec": 63.653,
+        "endSec": 65.393
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bà Lão hạ thấp ngọn đèn dầu,",
+          "startSec": 63.653,
+          "endSec": 65.393
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_lamp",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "match_ignite",
+          "triggerWord": "đèn dầu",
+          "offsetSec": 0,
+          "volume": 0.58,
+          "pan": -0.15
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bà",
+          "startSec": 63.653,
+          "endSec": 63.811,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "Lão",
+          "startSec": 63.811,
+          "endSec": 64.048,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hạ",
+          "startSec": 64.048,
+          "endSec": 64.207,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thấp",
+          "startSec": 64.207,
+          "endSec": 64.523,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngọn",
+          "startSec": 64.523,
+          "endSec": 64.839,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đèn",
+          "startSec": 64.839,
+          "endSec": 65.077,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dầu,",
+          "startSec": 65.077,
+          "endSec": 65.393,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_22",
+      "beatIndex": 21,
+      "title": "Beat 22: ánh mắt đầy hoảng sợ",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.9,
+      "startSec": 65.6,
+      "endSec": 69.5,
+      "startFrame": 1968,
+      "endFrame": 2085,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "ánh mắt đầy hoảng sợ nhìn về phía tấm ảnh cổ phía sau lưng Minh.",
+        "startSec": 65.72,
+        "endSec": 69.31
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "ánh mắt đầy hoảng sợ nhìn về phía tấm ảnh cổ phía sau lưng Minh.",
+          "startSec": 65.72,
+          "endSec": 69.31
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_altar_portrait",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "ánh",
+          "startSec": 65.72,
+          "endSec": 65.935,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mắt",
+          "startSec": 65.935,
+          "endSec": 66.151,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đầy",
+          "startSec": 66.151,
+          "endSec": 66.366,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hoảng",
+          "startSec": 66.366,
+          "endSec": 66.725,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sợ",
+          "startSec": 66.725,
+          "endSec": 66.869,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhìn",
+          "startSec": 66.869,
+          "endSec": 67.156,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "về",
+          "startSec": 67.156,
+          "endSec": 67.3,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phía",
+          "startSec": 67.3,
+          "endSec": 67.587,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tấm",
+          "startSec": 67.587,
+          "endSec": 67.802,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ảnh",
+          "startSec": 67.802,
+          "endSec": 68.018,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cổ",
+          "startSec": 68.018,
+          "endSec": 68.161,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phía",
+          "startSec": 68.161,
+          "endSec": 68.448,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sau",
+          "startSec": 68.448,
+          "endSec": 68.664,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lưng",
+          "startSec": 68.664,
+          "endSec": 68.951,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "Minh.",
+          "startSec": 68.951,
+          "endSec": 69.31,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_23",
+      "beatIndex": 22,
+      "title": "Beat 23: Bà Lão run rẩy khẽ",
+      "zoneId": "zone_altar_room",
+      "durationSec": 1.833,
+      "startSec": 69.5,
+      "endSec": 71.333,
+      "startFrame": 2085,
+      "endFrame": 2140,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bà Lão run rẩy khẽ nói",
+        "startSec": 69.62,
+        "endSec": 71.12
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bà Lão run rẩy khẽ nói",
+          "startSec": 69.62,
+          "endSec": 71.12
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_2_b_l_o",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_2_b_l_o",
+          "action": "clutch_lantern",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bà",
+          "startSec": 69.62,
+          "endSec": 69.796,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "Lão",
+          "startSec": 69.796,
+          "endSec": 70.061,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "run",
+          "startSec": 70.061,
+          "endSec": 70.326,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rẩy",
+          "startSec": 70.326,
+          "endSec": 70.591,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khẽ",
+          "startSec": 70.591,
+          "endSec": 70.855,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nói",
+          "startSec": 70.855,
+          "endSec": 71.12,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_24",
+      "beatIndex": 23,
+      "title": "Beat 24: Chạy ngay ra khỏi đây",
+      "zoneId": "zone_altar_room",
+      "durationSec": 2.033,
+      "startSec": 71.333,
+      "endSec": 73.367,
+      "startFrame": 2140,
+      "endFrame": 2201,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_2_b_l_o",
+        "lipSyncTargetId": "char_2_b_l_o",
+        "text": "Chạy ngay ra khỏi đây đi Minh,",
+        "voiceId": "vi-VN-HoaiMyNeural",
+        "startSec": 71.453,
+        "endSec": 73.153
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_2_b_l_o",
+          "lipSyncTargetId": "char_2_b_l_o",
+          "text": "Chạy ngay ra khỏi đây đi Minh,",
+          "voiceId": "vi-VN-HoaiMyNeural",
+          "startSec": 71.453,
+          "endSec": 73.153
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_2_b_l_o",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_2_b_l_o",
+          "action": "startled",
+          "pose": "terrified_pale",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "camera",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "terrified_pale",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_1_minh",
+          "action": "idle",
+          "pose": "worried",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "heartbeat_slow",
+          "offsetSec": 0.35,
+          "volume": 0.45,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Chạy",
+          "startSec": 71.453,
+          "endSec": 71.736,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "ngay",
+          "startSec": 71.736,
+          "endSec": 72.02,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "ra",
+          "startSec": 72.02,
+          "endSec": 72.161,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "khỏi",
+          "startSec": 72.161,
+          "endSec": 72.445,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "đây",
+          "startSec": 72.445,
+          "endSec": 72.657,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "đi",
+          "startSec": 72.657,
+          "endSec": 72.799,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "Minh,",
+          "startSec": 72.799,
+          "endSec": 73.153,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0.541,
+        0.918,
+        0.805,
+        0.799,
+        0.586,
+        0.556,
+        0.402,
+        0.418,
+        0.409,
+        0.665,
+        0.722,
+        0.812,
+        0.889,
+        0.658,
+        0.297,
+        0,
+        0.786,
+        0.632,
+        0.563,
+        0.515,
+        0.492,
+        0.276,
+        0,
+        0,
+        0.435,
+        0.717,
+        0.723,
+        0.596,
+        0.492,
+        0.473,
+        0.269,
+        0.878,
+        0.776,
+        0.964,
+        1,
+        0.678,
+        0.542,
+        0.305,
+        0.362,
+        0.618,
+        0.631,
+        0.689,
+        0.532,
+        0.491,
+        0.675,
+        0.9,
+        0.731,
+        0.468,
+        0.386,
+        0.228,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 71.453,
+          "endSec": 71.547,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 71.547,
+          "endSec": 71.642,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 71.642,
+          "endSec": 71.736,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 71.736,
+          "endSec": 71.831,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 71.831,
+          "endSec": 71.925,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 71.925,
+          "endSec": 72.02,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 72.02,
+          "endSec": 72.161,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.161,
+          "endSec": 72.256,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 72.256,
+          "endSec": 72.35,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.35,
+          "endSec": 72.445,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.445,
+          "endSec": 72.516,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 72.516,
+          "endSec": 72.586,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.586,
+          "endSec": 72.657,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.657,
+          "endSec": 72.728,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.728,
+          "endSec": 72.799,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 72.799,
+          "endSec": 72.887,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.887,
+          "endSec": 72.976,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 72.976,
+          "endSec": 73.064,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 73.064,
+          "endSec": 73.153,
+          "speakerId": "char_2_b_l_o"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_25",
+      "beatIndex": 24,
+      "title": "Beat 25: ngọn đèn dầu vừa tắt",
+      "zoneId": "zone_altar_room",
+      "durationSec": 3.733,
+      "startSec": 73.367,
+      "endSec": 77.1,
+      "startFrame": 2201,
+      "endFrame": 2313,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_2_b_l_o",
+        "lipSyncTargetId": "char_2_b_l_o",
+        "text": "ngọn đèn dầu vừa tắt một nửa nghĩa là nó sắp tỉnh dậy rồi!",
+        "voiceId": "vi-VN-HoaiMyNeural",
+        "startSec": 73.487,
+        "endSec": 76.887
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_2_b_l_o",
+          "lipSyncTargetId": "char_2_b_l_o",
+          "text": "ngọn đèn dầu vừa tắt một nửa nghĩa là nó sắp tỉnh dậy rồi!",
+          "voiceId": "vi-VN-HoaiMyNeural",
+          "startSec": 73.487,
+          "endSec": 76.887
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_2_b_l_o",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_2_b_l_o",
+          "action": "whisper",
+          "pose": "worried",
+          "localPos": [
+            -0.28,
+            0,
+            0.85
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": "prop_altar_table",
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "worried",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_1_minh",
+          "action": "idle",
+          "pose": "worried",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_altar_lamp",
+          "type": "oil_lamp_flicker",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 0.9
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "incense_smoke",
+          "intensity": 0.75,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.65,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "match_ignite",
+          "triggerWord": "đèn dầu",
+          "offsetSec": 0,
+          "volume": 0.58,
+          "pan": -0.15
+        }
+      ],
+      "captions": [
+        {
+          "word": "ngọn",
+          "startSec": 73.487,
+          "endSec": 73.789,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "đèn",
+          "startSec": 73.789,
+          "endSec": 74.016,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "dầu",
+          "startSec": 74.016,
+          "endSec": 74.243,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "vừa",
+          "startSec": 74.243,
+          "endSec": 74.469,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "tắt",
+          "startSec": 74.469,
+          "endSec": 74.696,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "một",
+          "startSec": 74.696,
+          "endSec": 74.923,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "nửa",
+          "startSec": 74.923,
+          "endSec": 75.149,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "nghĩa",
+          "startSec": 75.149,
+          "endSec": 75.527,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "là",
+          "startSec": 75.527,
+          "endSec": 75.678,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "nó",
+          "startSec": 75.678,
+          "endSec": 75.829,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "sắp",
+          "startSec": 75.829,
+          "endSec": 76.056,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "tỉnh",
+          "startSec": 76.056,
+          "endSec": 76.358,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "dậy",
+          "startSec": 76.358,
+          "endSec": 76.585,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        },
+        {
+          "word": "rồi!",
+          "startSec": 76.585,
+          "endSec": 76.887,
+          "speakerId": "char_2_b_l_o",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0.217,
+        0.42,
+        0.606,
+        0.765,
+        0.849,
+        0.648,
+        0.499,
+        0.557,
+        0.548,
+        0.786,
+        0.849,
+        0.781,
+        0.624,
+        0.634,
+        0.667,
+        0.403,
+        0.451,
+        0.877,
+        0.934,
+        0.828,
+        0.78,
+        0.829,
+        0.531,
+        0.262,
+        0,
+        0.75,
+        0.918,
+        0.798,
+        0.77,
+        0.468,
+        0,
+        0.357,
+        0.709,
+        0.481,
+        0,
+        0,
+        0.356,
+        0.803,
+        0.991,
+        0.904,
+        0.402,
+        0,
+        0.361,
+        0.583,
+        0.591,
+        0.64,
+        0.676,
+        0.671,
+        0.658,
+        0.643,
+        0.771,
+        0.869,
+        0.684,
+        0.523,
+        0.633,
+        0.651,
+        0.745,
+        0.614,
+        0.59,
+        0.679,
+        0.598,
+        0.572,
+        0.521,
+        0.434,
+        0.374,
+        0.334,
+        0.49,
+        0.475,
+        0.567,
+        0.581,
+        0.368,
+        0,
+        0,
+        0.205,
+        0.793,
+        0.426,
+        0,
+        0,
+        0,
+        0.868,
+        0.737,
+        0.351,
+        0.464,
+        0.566,
+        0.465,
+        0.596,
+        1,
+        0.876,
+        0.928,
+        0.581,
+        0.722,
+        0.633,
+        0.234,
+        0.385,
+        0.744,
+        0.744,
+        0.731,
+        0.644,
+        0.501,
+        0.368,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 73.487,
+          "endSec": 73.588,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 73.588,
+          "endSec": 73.688,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 73.688,
+          "endSec": 73.789,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 73.789,
+          "endSec": 73.865,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 73.865,
+          "endSec": 73.94,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 73.94,
+          "endSec": 74.016,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.016,
+          "endSec": 74.091,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 74.091,
+          "endSec": 74.167,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 74.167,
+          "endSec": 74.243,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.243,
+          "endSec": 74.318,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 74.318,
+          "endSec": 74.394,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 74.394,
+          "endSec": 74.469,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.469,
+          "endSec": 74.545,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 74.545,
+          "endSec": 74.62,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.62,
+          "endSec": 74.696,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 74.696,
+          "endSec": 74.771,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 74.771,
+          "endSec": 74.847,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.847,
+          "endSec": 74.923,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 74.923,
+          "endSec": 74.998,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 74.998,
+          "endSec": 75.074,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 75.074,
+          "endSec": 75.149,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 75.149,
+          "endSec": 75.244,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 75.244,
+          "endSec": 75.338,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 75.338,
+          "endSec": 75.433,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 75.433,
+          "endSec": 75.527,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 75.527,
+          "endSec": 75.603,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 75.603,
+          "endSec": 75.678,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 75.678,
+          "endSec": 75.754,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 75.754,
+          "endSec": 75.829,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 75.829,
+          "endSec": 75.943,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "M",
+          "startSec": 75.943,
+          "endSec": 76.056,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.056,
+          "endSec": 76.131,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.131,
+          "endSec": 76.207,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.207,
+          "endSec": 76.283,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.283,
+          "endSec": 76.358,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.358,
+          "endSec": 76.434,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "A",
+          "startSec": 76.434,
+          "endSec": 76.509,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.509,
+          "endSec": 76.585,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "O",
+          "startSec": 76.585,
+          "endSec": 76.736,
+          "speakerId": "char_2_b_l_o"
+        },
+        {
+          "viseme": "E",
+          "startSec": 76.736,
+          "endSec": 76.887,
+          "speakerId": "char_2_b_l_o"
+        }
+      ]
+    }
+  ],
+  "showCaptions": true
+}

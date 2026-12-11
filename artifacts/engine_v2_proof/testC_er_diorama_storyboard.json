@@ -1,0 +1,5252 @@
+{
+  "version": "2.0",
+  "storyId": "storyv2_35b78a4c76",
+  "title": "Phòng cấp cứu bệnh viện lúc 3 giờ sáng,",
+  "genre": "universal_diorama",
+  "eraLabel": "Phòng cấp cứu bệnh viện lúc 3 giờ sáng, ánh đèn huỳnh quang xanh lạnh, máy đ",
+  "pacingMode": "balanced",
+  "sourceEngine": "director_v2_tagged_parser",
+  "ttsEngineUsed": "edge_tts_neural",
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "totalDurationSec": 40.133,
+  "totalFrames": 1204,
+  "audioUrl": "/api/v1/director/story-25d/audio/storyv2_35b78a4c76",
+  "world": {
+    "zones": [
+      {
+        "id": "zone_er_main",
+        "name": "Phòng Cấp Cứu · 03:00 Sáng",
+        "theme": "universal_diorama",
+        "worldOffset": [
+          0,
+          0,
+          0
+        ],
+        "lightingMood": "neon_sci_fi",
+        "skyStyle": "interior_enclosed",
+        "ambienceBed": "lab_hum",
+        "accentHex": "#39FF9C",
+        "universalStage": {
+          "shell": "indoor_room",
+          "floorColor": "#283947",
+          "wallColor": "#182838",
+          "accentColor": "#39FF9C",
+          "weather": "dust"
+        },
+        "dioramaLayers": [
+          {
+            "depthBand": "far_backdrop",
+            "z": -9.5,
+            "yOffset": 2.4,
+            "scale": 1.35,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"1024\" height=\"1024\" fill=\"#142333\"/><rect x=\"64\" y=\"130\" width=\"896\" height=\"580\" rx=\"18\" fill=\"#1C3144\" stroke=\"#1A1614\" stroke-width=\"14\"/><rect x=\"128\" y=\"190\" width=\"240\" height=\"330\" rx=\"10\" fill=\"#22455E\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"656\" y=\"190\" width=\"240\" height=\"330\" rx=\"10\" fill=\"#22455E\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"330\" y=\"76\" width=\"364\" height=\"72\" rx=\"12\" fill=\"#8C1D28\" stroke=\"#1A1614\" stroke-width=\"10\"/><text x=\"512\" y=\"124\" text-anchor=\"middle\" fill=\"#FFE6E6\" font-family=\"Arial,sans-serif\" font-weight=\"900\" font-size=\"30\">PHÒNG CẤP CỨU · 03:00</text><circle cx=\"512\" cy=\"315\" r=\"54\" fill=\"#EAF4FA\" stroke=\"#1A1614\" stroke-width=\"10\"/><line x1=\"512\" y1=\"315\" x2=\"512\" y2=\"278\" stroke=\"#1A1614\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"512\" y1=\"315\" x2=\"546\" y2=\"315\" stroke=\"#D93848\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>"
+          },
+          {
+            "depthBand": "mid_architecture",
+            "z": -5.2,
+            "yOffset": 2.1,
+            "scale": 1.08,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"52\" y=\"210\" width=\"286\" height=\"680\" rx=\"14\" fill=\"#27475E\" stroke=\"#1A1614\" stroke-width=\"12\"/><rect x=\"86\" y=\"254\" width=\"218\" height=\"340\" rx=\"10\" fill=\"#63B8D4\" fill-opacity=\"0.34\" stroke=\"#1A1614\" stroke-width=\"8\"/><line x1=\"195\" y1=\"210\" x2=\"195\" y2=\"890\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"690\" y=\"260\" width=\"280\" height=\"630\" rx=\"14\" fill=\"#D4E2EA\" stroke=\"#1A1614\" stroke-width=\"12\"/><rect x=\"720\" y=\"300\" width=\"220\" height=\"170\" rx=\"8\" fill=\"#183244\" stroke=\"#1A1614\" stroke-width=\"8\"/><polyline points=\"736,390 778,390 796,340 816,434 836,372 868,390 924,390\" fill=\"none\" stroke=\"#39FF9C\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"794\" y=\"535\" width=\"72\" height=\"22\" rx=\"4\" fill=\"#D93848\" stroke=\"#1A1614\" stroke-width=\"5\"/><rect x=\"819\" y=\"510\" width=\"22\" height=\"72\" rx=\"4\" fill=\"#D93848\" stroke=\"#1A1614\" stroke-width=\"5\"/></svg>"
+          },
+          {
+            "depthBand": "set_props",
+            "z": -2.4,
+            "yOffset": 1.45,
+            "scale": 0.92,
+            "svg": "<svg viewBox=\"0 0 1024 768\" xmlns=\"http://www.w3.org/2000/svg\"><line x1=\"146\" y1=\"90\" x2=\"146\" y2=\"710\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><line x1=\"146\" y1=\"90\" x2=\"146\" y2=\"710\" stroke=\"#BFD4E0\" stroke-width=\"8\" stroke-linecap=\"round\"/><rect x=\"116\" y=\"132\" width=\"60\" height=\"92\" rx=\"12\" fill=\"#A5F3FC\" stroke=\"#1A1614\" stroke-width=\"8\"/><rect x=\"276\" y=\"458\" width=\"484\" height=\"120\" rx=\"18\" fill=\"#EBF4F8\" stroke=\"#1A1614\" stroke-width=\"12\"/><rect x=\"292\" y=\"438\" width=\"124\" height=\"46\" rx=\"16\" fill=\"#FFFFFF\" stroke=\"#1A1614\" stroke-width=\"9\"/><rect x=\"260\" y=\"566\" width=\"516\" height=\"44\" rx=\"10\" fill=\"#5D7485\" stroke=\"#1A1614\" stroke-width=\"10\"/><line x1=\"300\" y1=\"610\" x2=\"300\" y2=\"720\" stroke=\"#1A1614\" stroke-width=\"14\"/><line x1=\"736\" y1=\"610\" x2=\"736\" y2=\"720\" stroke=\"#1A1614\" stroke-width=\"14\"/></svg>"
+          },
+          {
+            "depthBand": "foreground_frame",
+            "z": 1.7,
+            "yOffset": 2.1,
+            "scale": 1.15,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0 L135 0 Q105 420 158 1024 L0 1024 Z\" fill=\"#1F5668\" stroke=\"#1A1614\" stroke-width=\"14\"/><path d=\"M1024 0 L889 0 Q919 420 866 1024 L1024 1024 Z\" fill=\"#1F5668\" stroke=\"#1A1614\" stroke-width=\"14\"/><rect x=\"0\" y=\"0\" width=\"1024\" height=\"44\" fill=\"#142333\" stroke=\"#1A1614\" stroke-width=\"10\"/></svg>"
+          }
+        ],
+        "props": [
+          {
+            "id": "prop_er_ecg",
+            "kind": "custom_svg_prop",
+            "label": "MÁY ĐO NHỊP TIM",
+            "localPos": [
+              1.55,
+              1.45,
+              -1.6
+            ],
+            "rotationY": -0.22,
+            "scale": 1.05,
+            "customSvg": "<svg viewBox=\"0 0 512 340\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"18\" y=\"18\" width=\"476\" height=\"304\" rx=\"22\" fill=\"#1C2736\" stroke=\"#1A1614\" stroke-width=\"14\"/><rect x=\"40\" y=\"42\" width=\"432\" height=\"210\" rx=\"12\" fill=\"#0B1922\" stroke=\"#2D4A5C\" stroke-width=\"6\"/><g stroke=\"#173847\" stroke-width=\"2\"><line x1=\"40\" y1=\"94\" x2=\"472\" y2=\"94\"/><line x1=\"40\" y1=\"146\" x2=\"472\" y2=\"146\"/><line x1=\"40\" y1=\"198\" x2=\"472\" y2=\"198\"/><line x1=\"126\" y1=\"42\" x2=\"126\" y2=\"252\"/><line x1=\"212\" y1=\"42\" x2=\"212\" y2=\"252\"/><line x1=\"298\" y1=\"42\" x2=\"298\" y2=\"252\"/><line x1=\"384\" y1=\"42\" x2=\"384\" y2=\"252\"/></g><polyline points=\"48,162 128,162 152,140 168,176 190,74 214,224 236,154 268,162 332,162 356,136 376,78 400,218 424,160 464,162\" fill=\"none\" stroke=\"#39FF9C\" stroke-width=\"9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><text x=\"256\" y=\"294\" text-anchor=\"middle\" fill=\"#6FFFE9\" font-family=\"Arial,sans-serif\" font-weight=\"900\" font-size=\"26\">NHỊP TIM · 142 BPM</text></svg>"
+          },
+          {
+            "id": "prop_er_counter",
+            "kind": "flip_counter_board",
+            "label": "CA CẤP CỨU 3H",
+            "localPos": [
+              -1.55,
+              2.05,
+              -2.1
+            ],
+            "rotationY": 0.18,
+            "scale": 0.85,
+            "initialValue": "003",
+            "targetValue": "019"
+          }
+        ]
+      },
+      {
+        "id": "zone_er_corridor",
+        "name": "Hành Lang Hồi Sức Đêm Khuya",
+        "theme": "universal_diorama",
+        "worldOffset": [
+          48,
+          0,
+          0
+        ],
+        "lightingMood": "moonlit_cold",
+        "skyStyle": "interior_enclosed",
+        "ambienceBed": "eerie_house_drone",
+        "accentHex": "#68D8FF",
+        "universalStage": {
+          "shell": "indoor_room",
+          "floorColor": "#233240",
+          "wallColor": "#14202E",
+          "accentColor": "#5CE1FF",
+          "weather": "none"
+        },
+        "dioramaLayers": [
+          {
+            "depthBand": "far_backdrop",
+            "z": -9.5,
+            "yOffset": 2.4,
+            "scale": 1.35,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"0\" y=\"0\" width=\"1024\" height=\"1024\" fill=\"#142333\"/><rect x=\"64\" y=\"130\" width=\"896\" height=\"580\" rx=\"18\" fill=\"#1C3144\" stroke=\"#1A1614\" stroke-width=\"14\"/><rect x=\"128\" y=\"190\" width=\"240\" height=\"330\" rx=\"10\" fill=\"#22455E\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"656\" y=\"190\" width=\"240\" height=\"330\" rx=\"10\" fill=\"#22455E\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"330\" y=\"76\" width=\"364\" height=\"72\" rx=\"12\" fill=\"#8C1D28\" stroke=\"#1A1614\" stroke-width=\"10\"/><text x=\"512\" y=\"124\" text-anchor=\"middle\" fill=\"#FFE6E6\" font-family=\"Arial,sans-serif\" font-weight=\"900\" font-size=\"30\">PHÒNG CẤP CỨU · 03:00</text><circle cx=\"512\" cy=\"315\" r=\"54\" fill=\"#EAF4FA\" stroke=\"#1A1614\" stroke-width=\"10\"/><line x1=\"512\" y1=\"315\" x2=\"512\" y2=\"278\" stroke=\"#1A1614\" stroke-width=\"8\" stroke-linecap=\"round\"/><line x1=\"512\" y1=\"315\" x2=\"546\" y2=\"315\" stroke=\"#D93848\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>"
+          },
+          {
+            "depthBand": "mid_architecture",
+            "z": -5.2,
+            "yOffset": 2.1,
+            "scale": 1.08,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"52\" y=\"210\" width=\"286\" height=\"680\" rx=\"14\" fill=\"#27475E\" stroke=\"#1A1614\" stroke-width=\"12\"/><rect x=\"86\" y=\"254\" width=\"218\" height=\"340\" rx=\"10\" fill=\"#63B8D4\" fill-opacity=\"0.34\" stroke=\"#1A1614\" stroke-width=\"8\"/><line x1=\"195\" y1=\"210\" x2=\"195\" y2=\"890\" stroke=\"#1A1614\" stroke-width=\"10\"/><rect x=\"690\" y=\"260\" width=\"280\" height=\"630\" rx=\"14\" fill=\"#D4E2EA\" stroke=\"#1A1614\" stroke-width=\"12\"/><rect x=\"720\" y=\"300\" width=\"220\" height=\"170\" rx=\"8\" fill=\"#183244\" stroke=\"#1A1614\" stroke-width=\"8\"/><polyline points=\"736,390 778,390 796,340 816,434 836,372 868,390 924,390\" fill=\"none\" stroke=\"#39FF9C\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><rect x=\"794\" y=\"535\" width=\"72\" height=\"22\" rx=\"4\" fill=\"#D93848\" stroke=\"#1A1614\" stroke-width=\"5\"/><rect x=\"819\" y=\"510\" width=\"22\" height=\"72\" rx=\"4\" fill=\"#D93848\" stroke=\"#1A1614\" stroke-width=\"5\"/></svg>"
+          },
+          {
+            "depthBand": "foreground_frame",
+            "z": 1.7,
+            "yOffset": 2.1,
+            "scale": 1.15,
+            "svg": "<svg viewBox=\"0 0 1024 1024\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0 L135 0 Q105 420 158 1024 L0 1024 Z\" fill=\"#1F5668\" stroke=\"#1A1614\" stroke-width=\"14\"/><path d=\"M1024 0 L889 0 Q919 420 866 1024 L1024 1024 Z\" fill=\"#1F5668\" stroke=\"#1A1614\" stroke-width=\"14\"/><rect x=\"0\" y=\"0\" width=\"1024\" height=\"44\" fill=\"#142333\" stroke=\"#1A1614\" stroke-width=\"10\"/></svg>"
+          }
+        ],
+        "props": [
+          {
+            "id": "prop_er_clock",
+            "kind": "grandfather_clock",
+            "label": "ĐỒNG HỒ 3 GIỜ SÁNG",
+            "localPos": [
+              1.8,
+              0,
+              -2.2
+            ],
+            "rotationY": -0.25,
+            "scale": 0.9
+          }
+        ]
+      }
+    ]
+  },
+  "cast": [
+    {
+      "id": "char_1_b_c_s_h_i",
+      "name": "Bác sĩ Hải",
+      "role": "protagonist",
+      "entityType": "human",
+      "bodyBuild": "average",
+      "skinTone": "#F4C8A2",
+      "hairStyle": "short",
+      "hairColor": "#231B1E",
+      "facialHair": "none",
+      "headgear": "glasses",
+      "outfitStyle": "lab_coat",
+      "primaryColor": "#2A5F78",
+      "secondaryColor": "#F4F8FB",
+      "accentColor": "#38B2AC",
+      "heldProp": "stethoscope",
+      "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+      "customPropAnchor": "hand",
+      "voiceId": "vi-VN-NamMinhNeural",
+      "voicePitchShift": 1.6,
+      "rimLightColor": "#FFD08A"
+    },
+    {
+      "id": "char_2_y_t_linh",
+      "name": "Y tá Linh",
+      "role": "supporting",
+      "entityType": "human",
+      "bodyBuild": "slim",
+      "skinTone": "#E8B78E",
+      "hairStyle": "bun",
+      "hairColor": "#231B1E",
+      "facialHair": "none",
+      "headgear": "none",
+      "outfitStyle": "casual_street",
+      "primaryColor": "#2B7A8B",
+      "secondaryColor": "#E6F4F7",
+      "accentColor": "#5CE1FF",
+      "heldProp": "tablet",
+      "voiceId": "vi-VN-HoaiMyNeural",
+      "voicePitchShift": 0,
+      "rimLightColor": "#FFD08A"
+    }
+  ],
+  "beats": [
+    {
+      "beatId": "beat_01",
+      "beatIndex": 0,
+      "title": "Beat 1: Đúng 3 giờ sáng tại",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.4,
+      "startSec": 0,
+      "endSec": 2.4,
+      "startFrame": 0,
+      "endFrame": 72,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Đúng 3 giờ sáng tại phòng cấp cứu bệnh viện,",
+        "startSec": 0.05,
+        "endSec": 2.33
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Đúng 3 giờ sáng tại phòng cấp cứu bệnh viện,",
+          "startSec": 0.05,
+          "endSec": 2.33
+        }
+      ],
+      "camera": {
+        "moveType": "dolly_in",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": null,
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Đúng",
+          "startSec": 0.05,
+          "endSec": 0.311,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "3",
+          "startSec": 0.311,
+          "endSec": 0.376,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giờ",
+          "startSec": 0.376,
+          "endSec": 0.571,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sáng",
+          "startSec": 0.571,
+          "endSec": 0.832,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tại",
+          "startSec": 0.832,
+          "endSec": 1.027,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phòng",
+          "startSec": 1.027,
+          "endSec": 1.353,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cấp",
+          "startSec": 1.353,
+          "endSec": 1.548,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cứu",
+          "startSec": 1.548,
+          "endSec": 1.744,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bệnh",
+          "startSec": 1.744,
+          "endSec": 2.004,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "viện,",
+          "startSec": 2.004,
+          "endSec": 2.33,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_02",
+      "beatIndex": 1,
+      "title": "Beat 2: hành lang tưởng như im",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.8,
+      "startSec": 2.4,
+      "endSec": 4.2,
+      "startFrame": 72,
+      "endFrame": 126,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "hành lang tưởng như im ắng nhưng thực",
+        "startSec": 2.45,
+        "endSec": 4.13
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "hành lang tưởng như im ắng nhưng thực",
+          "startSec": 2.45,
+          "endSec": 4.13
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": null,
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "hành lang",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        },
+        {
+          "type": "reveal_sub_hit",
+          "triggerWord": "nhưng",
+          "offsetSec": 0,
+          "volume": 0.56,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "hành",
+          "startSec": 2.45,
+          "endSec": 2.674,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lang",
+          "startSec": 2.674,
+          "endSec": 2.898,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tưởng",
+          "startSec": 2.898,
+          "endSec": 3.178,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "như",
+          "startSec": 3.178,
+          "endSec": 3.346,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "im",
+          "startSec": 3.346,
+          "endSec": 3.458,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ắng",
+          "startSec": 3.458,
+          "endSec": 3.626,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhưng",
+          "startSec": 3.626,
+          "endSec": 3.906,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thực",
+          "startSec": 3.906,
+          "endSec": 4.13,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_03",
+      "beatIndex": 2,
+      "title": "Beat 3: chất là khung giờ căng",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.067,
+      "startSec": 4.2,
+      "endSec": 6.267,
+      "startFrame": 126,
+      "endFrame": 188,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "chất là khung giờ căng thẳng nhất trong ngày.",
+        "startSec": 4.25,
+        "endSec": 6.2
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "chất là khung giờ căng thẳng nhất trong ngày.",
+          "startSec": 4.25,
+          "endSec": 6.2
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": null,
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "chất",
+          "startSec": 4.25,
+          "endSec": 4.461,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "là",
+          "startSec": 4.461,
+          "endSec": 4.566,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khung",
+          "startSec": 4.566,
+          "endSec": 4.83,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giờ",
+          "startSec": 4.83,
+          "endSec": 4.988,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "căng",
+          "startSec": 4.988,
+          "endSec": 5.199,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thẳng",
+          "startSec": 5.199,
+          "endSec": 5.462,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhất",
+          "startSec": 5.462,
+          "endSec": 5.673,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trong",
+          "startSec": 5.673,
+          "endSec": 5.936,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngày.",
+          "startSec": 5.936,
+          "endSec": 6.2,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_04",
+      "beatIndex": 3,
+      "title": "Beat 4: Trên màn hình máy đo",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.667,
+      "startSec": 6.267,
+      "endSec": 7.933,
+      "startFrame": 188,
+      "endFrame": 238,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Trên màn hình máy đo nhịp tim,",
+        "startSec": 6.317,
+        "endSec": 7.847
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Trên màn hình máy đo nhịp tim,",
+          "startSec": 6.317,
+          "endSec": 7.847
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_ecg",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Trên",
+          "startSec": 6.317,
+          "endSec": 6.572,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "màn",
+          "startSec": 6.572,
+          "endSec": 6.763,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hình",
+          "startSec": 6.763,
+          "endSec": 7.018,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "máy",
+          "startSec": 7.018,
+          "endSec": 7.21,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đo",
+          "startSec": 7.21,
+          "endSec": 7.337,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhịp",
+          "startSec": 7.337,
+          "endSec": 7.592,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tim,",
+          "startSec": 7.592,
+          "endSec": 7.847,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_05",
+      "beatIndex": 4,
+      "title": "Beat 5: nhịp sinh học của cơ",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.267,
+      "startSec": 7.933,
+      "endSec": 9.2,
+      "startFrame": 238,
+      "endFrame": 276,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "nhịp sinh học của cơ",
+        "startSec": 7.983,
+        "endSec": 9.133
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "nhịp sinh học của cơ",
+          "startSec": 7.983,
+          "endSec": 9.133
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_ecg",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "nhịp",
+          "startSec": 7.983,
+          "endSec": 8.271,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sinh",
+          "startSec": 8.271,
+          "endSec": 8.558,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "học",
+          "startSec": 8.558,
+          "endSec": 8.774,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "của",
+          "startSec": 8.774,
+          "endSec": 8.989,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cơ",
+          "startSec": 8.989,
+          "endSec": 9.133,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_06",
+      "beatIndex": 5,
+      "title": "Beat 6: thể người rơi xuống mức",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.433,
+      "startSec": 9.2,
+      "endSec": 10.633,
+      "startFrame": 276,
+      "endFrame": 319,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "thể người rơi xuống mức thấp",
+        "startSec": 9.25,
+        "endSec": 10.54
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "thể người rơi xuống mức thấp",
+          "startSec": 9.25,
+          "endSec": 10.54
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_ecg",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "thể",
+          "startSec": 9.25,
+          "endSec": 9.418,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "người",
+          "startSec": 9.418,
+          "endSec": 9.699,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "rơi",
+          "startSec": 9.699,
+          "endSec": 9.867,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "xuống",
+          "startSec": 9.867,
+          "endSec": 10.147,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mức",
+          "startSec": 10.147,
+          "endSec": 10.316,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thấp",
+          "startSec": 10.316,
+          "endSec": 10.54,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_07",
+      "beatIndex": 6,
+      "title": "Beat 7: nhất khiến hàng loạt ca",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.333,
+      "startSec": 10.633,
+      "endSec": 12.967,
+      "startFrame": 319,
+      "endFrame": 389,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "nhất khiến hàng loạt ca nguy kịch ập đến cùng lúc.",
+        "startSec": 10.683,
+        "endSec": 12.893
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "nhất khiến hàng loạt ca nguy kịch ập đến cùng lúc.",
+          "startSec": 10.683,
+          "endSec": 12.893
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_ecg",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "nhất",
+          "startSec": 10.683,
+          "endSec": 10.904,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khiến",
+          "startSec": 10.904,
+          "endSec": 11.18,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hàng",
+          "startSec": 11.18,
+          "endSec": 11.401,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "loạt",
+          "startSec": 11.401,
+          "endSec": 11.622,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ca",
+          "startSec": 11.622,
+          "endSec": 11.733,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nguy",
+          "startSec": 11.733,
+          "endSec": 11.954,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "kịch",
+          "startSec": 11.954,
+          "endSec": 12.175,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ập",
+          "startSec": 12.175,
+          "endSec": 12.285,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đến",
+          "startSec": 12.285,
+          "endSec": 12.451,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cùng",
+          "startSec": 12.451,
+          "endSec": 12.672,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lúc.",
+          "startSec": 12.672,
+          "endSec": 12.893,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_08",
+      "beatIndex": 7,
+      "title": "Beat 8: Chuẩn bị máy sốc điện",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.433,
+      "startSec": 12.967,
+      "endSec": 14.4,
+      "startFrame": 389,
+      "endFrame": 432,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "Chuẩn bị máy sốc điện ngay,",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 13.017,
+        "endSec": 14.307
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "Chuẩn bị máy sốc điện ngay,",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 13.017,
+          "endSec": 14.307
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "ship_horn_deep",
+          "triggerWord": "tiếng còi",
+          "offsetSec": 0,
+          "volume": 0.7,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Chuẩn",
+          "startSec": 13.017,
+          "endSec": 13.31,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "bị",
+          "startSec": 13.31,
+          "endSec": 13.427,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "máy",
+          "startSec": 13.427,
+          "endSec": 13.603,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "sốc",
+          "startSec": 13.603,
+          "endSec": 13.779,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "điện",
+          "startSec": 13.779,
+          "endSec": 14.014,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "ngay,",
+          "startSec": 14.014,
+          "endSec": 14.307,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.581,
+        0.838,
+        0.515,
+        0.538,
+        0.65,
+        0.569,
+        0.782,
+        0.957,
+        0.723,
+        0.559,
+        0.536,
+        0.596,
+        0.608,
+        0.732,
+        0.763,
+        0.81,
+        0.908,
+        0.591,
+        0.411,
+        0.392,
+        1,
+        0.806,
+        0,
+        0,
+        0.294,
+        0.437,
+        0.868,
+        0.642,
+        0.453,
+        0.528,
+        0.654,
+        0.668,
+        0.743,
+        0.844,
+        0.84,
+        0.812,
+        0.584,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 13.017,
+          "endSec": 13.09,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 13.09,
+          "endSec": 13.164,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 13.164,
+          "endSec": 13.237,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.237,
+          "endSec": 13.31,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 13.31,
+          "endSec": 13.369,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.369,
+          "endSec": 13.427,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 13.427,
+          "endSec": 13.486,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 13.486,
+          "endSec": 13.545,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.545,
+          "endSec": 13.603,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 13.603,
+          "endSec": 13.779,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.779,
+          "endSec": 13.838,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.838,
+          "endSec": 13.897,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.897,
+          "endSec": 13.955,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 13.955,
+          "endSec": 14.014,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.014,
+          "endSec": 14.112,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 14.112,
+          "endSec": 14.209,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.209,
+          "endSec": 14.307,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_09",
+      "beatIndex": 8,
+      "title": "Beat 9: nhịp tim bệnh nhân giường",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.633,
+      "startSec": 14.4,
+      "endSec": 16.033,
+      "startFrame": 432,
+      "endFrame": 481,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "nhịp tim bệnh nhân giường số",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 14.45,
+        "endSec": 15.95
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "nhịp tim bệnh nhân giường số",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 14.45,
+          "endSec": 15.95
+        }
+      ],
+      "camera": {
+        "moveType": "whip_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.18,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0.78
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "whip_motion_blur",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "ship_horn_deep",
+          "triggerWord": "tiếng còi",
+          "offsetSec": 0,
+          "volume": 0.7,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "nhịp",
+          "startSec": 14.45,
+          "endSec": 14.711,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "tim",
+          "startSec": 14.711,
+          "endSec": 14.907,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "bệnh",
+          "startSec": 14.907,
+          "endSec": 15.167,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "nhân",
+          "startSec": 15.167,
+          "endSec": 15.428,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "giường",
+          "startSec": 15.428,
+          "endSec": 15.82,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "số",
+          "startSec": 15.82,
+          "endSec": 15.95,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.276,
+        0.457,
+        0.581,
+        0.798,
+        0.415,
+        0,
+        0,
+        0,
+        0.459,
+        0.976,
+        0.802,
+        0.778,
+        0.752,
+        0.489,
+        0.683,
+        0.924,
+        0.568,
+        0.388,
+        0.505,
+        0.544,
+        0.617,
+        0.583,
+        0.899,
+        0.929,
+        0.776,
+        0.816,
+        0.731,
+        0.371,
+        0.289,
+        1,
+        0.841,
+        0.544,
+        0.541,
+        0.466,
+        0.365,
+        0.44,
+        0.52,
+        0.825,
+        0.891,
+        0.764,
+        0.672,
+        0.676,
+        0.535,
+        0.226,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 14.45,
+          "endSec": 14.515,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.515,
+          "endSec": 14.58,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.58,
+          "endSec": 14.646,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 14.646,
+          "endSec": 14.711,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.711,
+          "endSec": 14.776,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.776,
+          "endSec": 14.841,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 14.841,
+          "endSec": 14.907,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 14.907,
+          "endSec": 14.972,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 14.972,
+          "endSec": 15.037,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.037,
+          "endSec": 15.102,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.102,
+          "endSec": 15.167,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.167,
+          "endSec": 15.233,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.233,
+          "endSec": 15.298,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 15.298,
+          "endSec": 15.363,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.363,
+          "endSec": 15.428,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.428,
+          "endSec": 15.526,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 15.526,
+          "endSec": 15.624,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 15.624,
+          "endSec": 15.722,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 15.722,
+          "endSec": 15.82,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 15.82,
+          "endSec": 15.95,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_10",
+      "beatIndex": 9,
+      "title": "Beat 10: ba vừa vọt lên 142",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.133,
+      "startSec": 16.033,
+      "endSec": 18.167,
+      "startFrame": 481,
+      "endFrame": 545,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "ba vừa vọt lên 142 rồi!",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 16.083,
+        "endSec": 18.093
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "ba vừa vọt lên 142 rồi!",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 16.083,
+          "endSec": 18.093
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "ship_horn_deep",
+          "triggerWord": "tiếng còi",
+          "offsetSec": 0,
+          "volume": 0.7,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "ba",
+          "startSec": 16.083,
+          "endSec": 16.306,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "vừa",
+          "startSec": 16.306,
+          "endSec": 16.641,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "vọt",
+          "startSec": 16.641,
+          "endSec": 16.976,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "lên",
+          "startSec": 16.976,
+          "endSec": 17.311,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "142",
+          "startSec": 17.311,
+          "endSec": 17.646,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "rồi!",
+          "startSec": 17.646,
+          "endSec": 18.093,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.201,
+        0.633,
+        0.753,
+        0.689,
+        0.668,
+        0.252,
+        0.191,
+        0.498,
+        0.776,
+        0.834,
+        0.5,
+        0.184,
+        0.249,
+        0.826,
+        0.872,
+        0.665,
+        0.201,
+        0,
+        0.295,
+        0.473,
+        0.512,
+        0.841,
+        0.81,
+        0.786,
+        0.752,
+        0.692,
+        0.682,
+        0.607,
+        0.252,
+        0,
+        0,
+        0,
+        0.614,
+        0.915,
+        0.526,
+        0.609,
+        0.556,
+        0.45,
+        0.416,
+        0.85,
+        0.969,
+        0.848,
+        0.93,
+        0.934,
+        1,
+        0.878,
+        0.76,
+        0.577,
+        0.636,
+        0.686,
+        0.839,
+        0.768,
+        0.621,
+        0.296,
+        0.917,
+        0.728,
+        0.67,
+        0.589,
+        0.335,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 16.083,
+          "endSec": 16.195,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 16.195,
+          "endSec": 16.306,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 16.306,
+          "endSec": 16.418,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 16.418,
+          "endSec": 16.53,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 16.53,
+          "endSec": 16.641,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 16.641,
+          "endSec": 16.753,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 16.753,
+          "endSec": 16.865,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 16.865,
+          "endSec": 16.976,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 16.976,
+          "endSec": 17.088,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 17.088,
+          "endSec": 17.2,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 17.2,
+          "endSec": 17.311,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 17.311,
+          "endSec": 17.646,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 17.646,
+          "endSec": 17.87,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 17.87,
+          "endSec": 18.093,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_11",
+      "beatIndex": 10,
+      "title": "Beat 11: Em đã nạp sẵn máy",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.667,
+      "startSec": 18.167,
+      "endSec": 19.833,
+      "startFrame": 545,
+      "endFrame": 595,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_2_y_t_linh",
+        "lipSyncTargetId": "char_2_y_t_linh",
+        "text": "Em đã nạp sẵn máy rồi bác",
+        "voiceId": "vi-VN-HoaiMyNeural",
+        "startSec": 18.217,
+        "endSec": 19.757
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_2_y_t_linh",
+          "lipSyncTargetId": "char_2_y_t_linh",
+          "text": "Em đã nạp sẵn máy rồi bác",
+          "voiceId": "vi-VN-HoaiMyNeural",
+          "startSec": 18.217,
+          "endSec": 19.757
+        }
+      ],
+      "camera": {
+        "moveType": "whip_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.18,
+        "focusTargetId": "char_2_y_t_linh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0.78
+      },
+      "staging": [
+        {
+          "characterId": "char_2_y_t_linh",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "idle",
+          "pose": "thinking",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "whip_motion_blur",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "bước chân",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "Em",
+          "startSec": 18.217,
+          "endSec": 18.379,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "đã",
+          "startSec": 18.379,
+          "endSec": 18.541,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "nạp",
+          "startSec": 18.541,
+          "endSec": 18.784,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "sẵn",
+          "startSec": 18.784,
+          "endSec": 19.028,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "máy",
+          "startSec": 19.028,
+          "endSec": 19.271,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "rồi",
+          "startSec": 19.271,
+          "endSec": 19.514,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "bác",
+          "startSec": 19.514,
+          "endSec": 19.757,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.501,
+        0.658,
+        0.686,
+        0.386,
+        0.422,
+        0.442,
+        0.407,
+        0.37,
+        0.654,
+        0.6,
+        0.506,
+        0.439,
+        0.439,
+        0.644,
+        0.646,
+        0.478,
+        0,
+        0,
+        0,
+        0,
+        0.541,
+        0.61,
+        0.341,
+        0.4,
+        0.413,
+        0.445,
+        0.62,
+        0.526,
+        0.564,
+        0.681,
+        0.644,
+        0.65,
+        0.395,
+        0,
+        0.61,
+        1,
+        0.771,
+        0.752,
+        0.631,
+        0.413,
+        0.46,
+        0.583,
+        0.597,
+        0.502,
+        0.282,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 18.217,
+          "endSec": 18.298,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "M",
+          "startSec": 18.298,
+          "endSec": 18.379,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 18.379,
+          "endSec": 18.46,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 18.46,
+          "endSec": 18.541,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 18.541,
+          "endSec": 18.622,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 18.622,
+          "endSec": 18.703,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "M",
+          "startSec": 18.703,
+          "endSec": 18.784,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 18.784,
+          "endSec": 18.906,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 18.906,
+          "endSec": 19.028,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "M",
+          "startSec": 19.028,
+          "endSec": 19.109,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 19.109,
+          "endSec": 19.19,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 19.19,
+          "endSec": 19.271,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 19.271,
+          "endSec": 19.392,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 19.392,
+          "endSec": 19.514,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "M",
+          "startSec": 19.514,
+          "endSec": 19.635,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 19.635,
+          "endSec": 19.757,
+          "speakerId": "char_2_y_t_linh"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_12",
+      "beatIndex": 11,
+      "title": "Beat 12: sĩ, huyết áp đang tụt",
+      "zoneId": "zone_er_main",
+      "durationSec": 1.933,
+      "startSec": 19.833,
+      "endSec": 21.767,
+      "startFrame": 595,
+      "endFrame": 653,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_2_y_t_linh",
+        "lipSyncTargetId": "char_2_y_t_linh",
+        "text": "sĩ, huyết áp đang tụt rất nhanh!",
+        "voiceId": "vi-VN-HoaiMyNeural",
+        "startSec": 19.883,
+        "endSec": 21.703
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_2_y_t_linh",
+          "lipSyncTargetId": "char_2_y_t_linh",
+          "text": "sĩ, huyết áp đang tụt rất nhanh!",
+          "voiceId": "vi-VN-HoaiMyNeural",
+          "startSec": 19.883,
+          "endSec": 21.703
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_2_y_t_linh",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_2_y_t_linh",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "idle",
+          "pose": "thinking",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "bước chân",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        }
+      ],
+      "captions": [
+        {
+          "word": "sĩ,",
+          "startSec": 19.883,
+          "endSec": 20.093,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "huyết",
+          "startSec": 20.093,
+          "endSec": 20.443,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "áp",
+          "startSec": 20.443,
+          "endSec": 20.583,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "đang",
+          "startSec": 20.583,
+          "endSec": 20.863,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "tụt",
+          "startSec": 20.863,
+          "endSec": 21.073,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "rất",
+          "startSec": 21.073,
+          "endSec": 21.283,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        },
+        {
+          "word": "nhanh!",
+          "startSec": 21.283,
+          "endSec": 21.703,
+          "speakerId": "char_2_y_t_linh",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.866,
+        0.842,
+        0.583,
+        0.449,
+        0.628,
+        0.568,
+        0.66,
+        0.566,
+        0.187,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.685,
+        1,
+        0.674,
+        0,
+        0,
+        0,
+        0.744,
+        0.678,
+        0.642,
+        0.306,
+        0,
+        0,
+        0.301,
+        0.829,
+        0.73,
+        0.745,
+        0.624,
+        0.515,
+        0.262,
+        0,
+        0.764,
+        0.951,
+        0.626,
+        0,
+        0,
+        0,
+        0.217,
+        0.791,
+        0.581,
+        0,
+        0,
+        0.345,
+        0.786,
+        0.911,
+        0.747,
+        0.518,
+        0.478,
+        0.294,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "E",
+          "startSec": 19.883,
+          "endSec": 20.093,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.093,
+          "endSec": 20.163,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 20.163,
+          "endSec": 20.233,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.233,
+          "endSec": 20.303,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.303,
+          "endSec": 20.373,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.373,
+          "endSec": 20.443,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 20.443,
+          "endSec": 20.513,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "M",
+          "startSec": 20.513,
+          "endSec": 20.583,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.583,
+          "endSec": 20.676,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 20.676,
+          "endSec": 20.77,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.77,
+          "endSec": 20.863,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 20.863,
+          "endSec": 20.933,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "O",
+          "startSec": 20.933,
+          "endSec": 21.003,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.003,
+          "endSec": 21.073,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 21.073,
+          "endSec": 21.178,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.178,
+          "endSec": 21.283,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.283,
+          "endSec": 21.367,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.367,
+          "endSec": 21.451,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "A",
+          "startSec": 21.451,
+          "endSec": 21.535,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.535,
+          "endSec": 21.619,
+          "speakerId": "char_2_y_t_linh"
+        },
+        {
+          "viseme": "E",
+          "startSec": 21.619,
+          "endSec": 21.703,
+          "speakerId": "char_2_y_t_linh"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_13",
+      "beatIndex": 12,
+      "title": "Beat 13: Chỉ trong mười lăm phút",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.367,
+      "startSec": 21.767,
+      "endSec": 24.133,
+      "startFrame": 653,
+      "endFrame": 724,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Chỉ trong mười lăm phút sinh tử giữa ca trực đêm,",
+        "startSec": 21.817,
+        "endSec": 24.057
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Chỉ trong mười lăm phút sinh tử giữa ca trực đêm,",
+          "startSec": 21.817,
+          "endSec": 24.057
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_counter",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Chỉ",
+          "startSec": 21.817,
+          "endSec": 21.989,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trong",
+          "startSec": 21.989,
+          "endSec": 22.276,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "mười",
+          "startSec": 22.276,
+          "endSec": 22.506,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lăm",
+          "startSec": 22.506,
+          "endSec": 22.679,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "phút",
+          "startSec": 22.679,
+          "endSec": 22.908,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sinh",
+          "startSec": 22.908,
+          "endSec": 23.138,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "tử",
+          "startSec": 23.138,
+          "endSec": 23.253,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giữa",
+          "startSec": 23.253,
+          "endSec": 23.483,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ca",
+          "startSec": 23.483,
+          "endSec": 23.598,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "trực",
+          "startSec": 23.598,
+          "endSec": 23.827,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đêm,",
+          "startSec": 23.827,
+          "endSec": 24.057,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_14",
+      "beatIndex": 13,
+      "title": "Beat 14: bảng đếm số ca cấp",
+      "zoneId": "zone_er_main",
+      "durationSec": 2.7,
+      "startSec": 24.133,
+      "endSec": 26.833,
+      "startFrame": 724,
+      "endFrame": 805,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "bảng đếm số ca cấp cứu nhảy vọt không ngừng nghỉ.",
+        "startSec": 24.183,
+        "endSec": 26.743
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "bảng đếm số ca cấp cứu nhảy vọt không ngừng nghỉ.",
+          "startSec": 24.183,
+          "endSec": 26.743
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_counter",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_counter",
+          "type": "flip_counter",
+          "triggerNorm": 0.18,
+          "durationNorm": 0.68,
+          "fromValue": "003",
+          "toValue": "019",
+          "intensity": 1
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "bảng",
+          "startSec": 24.183,
+          "endSec": 24.446,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đếm",
+          "startSec": 24.446,
+          "endSec": 24.642,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "số",
+          "startSec": 24.642,
+          "endSec": 24.774,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ca",
+          "startSec": 24.774,
+          "endSec": 24.905,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cấp",
+          "startSec": 24.905,
+          "endSec": 25.102,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "cứu",
+          "startSec": 25.102,
+          "endSec": 25.299,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhảy",
+          "startSec": 25.299,
+          "endSec": 25.561,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "vọt",
+          "startSec": 25.561,
+          "endSec": 25.758,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "không",
+          "startSec": 25.758,
+          "endSec": 26.087,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ngừng",
+          "startSec": 26.087,
+          "endSec": 26.415,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nghỉ.",
+          "startSec": 26.415,
+          "endSec": 26.743,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_15",
+      "beatIndex": 14,
+      "title": "Beat 15: Bước ra hành lang hồi",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 1.667,
+      "startSec": 26.833,
+      "endSec": 28.5,
+      "startFrame": 805,
+      "endFrame": 855,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "Bước ra hành lang hồi sức khi",
+        "startSec": 26.883,
+        "endSec": 28.423
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "Bước ra hành lang hồi sức khi",
+          "startSec": 26.883,
+          "endSec": 28.423
+        }
+      ],
+      "camera": {
+        "moveType": "whip_pan",
+        "framing": "wide_establishing",
+        "transitionDurationSec": 0.18,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0.78
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "idle",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0,
+          "lookAtTarget": "camera",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "whip_motion_blur",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "footsteps_wood_slow",
+          "triggerWord": "hành lang",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": -0.2
+        },
+        {
+          "type": "clock_chime_midnight",
+          "triggerWord": "đồng hồ",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": 0.28
+        },
+        {
+          "type": "clock_tick_slow",
+          "triggerWord": "tích tắc",
+          "offsetSec": 0,
+          "volume": 0.52,
+          "pan": 0.25
+        }
+      ],
+      "captions": [
+        {
+          "word": "Bước",
+          "startSec": 26.883,
+          "endSec": 27.151,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "ra",
+          "startSec": 27.151,
+          "endSec": 27.285,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hành",
+          "startSec": 27.285,
+          "endSec": 27.553,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lang",
+          "startSec": 27.553,
+          "endSec": 27.82,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hồi",
+          "startSec": 27.82,
+          "endSec": 28.021,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "sức",
+          "startSec": 28.021,
+          "endSec": 28.222,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "khi",
+          "startSec": 28.222,
+          "endSec": 28.423,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_16",
+      "beatIndex": 15,
+      "title": "Beat 16: kim đồng hồ nhích qua",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 2.1,
+      "startSec": 28.5,
+      "endSec": 30.6,
+      "startFrame": 855,
+      "endFrame": 918,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "kim đồng hồ nhích qua 3 giờ 30,",
+        "startSec": 28.55,
+        "endSec": 30.51
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "kim đồng hồ nhích qua 3 giờ 30,",
+          "startSec": 28.55,
+          "endSec": 30.51
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_clock",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "clock_chime_midnight",
+          "triggerWord": "đồng hồ",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": 0.28
+        },
+        {
+          "type": "clock_tick_slow",
+          "triggerWord": "tích tắc",
+          "offsetSec": 0,
+          "volume": 0.52,
+          "pan": 0.25
+        }
+      ],
+      "captions": [
+        {
+          "word": "kim",
+          "startSec": 28.55,
+          "endSec": 28.795,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đồng",
+          "startSec": 28.795,
+          "endSec": 29.122,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hồ",
+          "startSec": 29.122,
+          "endSec": 29.285,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "nhích",
+          "startSec": 29.285,
+          "endSec": 29.693,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "qua",
+          "startSec": 29.693,
+          "endSec": 29.938,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "3",
+          "startSec": 29.938,
+          "endSec": 30.02,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "giờ",
+          "startSec": 30.02,
+          "endSec": 30.265,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "30,",
+          "startSec": 30.265,
+          "endSec": 30.51,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_17",
+      "beatIndex": 16,
+      "title": "Beat 17: ánh đèn lạnh hắt dài",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 1.6,
+      "startSec": 30.6,
+      "endSec": 32.2,
+      "startFrame": 918,
+      "endFrame": 966,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "ánh đèn lạnh hắt dài bóng",
+        "startSec": 30.65,
+        "endSec": 32.11
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "ánh đèn lạnh hắt dài bóng",
+          "startSec": 30.65,
+          "endSec": 32.11
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_clock",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "clock_chime_midnight",
+          "triggerWord": "đồng hồ",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": 0.28
+        },
+        {
+          "type": "clock_tick_slow",
+          "triggerWord": "tích tắc",
+          "offsetSec": 0,
+          "volume": 0.52,
+          "pan": 0.25
+        }
+      ],
+      "captions": [
+        {
+          "word": "ánh",
+          "startSec": 30.65,
+          "endSec": 30.869,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đèn",
+          "startSec": 30.869,
+          "endSec": 31.088,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lạnh",
+          "startSec": 31.088,
+          "endSec": 31.38,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "hắt",
+          "startSec": 31.38,
+          "endSec": 31.599,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "dài",
+          "startSec": 31.599,
+          "endSec": 31.818,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "bóng",
+          "startSec": 31.818,
+          "endSec": 32.11,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_18",
+      "beatIndex": 17,
+      "title": "Beat 18: của những người gác đêm",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 1.733,
+      "startSec": 32.2,
+      "endSec": 33.933,
+      "startFrame": 966,
+      "endFrame": 1018,
+      "speech": {
+        "mode": "narrator",
+        "speakerId": null,
+        "lipSyncTargetId": null,
+        "text": "của những người gác đêm thầm lặng.",
+        "startSec": 32.25,
+        "endSec": 33.87
+      },
+      "speechSegments": [
+        {
+          "mode": "narrator",
+          "speakerId": null,
+          "lipSyncTargetId": null,
+          "text": "của những người gác đêm thầm lặng.",
+          "startSec": 32.25,
+          "endSec": 33.87
+        }
+      ],
+      "camera": {
+        "moveType": "punch_zoom",
+        "framing": "macro_prop",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "prop_er_clock",
+        "dutchDeg": 0,
+        "shakeIntensity": 0.08,
+        "punchAtNorm": 0.35,
+        "motionBlurStrength": 0
+      },
+      "staging": [],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "clock_chime_midnight",
+          "triggerWord": "đồng hồ",
+          "offsetSec": 0,
+          "volume": 0.62,
+          "pan": 0.28
+        },
+        {
+          "type": "clock_tick_slow",
+          "triggerWord": "tích tắc",
+          "offsetSec": 0,
+          "volume": 0.52,
+          "pan": 0.25
+        }
+      ],
+      "captions": [
+        {
+          "word": "của",
+          "startSec": 32.25,
+          "endSec": 32.424,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "những",
+          "startSec": 32.424,
+          "endSec": 32.713,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "người",
+          "startSec": 32.713,
+          "endSec": 33.002,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "gác",
+          "startSec": 33.002,
+          "endSec": 33.176,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "đêm",
+          "startSec": 33.176,
+          "endSec": 33.349,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "thầm",
+          "startSec": 33.349,
+          "endSec": 33.581,
+          "speakerId": null,
+          "isDialogue": false
+        },
+        {
+          "word": "lặng.",
+          "startSec": 33.581,
+          "endSec": 33.87,
+          "speakerId": null,
+          "isDialogue": false
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "visemes": []
+    },
+    {
+      "beatId": "beat_19",
+      "beatIndex": 18,
+      "title": "Beat 19: Qua cơn nguy kịch rồi.",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 1.867,
+      "startSec": 33.933,
+      "endSec": 35.8,
+      "startFrame": 1018,
+      "endFrame": 1074,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "Qua cơn nguy kịch rồi. Ba giờ",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 33.983,
+        "endSec": 35.723
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "Qua cơn nguy kịch rồi. Ba giờ",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 33.983,
+          "endSec": 35.723
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_2_y_t_linh",
+          "action": "idle",
+          "pose": "thinking",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "Qua",
+          "startSec": 33.983,
+          "endSec": 34.21,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "cơn",
+          "startSec": 34.21,
+          "endSec": 34.437,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "nguy",
+          "startSec": 34.437,
+          "endSec": 34.74,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "kịch",
+          "startSec": 34.74,
+          "endSec": 35.042,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "rồi.",
+          "startSec": 35.042,
+          "endSec": 35.345,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "Ba",
+          "startSec": 35.345,
+          "endSec": 35.496,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "giờ",
+          "startSec": 35.496,
+          "endSec": 35.723,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.487,
+        0.708,
+        0.722,
+        0.59,
+        0.237,
+        0,
+        0,
+        0.759,
+        0.995,
+        0.875,
+        0.753,
+        0.753,
+        0.764,
+        0.714,
+        0.846,
+        1,
+        0.932,
+        0.258,
+        0,
+        0.496,
+        0.728,
+        0.178,
+        0,
+        0,
+        0.387,
+        0.912,
+        0.865,
+        0.825,
+        0.658,
+        0.482,
+        0.179,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.208,
+        0.787,
+        0.858,
+        0.658,
+        0.706,
+        0.787,
+        0.464,
+        0.218,
+        0.435,
+        0.839,
+        0.762,
+        0.601,
+        0.557,
+        0.335,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "O",
+          "startSec": 33.983,
+          "endSec": 34.096,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 34.096,
+          "endSec": 34.21,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 34.21,
+          "endSec": 34.323,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.323,
+          "endSec": 34.437,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.437,
+          "endSec": 34.538,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 34.538,
+          "endSec": 34.639,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.639,
+          "endSec": 34.74,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.74,
+          "endSec": 34.891,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 34.891,
+          "endSec": 35.042,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 35.042,
+          "endSec": 35.193,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 35.193,
+          "endSec": 35.345,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 35.345,
+          "endSec": 35.42,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 35.42,
+          "endSec": 35.496,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 35.496,
+          "endSec": 35.61,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 35.61,
+          "endSec": 35.723,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_20",
+      "beatIndex": 19,
+      "title": "Beat 20: sáng không đáng sợ vì",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 1.833,
+      "startSec": 35.8,
+      "endSec": 37.633,
+      "startFrame": 1074,
+      "endFrame": 1129,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "sáng không đáng sợ vì ma quỷ,",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 35.85,
+        "endSec": 37.55
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "sáng không đáng sợ vì ma quỷ,",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 35.85,
+          "endSec": 37.55
+        }
+      ],
+      "camera": {
+        "moveType": "whip_pan",
+        "framing": "medium_chest",
+        "transitionDurationSec": 0.18,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0.78
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_2_y_t_linh",
+          "action": "idle",
+          "pose": "thinking",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        },
+        {
+          "kind": "whip_motion_blur",
+          "intensity": 0.85,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "sáng",
+          "startSec": 35.85,
+          "endSec": 36.146,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "không",
+          "startSec": 36.146,
+          "endSec": 36.515,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "đáng",
+          "startSec": 36.515,
+          "endSec": 36.811,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "sợ",
+          "startSec": 36.811,
+          "endSec": 36.959,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "vì",
+          "startSec": 36.959,
+          "endSec": 37.107,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "ma",
+          "startSec": 37.107,
+          "endSec": 37.254,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "quỷ,",
+          "startSec": 37.254,
+          "endSec": 37.55,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.182,
+        0.202,
+        0.635,
+        0.725,
+        0.653,
+        0.698,
+        0.809,
+        0.249,
+        0.216,
+        0.586,
+        0.892,
+        0.631,
+        0.608,
+        0.563,
+        0.222,
+        1,
+        0.978,
+        0.829,
+        0.986,
+        0.844,
+        0.417,
+        0.343,
+        0.71,
+        0.785,
+        0.598,
+        0.572,
+        0.596,
+        0.377,
+        0.212,
+        0.179,
+        0.734,
+        0.82,
+        0.624,
+        0.554,
+        0.62,
+        0.797,
+        0.843,
+        0.861,
+        0.632,
+        0,
+        0,
+        0.488,
+        0.892,
+        0.695,
+        0.577,
+        0.418,
+        0.48,
+        0.615,
+        0.643,
+        0.338,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "A",
+          "startSec": 35.85,
+          "endSec": 35.998,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 35.998,
+          "endSec": 36.146,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 36.146,
+          "endSec": 36.269,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 36.269,
+          "endSec": 36.392,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 36.392,
+          "endSec": 36.515,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 36.515,
+          "endSec": 36.614,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 36.614,
+          "endSec": 36.712,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 36.712,
+          "endSec": 36.811,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 36.811,
+          "endSec": 36.959,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 36.959,
+          "endSec": 37.033,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 37.033,
+          "endSec": 37.107,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 37.107,
+          "endSec": 37.18,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 37.18,
+          "endSec": 37.254,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 37.254,
+          "endSec": 37.402,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 37.402,
+          "endSec": 37.55,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    },
+    {
+      "beatId": "beat_21",
+      "beatIndex": 20,
+      "title": "Beat 21: mà vì mỗi giây trễ",
+      "zoneId": "zone_er_corridor",
+      "durationSec": 2.5,
+      "startSec": 37.633,
+      "endSec": 40.133,
+      "startFrame": 1129,
+      "endFrame": 1204,
+      "speech": {
+        "mode": "dialogue",
+        "speakerId": "char_1_b_c_s_h_i",
+        "lipSyncTargetId": "char_1_b_c_s_h_i",
+        "text": "mà vì mỗi giây trễ đều đổi bằng một mạng người.",
+        "voiceId": "vi-VN-NamMinhNeural",
+        "startSec": 37.683,
+        "endSec": 40.053
+      },
+      "speechSegments": [
+        {
+          "mode": "dialogue",
+          "speakerId": "char_1_b_c_s_h_i",
+          "lipSyncTargetId": "char_1_b_c_s_h_i",
+          "text": "mà vì mỗi giây trễ đều đổi bằng một mạng người.",
+          "voiceId": "vi-VN-NamMinhNeural",
+          "startSec": 37.683,
+          "endSec": 40.053
+        }
+      ],
+      "camera": {
+        "moveType": "smooth_fly_pan",
+        "framing": "closeup_face",
+        "transitionDurationSec": 0.48,
+        "focusTargetId": "char_1_b_c_s_h_i",
+        "dutchDeg": 0,
+        "shakeIntensity": 0,
+        "motionBlurStrength": 0
+      },
+      "staging": [
+        {
+          "characterId": "char_1_b_c_s_h_i",
+          "action": "point",
+          "pose": "explaining",
+          "localPos": [
+            -0.22,
+            0,
+            0.95
+          ],
+          "facingYaw": 0.12,
+          "lookAtTarget": "speaker",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "expressionTriggerNorm": 0.32,
+          "secondaryPose": "explaining",
+          "customPropSvg": "<svg viewBox=\"0 0 256 256\" xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#1A1614\" stroke-width=\"18\" stroke-linecap=\"round\"/><path d=\"M74 44 C56 108 66 164 128 164 C190 164 200 108 182 44\" fill=\"none\" stroke=\"#38B2AC\" stroke-width=\"10\" stroke-linecap=\"round\"/><path d=\"M128 164 L128 206\" stroke=\"#1A1614\" stroke-width=\"16\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"212\" r=\"24\" fill=\"#D4E2EC\" stroke=\"#1A1614\" stroke-width=\"10\"/><circle cx=\"128\" cy=\"212\" r=\"10\" fill=\"#5CE1FF\"/><circle cx=\"74\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/><circle cx=\"182\" cy=\"40\" r=\"12\" fill=\"#2A3442\" stroke=\"#1A1614\" stroke-width=\"6\"/></svg>",
+          "customPropAnchor": "hand"
+        },
+        {
+          "characterId": "char_2_y_t_linh",
+          "action": "idle",
+          "pose": "thinking",
+          "localPos": [
+            0.78,
+            0,
+            -0.35
+          ],
+          "facingYaw": -0.22,
+          "lookAtTarget": "left",
+          "attachedTo": null,
+          "attachSlot": "standing",
+          "customPropAnchor": "hand"
+        }
+      ],
+      "propAnimations": [
+        {
+          "propId": "prop_er_clock",
+          "type": "clock_hands",
+          "triggerNorm": 0,
+          "durationNorm": 1,
+          "intensity": 1.2
+        }
+      ],
+      "vfx": [
+        {
+          "kind": "light_dust_motes",
+          "intensity": 0.55,
+          "triggerNorm": 0
+        }
+      ],
+      "sfx": [
+        {
+          "type": "whoosh_soft_air",
+          "offsetSec": 0.12,
+          "volume": 0.35,
+          "pan": 0
+        }
+      ],
+      "captions": [
+        {
+          "word": "mà",
+          "startSec": 37.683,
+          "endSec": 37.811,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "vì",
+          "startSec": 37.811,
+          "endSec": 37.939,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "mỗi",
+          "startSec": 37.939,
+          "endSec": 38.131,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "giây",
+          "startSec": 38.131,
+          "endSec": 38.388,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "trễ",
+          "startSec": 38.388,
+          "endSec": 38.58,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "đều",
+          "startSec": 38.58,
+          "endSec": 38.772,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "đổi",
+          "startSec": 38.772,
+          "endSec": 38.964,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "bằng",
+          "startSec": 38.964,
+          "endSec": 39.22,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "một",
+          "startSec": 39.22,
+          "endSec": 39.412,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "mạng",
+          "startSec": 39.412,
+          "endSec": 39.669,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        },
+        {
+          "word": "người.",
+          "startSec": 39.669,
+          "endSec": 40.053,
+          "speakerId": "char_1_b_c_s_h_i",
+          "isDialogue": true
+        }
+      ],
+      "rmsEnvelope": [
+        0,
+        0,
+        0.265,
+        0.459,
+        0.629,
+        0.691,
+        0.649,
+        0.647,
+        0.33,
+        0,
+        0.666,
+        0.933,
+        0.821,
+        0.571,
+        0.599,
+        0.595,
+        0.607,
+        0.531,
+        0.535,
+        0.577,
+        0.27,
+        0,
+        0.563,
+        1,
+        0.844,
+        0.287,
+        0,
+        0,
+        0.589,
+        0.571,
+        0.497,
+        0.46,
+        0.458,
+        0.55,
+        0.527,
+        0.34,
+        0.324,
+        0.806,
+        0.786,
+        0.61,
+        0.378,
+        0.236,
+        0.641,
+        0.536,
+        0.48,
+        0.493,
+        0.593,
+        0.224,
+        0.523,
+        0.945,
+        0.676,
+        0.558,
+        0.552,
+        0.548,
+        0.615,
+        0.7,
+        0.37,
+        0,
+        0.275,
+        0.485,
+        0.701,
+        0.707,
+        0.53,
+        0.477,
+        0.543,
+        0.68,
+        0.688,
+        0.829,
+        0.781,
+        0.674,
+        0.518,
+        0.279,
+        0,
+        0,
+        0
+      ],
+      "visemes": [
+        {
+          "viseme": "M",
+          "startSec": 37.683,
+          "endSec": 37.747,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 37.747,
+          "endSec": 37.811,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 37.811,
+          "endSec": 37.875,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 37.875,
+          "endSec": 37.939,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 37.939,
+          "endSec": 38.003,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.003,
+          "endSec": 38.067,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.067,
+          "endSec": 38.131,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.131,
+          "endSec": 38.217,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 38.217,
+          "endSec": 38.302,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.302,
+          "endSec": 38.388,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.388,
+          "endSec": 38.484,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.484,
+          "endSec": 38.58,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.58,
+          "endSec": 38.644,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.644,
+          "endSec": 38.708,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.708,
+          "endSec": 38.772,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.772,
+          "endSec": 38.836,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 38.836,
+          "endSec": 38.9,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 38.9,
+          "endSec": 38.964,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 38.964,
+          "endSec": 39.049,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 39.049,
+          "endSec": 39.135,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.135,
+          "endSec": 39.22,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 39.22,
+          "endSec": 39.284,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 39.284,
+          "endSec": 39.348,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.348,
+          "endSec": 39.412,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "M",
+          "startSec": 39.412,
+          "endSec": 39.498,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "A",
+          "startSec": 39.498,
+          "endSec": 39.583,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.583,
+          "endSec": 39.669,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.669,
+          "endSec": 39.765,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 39.765,
+          "endSec": 39.861,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "O",
+          "startSec": 39.861,
+          "endSec": 39.957,
+          "speakerId": "char_1_b_c_s_h_i"
+        },
+        {
+          "viseme": "E",
+          "startSec": 39.957,
+          "endSec": 40.053,
+          "speakerId": "char_1_b_c_s_h_i"
+        }
+      ]
+    }
+  ],
+  "showCaptions": true
+}

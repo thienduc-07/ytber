@@ -1,11 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/layout/Header';
-import { Story25DEngine, type StoryRenderProgress } from '../engine25d/Story25DEngine';
+import {
+  RickClipsEngineV2,
+  type EngineV2ExportProgress,
+} from '../engine/RickClipsEngineV2';
+import {
+  buildFreeAiDirectorPromptV2,
+  importDirectorV2JsonPipeline,
+  runTwoStageDirectorPipeline,
+  type PipelineProgressEvent,
+} from '../ai/directorPipeline';
+import {
+  parseAndValidateStoryboardV2,
+  type CameraMoveV2,
+  type CastMemberV2,
+  type FramingPresetV2,
+  type StoryboardV2,
+} from '../schema/storyboardV2';
 import { renderCharacterPortraitDataURL } from '../engine25d/cutoutCharacter';
-import type { FramingPreset, PacingMode, ShotType, Story25DManifest } from '../engine25d/types25d';
+import type { CharacterDNASpec, PacingMode } from '../engine25d/types25d';
 import {
   Sparkles,
-  RefreshCw,
   Film,
   Play,
   Pause,
@@ -17,14 +32,29 @@ import {
   Copy,
   Check,
   FileJson,
-  Upload,
-  Image as ImageIcon,
-  Zap,
   AlertTriangle,
   Volume2,
   Subtitles,
   MessageSquareQuote,
+  Compass,
+  Video,
+  ShieldCheck,
+  Clapperboard,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Wand2,
 } from 'lucide-react';
+
+const TAGGED_SCRIPT_TEMPLATE = `[BỐI CẢNH]: Phòng cấp cứu bệnh viện lúc 3 giờ sáng, ánh đèn huỳnh quang xanh lạnh, máy đo nhịp tim phát sáng giữa màn đêm.
+[NHÂN VẬT]: Bác sĩ Hải (áo blouse trắng, đeo kính, ống nghe) | Y tá Linh (đồng phục xanh ngọc, cầm máy tính bảng)
+[KỂ]: Đúng 3 giờ sáng tại phòng cấp cứu bệnh viện, hành lang tưởng như im ắng nhưng thực chất là khung giờ căng thẳng nhất trong ngày. (Hình: toàn cảnh phòng cấp cứu ánh đèn xanh | SFX: tiếng máy đo nhịp tim bíp nhẹ)
+[KỂ]: Trên màn hình máy đo nhịp tim, nhịp sinh học của cơ thể người rơi xuống mức thấp nhất khiến hàng loạt ca nguy kịch ập đến cùng lúc. (Hình: macro máy đo nhịp tim nhấp nháy | SFX: nhịp tim nhanh)
+[THOẠI - Bác sĩ Hải]: "Chuẩn bị máy sốc điện ngay, nhịp tim bệnh nhân giường số ba vừa vọt lên 142 rồi!" (Hình: cận mặt bác sĩ Hải căng thẳng | SFX: tiếng còi báo động)
+[THOẠI - Y tá Linh]: "Em đã nạp sẵn máy rồi bác sĩ, huyết áp đang tụt rất nhanh!" (Hình: cận mặt y tá Linh vội vã | SFX: bước chân gấp)
+[KỂ]: Chỉ trong mười lăm phút sinh tử giữa ca trực đêm, bảng đếm số ca cấp cứu nhảy vọt không ngừng nghỉ. (Hình: macro bảng đếm số ca cấp cứu | SFX: tiếng lật bảng cơ học)
+[KỂ]: Bước ra hành lang hồi sức khi kim đồng hồ nhích qua 3 giờ 30, ánh đèn lạnh hắt dài bóng của những người gác đêm thầm lặng. (Hình: hành lang hồi sức có đồng hồ 3 giờ sáng | SFX: tiếng đồng hồ tích tắc)
+[THOẠI - Bác sĩ Hải]: "Qua cơn nguy kịch rồi. Ba giờ sáng không đáng sợ vì ma quỷ, mà vì mỗi giây trễ đều đổi bằng một mạng người." (Hình: cận mặt bác sĩ Hải thở phào | SFX: tiếng thở nhẹ)`;
 
 export const SCRIPT_PRESETS: Array<{
   id: string;
@@ -34,238 +64,187 @@ export const SCRIPT_PRESETS: Array<{
   script: string;
 }> = [
   {
-    id: 'horror_dialogue_vn',
-    label: 'Đôi Mắt Sau Tấm Ảnh Thờ (Narrator + Dialogue)',
-    badge: 'Ricks 2.0 · Dialogue',
+    id: 'test_a_folk_horror_vn',
+    label: 'Test A · Truyện Ma Dân Gian (Nhà Gỗ, Bàn Thờ, Đèn Dầu, Bà Lão)',
+    badge: 'V2 Horror · Dialogue',
     defaultPacing: 'slow_dread',
-    script: `Đêm mưa bão năm ấy, Minh bước vào gian nhà gỗ cũ kỹ cuối làng để thu dọn di vật, tiếng mưa gõ lộp độp ngoài hiên.
-Trong ánh đèn dầu chập chờn trước bàn thờ cổ, Minh khẽ nhíu mày nhìn tấm ảnh thờ phủ bụi trên vách gỗ.
-Bà Lão hàng xóm bước tới sau lưng, giọng khàn đặc thì thầm: "Đừng bao giờ nhìn vào đôi mắt sau tấm ảnh thờ sau nửa đêm!"
-Minh quay sang, nén nỗi sợ hãi mà hỏi lại: "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong căn phòng này vậy?"
-Bỗng tiếng cánh cửa gỗ sau lưng kẹt mở chậm rãi, hơi lạnh ùa vào làm ngọn đèn dầu chao đảo dữ dội.
-Bà Lão tái mặt, run rẩy nói nhỏ: "Chạy ngay đi Minh, nó vừa chớp mắt nhìn cậu rồi!"`,
+    script: `Đêm mưa gió tầm tã cuối làng, Minh bước qua bậc cửa gian nhà gỗ cổ bỏ hoang từ nhiều năm trước.
+Tiếng mưa rơi nặng hạt trên mái ngói rêu phong, luồng gió lạnh len qua khe cửa gỗ mục làm cậu khẽ rùng mình.
+Bước sâu vào gian chính tối om, trước mắt Minh hiện ra chiếc bàn thờ tổ tiên phủ đầy bụi mạng nhện.
+Ngọn đèn dầu cũ kỹ đặt bên góc bàn thờ bỗng cháy lập lòe, hắt thứ ánh sáng vàng vọt lên tấm ảnh thờ mờ đục.
+Minh nheo mắt tiến lại gần, cảm giác như có ai đó vẫn đang lặng lẽ dõi theo từng bước chân của mình trong căn phòng kín.
+Bất chợt cánh cửa gỗ phía sau kẹt mở chậm rãi, không gian lạnh toát khiến làn khói nhang mỏng cuộn ngược lại.
+Bà Lão hàng xóm mặc áo bà ba tối màu xuất hiện ngay ngưỡng cửa, giọng khàn đặc thì thầm: "Đừng bao giờ nhìn thẳng vào đôi mắt trên tấm ảnh thờ sau nửa đêm!"
+Minh giật mình quay phắt lại, trán lấm tấm mồ hôi lạnh hỏi gấp: "Bà ơi, rốt cuộc chuyện gì đã xảy ra trong gian nhà gỗ này vậy?"
+Ngoài hiên sấm rền vang dội, ánh chớp xanh lóe qua khung cửa sổ làm bóng chiếc bàn thờ đổ dài trên vách gỗ.
+Bà Lão hạ thấp ngọn đèn dầu, ánh mắt đầy hoảng sợ nhìn về phía tấm ảnh cổ phía sau lưng Minh.
+Bà Lão run rẩy khẽ nói: "Chạy ngay ra khỏi đây đi Minh, ngọn đèn dầu vừa tắt một nửa nghĩa là nó sắp tỉnh dậy rồi!"`,
   },
   {
-    id: 'horror_vn',
-    label: 'Kinh dị / Truyện Ma Việt Nam',
-    badge: 'Slow Dread',
-    defaultPacing: 'slow_dread',
-    script: `Đêm khuya mưa rơi tí tách bên ngôi nhà hoang cuối làng, không một bóng người qua lại.
-Lá bùa vàng vẽ chữ đỏ dán trên cánh cửa gỗ mục bỗng rung lên bần bật giữa luồng gió lạnh buốt.
-Minh tái mặt soi đèn pin vào tấm gương nứt phủ đầy bụi, nhưng hình phản chiếu lại không hề cử động theo cậu!
-Bỗng từ trong màn sương đen đặc phía sau tấm gương, một bóng đen mắt đỏ rực từ từ bước ra.
-Đừng bao giờ quay đầu lại khi nghe tiếng gọi tên mình vang lên trong ngôi nhà bỏ hoang lúc nửa đêm.`,
+    id: 'test_b_rick_clips_traffic',
+    label: 'Test B · Giải Thích Rick Clips: Sóng Ma Giao Thông (Thành Phố · Xe · Bảng Đếm · 20+ Beats)',
+    badge: 'V2 Explainer · 20+ Beats',
+    defaultPacing: 'fast_viral',
+    script: `Bạn đã bao giờ thắc mắc vì sao cao tốc thành phố bỗng kẹt cứng hàng cây số dù phía trước chẳng hề có tai nạn nào không?
+Các nhà vật lý gọi hiện tượng kỳ lạ này là "sóng ma giao thông", một chuỗi phản ứng dây chuyền cực kỳ khó chịu trên đường lớn.
+Hãy tưởng tượng một buổi sáng đẹp trời trên đại lộ đông đúc, hàng trăm chiếc ô tô nối đuôi nhau lao đi đều đặn với tốc độ ổn định.
+Trên bảng đếm số cơ học khổng lồ bên đường, lưu lượng xe chạy qua mỗi phút đang giữ nhịp mượt mà từng con số một.
+Bây giờ hãy nhìn vào bên trong khoang lái của chiếc xe đi đầu, nơi anh Tài Xế đang tập trung xoay vô lăng giữ làn đường.
+Chỉ vì một chiếc xe khác tạt ngang bất ngờ, anh Tài Xế giật mình đạp phanh nhẹ đúng nửa giây để giữ khoảng cách an toàn.
+Anh Tài Xế nhíu mày lẩm bẩm trong buồng lái: "Ủa, mới nhấp thắng có chút xíu mà sao phía sau còi inh ỏi hết vậy?"
+Chính cú đạp phanh chưa tới một giây đó đã buộc xe thứ hai phải thắng gấp hơn, và xe thứ ba phải thắng mạnh hơn nữa!
+Nhìn từ ban công tòa nhà văn phòng cao tầng nhìn xuống đại lộ, cả dòng xe dài bất ngờ co cụm lại thành một nút thắt đỏ rực.
+Chiếc bảng đếm số cơ học lập tức nhảy số điên cuồng, tốc độ trung bình tụt từ tám mươi xuống thẳng con số không tròn trĩnh!
+Điều điên rồ nhất là làn sóng dừng xe này không đứng yên, mà lan ngược về phía sau với vận tốc hai mươi kilômét mỗi giờ.
+Ngay cả khi chiếc xe đầu tiên đã phóng đi xa tít tắp, hàng trăm tài xế phía sau vẫn phải chôn chân suốt nửa tiếng đồng hồ.
+Chuyên gia trên ban công chỉ tay xuống dòng xe tắc nghẽn giải thích: "Chỉ cần một người giữ khoảng cách đều, cả làn sóng ma sẽ tan biến!"
+Vì vậy lần tới khi lái xe ngoài cao tốc, giữ đều chân ga không chỉ giúp bạn đỡ mệt, mà còn cứu cả thành phố khỏi cơn kẹt xe vô hình.`,
+  },
+  {
+    id: 'test_c_er_3am_diorama',
+    label: 'Test C · Phòng Cấp Cứu Lúc 3h Sáng (2.5D Diorama Thuần Code · Thẻ [KỂ]/[THOẠI])',
+    badge: 'V2 Diorama · Tagged',
+    defaultPacing: 'balanced',
+    script: TAGGED_SCRIPT_TEMPLATE,
   },
   {
     id: 'historical_vn',
-    label: 'Lịch sử Việt Nam / Cổ trang',
-    badge: 'Đại Việt 1077',
+    label: 'Lịch sử Việt Nam / Đại Việt 1077',
+    badge: 'Historical · V2',
     defaultPacing: 'fast_viral',
     script: `Năm 1077, ba mươi vạn quân Tống ào ạt áp sát bờ bắc sông Như Nguyệt với tham vọng nuốt trọn Đại Việt.
-Thái úy Lý Thường Kiệt bình tĩnh đứng trên lầu son, trải rộng tấm bản đồ phòng tuyến dài trăm dặm.
-Sứ giả triều Tống nổi điên gào thét, đe dọa san phẳng kinh thành Thăng Long nếu không đầu hàng ngay lập tức.
-Quân sư Đại Việt lo lắng nhìn dòng nước xiết, bởi lương thảo quân địch vẫn còn chất đầy bên kia bờ sông.
-Lý Thường Kiệt chỉ mỉm cười, chỉ tay vào hàng nghìn cọc tre vót nhọn và chiến thuyền giấu kín sau rặng lau sậy.
+Trong đại điện gỗ lim rực ánh đuốc, Thái úy Lý Thường Kiệt bình tĩnh trải rộng tấm bản đồ phòng tuyến dài trăm dặm.
+Sứ giả phương Bắc bước tới trước bậc thềm, giọng ngạo mạn đe dọa san phẳng kinh thành Thăng Long nếu không quy hàng.
+Quân sư Đại Việt trầm ngâm nhìn dòng nước xiết, lo ngại lương thảo quân địch vẫn còn chất đầy bên kia bờ sông.
+Lý Thường Kiệt khẽ mỉm cười, chỉ tay vào hàng nghìn cọc tre vót nhọn và chiến thuyền giấu kín sau rặng lau sậy.
+Ông cất giọng đanh thép trước ba quân: "Sông núi nước Nam vua Nam ở, tuyệt đối không nhường một tấc đất nào!"
 Giữa đêm sương mù mịt, từ trong ngôi đền cổ bên sông bỗng vang lên bài thơ thần Nam Quốc Sơn Hà hào hùng!
 Quân Tống kinh hoàng rúng động, tưởng trời đất đang giáng cơn thịnh nộ xuống đại doanh của chúng.
-Ngay khoảnh khắc địch rối loạn, Thái úy Lý Thường Kiệt vung kiếm phát lệnh tổng phản công vượt sông trong đêm!
-Ngọn lửa chiến thắng bùng cháy rực trời, đánh tan mộng xâm lược và khắc ghi trang sử vàng chói lọi của dân tộc.`,
+Ngay khoảnh khắc địch rối loạn, Lý Thường Kiệt vung kiếm phát lệnh tổng phản công vượt sông trong đêm, viết nên trang sử chói lọi.`,
   },
   {
     id: 'science_space',
-    label: 'Khoa học / Vũ trụ',
-    badge: 'Vật lý Lỗ đen',
+    label: 'Khoa học / Vũ trụ — Chân Trời Sự Kiện Lỗ Đen',
+    badge: 'Science · V2',
     defaultPacing: 'fast_viral',
     script: `Điều gì thực sự xảy ra nếu phi hành gia vô tình trôi qua chân trời sự kiện của một lỗ đen siêu khối lượng?
-Tiến sĩ Thiên văn Minh bước vào phòng thí nghiệm không gian, bật màn hình mô phỏng trường hấp dẫn cực đại.
-Phi hành gia trưởng Lan kiểm tra mũ kính không gian, nhìn thấy hành tinh khí khổng lồ đang bị xé toạc ngoài cửa kính!
-Giám đốc trạm vũ trụ nổi điên gào thét qua bộ đàm, yêu cầu tắt ngay lò phản ứng trước khi cả con tàu bị hút vào.
-Tại ranh giới tử thần này, trọng lực mạnh đến mức ngay cả tia sáng cũng không thể nào thoát ra ngoài.
-Theo thuyết tương đối rộng, thời gian của người rơi vào lỗ đen chậm lại một cách kinh hoàng so với Trái Đất!
-Chỉ một giờ lơ lửng gần hố đen có thể tương đương với hàng chục năm trôi qua trên hành tinh xanh của chúng ta.
-Tiến sĩ Minh chỉ tay vào lõi tinh thể năng lượng lượng tử, phát hiện xung sóng hấp dẫn giúp tàu đổi hướng kịp thời!
-Động cơ đẩy bùng sáng rực rỡ giữa tinh vân xanh tím, đưa cả phi hành đoàn thoát hiểm trong sự vỡ òa ngoạn mục.`,
+Trong phòng thí nghiệm không gian rực ánh đèn xanh lạnh, Tiến sĩ Minh kích hoạt màn hình mô phỏng trường hấp dẫn cực đại.
+Phi hành gia Lan kiểm tra mũ kính không gian, nhìn thấy hành tinh khí khổng lồ đang bị xé toạc thành dải sáng ngoài cửa kính.
+Tiến sĩ Minh chỉ tay vào bảng đồng hồ thời gian đang quay chậm bất thường: "Nhìn kìa, một giờ ở đó bằng cả chục năm trên Trái Đất!"
+Tại ranh giới tử thần này, trọng lực mạnh đến mức ngay cả tia sáng cũng không thể nào thoát ra ngoài không gian.
+Bất chợt con tàu rung lắc dữ dội, lực thủy triều hấp dẫn bắt đầu kéo giãn mọi vật thể tiến quá gần lõi hố đen.
+Phi hành gia Lan giữ chặt cần điều khiển, hô lớn qua bộ đàm: "Kích hoạt động cơ đẩy lượng tử ngay lập tức!"
+Luồng năng lượng xanh tím bùng sáng rực rỡ giữa tinh vân, đẩy cả phi hành đoàn thoát khỏi vòng xoáy tử thần trong gang tấc.`,
   },
   {
-    id: 'business_drama',
-    label: 'Drama Kinh doanh / Đời thường',
-    badge: 'Thương trường',
-    defaultPacing: 'fast_viral',
-    script: `Chỉ còn đúng mười phút trước giờ ký hợp đồng sáp nhập tỷ đô, cả phòng họp tập đoàn bỗng chết lặng!
-Chủ tịch tập đoàn nổi điên đập bàn quát tháo khi tờ thời báo tài chính bất ngờ tung tin công ty sắp phá sản.
-Nhà sáng lập trẻ bình tĩnh bước tới, đặt chiếc cặp da cũ lên bàn gỗ và nhìn thẳng vào mắt hội đồng quản trị.
-Chuyên gia tài chính lo lắng lật từng trang hồ sơ mật, phát hiện khoản nợ khổng lồ đã bị ai đó giấu kín suốt ba năm.
-Hóa ra chính vị chủ tịch đã âm thầm bán cổ phiếu trước khi công bố báo cáo lỗ để bỏ túi hàng trăm tỷ đồng!
-Nhà sáng lập trẻ mỉm cười đầy ẩn ý, chỉ tay vào chữ ký điện tử đã được kiểm toán độc lập xác thực từ tối qua.
-Toàn bộ phòng họp sững sờ khi màn hình lớn chiếu công khai bằng chứng giao dịch nội gián không thể chối cãi.
-Bản hợp đồng tỷ đô lập tức được ký lại dưới quyền điều hành mới, cứu sống hàng nghìn nhân viên khỏi cơn khủng hoảng.
-Thương trường không chỉ là cuộc đua tiền bạc, mà là bản lĩnh đứng vững trước sóng gió bằng sự minh bạch.`,
+    id: 'maritime_ocean',
+    label: 'Hàng Hải / Đại Dương — Con Tàu Đêm Sương Mù',
+    badge: 'Maritime · V2',
+    defaultPacing: 'balanced',
+    script: `Giữa đêm Đại Tây Dương lạnh buốt không một gợn sóng, con tàu khổng lồ bốn ống khói lặng lẽ rẽ màn nước đen thẫm.
+Trên đài quan sát cao chót vót, thủy thủ trực canh nheo mắt nhìn vào lớp sương mù dày đặc mà không có ống nhòm.
+Dưới boong máy sáng rực ánh đèn vàng, những cỗ máy hơi nước khổng lồ vẫn gầm vang đều đặn đẩy con tàu lao về phía trước.
+Bỗng phía chân trời mờ ảo hiện lên một khối núi băng khổng lồ cao hơn cả mũi tàu chỉ cách vài trăm mét!
+Thủy thủ giật chuông đồng ba hồi liên tiếp, hét lớn qua ống nói: "Băng trôi ngay chính diện! Bẻ hết lái sang trái!"
+Thuyền trưởng lập tức kéo cần điện báo xuống buồng máy, ra lệnh đảo ngược động cơ hết công suất trong tuyệt vọng.
+Nhưng quán tính hàng chục nghìn tấn thép là quá lớn, mạn phải con tàu cọ mạnh vào lớp băng sắc lạnh tóe tia lửa.
+Chỉ trong vài giây ngắn ngủi, tiếng thép rách trầm đục dưới mực nước đã định đoạt số phận của con tàu huyền thoại.`,
   },
 ];
 
-function getShotBadgeStyle(shotType?: ShotType): { label: string; className: string } {
-  switch (shotType) {
-    case 'establishing_wide':
-      return {
-        label: 'WIDE',
-        className: 'bg-[#193b52]/90 text-[#8ce4ff] border border-[#3aa8d8]/60',
-      };
-    case 'macro_insert':
-      return {
-        label: 'MACRO',
-        className: 'bg-[#4d264f]/90 text-[#ffb5f4] border border-[#cc5ec7]/60',
-      };
-    case 'action_sequence':
-      return {
-        label: 'ACTION',
-        className: 'bg-[#5c2618]/90 text-[#ffb878] border border-[#f2783d]/70',
-      };
-    case 'character_beat':
-    default:
-      return {
-        label: 'CHARACTER',
-        className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60',
-      };
-  }
-}
-
-function getFramingBadgeStyle(framing?: FramingPreset, shotType?: ShotType): { label: string; className: string } {
-  if (framing) {
-    switch (framing) {
-      case 'wide_establishing':
-        return { label: 'WIDE', className: 'bg-[#193b52]/90 text-[#8ce4ff] border border-[#3aa8d8]/60' };
-      case 'medium_chest':
-        return { label: 'CHEST', className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60' };
-      case 'closeup_face':
-        return { label: 'CLOSEUP', className: 'bg-[#4b234d]/90 text-[#ffb5f4] border border-[#cc5ec7]/60' };
-      case 'extreme_eyes':
-        return { label: 'EYES', className: 'bg-[#5c162b]/90 text-[#ff9bb5] border border-[#e64572]/70' };
-      case 'over_shoulder':
-        return { label: 'OTS', className: 'bg-[#1b3d3b]/90 text-[#8cffea] border border-[#35b8a4]/60' };
-      case 'low_angle_hero':
-        return { label: 'LOW', className: 'bg-[#4f3415]/90 text-[#ffd58a] border border-[#e89d3c]/70' };
-      case 'dutch_tilt':
-        return { label: 'DUTCH', className: 'bg-[#5c2618]/90 text-[#ffb878] border border-[#f2783d]/70' };
-      case 'macro_prop':
-        return { label: 'MACRO', className: 'bg-[#3d2057]/90 text-[#dcb8ff] border border-[#9a5ce6]/60' };
-    }
-  }
-  return getShotBadgeStyle(shotType);
-}
-
-function buildLocationArtPrompt(loc: NonNullable<Story25DManifest['locations']>[number], manifest: Story25DManifest): string {
-  const paletteDesc: Record<string, string> = {
-    historical_warm: 'warm golden amber key light, rich indigo-violet shadows, painterly historical atmosphere',
-    mystery_noir: 'moody midnight blue moonlight, warm amber practical lamps, rain-slicked surfaces, deep teal shadows',
-    science_vibrant: 'vibrant cyan-magenta atmospheric glow, deep cosmic indigo shadows, crisp painted technical details',
-    horror_eerie: 'deep midnight indigo-teal shadows, warm flickering oil-lamp amber pools, eerie cold moonlight rim, atmospheric mist',
-    drama_golden: 'cinematic sunset golden hour key light, soft slate-violet shadows, rich painterly textures',
+function castMemberToPortraitDna(ch: CastMemberV2): CharacterDNASpec {
+  const outfitMap: Record<CastMemberV2['outfitStyle'], CharacterDNASpec['outfitStyle']> = {
+    traditional_ao_ba_ba: 'historical_tunic',
+    casual_street: 'casual_street',
+    historical_tunic: 'historical_tunic',
+    modern_suit: 'modern_suit',
+    sailor_uniform: 'armor_uniform',
+    lab_coat: 'lab_coat',
+    armor_uniform: 'armor_uniform',
+    worker_vest: 'worker_vest',
+    judge_robe: 'historical_tunic',
+    hooded_cloak: 'historical_tunic',
   };
-  const lighting = paletteDesc[loc.worldSpec.stylePalette] || paletteDesc.drama_golden;
-  return `Vertical 9:16 (1080x1920) hand-painted 2.5D animated film background illustration in the exact style of @RicksClips3000 / Arcane-meets-graphic-novel:
-Scene Location: "${loc.name}" (${manifest.eraLabel || manifest.title}).
-Setting details: terrain=${loc.worldSpec.terrain}, backdrop=${loc.worldSpec.backdrop}, mood=${loc.worldSpec.moodSummary || manifest.title}.
-Art direction: Bold expressive painterly brushwork, subtle dark ink contour accents (#1A1614), ${lighting}. NEVER pure #000000 black voids, NEVER neon glowing orbs, ZERO characters, ZERO text or watermarks, clear open midground stage for 2D cartoon cutout characters to stand naturally.`;
+  const roleMap: Record<CastMemberV2['role'], CharacterDNASpec['role']> = {
+    protagonist: 'protagonist',
+    antagonist: 'antagonist',
+    mentor: 'mentor',
+    supporting: 'mentor',
+  };
+  const heldPropMap: Partial<Record<CastMemberV2['heldProp'], CharacterDNASpec['heldProp']>> = {
+    flashlight: 'lantern',
+    stethoscope: 'none',
+    key: 'none',
+  };
+  return {
+    id: ch.id,
+    name: ch.name,
+    role: roleMap[ch.role] || 'protagonist',
+    entityType: ch.entityType || 'human',
+    bodyBuild: ch.bodyBuild || 'average',
+    skinTone: ch.skinTone || '#F0C29B',
+    hairStyle: ch.hairStyle || 'short',
+    hairColor: ch.hairColor || '#231B1E',
+    facialHair: ch.facialHair || 'none',
+    headgear: ch.headgear || 'none',
+    outfitStyle: outfitMap[ch.outfitStyle] || 'casual_street',
+    primaryColor: ch.primaryColor || '#3B4C59',
+    secondaryColor: ch.secondaryColor || '#E5DCCB',
+    accentColor: ch.accentColor || '#D98A3C',
+    heldProp: heldPropMap[ch.heldProp] ?? (ch.heldProp as CharacterDNASpec['heldProp']) ?? 'none',
+    rimLightColor: '#FFD08A',
+  };
 }
 
-function buildFreeAiDirectorPrompt(script: string, pacingMode: PacingMode): string {
-  return `Bạn là Đạo diễn Điện ảnh Hoạt hình 2.5D phong cách @RicksClips3000 (Phase F Ricks Clips 2.0 — High-Density Multi-Camera) cho YouTube Shorts tiếng Việt (9:16, 1080x1920).
-Hãy đọc kịch bản tiếng Việt bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (không kèm lời giải thích ngoài JSON) theo đúng kiến trúc \`locations[]\` + \`shots[]\` + \`microBeats[]\` sau:
-
-{
-  "title": "Tiêu đề ngắn gọn",
-  "genre": "horror_folklore | historical_ancient | historical_modern | science_space | mystery_noir | business_drama | custom_topic",
-  "eraLabel": "Tên bối cảnh / thời đại tiếng Việt",
-  "stylePalette": "historical_warm | mystery_noir | science_vibrant | horror_eerie | drama_golden",
-  "pacingMode": "${pacingMode}",
-  "cast": [
-    {
-      "id": "char_1",
-      "name": "Tên nhân vật",
-      "role": "protagonist | antagonist | mentor",
-      "entityType": "human | shadow_entity | ghost_apparition",
-      "bodyBuild": "slim | average | stocky | tall",
-      "skinTone": "#F2C29B",
-      "hairStyle": "short | long | bun | bald | messy | braid",
-      "hairColor": "#231B1E",
-      "facialHair": "none | mustache | beard | stubble",
-      "headgear": "none | pith_helmet | bowler_hat | crown_turban | astronaut_visor | hood | cap | glasses",
-      "outfitStyle": "modern_suit | historical_tunic | lab_coat | casual_street | armor_uniform | worker_vest",
-      "primaryColor": "#2B3D46",
-      "secondaryColor": "#D6CEBA",
-      "accentColor": "#E68A3E",
-      "heldProp": "none | scroll | blueprint | tablet | lantern | sword_hilt | newspaper | flask | briefcase | bolt",
-      "rimLightColor": "#FFB454"
-    }
-  ],
-  "locations": [
-    {
-      "id": "loc_1",
-      "name": "Tên bối cảnh 3D tái sử dụng (tạo 3–5 locations giàu chi tiết cho toàn bộ phim)",
-      "terrain": "cobblestone_street | wooden_hall | canyon_earth | marble_palace | sci_fi_deck | grass_hill | open_ocean | harbor_dock",
-      "backdrop": "historical_pavilion | city_buildings | canyon_cliffs | laboratory_shelves | dark_forest | corporate_interior | cosmic_horizon | open_sea_horizon",
-      "dioramaMode": "auto | colonial_mansion | enclosed_corridor | enclosed_moonlight_room | none",
-      "foregroundFrameStyle": "none | doorframe | curtain | pillar",
-      "ambienceBed": "ocean_night_waves | harbor_distant | wind_howling | rain_night_heavy | rain_on_window | eerie_house_drone | wind_canyon | city_traffic_distant | city_night | courtroom_roomtone | lab_hum | warm_hearth | forest_night_crickets",
-      "custom3DBlocks": [],
-      "customSvgSceneryLayers": []
-    }
-  ],
-  "shots": [
-    {
-      "title": "Shot 1",
-      "locationId": "loc_1",
-      "shotType": "establishing_wide | macro_insert | action_sequence | character_beat",
-      "framingPreset": "wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop",
-      "continuity": "fresh | continue_from_prev",
-      "narrationText": "Nhịp ngắn 6–11 từ (1.8–3.2 giây, tối đa mềm 3.5 giây/shot!).",
-      "speechSegments": [
-        { "kind": "narrator", "speakerCharacterId": null, "text": "Lời người dẫn chuyện ngôi thứ 3 (nhân vật GIỮ MIỆNG KHÉP KÍN 100%, diễn bằng mắt & chân mày!)." },
-        { "kind": "dialogue", "speakerCharacterId": "char_1", "text": "Lời thoại trực tiếp trong ngoặc kép — CHỈ char_1 mấp máy môi nói!", "voicePitchShift": 0.0 }
-      ],
-      "cameraMove": "glide_past_foreground | orbit | depth_reveal | dolly_in | crane_down",
-      "featuredCharacterId": "char_1 (hoặc null cho wide_establishing / macro_prop)",
-      "secondaryCharacterId": "char_2 hoặc null",
-      "actingCues": [
-        { "characterId": "char_1", "pose": "neutral | explaining | pointing | shocked_sweat | furious_purple_steam | smug | worried | thinking | celebrating | terrified_pale", "gazeTarget": "camera | left | right | prop | down", "triggerSec": 0.0, "leadFrames": 2 }
-      ],
-      "microBeats": [
-        { "triggerAt": 0.35, "action": "camera_punch | pose_snap | light_flicker | gaze_shift | callout_pop", "gazeTarget": "camera", "calloutText": "CHỚP MẮT!", "intensity": 1.1 }
-      ],
-      "actionActors": [
-        { "id": "actor_1", "prefab": "ocean_liner | iceberg_mass | steam_train | buckling_rail_track | wooden_door_frame | sailing_ship | retro_car | rocket_craft | animated_clock_dial | custom_svg_actor", "startPos": [0,0,-4], "endPos": [0,0,0], "scale": 1.0, "eventType": "none | impact_jolt | derail_tilt | buckle_bend | hinge_open | float_glide | scale_pop", "eventAt": 0.55 }
-      ],
-      "particles": [],
-      "ambienceBed": "ocean_night_waves",
-      "musicMood": "horror_dread | mystery_tension | historical_epic | science_wonder | drama_cinematic | none",
-      "sfxCues": [
-        { "type": "brass_bell_triple | ship_horn_deep | ship_hull_creak | ice_scrape_metal_tear | telegraph_lever_clank | padlock_rattle | key_clink_metal | footsteps_wood_slow | door_creak_heavy | thunder_distant | match_ignite | clock_chime_midnight | whisper_eerie | heartbeat_fast | horror_violin_sting | silence_drop_boom | breath_gasp_fear", "triggerWord": "từ khóa trong lời thoại", "offsetSec": 0.0, "volume": 0.65, "pan": 0.0 }
-      ]
-    }
-  ]
+function getFramingBadge(framing: FramingPresetV2): { label: string; className: string } {
+  switch (framing) {
+    case 'wide_establishing':
+      return { label: 'WIDE', className: 'bg-[#193b52]/90 text-[#8ce4ff] border border-[#3aa8d8]/60' };
+    case 'medium_chest':
+      return { label: 'CHEST', className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60' };
+    case 'closeup_face':
+      return { label: 'CLOSEUP', className: 'bg-[#4b234d]/90 text-[#ffb5f4] border border-[#cc5ec7]/60' };
+    case 'extreme_eyes':
+      return { label: 'EYES', className: 'bg-[#5c162b]/90 text-[#ff9bb5] border border-[#e64572]/70' };
+    case 'over_shoulder':
+      return { label: 'OTS', className: 'bg-[#1b3d3b]/90 text-[#8cffea] border border-[#35b8a4]/60' };
+    case 'low_angle_hero':
+      return { label: 'LOW', className: 'bg-[#4f3415]/90 text-[#ffd58a] border border-[#e89d3c]/70' };
+    case 'dutch_tilt':
+      return { label: 'DUTCH', className: 'bg-[#5c2618]/90 text-[#ffb878] border border-[#f2783d]/70' };
+    case 'macro_prop':
+      return { label: 'MACRO', className: 'bg-[#3d2057]/90 text-[#dcb8ff] border border-[#9a5ce6]/60' };
+    default:
+      return { label: 'SHOT', className: 'bg-[#2a2448]/90 text-[#d9cff7] border border-[#6a5ca8]/60' };
+  }
 }
 
-QUY TẮC BẮT BUỘC (PHASE F — @RICKSCLIPS3000 RICKS CLIPS 2.0):
-1. MẬT ĐỘ CẮT CẢNH NHANH (20–32 SHOTS / 60 GIÂY, TRUNG BÌNH 1.8–3.0s/SHOT, TỐI ĐA MỀM 3.5s):
-   - Câu dài PHẢI tách qua 2–3 shot liên tiếp đổi góc máy tương phản (\`wide_establishing\` -> \`medium_chest\` -> \`macro_prop\` -> \`closeup_face\` -> \`over_shoulder\` -> \`extreme_eyes\` / \`dutch_tilt\`).
-   - KHÔNG lặp cùng một \`framingPreset\` ở 2 shot kề nhau!
-2. CHUẨN VẬT LÝ & ĐỒ HỌA (ZERO ARTIFACTS):
-   - Cảnh biển khơi / Titanic PHẢI dùng \`terrain: "open_ocean"\` + \`backdrop: "open_sea_horizon"\` + \`ocean_liner\` + \`iceberg_mass\` (TUYỆT ĐỐI KHÔNG dùng \`sailing_ship\` hay \`water_dock\` cho tàu biển lớn!).
-   - CẤM đặt khối \`material: "glow"\` dạng cầu/phẳng lơ lửng che vật thể; CẤM dùng \`ghost_wisps\` ngoài cảnh ma quái.
-3. TÁI SỬ DỤNG 3–5 \`locations[]\` GIÀU CHI TIẾT: Nhóm 3–6 shot liên tiếp chung \`locationId\` để giữ phòng 3D mượt mà, tận dụng \`foregroundFrameStyle\` (\`doorframe\` / \`curtain\` / \`pillar\`).
-4. TÁCH BẠCH NGƯỜI KỂ CHUYỆN vs ĐỐI THOẠI (\`speechSegments\`): \`kind: "narrator"\` (miệng KHÉP KÍN 100%, diễn bằng mắt/chân mày) vs \`kind: "dialogue"\` (CHỈ \`speakerCharacterId\` mấp máy môi, người nghe khép miệng).
-5. ÂM THANH FOLEY THỰC TẾ ĐÚNG NGỮ CẢNH: \`ambienceBed\` nhất quán theo \`locationId\` + 1–3 \`sfxCues\` gắn \`triggerWord\` (tàu biển dùng \`brass_bell_triple\`/\`ship_horn_deep\`/\`ice_scrape_metal_tear\`, KHÔNG dùng \`train_chug\`). Mọi \`<svg>\` dùng nét mực \`#1A1614\`, cấm \`<script>\` hoặc link ngoài.
-
-KỊCH BẢN TIẾNG VIỆT ĐẦU VÀO:
-"""
-${script.trim()}
-"""`;
+function getCameraMoveLabel(move: CameraMoveV2): string {
+  switch (move) {
+    case 'smooth_fly_pan':
+      return 'FLY_PAN';
+    case 'whip_pan':
+      return 'WHIP_PAN';
+    case 'dolly_through':
+      return 'DOLLY_THRU';
+    case 'tracking_follow':
+      return 'TRACKING';
+    case 'punch_zoom':
+      return 'PUNCH_ZOOM';
+    case 'orbit':
+      return 'ORBIT';
+    case 'dolly_in':
+      return 'DOLLY_IN';
+    case 'static_drift':
+    default:
+      return 'DRIFT';
+  }
 }
 
 declare global {
   interface Window {
     __STORY_25D_HARNESS__?: {
-      loadManifest: (manifest: Story25DManifest) => Promise<{ thumbnails: number; castCount: number }>;
+      loadStoryboardV2: (raw: unknown) => Promise<{ thumbnails: number; castCount: number; beatsCount: number; zonesCount: number }>;
       renderFrameToPng: (frameIndex: number) => string;
       exportMp4ToUrl: (uploadUrl: string) => Promise<{
         ok: boolean;
@@ -275,10 +254,33 @@ declare global {
         codecUsed: string;
         renderSeconds: number;
         peakMemoryMb: number;
+        totalBeats: number;
+        zonesCount: number;
       }>;
+    };
+    __E2E_V2_STORYBOARD__?: StoryboardV2 | null;
+    __LAST_WEB_EXPORTED_MP4__?: {
+      blob: Blob;
+      url: string;
+      fileSizeBytes: number;
+      totalFrames: number;
+      durationSec: number;
+      codecUsed: string;
+      renderSeconds: number;
+      peakMemoryMb: number;
+      totalBeats: number;
+      zonesCount: number;
     };
   }
 }
+
+const PIPELINE_STAGES: Array<{ id: PipelineProgressEvent['stage']; label: string }> = [
+  { id: 'outline', label: '1. Outline' },
+  { id: 'beats_batch', label: '2. Beats Batch' },
+  { id: 'validate', label: '3. Semantic Check' },
+  { id: 'audio', label: '4. SSE Audio RMS' },
+  { id: 'done', label: '5. WebGL Ready' },
+];
 
 export const StoryStudio25DPage: React.FC = () => {
   const [scriptText, setScriptText] = useState<string>(SCRIPT_PRESETS[0].script);
@@ -287,111 +289,133 @@ export const StoryStudio25DPage: React.FC = () => {
   const [showCaptions, setShowCaptions] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'auto' | 'free_bridge'>('auto');
 
-  // Optional direct API keys
+  // Optional direct API keys & Script Format Helper state
+  const [showFormatGuide, setShowFormatGuide] = useState<boolean>(false);
   const [showLlmConfig, setShowLlmConfig] = useState<boolean>(false);
   const [geminiKey, setGeminiKey] = useState<string>('');
   const [openaiKey, setOpenaiKey] = useState<string>('');
   const [ollamaUrl, setOllamaUrl] = useState<string>('');
 
-  // Free AI Bridge (0đ — Copy Prompt -> Paste JSON)
+  // Free AI Bridge (0đ — Copy Prompt V2 -> Paste JSON V2 or legacy V1)
   const [pastedJson, setPastedJson] = useState<string>('');
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
-  const [copiedLocationId, setCopiedLocationId] = useState<string | null>(null);
-  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [semanticWarnings, setSemanticWarnings] = useState<string[]>([]);
 
-  const [manifest, setManifest] = useState<Story25DManifest | null>(null);
+  // Engine V2 Storyboard state
+  const [storyboard, setStoryboard] = useState<StoryboardV2 | null>(null);
   const [ttsEngineUsed, setTtsEngineUsed] = useState<string>('none');
   const [audioMetaSummary, setAudioMetaSummary] = useState<{
     lockedVoice?: string;
-    narratorSegments?: number;
-    dialogueSegments?: number;
+    narratorBeats?: number;
+    dialogueBeats?: number;
     sfxEvents?: number;
     integratedLufs?: number;
     truePeakDbtp?: number;
   } | null>(null);
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
-  const [thumbModes, setThumbModes] = useState<Record<number, 'start' | 'peak'>>({});
-  const [selectedSceneIdx, setSelectedSceneIdx] = useState<number>(0);
+  const [selectedBeatIdx, setSelectedBeatIdx] = useState<number>(0);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
-  const [regenLoadingIdx, setRegenLoadingIdx] = useState<number | null>(null);
+  const [pipelineProgress, setPipelineProgress] = useState<PipelineProgressEvent | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Chọn kịch bản mẫu (bao gồm Truyện Ma slow_dread) hoặc dùng Free AI Bridge (0đ) để nhập JSON từ Gemini/Claude/ChatGPT.'
+    'Engine V2 (Rick Clips Standard) đang sẵn sàng! Chọn Test A / Test B hoặc dán kịch bản tiếng Việt để sinh 20–32 Visual Beats liền mạch.'
   );
-
-  // Track uploaded custom PNG ObjectURLs for clean revocation (M3 8GB RAM discipline)
-  const uploadedPngUrlsRef = useRef<string[]>([]);
 
   // Live preview & MP4 export state
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<Story25DEngine | null>(null);
+  const engineRef = useRef<RickClipsEngineV2 | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const [previewFrame, setPreviewFrame] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [exportProgress, setExportProgress] = useState<StoryRenderProgress | null>(null);
+  const [exportProgress, setExportProgress] = useState<EngineV2ExportProgress | null>(null);
   const [lastExportInfo, setLastExportInfo] = useState<string>('');
 
-  const latestManifestRef = useRef<Story25DManifest | null>(null);
+  const latestStoryboardRef = useRef<StoryboardV2 | null>(null);
   useEffect(() => {
-    latestManifestRef.current = manifest;
-  }, [manifest]);
+    latestStoryboardRef.current = storyboard;
+    window.__E2E_V2_STORYBOARD__ = storyboard;
+  }, [storyboard]);
 
   const castPortraits = useMemo(() => {
-    if (!manifest) return {};
+    if (!storyboard) return {};
     const out: Record<string, string> = {};
-    for (const c of manifest.cast) {
-      out[c.id] = renderCharacterPortraitDataURL(c, 'neutral');
+    for (const c of storyboard.cast) {
+      out[c.id] = renderCharacterPortraitDataURL(castMemberToPortraitDna(c), 'neutral');
     }
     return out;
-  }, [manifest?.storyId, manifest?.cast]);
+  }, [storyboard?.storyId, storyboard?.cast]);
 
-  // Sync Kinetic Captions toggle cleanly into live WebGL preview & export engine!
+  // Sync Kinetic Captions toggle cleanly into live WebGL preview & export engine
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.setShowCaptions(showCaptions);
-    const cur = latestManifestRef.current;
+    const cur = latestStoryboardRef.current;
     if (cur) {
-      const updated = { ...cur, showCaptions };
-      latestManifestRef.current = updated;
+      const updated: StoryboardV2 = { ...cur, showCaptions };
+      latestStoryboardRef.current = updated;
       engine.renderGlobalFrame(updated, previewFrame);
     }
   }, [showCaptions]);
 
-  // Mount single reusable Story25DEngine
+  const renderAllBeatThumbnails = async (sb: StoryboardV2) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    await engine.loadStoryboard(sb);
+    const nextThumbs: Record<number, string> = {};
+    for (let i = 0; i < sb.beats.length; i++) {
+      nextThumbs[i] = engine.renderBeatThumbnail(sb, i);
+      if (i % 4 === 3) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    setThumbnails(nextThumbs);
+    setSelectedBeatIdx(0);
+    setPreviewFrame(0);
+    engine.renderGlobalFrame(sb, 0);
+  };
+
+  // Mount single reusable RickClipsEngineV2 instance (M3 8GB RAM discipline)
   useEffect(() => {
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
-    const engine = new Story25DEngine(canvas, 1080, 1920);
+    const engine = new RickClipsEngineV2(canvas, 1080, 1920);
     engineRef.current = engine;
 
     window.__STORY_25D_HARNESS__ = {
-      loadManifest: async (m: Story25DManifest) => {
-        latestManifestRef.current = m;
-        setManifest(m);
-        setTtsEngineUsed(m.ttsEngineUsed || 'none');
-        await engine.prepareAllCustomProps(m);
+      loadStoryboardV2: async (raw: unknown) => {
+        const checked = parseAndValidateStoryboardV2(raw);
+        const sb: StoryboardV2 = { ...checked.storyboard, showCaptions };
+        latestStoryboardRef.current = sb;
+        setStoryboard(sb);
+        setTtsEngineUsed(sb.ttsEngineUsed || 'none');
+        await engine.loadStoryboard(sb);
         const thumbs: Record<number, string> = {};
-        for (let i = 0; i < m.scenes.length; i++) {
-          thumbs[i] = engine.renderSceneThumbnail(m, i);
+        for (let i = 0; i < sb.beats.length; i++) {
+          thumbs[i] = engine.renderBeatThumbnail(sb, i);
         }
         setThumbnails(thumbs);
-        engine.renderGlobalFrame(m, 0);
-        return { thumbnails: Object.keys(thumbs).length, castCount: m.cast.length };
+        engine.renderGlobalFrame(sb, 0);
+        return {
+          thumbnails: Object.keys(thumbs).length,
+          castCount: sb.cast.length,
+          beatsCount: sb.beats.length,
+          zonesCount: sb.world.zones.length,
+        };
       },
       renderFrameToPng: (frameIndex: number) => {
-        const cur = latestManifestRef.current;
-        if (!cur) throw new Error('No manifest loaded in Story25D harness');
+        const cur = latestStoryboardRef.current;
+        if (!cur) throw new Error('No StoryboardV2 loaded in harness');
         engine.renderGlobalFrame(cur, frameIndex);
         return engine.outputCanvas.toDataURL('image/png');
       },
       exportMp4ToUrl: async (uploadUrl: string) => {
-        const cur = latestManifestRef.current;
-        if (!cur) throw new Error('No manifest loaded in Story25D harness');
-        const res = await engine.exportStoryMP4(cur);
+        const cur = latestStoryboardRef.current;
+        if (!cur) throw new Error('No StoryboardV2 loaded in harness');
+        const res = await engine.exportMP4(cur);
         const postRes = await fetch(uploadUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'video/mp4' },
@@ -408,6 +432,8 @@ export const StoryStudio25DPage: React.FC = () => {
           codecUsed: res.codecUsed,
           renderSeconds: res.renderSeconds,
           peakMemoryMb: res.peakMemoryMb,
+          totalBeats: res.totalBeats,
+          zonesCount: res.zonesCount,
         };
       },
     };
@@ -415,30 +441,42 @@ export const StoryStudio25DPage: React.FC = () => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       delete window.__STORY_25D_HARNESS__;
-      for (const u of uploadedPngUrlsRef.current) {
-        URL.revokeObjectURL(u);
-      }
-      uploadedPngUrlsRef.current = [];
+      window.__E2E_V2_STORYBOARD__ = null;
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
 
-  const generateThumbnailsForManifest = async (m: Story25DManifest) => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    await engine.prepareAllCustomProps(m);
-    const nextThumbs: Record<number, string> = {};
-    for (let i = 0; i < m.scenes.length; i++) {
-      nextThumbs[i] = engine.renderSceneThumbnail(m, i);
-      if (i % 2 === 1) {
-        await new Promise((r) => setTimeout(r, 0));
-      }
-    }
-    setThumbnails(nextThumbs);
-    setSelectedSceneIdx(0);
-    setPreviewFrame(0);
-    engine.renderGlobalFrame(m, 0);
+  const applyPipelineResult = async (
+    nextSb: StoryboardV2,
+    warnings: string[],
+    audioMeta: Record<string, any> | null,
+    usedEngine: string
+  ) => {
+    const sbWithCaptions: StoryboardV2 = { ...nextSb, showCaptions };
+    setSemanticWarnings(warnings);
+    setTtsEngineUsed(usedEngine);
+
+    const narratorBeats = sbWithCaptions.beats.filter((b) => b.speech.mode === 'narrator').length;
+    const dialogueBeats = sbWithCaptions.beats.filter((b) => b.speech.mode === 'dialogue').length;
+    setAudioMetaSummary({
+      lockedVoice: audioMeta?.locked_voice || sbWithCaptions.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+      narratorBeats,
+      dialogueBeats,
+      sfxEvents: audioMeta?.sfx_events_placed,
+      integratedLufs: audioMeta?.integrated_lufs,
+      truePeakDbtp: audioMeta?.true_peak_dbtp,
+    });
+
+    setStoryboard(sbWithCaptions);
+    latestStoryboardRef.current = sbWithCaptions;
+    setStatusMessage(
+      `Đang dựng Thế giới 3D Liên hoàn (${sbWithCaptions.world.zones.length} zones) & kết xuất ${sbWithCaptions.beats.length} Visual Beats...`
+    );
+    await renderAllBeatThumbnails(sbWithCaptions);
+    setStatusMessage(
+      `Sẵn sàng! ${sbWithCaptions.beats.length} Visual Beats (${sbWithCaptions.totalDurationSec.toFixed(1)}s · ${sbWithCaptions.world.zones.length} Zones · ${narratorBeats} Narrator / ${dialogueBeats} Dialogue) · TTS: ${usedEngine}`
+    );
   };
 
   const handleGenerateStoryboard = async () => {
@@ -448,371 +486,145 @@ export const StoryStudio25DPage: React.FC = () => {
     }
     setIsGenerating(true);
     setIsPlaying(false);
-    setImportWarnings([]);
+    setSemanticWarnings([]);
+    setLastExportInfo('');
     audioRef.current?.pause();
-    setStatusMessage(`Đang thiết kế dàn nhân vật & thế giới 3D (${pacingMode}) + giọng đọc Neural Edge-TTS...`);
+    setPipelineProgress({
+      stage: 'outline',
+      percent: 5,
+      message: 'Khởi chạy Two-Stage Director Pipeline (Outline → Beats Batch → SSE Audio RMS)...',
+    });
 
     try {
-      const resp = await fetch('/api/v1/director/story-25d/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          script_text: scriptText,
-          target_duration_sec: 60,
-          synthesize_audio: synthesizeAudio,
-          pacing_mode: pacingMode,
-          gemini_api_key: geminiKey.trim() || null,
-          openai_api_key: openaiKey.trim() || null,
-          ollama_url: ollamaUrl.trim() || null,
-        }),
+      const res = await runTwoStageDirectorPipeline({
+        scriptText,
+        targetDurationSec: 55,
+        pacingMode,
+        synthesizeAudio,
+        geminiApiKey: geminiKey.trim() || null,
+        openaiApiKey: openaiKey.trim() || null,
+        ollamaUrl: ollamaUrl.trim() || null,
+        batchSize: 6,
+        onProgress: (ev) => {
+          setPipelineProgress(ev);
+          setStatusMessage(ev.message);
+        },
       });
-      if (!resp.ok) {
-        const err = await resp.text();
-        throw new Error(`HTTP ${resp.status}: ${err.slice(0, 220)}`);
-      }
-      const data = await resp.json();
-      const nextManifest: Story25DManifest = { ...data.manifest, showCaptions };
-      const usedEngine = data.tts_engine_used || nextManifest.ttsEngineUsed || 'none';
-      setTtsEngineUsed(usedEngine);
-      setAudioMetaSummary(
-        data.audio_meta
-          ? {
-              lockedVoice: data.audio_meta.locked_voice || nextManifest.lockedVoice,
-              narratorSegments: data.audio_meta.narrator_segments_count,
-              dialogueSegments: data.audio_meta.dialogue_segments_count,
-              sfxEvents: data.audio_meta.sfx_events_placed,
-              integratedLufs: data.audio_meta.integrated_lufs,
-              truePeakDbtp: data.audio_meta.true_peak_dbtp,
-            }
-          : null
-      );
-      setManifest(nextManifest);
-      latestManifestRef.current = nextManifest;
-      setStatusMessage(
-        `Đã thiết kế ${nextManifest.cast.length} nhân vật & ${nextManifest.scenes.length} cảnh (${nextManifest.totalDurationSec.toFixed(1)}s · ${nextManifest.pacingMode}). Đang kết xuất WebGL...`
-      );
-      await generateThumbnailsForManifest(nextManifest);
-      setStatusMessage(
-        `Sẵn sàng! ${nextManifest.scenes.length} cảnh · ${nextManifest.totalDurationSec.toFixed(1)}s · Pacing: ${nextManifest.pacingMode} · TTS: ${usedEngine}`
-      );
+      await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
-      setStatusMessage(`Lỗi tạo Storyboard: ${err?.message || String(err)}`);
+      setStatusMessage(`Lỗi Two-Stage Pipeline V2: ${err?.message || String(err)}`);
     } finally {
       setIsGenerating(false);
     }
   };
 
   const handleCopyDirectorPrompt = async () => {
-    const prompt = buildFreeAiDirectorPrompt(scriptText, pacingMode);
+    const prompt = buildFreeAiDirectorPromptV2(scriptText, pacingMode);
     try {
       await navigator.clipboard.writeText(prompt);
       setCopiedPrompt(true);
-      setStatusMessage('Đã copy Director Prompt! Dán vào Gemini / Claude / ChatGPT miễn phí, rồi dán JSON trả về vào ô bên dưới.');
+      setStatusMessage(
+        'Đã copy Director Prompt V2! Dán vào Gemini / Claude / ChatGPT miễn phí, rồi dán JSON V2 (hoặc JSON V1 cũ) vào ô Import.'
+      );
       setTimeout(() => setCopiedPrompt(false), 2600);
     } catch {
-      setStatusMessage('Trình duyệt chặn clipboard tự động — hãy mở console hoặc copy trực tiếp.');
+      setStatusMessage('Trình duyệt chặn clipboard tự động — vui lòng copy thủ công.');
     }
   };
 
   const handleImportDirectorJson = async () => {
     if (!pastedJson.trim()) {
-      setStatusMessage('Vui lòng dán JSON phản hồi từ Gemini / Claude / ChatGPT vào ô Import.');
+      setStatusMessage('Vui lòng dán JSON V2 (hoặc JSON V1 cũ) từ Gemini / Claude / ChatGPT vào ô Import.');
       return;
     }
     setIsGenerating(true);
     setIsPlaying(false);
-    setImportWarnings([]);
+    setSemanticWarnings([]);
+    setLastExportInfo('');
     audioRef.current?.pause();
-    setStatusMessage('Đang kiểm tra, làm sạch SVG & tổng hợp giọng Neural Edge-TTS cho Director JSON...');
 
     try {
-      const resp = await fetch('/api/v1/director/story-25d/import-json', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          raw_json_text: pastedJson,
-          synthesize_audio: synthesizeAudio,
-          pacing_mode: pacingMode,
-        }),
+      const res = await importDirectorV2JsonPipeline({
+        rawJsonText: pastedJson,
+        pacingMode,
+        synthesizeAudio,
+        onProgress: (ev) => {
+          setPipelineProgress(ev);
+          setStatusMessage(ev.message);
+        },
       });
-      if (!resp.ok) {
-        const err = await resp.text();
-        throw new Error(`HTTP ${resp.status}: ${err.slice(0, 240)}`);
-      }
-      const data = await resp.json();
-      const nextManifest: Story25DManifest = { ...data.manifest, showCaptions };
-      const usedEngine = data.tts_engine_used || nextManifest.ttsEngineUsed || 'none';
-      setTtsEngineUsed(usedEngine);
-      setAudioMetaSummary(
-        data.audio_meta
-          ? {
-              lockedVoice: data.audio_meta.locked_voice || nextManifest.lockedVoice,
-              narratorSegments: data.audio_meta.narrator_segments_count,
-              dialogueSegments: data.audio_meta.dialogue_segments_count,
-              sfxEvents: data.audio_meta.sfx_events_placed,
-              integratedLufs: data.audio_meta.integrated_lufs,
-              truePeakDbtp: data.audio_meta.true_peak_dbtp,
-            }
-          : null
-      );
-      setImportWarnings(data.warnings || []);
-      setManifest(nextManifest);
-      latestManifestRef.current = nextManifest;
-      await generateThumbnailsForManifest(nextManifest);
-      setStatusMessage(
-        `Import thành công! ${nextManifest.scenes.length} cảnh · ${nextManifest.totalDurationSec.toFixed(1)}s · Pacing: ${nextManifest.pacingMode} · TTS: ${usedEngine}`
-      );
+      await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
-      setStatusMessage(`Lỗi Import JSON: ${err?.message || String(err)}`);
+      setStatusMessage(`Lỗi Import JSON V2/V1: ${err?.message || String(err)}`);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleUploadCustomPng = async (sceneIndex: number, file: File | null) => {
-    if (!file || !manifest || !engineRef.current) return;
-    const objUrl = URL.createObjectURL(file);
-    uploadedPngUrlsRef.current.push(objUrl);
-
-    const updatedScenes = manifest.scenes.map((sc) =>
-      sc.sceneIndex === sceneIndex ? { ...sc, customPngUrl: objUrl } : sc
+  const jumpToBeat = (idx: number) => {
+    if (!storyboard || !engineRef.current) return;
+    const beat = storyboard.beats[idx];
+    if (!beat) return;
+    const sampleFrame = Math.min(
+      Math.max(0, beat.endFrame - 1),
+      Math.floor(beat.startFrame + (beat.endFrame - beat.startFrame) * 0.5)
     );
-    const updatedManifest: Story25DManifest = { ...manifest, scenes: updatedScenes };
-    setManifest(updatedManifest);
-    latestManifestRef.current = updatedManifest;
-
-    await engineRef.current.prepareSceneCustomProp(updatedScenes[sceneIndex]);
-    const thumb = engineRef.current.renderSceneThumbnail(updatedManifest, sceneIndex);
-    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
-    const sc = updatedScenes[sceneIndex];
-    const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
-    setSelectedSceneIdx(sceneIndex);
-    setPreviewFrame(midFrame);
-    engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
-    setStatusMessage(`Đã gắn ảnh PNG tùy chỉnh "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
-  };
-
-  const handleUploadBackdropImage = async (sceneIndex: number, file: File | null) => {
-    if (!file || !manifest || !engineRef.current) return;
-    const objUrl = URL.createObjectURL(file);
-    uploadedPngUrlsRef.current.push(objUrl);
-
-    const updatedScenes = manifest.scenes.map((sc) =>
-      sc.sceneIndex === sceneIndex ? { ...sc, customBackdropUrl: objUrl } : sc
-    );
-    const updatedManifest: Story25DManifest = { ...manifest, scenes: updatedScenes };
-    setManifest(updatedManifest);
-    latestManifestRef.current = updatedManifest;
-
-    await engineRef.current.prepareSceneCustomProp(updatedScenes[sceneIndex]);
-    const thumb = engineRef.current.renderSceneThumbnail(updatedManifest, sceneIndex);
-    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
-    const sc = updatedScenes[sceneIndex];
-    const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
-    setSelectedSceneIdx(sceneIndex);
-    setPreviewFrame(midFrame);
-    engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
-    setStatusMessage(`Đã gắn phông nền 3D Cyclorama "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
-  };
-
-  const handleUploadForegroundPng = async (sceneIndex: number, file: File | null) => {
-    if (!file || !manifest || !engineRef.current) return;
-    const objUrl = URL.createObjectURL(file);
-    uploadedPngUrlsRef.current.push(objUrl);
-
-    const updatedScenes = manifest.scenes.map((sc) =>
-      sc.sceneIndex === sceneIndex ? { ...sc, customForegroundUrl: objUrl } : sc
-    );
-    const updatedManifest: Story25DManifest = { ...manifest, scenes: updatedScenes };
-    setManifest(updatedManifest);
-    latestManifestRef.current = updatedManifest;
-
-    await engineRef.current.prepareSceneCustomProp(updatedScenes[sceneIndex]);
-    const thumb = engineRef.current.renderSceneThumbnail(updatedManifest, sceneIndex);
-    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
-    const sc = updatedScenes[sceneIndex];
-    const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
-    setSelectedSceneIdx(sceneIndex);
-    setPreviewFrame(midFrame);
-    engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
-    setStatusMessage(`Đã gắn lớp Tiền cảnh 2.5D "${file.name}" vào Cảnh #${sceneIndex + 1}!`);
-  };
-
-  const handleCopyLocationArtPrompt = async (loc: NonNullable<Story25DManifest['locations']>[number]) => {
-    if (!manifest) return;
-    const prompt = buildLocationArtPrompt(loc, manifest);
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopiedLocationId(loc.id);
-      setStatusMessage(`Đã copy Art Prompt @RicksClips3000 cho bối cảnh "${loc.name}"! Tạo ảnh miễn phí (Gemini/Bing) rồi thả vào BG/MG/FG.`);
-      setTimeout(() => setCopiedLocationId(null), 2400);
-    } catch {
-      setStatusMessage('Trình duyệt chặn clipboard tự động.');
-    }
-  };
-
-  const handleUploadLocationPlate = async (
-    locId: string,
-    slot: 'backgroundUrl' | 'midgroundUrl' | 'foregroundUrl',
-    file: File | null
-  ) => {
-    if (!file || !manifest || !engineRef.current) return;
-    const objUrl = URL.createObjectURL(file);
-    uploadedPngUrlsRef.current.push(objUrl);
-
-    const updatedLocations = (manifest.locations || []).map((loc) =>
-      loc.id === locId
-        ? {
-            ...loc,
-            illustratedLayers: {
-              ...(loc.illustratedLayers || {}),
-              [slot]: objUrl,
-            },
-          }
-        : loc
-    );
-    const updatedManifest: Story25DManifest = { ...manifest, locations: updatedLocations };
-    setManifest(updatedManifest);
-    latestManifestRef.current = updatedManifest;
-
-    const targetLoc = updatedLocations.find((l) => l.id === locId);
-    if (targetLoc) {
-      await engineRef.current.prepareLocationIllustratedLayers(targetLoc);
-    }
-    // Refresh thumbnails for all shots mounted inside this reusable location
-    const nextThumbs = { ...thumbnails };
-    let firstShotIdx: number | null = null;
-    for (const sc of updatedManifest.scenes) {
-      if (sc.locationId === locId) {
-        if (firstShotIdx === null) firstShotIdx = sc.sceneIndex;
-        nextThumbs[sc.sceneIndex] = engineRef.current.renderSceneThumbnail(updatedManifest, sc.sceneIndex);
-      }
-    }
-    setThumbnails(nextThumbs);
-    if (firstShotIdx !== null) {
-      const sc = updatedManifest.scenes[firstShotIdx];
-      const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
-      setSelectedSceneIdx(firstShotIdx);
-      setPreviewFrame(midFrame);
-      engineRef.current.renderGlobalFrame(updatedManifest, midFrame);
-    }
-    const labelMap = { backgroundUrl: 'BG', midgroundUrl: 'MG', foregroundUrl: 'FG' };
-    setStatusMessage(`Đã gắn lớp Illustrated Plate (${labelMap[slot]}) "${file.name}" cho bối cảnh ${locId}!`);
-  };
-
-  const handleToggleActionPreview = (sceneIndex: number) => {
-    if (!manifest || !engineRef.current) return;
-    const nextMode: 'start' | 'peak' = thumbModes[sceneIndex] === 'peak' ? 'start' : 'peak';
-    setThumbModes((prev) => ({ ...prev, [sceneIndex]: nextMode }));
-    const thumb = engineRef.current.renderSceneThumbnail(manifest, sceneIndex, nextMode);
-    setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
-    const sc = manifest.scenes[sceneIndex];
-    if (sc) {
-      const evActor = (sc.actionActors ?? []).find((a) => a.eventType && a.eventType !== 'none');
-      const norm = nextMode === 'start' ? 0.1 : evActor?.eventAt != null ? Math.min(0.92, evActor.eventAt + 0.24) : 0.72;
-      const sampleFrame = Math.min(sc.endFrame - 1, Math.floor(sc.startFrame + (sc.endFrame - sc.startFrame) * norm));
-      setSelectedSceneIdx(sceneIndex);
-      setPreviewFrame(sampleFrame);
-      engineRef.current.renderGlobalFrame(manifest, sampleFrame);
-    }
-  };
-
-  const handleRegenerateScene = async (sceneIndex: number) => {
-    if (!manifest || regenLoadingIdx !== null) return;
-    setRegenLoadingIdx(sceneIndex);
-    try {
-      const resp = await fetch('/api/v1/director/story-25d/regenerate-scene', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manifest, scene_index: sceneIndex }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      const updated: Story25DManifest = data.manifest;
-      // Preserve any local session PNG / Backdrop / Foreground ObjectURLs
-      updated.scenes = updated.scenes.map((sc, i) => ({
-        ...sc,
-        customPngUrl: manifest.scenes[i]?.customPngUrl ?? sc.customPngUrl,
-        customBackdropUrl: manifest.scenes[i]?.customBackdropUrl ?? sc.customBackdropUrl,
-        customForegroundUrl: manifest.scenes[i]?.customForegroundUrl ?? sc.customForegroundUrl,
-      }));
-      setManifest(updated);
-      latestManifestRef.current = updated;
-
-      if (engineRef.current) {
-        await engineRef.current.prepareSceneCustomProp(updated.scenes[sceneIndex]);
-        const thumb = engineRef.current.renderSceneThumbnail(updated, sceneIndex);
-        setThumbnails((prev) => ({ ...prev, [sceneIndex]: thumb }));
-        const sc = updated.scenes[sceneIndex];
-        const midFrame = Math.floor((sc.startFrame + sc.endFrame) / 2);
-        setSelectedSceneIdx(sceneIndex);
-        setPreviewFrame(midFrame);
-        engineRef.current.renderGlobalFrame(updated, midFrame);
-      }
-    } catch (err: any) {
-      setStatusMessage(`Lỗi Regenerate Scene ${sceneIndex + 1}: ${err?.message || String(err)}`);
-    } finally {
-      setRegenLoadingIdx(null);
-    }
-  };
-
-  const jumpToScene = (idx: number) => {
-    if (!manifest || !engineRef.current) return;
-    const sc = manifest.scenes[idx];
-    if (!sc) return;
-    const sampleFrame = Math.min(sc.endFrame - 1, Math.floor(sc.startFrame + (sc.endFrame - sc.startFrame) * 0.52));
-    setSelectedSceneIdx(idx);
+    setSelectedBeatIdx(idx);
     setPreviewFrame(sampleFrame);
-    engineRef.current.renderGlobalFrame(manifest, sampleFrame);
+    engineRef.current.renderGlobalFrame(storyboard, sampleFrame);
     if (audioRef.current && !isPlaying) {
-      audioRef.current.currentTime = sampleFrame / (manifest.fps || 30);
+      audioRef.current.currentTime = sampleFrame / (storyboard.fps || 30);
     }
   };
 
   const scrubFrame = (f: number) => {
-    if (!manifest || !engineRef.current) return;
-    const clamped = Math.max(0, Math.min(manifest.totalFrames - 1, f));
+    if (!storyboard || !engineRef.current) return;
+    const clamped = Math.max(0, Math.min(Math.max(0, storyboard.totalFrames - 1), f));
     setPreviewFrame(clamped);
-    const { sceneIndex } = engineRef.current.renderGlobalFrame(manifest, clamped);
-    setSelectedSceneIdx(sceneIndex);
+    engineRef.current.renderGlobalFrame(storyboard, clamped);
+    const fps = storyboard.fps || 30;
+    const tSec = clamped / fps;
+    const foundIdx = storyboard.beats.findIndex((b) => tSec >= b.startSec && tSec < b.endSec);
+    if (foundIdx >= 0) setSelectedBeatIdx(foundIdx);
     if (audioRef.current && !isPlaying) {
-      audioRef.current.currentTime = clamped / (manifest.fps || 30);
+      audioRef.current.currentTime = tSec;
     }
   };
 
   const togglePlay = async () => {
-    if (!manifest || !engineRef.current) return;
+    if (!storyboard || !engineRef.current) return;
     if (isPlaying) {
       setIsPlaying(false);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       audioRef.current?.pause();
       return;
     }
-    const fps = manifest.fps || 30;
-    const startF = previewFrame >= manifest.totalFrames - 2 ? 0 : previewFrame;
+    const fps = storyboard.fps || 30;
+    const startF = previewFrame >= storyboard.totalFrames - 2 ? 0 : previewFrame;
     const audio = audioRef.current;
-    if (audio && manifest.audioUrl) {
+    if (audio && storyboard.audioUrl) {
       audio.currentTime = startF / fps;
       try {
         await audio.play();
       } catch {
-        // fallback to clock
+        // fallback to wall clock
       }
     }
     setIsPlaying(true);
     const wall0 = performance.now() - (startF / fps) * 1000;
     const tick = () => {
-      const m = latestManifestRef.current;
-      if (!m || !engineRef.current) return;
+      const sb = latestStoryboardRef.current;
+      if (!sb || !engineRef.current) return;
       const tSec =
-        audio && m.audioUrl && !audio.paused
+        audio && sb.audioUrl && !audio.paused
           ? audio.currentTime
           : (performance.now() - wall0) / 1000;
-      const f = Math.min(m.totalFrames - 1, Math.floor(tSec * fps));
+      const f = Math.min(Math.max(0, sb.totalFrames - 1), Math.floor(tSec * fps));
       setPreviewFrame(f);
-      const { sceneIndex } = engineRef.current.renderGlobalFrame(m, f);
-      setSelectedSceneIdx(sceneIndex);
-      if (f >= m.totalFrames - 1) {
+      engineRef.current.renderGlobalFrame(sb, f);
+      const bIdx = sb.beats.findIndex((b) => tSec >= b.startSec && tSec < b.endSec);
+      if (bIdx >= 0) setSelectedBeatIdx(bIdx);
+      if (f >= sb.totalFrames - 1) {
         setIsPlaying(false);
         audio?.pause();
         return;
@@ -823,21 +635,20 @@ export const StoryStudio25DPage: React.FC = () => {
   };
 
   const handleExportMP4 = async () => {
-    if (!manifest || !engineRef.current || isExporting) return;
+    if (!storyboard || !engineRef.current || isExporting) return;
     setIsExporting(true);
     setIsPlaying(false);
     audioRef.current?.pause();
     setLastExportInfo('');
 
     try {
-      const exportManifest: Story25DManifest = { ...manifest, showCaptions };
+      const exportSb: StoryboardV2 = { ...storyboard, showCaptions };
       engineRef.current.setShowCaptions(showCaptions);
-      const res = await engineRef.current.exportStoryMP4(exportManifest, (ev) => {
+      const res = await engineRef.current.exportMP4(exportSb, (ev) => {
         setExportProgress(ev);
       });
-      // Expose last exported MP4 blob URL for live Web E2E download inspection
       const url = URL.createObjectURL(res.blob);
-      (window as any).__LAST_WEB_EXPORTED_MP4__ = {
+      window.__LAST_WEB_EXPORTED_MP4__ = {
         blob: res.blob,
         url,
         fileSizeBytes: res.fileSizeBytes,
@@ -846,44 +657,57 @@ export const StoryStudio25DPage: React.FC = () => {
         codecUsed: res.codecUsed,
         renderSeconds: res.renderSeconds,
         peakMemoryMb: res.peakMemoryMb,
-        totalShots: res.totalShots,
-        locationBuilds: res.locationBuilds,
+        totalBeats: res.totalBeats,
+        zonesCount: res.zonesCount,
       };
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${manifest.storyId}.mp4`;
+      a.download = `${storyboard.storyId}_v2.mp4`;
       a.click();
+      // Persist non-blocking copy to Dashboard Unified Video Library
+      try {
+        const fd = new FormData();
+        fd.append('file', res.blob, `${storyboard.storyId}_v2.mp4`);
+        fd.append('storyId', storyboard.storyId || 'story_25d');
+        fetch('/api/v1/dashboard/videos/save-25d', { method: 'POST', body: fd }).catch(() => {});
+      } catch {
+        // Non-fatal background library save
+      }
       setLastExportInfo(
-        `Xuất thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalShots} shots / ${res.locationBuilds} location builds · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
+        `Xuất MP4 V2 thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalBeats} beats / ${res.zonesCount} zones · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
       );
     } catch (err: any) {
-      setLastExportInfo(`Lỗi xuất MP4: ${err?.message || String(err)}`);
+      setLastExportInfo(`Lỗi xuất MP4 V2: ${err?.message || String(err)}`);
     } finally {
       setIsExporting(false);
     }
   };
 
+  const activeStageIdx = pipelineProgress
+    ? PIPELINE_STAGES.findIndex((s) => s.id === pipelineProgress.stage)
+    : -1;
+
   return (
     <div className="min-h-screen bg-[#120f1c] text-[#f5efe6] font-sans flex flex-col">
       <Header />
-      {manifest?.audioUrl && <audio ref={audioRef} src={manifest.audioUrl} preload="auto" />}
+      {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
 
-      <main className="max-w-[1520px] w-full mx-auto px-5 py-6 grid grid-cols-1 xl:grid-cols-12 gap-6 flex-1">
-        {/* LEFT COLUMN: Script Input, Free AI Bridge (0đ), Pacing Mode & Preview Player */}
+      <main className="max-w-[1560px] w-full mx-auto px-5 py-6 grid grid-cols-1 xl:grid-cols-12 gap-6 flex-1">
+        {/* LEFT COLUMN: Script Input, Free AI Bridge V2 (0đ), SSE Progress & Live 9:16 WebGL Player */}
         <section className="xl:col-span-4 space-y-5">
           <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#ffae4a]/20 text-[#ffd08a]">
-                  <Sparkles className="w-3.5 h-3.5" /> Ricks Clips 2.0 · Live Web 2.5D Production
+                  <Clapperboard className="w-3.5 h-3.5" /> Engine V2 · Rick Clips Standard (Default)
                 </span>
                 <h1 className="text-lg font-bold text-white mt-1.5">
-                  Diễn Xuất Câm · Lip-Sync Đối Thoại · Foley & Bloom 3D
+                  Multi-Zone 3D · 20–32 Beats · Khóa Lip-Sync RMS
                 </h1>
               </div>
             </div>
 
-            {/* Mode Switcher: Auto Local/API vs Free AI Bridge (0đ — No API Key) */}
+            {/* Mode Switcher: Two-Stage Auto vs Free AI Bridge V2/V1 (0đ) */}
             <div className="grid grid-cols-2 gap-1.5 bg-[#120f1c] p-1 rounded-xl border border-[#2f2747]">
               <button
                 type="button"
@@ -894,7 +718,7 @@ export const StoryStudio25DPage: React.FC = () => {
                     : 'text-[#b7add0] hover:text-white'
                 }`}
               >
-                Tạo Tự Động (Local / API)
+                Two-Stage V2 (Auto / API)
               </button>
               <button
                 type="button"
@@ -906,26 +730,29 @@ export const StoryStudio25DPage: React.FC = () => {
                 }`}
               >
                 <FileJson className="w-3.5 h-3.5" />
-                Free AI Bridge (0đ)
+                Free AI Bridge (V2 / V1)
               </button>
             </div>
 
-            {/* 4 Contrasting Test Presets (including Vietnamese Horror slow_dread!) */}
+            {/* Multi-Genre Presets (Test A & Test B first, plus Historical, Science, Maritime) */}
             <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[#b8aed0]">Kịch bản mẫu đối chiếu (4 thể loại):</div>
+              <div className="text-xs font-semibold text-[#b8aed0]">
+                Kịch bản mẫu đa chủ đề (không giới hạn 13 cảnh):
+              </div>
               <div className="grid grid-cols-1 gap-1.5">
-                {SCRIPT_PRESETS.map((p) => (
+                {SCRIPT_PRESETS.map((p, idx) => (
                   <button
                     key={p.id}
+                    data-testid={`preset-btn-${idx}`}
                     onClick={() => {
                       setScriptText(p.script);
                       setPacingMode(p.defaultPacing);
                     }}
-                    className="text-left px-3 py-2 rounded-xl bg-[#251f38] hover:bg-[#31294b] border border-[#3b3259] flex items-center justify-between transition"
+                    className="text-left px-3 py-2 rounded-xl bg-[#251f38] hover:bg-[#31294b] border border-[#3b3259] flex items-center justify-between gap-2 transition"
                   >
-                    <span className="text-xs font-semibold text-white">{p.label}</span>
+                    <span className="text-xs font-semibold text-white truncate">{p.label}</span>
                     <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded ${
+                      className={`text-[10px] font-mono px-2 py-0.5 rounded flex-shrink-0 ${
                         p.defaultPacing === 'slow_dread'
                           ? 'bg-[#2ef2c2]/15 text-[#88ffe2]'
                           : 'bg-[#ffae4a]/15 text-[#ffd08a]'
@@ -944,7 +771,7 @@ export const StoryStudio25DPage: React.FC = () => {
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    { id: 'fast_viral', label: 'Fast Viral', sub: '≤0.18s · +6%' },
+                    { id: 'fast_viral', label: 'Fast Viral', sub: '1.5–2.5s · +6%' },
                     { id: 'slow_dread', label: 'Slow Dread', sub: 'Kinh dị · -10%' },
                     { id: 'balanced', label: 'Balanced', sub: 'Cân bằng · 0%' },
                   ] as const
@@ -968,14 +795,62 @@ export const StoryStudio25DPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Script Textarea */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#b8aed0]">Kịch bản tiếng Việt:</label>
+            {/* Script Textarea + Collapsible Dual-Mode Format Guide & Insert Template Button */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-[#b8aed0]">
+                  Kịch bản tiếng Việt (Văn xuôi tự do hoặc Thẻ chuẩn):
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="btn-toggle-format-guide"
+                    onClick={() => setShowFormatGuide((v) => !v)}
+                    className="px-2 py-1 rounded-lg bg-[#251f38] hover:bg-[#332b4d] border border-[#433966] text-[10px] font-bold text-[#9be8ff] flex items-center gap-1 transition"
+                  >
+                    <BookOpen className="w-3 h-3" />
+                    Hướng dẫn thẻ
+                    {showFormatGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-insert-tagged-template"
+                    onClick={() => {
+                      setScriptText(TAGGED_SCRIPT_TEMPLATE);
+                      setPacingMode('balanced');
+                      setShowFormatGuide(true);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[#ffae4a]/20 hover:bg-[#ffae4a]/30 border border-[#ffae4a]/50 text-[10px] font-bold text-[#ffd08a] flex items-center gap-1 transition"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    Chèn mẫu kịch bản chuẩn
+                  </button>
+                </div>
+              </div>
+
+              {showFormatGuide && (
+                <div
+                  data-testid="script-format-guide"
+                  className="rounded-xl bg-[#131020] border border-[#3a305c] p-3 text-[11px] space-y-1.5 text-[#d9d0f2]"
+                >
+                  <div className="font-bold text-[#ffd08a]">
+                    Hỗ trợ nhập văn xuôi tự do HOẶC 4 thẻ hướng dẫn nhẹ (ưu tiên tuân thủ 100%):
+                  </div>
+                  <div className="font-mono text-[10px] space-y-1 text-[#b7add0]">
+                    <div><span className="text-[#88ffe2]">[BỐI CẢNH]:</span> Mô tả không gian (tự dựng 2.5D Diorama nếu là bối cảnh lạ)</div>
+                    <div><span className="text-[#88ffe2]">[NHÂN VẬT]:</span> Tên (trang phục, đạo cụ) | Tên 2 (...)</div>
+                    <div><span className="text-[#ffd08a]">[KỂ]:</span> Lời dẫn chuyện → Khóa cứng miệng khép 100% (`lipSyncTargetId = null`)</div>
+                    <div><span className="text-[#9be8ff]">[THOẠI - Tên]:</span> Lời thoại → Khóa lip-sync RMS & ép góc máy cận mặt người nói</div>
+                    <div><span className="text-[#ffb5f4]">(Hình: ... | SFX: ...)</span> Chỉ đạo góc máy, đạo cụ, hiệu ứng âm thanh cuối dòng (tùy chọn)</div>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 rows={6}
                 value={scriptText}
                 onChange={(e) => setScriptText(e.target.value)}
-                placeholder="Dán bất kỳ kịch bản tiếng Việt nào vào đây..."
+                placeholder="Dán văn xuôi tự do HOẶC dùng thẻ [BỐI CẢNH], [NHÂN VẬT], [KỂ], [THOẠI - Tên] + (Hình: ... | SFX: ...)..."
                 className="w-full rounded-xl bg-[#120f1c] border border-[#352c4f] p-3 text-sm text-[#f4eee5] focus:outline-none focus:border-[#ffae4a] leading-relaxed"
               />
             </div>
@@ -987,7 +862,7 @@ export const StoryStudio25DPage: React.FC = () => {
                 onChange={(e) => setSynthesizeAudio(e.target.checked)}
                 className="accent-[#ffae4a]"
               />
-              Tổng hợp giọng Neural Edge-TTS + Master -14 LUFS ({pacingMode})
+              Tổng hợp giọng Neural Edge-TTS (SSE + RMS 30fps + Master -14 LUFS)
             </label>
 
             {activeTab === 'auto' ? (
@@ -1034,14 +909,14 @@ export const StoryStudio25DPage: React.FC = () => {
                   className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffae4a] to-[#ff8442] hover:brightness-110 disabled:opacity-50 text-[#1a1614] font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2"
                 >
                   <Sparkles className="w-4 h-4" />
-                  {isGenerating ? 'Đang thiết kế Cast & Storyboard 3D...' : 'Generate Storyboard'}
+                  {isGenerating ? 'Đang chạy Two-Stage Engine V2...' : 'Generate Storyboard V2 (20–32 Beats)'}
                 </button>
               </div>
             ) : (
-              /* FREE AI BRIDGE (0đ — Copy Prompt -> Paste JSON) */
+              /* FREE AI BRIDGE V2 (0đ — Copy Prompt V2 -> Paste V2 or legacy V1 JSON) */
               <div className="bg-[#131020] border border-[#3d3163] rounded-xl p-3.5 space-y-3">
                 <div className="text-xs text-[#d9d0f2] leading-relaxed">
-                  <strong className="text-[#ffd08a]">Quy trình 0đ không cần API Key:</strong> Copy prompt bên dưới → Dán vào Gemini / Claude / ChatGPT web miễn phí → Dán JSON trả về để dựng phim 2.5D kèm SVG đạo cụ độc bản!
+                  <strong className="text-[#ffd08a]">Quy trình 0đ (Hỗ trợ cả JSON V2 & V1 cũ):</strong> Copy Prompt V2 → Dán vào Gemini / Claude / ChatGPT miễn phí → Dán JSON trả về để chạy thẳng Engine V2 + Semantic Validator + SSE Audio!
                 </div>
                 <button
                   type="button"
@@ -1049,14 +924,14 @@ export const StoryStudio25DPage: React.FC = () => {
                   className="w-full py-2.5 rounded-xl bg-[#2a2244] hover:bg-[#382d5b] border border-[#524382] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
                 >
                   {copiedPrompt ? <Check className="w-4 h-4 text-[#7ef4c2]" /> : <Copy className="w-4 h-4 text-[#ffd08a]" />}
-                  {copiedPrompt ? 'Đã Copy Director Prompt!' : '1. Copy Director Prompt (kèm Schema + Kịch bản)'}
+                  {copiedPrompt ? 'Đã Copy Director Prompt V2!' : '1. Copy Director Prompt V2 (20–32 Beats + Multi-Zone)'}
                 </button>
 
                 <textarea
                   rows={5}
                   value={pastedJson}
                   onChange={(e) => setPastedJson(e.target.value)}
-                  placeholder='2. Dán JSON phản hồi từ Gemini / Claude / ChatGPT vào đây (tự động lọc ```json ... ``` và kiểm duyệt SVG)...'
+                  placeholder='2. Dán JSON V2 (world.zones + beats) hoặc JSON V1 cũ vào đây — tự động kiểm duyệt Zod & khóa Narrator Lip-Sync...'
                   className="w-full rounded-xl bg-[#1b162b] border border-[#3b305c] p-2.5 text-xs font-mono text-[#e9e3f8] focus:outline-none focus:border-[#8e74e6]"
                 />
 
@@ -1068,15 +943,60 @@ export const StoryStudio25DPage: React.FC = () => {
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#6c52c2] to-[#9160e6] hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-xs shadow-lg flex items-center justify-center gap-2 transition"
                 >
                   <FileJson className="w-4 h-4" />
-                  {isGenerating ? 'Đang Import & Tổng hợp Neural TTS...' : '2. Import Director JSON'}
+                  {isGenerating ? 'Đang Import & Stream SSE Audio...' : '2. Import Director JSON (V2 / V1)'}
                 </button>
               </div>
             )}
 
-            {/* Status + TTS Engine Transparency Badge */}
+            {/* Live SSE Multi-Stage Progress Bar */}
+            {pipelineProgress && (
+              <div
+                data-testid="sse-pipeline-progress"
+                className="bg-[#131020] border border-[#362c54] rounded-xl p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-[#ffd08a] font-bold">
+                    {pipelineProgress.stage.toUpperCase()}
+                    {pipelineProgress.totalBeats
+                      ? ` (${pipelineProgress.completedBeats ?? 0}/${pipelineProgress.totalBeats} beats)`
+                      : ''}
+                  </span>
+                  <span className="text-[#7ef4c2] font-bold">{Math.round(pipelineProgress.percent)}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#251f3a] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#ffae4a] via-[#7ef4c2] to-[#7c64e6] transition-all duration-300"
+                    style={{ width: `${Math.max(4, Math.min(100, pipelineProgress.percent))}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-5 gap-1 pt-0.5">
+                  {PIPELINE_STAGES.map((st, idx) => {
+                    const done = activeStageIdx > idx || pipelineProgress.stage === 'done';
+                    const cur = activeStageIdx === idx && pipelineProgress.stage !== 'done';
+                    return (
+                      <div
+                        key={st.id}
+                        className={`text-center text-[9px] font-mono py-1 rounded border truncate px-1 ${
+                          done
+                            ? 'bg-[#13352f] border-[#287a6a] text-[#7ef4c2]'
+                            : cur
+                            ? 'bg-[#3d2c19] border-[#ffae4a] text-[#ffd08a] font-bold'
+                            : 'bg-[#1a1529] border-[#2c2542] text-[#7b709c]'
+                        }`}
+                      >
+                        {st.label}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Status + TTS Engine Lock + Semantic Validator Warnings */}
             <div className="space-y-2">
               {ttsEngineUsed !== 'none' && (
                 <div
+                  data-testid="tts-engine-badge"
                   className={`flex items-center gap-2 text-xs font-bold px-3 py-2 rounded-xl border ${
                     ttsEngineUsed === 'edge_tts_neural'
                       ? 'bg-[#122a25] border-[#246656] text-[#7ef4c2]'
@@ -1090,18 +1010,22 @@ export const StoryStudio25DPage: React.FC = () => {
                   )}
                   <span>
                     {ttsEngineUsed === 'edge_tts_neural'
-                      ? `TTS Locked: ${audioMetaSummary?.lockedVoice || manifest?.lockedVoice || 'vi-VN-NamMinhNeural'} ✓` +
-                        (audioMetaSummary?.sfxEvents != null
-                          ? ` · ${audioMetaSummary.narratorSegments ?? 0} Narrator / ${audioMetaSummary.dialogueSegments ?? 0} Dialogue · ${audioMetaSummary.sfxEvents} Foley SFX`
+                      ? `TTS Locked: ${audioMetaSummary?.lockedVoice || 'vi-VN-NamMinhNeural'} ✓` +
+                        (audioMetaSummary
+                          ? ` · ${audioMetaSummary.narratorBeats ?? 0} Narrator (Silent) / ${audioMetaSummary.dialogueBeats ?? 0} Dialogue (RMS)` +
+                            (audioMetaSummary.sfxEvents != null ? ` · ${audioMetaSummary.sfxEvents} Foley` : '')
                           : '')
-                      : 'CẢNH BÁO: Đã chuyển sang macOS Fallback (Linh) do Edge-TTS bị gián đoạn!'}
+                      : `CẢNH BÁO TTS: ${ttsEngineUsed}`}
                   </span>
                 </div>
               )}
 
-              {importWarnings.length > 0 && (
+              {semanticWarnings.length > 0 && (
                 <div className="text-[11px] font-mono text-[#ffd08a] bg-[#2a2216] border border-[#5e4722] rounded-xl p-2.5 space-y-1">
-                  {importWarnings.map((w, i) => (
+                  <div className="font-bold flex items-center gap-1 text-[#ffb85c]">
+                    <ShieldCheck className="w-3.5 h-3.5" /> Semantic Validator Repairs ({semanticWarnings.length}):
+                  </div>
+                  {semanticWarnings.slice(0, 6).map((w, i) => (
                     <div key={i}>• {w}</div>
                   ))}
                 </div>
@@ -1113,16 +1037,16 @@ export const StoryStudio25DPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Live 9:16 WebGL Preview Player + Render MP4 */}
+          {/* Live 9:16 WebGL Preview Player + WebCodecs MP4 Export */}
           <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
                 <Film className="w-4 h-4 text-[#ffae4a]" />
-                Xem Trước WebGL 9:16 & Xuất MP4
+                Xem Trước WebGL V2 (9:16) & Xuất MP4
               </h2>
-              {manifest && (
+              {storyboard && (
                 <span className="text-[11px] font-mono text-[#ffd08a]">
-                  {(previewFrame / (manifest.fps || 30)).toFixed(1)}s / {manifest.totalDurationSec.toFixed(1)}s
+                  {(previewFrame / (storyboard.fps || 30)).toFixed(1)}s / {storyboard.totalDurationSec.toFixed(1)}s
                 </span>
               )}
             </div>
@@ -1138,12 +1062,12 @@ export const StoryStudio25DPage: React.FC = () => {
               </div>
             </div>
 
-            {manifest && (
+            {storyboard && (
               <div className="space-y-3">
                 <input
                   type="range"
                   min={0}
-                  max={Math.max(1, manifest.totalFrames - 1)}
+                  max={Math.max(1, storyboard.totalFrames - 1)}
                   value={previewFrame}
                   onChange={(e) => scrubFrame(Number(e.target.value))}
                   className="w-full accent-[#ffae4a] cursor-pointer"
@@ -1151,7 +1075,7 @@ export const StoryStudio25DPage: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 bg-[#131020] border border-[#2f2747] rounded-xl px-3 py-2">
                   <span className="text-[11px] font-semibold text-[#cfc6e2] flex items-center gap-1.5">
                     <Subtitles className="w-3.5 h-3.5 text-[#7ee8ff]" />
-                    Kinetic Captions (Narrator vs Dialogue)
+                    Kinetic Subtitles (Word-by-Word 9:16)
                   </span>
                   <button
                     data-testid="btn-toggle-captions"
@@ -1182,7 +1106,7 @@ export const StoryStudio25DPage: React.FC = () => {
                     className="flex-[1.5] py-2 rounded-xl bg-[#664db2] hover:bg-[#775cc9] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <Download className="w-4 h-4" />
-                    {isExporting ? 'Đang xuất MP4...' : 'Render MP4 (1080×1920)'}
+                    {isExporting ? 'Đang xuất MP4 V2...' : 'Render MP4 (1080×1920)'}
                   </button>
                 </div>
 
@@ -1208,7 +1132,10 @@ export const StoryStudio25DPage: React.FC = () => {
                 )}
 
                 {lastExportInfo && (
-                  <div className="text-xs font-mono text-[#7ef4c2] bg-[#132426] border border-[#254b4d] rounded-xl p-2.5">
+                  <div
+                    data-testid="export-result-banner"
+                    className="text-xs font-mono text-[#7ef4c2] bg-[#132426] border border-[#254b4d] rounded-xl p-2.5"
+                  >
                     {lastExportInfo}
                   </div>
                 )}
@@ -1217,16 +1144,16 @@ export const StoryStudio25DPage: React.FC = () => {
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Generated Cast Sheet + 1-Frame WebGL Storyboard Grid (with Upload Custom PNG) */}
+        {/* RIGHT COLUMN: Cast Sheet + Persistent Multi-Zone World Map + 20–36+ Visual Beats Grid */}
         <section className="xl:col-span-8 space-y-6">
-          {!manifest ? (
-            <div className="h-full min-h-[540px] bg-[#1b1729]/60 border border-dashed border-[#3b3159] rounded-2xl flex flex-col items-center justify-center p-10 text-center space-y-3">
+          {!storyboard ? (
+            <div className="h-full min-h-[560px] bg-[#1b1729]/60 border border-dashed border-[#3b3159] rounded-2xl flex flex-col items-center justify-center p-10 text-center space-y-3">
               <Layers className="w-12 h-12 text-[#ffae4a]/70" />
               <h2 className="text-xl font-bold text-white">
-                Dàn Nhân Vật Độc Bản & Bảng Phân Cảnh WebGL 3D
+                Xưởng Phim 2.5D Chuẩn Rick Clips (Engine V2)
               </h2>
-              <p className="text-sm text-[#b4a9cc] max-w-lg">
-                Hỗ trợ đầy đủ mọi thể loại kể chuyện — từ Lịch sử, Khoa học, Drama đến Truyện Ma kinh dị (<span className="font-mono text-[#88ffe2]">slow_dread</span>, thực thể bóng đen, linh hồn mờ, đạo cụ SVG lá bùa / gương nứt và upload PNG riêng cho từng cảnh).
+              <p className="text-sm text-[#b4a9cc] max-w-xl leading-relaxed">
+                Thế giới 3D đa khu vực liên hoàn (<span className="font-mono text-[#88ffe2]">world.zones[]</span>), camera bay nối tiếp giữa <strong>20–32 Visual Beats</strong>, nhân vật 2.5D có khớp tay/chân & Z-depth occlusion (<span className="font-mono text-[#ffd08a]">attachedTo</span>), và khóa tuyệt đối 0% nhép miệng khi người kể chuyện dẫn lời.
               </p>
             </div>
           ) : (
@@ -1237,16 +1164,17 @@ export const StoryStudio25DPage: React.FC = () => {
                   <div>
                     <h2 className="text-base font-bold text-white flex items-center gap-2">
                       <Users className="w-4 h-4 text-[#ffae4a]" />
-                      Dàn Nhân Vật Độc Bản (Character Cast Sheet)
+                      Dàn Nhân Vật 2.5D Có Khớp ({storyboard.cast.length} Cast · Articulated Rig)
                     </h2>
                     <p className="text-xs text-[#b8aed0]">
-                      {manifest.eraLabel} · Palette: <span className="text-[#ffd08a] font-mono">{manifest.stylePalette}</span> · Pacing: <span className="text-[#88ffe2] font-mono">{manifest.pacingMode || 'fast_viral'}</span> · Source: <span className="font-mono">{manifest.sourceEngine}</span>
+                      {storyboard.eraLabel} · Genre: <span className="text-[#ffd08a] font-mono">{storyboard.genre}</span> · Pacing:{' '}
+                      <span className="text-[#88ffe2] font-mono">{storyboard.pacingMode}</span>
                     </p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {manifest.cast.map((ch) => (
+                  {storyboard.cast.map((ch) => (
                     <div
                       key={ch.id}
                       className="bg-[#131020] border border-[#2f2747] rounded-xl p-3 flex items-center gap-3"
@@ -1268,16 +1196,19 @@ export const StoryStudio25DPage: React.FC = () => {
                         <div className="text-[11px] text-[#afa3ca] truncate">
                           {ch.outfitStyle} · {ch.headgear}
                         </div>
+                        <div className="text-[10px] font-mono text-[#7ee8ff] truncate">
+                          voice: {ch.voiceId}
+                        </div>
                         <div className="flex items-center gap-1.5 pt-0.5">
                           {[ch.primaryColor, ch.secondaryColor, ch.accentColor].map((col, idx) => (
                             <span
                               key={idx}
-                              className="w-4 h-4 rounded-full border border-white/30"
+                              className="w-3.5 h-3.5 rounded-full border border-white/30"
                               style={{ backgroundColor: col }}
                               title={col}
                             />
                           ))}
-                          <span className="text-[10px] font-mono text-[#9689b8] ml-1">
+                          <span className="text-[10px] font-mono text-[#9689b8] ml-1 truncate">
                             prop: {ch.heldProp}
                           </span>
                         </div>
@@ -1287,113 +1218,83 @@ export const StoryStudio25DPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Phase F Reusable 3D Locations Strip + 2.5D Illustrated Backdrop Plate Workflow */}
-              {manifest.locations && manifest.locations.length > 0 && (
-                <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-3 shadow-xl">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Layers className="w-4 h-4 text-[#7ef4c2]" />
-                      Bối Cảnh 3D & 2.5D Illustrated Plates ({manifest.locations.length} Locations · Zero-Rebuild Cache)
-                    </h2>
-                    <span className="text-[11px] font-mono text-[#a69bc4]">
-                      Avg {(manifest.totalDurationSec / Math.max(1, manifest.scenes.length)).toFixed(2)}s / shot · {manifest.scenes.length} rapid cuts
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {manifest.locations.map((loc) => {
-                      const count = manifest.scenes.filter((s) => s.locationId === loc.id).length;
-                      const layers = loc.illustratedLayers;
-                      return (
-                        <div
-                          key={loc.id}
-                          className="bg-[#131020] border border-[#2f2747] rounded-xl p-2.5 text-xs space-y-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a] flex-shrink-0">
-                                {loc.id}
-                              </span>
-                              <span className="font-semibold text-white truncate">{loc.name}</span>
-                              <span className="text-[10px] font-mono text-[#ffd08a] flex-shrink-0">({count} shots)</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyLocationArtPrompt(loc)}
-                              className="px-2 py-1 rounded-lg bg-[#272040] hover:bg-[#372d59] border border-[#4c3f78] text-[10px] font-bold text-[#ffd08a] flex items-center gap-1 flex-shrink-0 transition"
-                              title="Copy Art Prompt @RicksClips3000 cho bối cảnh này (tạo ảnh miễn phí ở Gemini/Bing)"
-                            >
-                              {copiedLocationId === loc.id ? <Check className="w-3 h-3 text-[#7ef4c2]" /> : <Copy className="w-3 h-3" />}
-                              {copiedLocationId === loc.id ? 'Copied!' : 'Copy Art Prompt'}
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-[#9d92bf]">
-                            <span>{loc.worldSpec.terrain}</span>
-                            <span>·</span>
-                            <span>{loc.worldSpec.backdrop}</span>
-                            <div className="ml-auto flex items-center gap-1">
-                              {(
-                                [
-                                  { slot: 'backgroundUrl', label: 'BG' },
-                                  { slot: 'midgroundUrl', label: 'MG' },
-                                  { slot: 'foregroundUrl', label: 'FG' },
-                                ] as const
-                              ).map(({ slot, label }) => {
-                                const hasImg = Boolean(layers?.[slot]);
-                                return (
-                                  <label
-                                    key={slot}
-                                    className={`px-1.5 py-0.5 rounded cursor-pointer border transition ${
-                                      hasImg
-                                        ? 'bg-[#17403c] text-[#7ef4c2] border-[#2da89b]'
-                                        : 'bg-[#1e1830] hover:bg-[#2a2244] text-[#c7bddf] border-[#3d335c]'
-                                    }`}
-                                    title={`Tải ảnh ${label} (PNG/JPG) cho 2.5D Parallax Plate`}
-                                  >
-                                    {hasImg ? `✓ ${label}` : `+ ${label}`}
-                                    <input
-                                      type="file"
-                                      accept="image/png,image/jpeg,image/webp"
-                                      className="hidden"
-                                      onChange={(e) => {
-                                        handleUploadLocationPlate(loc.id, slot, e.target.files?.[0] ?? null);
-                                        e.target.value = '';
-                                      }}
-                                    />
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+              {/* Persistent Multi-Zone 3D World Map */}
+              <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-3 shadow-xl">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[#7ef4c2]" />
+                    Bản Đồ Thế Giới 3D Liên Hoàn ({storyboard.world.zones.length} Persistent Zones · 0 Scene Teardown)
+                  </h2>
+                  <span className="text-[11px] font-mono text-[#a69bc4]">
+                    Avg {(storyboard.totalDurationSec / Math.max(1, storyboard.beats.length)).toFixed(2)}s / beat ·{' '}
+                    {storyboard.beats.length} visual beats
+                  </span>
                 </div>
-              )}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {storyboard.world.zones.map((z) => {
+                    const beatCount = storyboard.beats.filter((b) => b.zoneId === z.id).length;
+                    return (
+                      <div
+                        key={z.id}
+                        className="bg-[#131020] border border-[#2f2747] rounded-xl p-2.5 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a]">
+                            {z.id}
+                          </span>
+                          <span className="font-semibold text-white truncate flex-1">{z.name}</span>
+                          <span className="text-[10px] font-mono text-[#ffd08a]">{beatCount} beats</span>
+                        </div>
+                        <div className="text-[10px] font-mono text-[#b0a4cf]">
+                          theme: <span className="text-[#88ffe2]">{z.theme}</span> · {z.lightingMood}
+                        </div>
+                        <div className="text-[10px] font-mono text-[#8e82b0]">
+                          offset: [{z.worldOffset.join(', ')}] · {z.ambienceBed}
+                        </div>
+                        {z.props.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {z.props.map((pr) => (
+                              <span
+                                key={pr.id}
+                                className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#251f3b] text-[#ffd08a] border border-[#433669]"
+                              >
+                                {pr.kind}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-              {/* 1-Frame WebGL Storyboard Grid */}
+              {/* High-Density Visual Beats Grid (20–36+ Beats) */}
               <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-[#ffae4a]" />
-                    Bảng Phân Cảnh Multi-Camera ({manifest.scenes.length} shots · {manifest.totalDurationSec.toFixed(1)}s)
+                    <Video className="w-4 h-4 text-[#ffae4a]" />
+                    Timeline Visual Beats ({storyboard.beats.length} beats · {storyboard.totalDurationSec.toFixed(1)}s)
                   </h2>
                   <span className="text-xs text-[#b8aed0]">
-                    Nhấn cảnh để xem trước · Regenerate Scene hoặc Upload Custom PNG trực tiếp vào cảnh
+                    Nhấn beat bất kỳ để tua tới khung hình WebGL thực tế · Liên kết camera mượt xuyên zone
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {manifest.scenes.map((sc) => {
-                    const active = sc.sceneIndex === selectedSceneIdx;
-                    const primaryPose = sc.actingCues[sc.actingCues.length - 1]?.pose || 'neutral';
-                    const shotBadge = getFramingBadgeStyle(sc.framingPreset, sc.shotType);
-                    const hasAction = (sc.actionActors?.length ?? 0) > 0;
-                    const currentThumbMode = thumbModes[sc.sceneIndex] ?? 'peak';
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+                  {storyboard.beats.map((beat, idx) => {
+                    const active = idx === selectedBeatIdx;
+                    const frameBadge = getFramingBadge(beat.camera.framing);
+                    const isDialogue = beat.speech.mode === 'dialogue';
+                    const spkName = beat.speech.lipSyncTargetId
+                      ? storyboard.cast.find((c) => c.id === beat.speech.lipSyncTargetId)?.name ||
+                        beat.speech.lipSyncTargetId
+                      : null;
+
                     return (
                       <div
-                        key={sc.sceneIndex}
-                        onClick={() => jumpToScene(sc.sceneIndex)}
+                        key={beat.beatId}
+                        onClick={() => jumpToBeat(idx)}
                         className={`rounded-xl overflow-hidden border transition cursor-pointer bg-[#131020] flex flex-col ${
                           active
                             ? 'border-[#ffae4a] ring-2 ring-[#ffae4a]/40'
@@ -1401,10 +1302,10 @@ export const StoryStudio25DPage: React.FC = () => {
                         }`}
                       >
                         <div className="relative aspect-[9/16] bg-black overflow-hidden">
-                          {thumbnails[sc.sceneIndex] ? (
+                          {thumbnails[idx] ? (
                             <img
-                              src={thumbnails[sc.sceneIndex]}
-                              alt={sc.title}
+                              src={thumbnails[idx]}
+                              alt={beat.title}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -1412,171 +1313,65 @@ export const StoryStudio25DPage: React.FC = () => {
                               Rendering WebGL...
                             </div>
                           )}
-                          <span className="absolute top-2 left-2 text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-black/75 text-[#ffd08a]">
-                            #{sc.sceneIndex + 1} · {sc.durationSec.toFixed(1)}s
+                          <span className="absolute top-2 left-2 text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-black/75 text-[#ffd08a]">
+                            #{idx + 1} · {beat.durationSec.toFixed(1)}s
                           </span>
-                          <span className={`absolute top-2 right-2 text-[9px] font-extrabold font-mono px-1.5 py-0.5 rounded ${shotBadge.className}`}>
-                            {shotBadge.label}
+                          <span
+                            className={`absolute top-2 right-2 text-[9px] font-extrabold font-mono px-1.5 py-0.5 rounded ${frameBadge.className}`}
+                          >
+                            {frameBadge.label}
                           </span>
-                          <div className="absolute bottom-2 left-2 flex flex-wrap gap-1">
-                            {sc.continuity === 'continue_from_prev' && (
-                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#4c3014]/90 text-[#ffd08a] border border-[#ff9d42]/50">
-                                CONT ↳
+                          <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1">
+                            <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-black/75 text-[#9be8ff] border border-[#3aa8d8]/40">
+                              {getCameraMoveLabel(beat.camera.moveType)}
+                            </span>
+                            {beat.propAnimations.map((pa, pi) => (
+                              <span
+                                key={pi}
+                                className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#4c2f14]/90 text-[#ffd08a] border border-[#ff9d42]/50"
+                              >
+                                {pa.type}
                               </span>
-                            )}
-                            {(sc.customSvgProp || sc.customPngUrl) && (
-                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143a36]/90 text-[#88ffe2] border border-[#2ca898]/50">
-                                {sc.customPngUrl ? 'PNG Custom' : 'SVG Prop'}
-                              </span>
-                            )}
-                            {sc.customBackdropUrl && (
-                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#1b2e4d]/90 text-[#9bd4ff] border border-[#4a8be0]/50">
-                                3D Backdrop
-                              </span>
-                            )}
-                            {sc.customForegroundUrl && (
-                              <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#3b1c4a]/90 text-[#eeb8ff] border border-[#a85ce0]/50">
-                                FG Layer
-                              </span>
-                            )}
+                            ))}
                           </div>
                         </div>
 
-                        <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
+                        <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
                           <div className="space-y-1.5">
                             <div className="text-[11px] font-semibold text-white line-clamp-2 leading-snug">
-                              {sc.narrationText}
+                              {beat.speech.text}
                             </div>
 
-                            {/* Narrator (Silent) vs Dialogue (Lip-Sync: <Name>) badges */}
-                            <div className="flex flex-wrap gap-1">
-                              {(sc.speechSegments && sc.speechSegments.length > 0
-                                ? sc.speechSegments
-                                : [{ kind: 'narrator' as const, speakerCharacterId: null, text: sc.narrationText }]
-                              ).map((seg, segIdx) => {
-                                const spkName = seg.speakerCharacterId
-                                  ? manifest.cast.find((c) => c.id === seg.speakerCharacterId)?.name ||
-                                    seg.speakerCharacterId
-                                  : null;
-                                return seg.kind === 'dialogue' ? (
-                                  <span
-                                    key={segIdx}
-                                    className="inline-flex items-center gap-1 text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143746] text-[#8cf0ff] border border-[#2d88a8]/70"
-                                  >
-                                    <MessageSquareQuote className="w-2.5 h-2.5 flex-shrink-0" />
-                                    DIALOGUE (Lip-Sync: {spkName || 'Char'})
-                                  </span>
-                                ) : (
-                                  <span
-                                    key={segIdx}
-                                    className="inline-flex items-center text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#27203a] text-[#cfc4eb] border border-[#4a3e6b]"
-                                  >
-                                    NARRATOR (Silent)
-                                  </span>
-                                );
-                              })}
+                            {/* Strict Narrator vs Dialogue Lip-Sync Badge */}
+                            <div>
+                              {isDialogue ? (
+                                <span className="inline-flex items-center gap-1 text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143746] text-[#8cf0ff] border border-[#2d88a8]/70">
+                                  <MessageSquareQuote className="w-2.5 h-2.5 flex-shrink-0" />
+                                  DIALOGUE (RMS: {spkName || 'Char'})
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#27203a] text-[#cfc4eb] border border-[#4a3e6b]">
+                                  NARRATOR (Miệng Khép 100%)
+                                </span>
+                              )}
                             </div>
 
-                            {/* Location ID + Ambience bed + Foley SFX + microBeats badges */}
-                            <div className="text-[9px] font-mono text-[#7ef4c2] truncate flex items-center gap-1">
-                              <Volume2 className="w-2.5 h-2.5 flex-shrink-0" />
-                              {sc.locationId ? `${sc.locationId} · ` : ''}
-                              {sc.ambienceBed || 'eerie_house_drone'} · {(sc.sfxCues?.length ?? (sc.sfxCue ? 1 : 0))} SFX
-                              {(sc.microBeats?.length ?? 0) > 0 ? ` · ${sc.microBeats!.length}µB` : ''}
+                            <div className="text-[9px] font-mono text-[#7ef4c2] truncate">
+                              {beat.zoneId} · {beat.sfx.length} SFX · {beat.vfx.length} VFX
                             </div>
 
-                            <div className="text-[10px] font-mono text-[#a69bc4] truncate">
-                              {sc.worldSpec.terrain} / {sc.worldSpec.backdrop}
-                            </div>
-                            <div className="text-[10px] font-mono text-[#ffd08a] truncate">
-                              {hasAction
-                                ? `actors: ${sc.actionActors!.map((a) => a.prefab).join(', ')}`
-                                : `pose: ${primaryPose}`}
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            {hasAction && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleActionPreview(sc.sceneIndex);
-                                }}
-                                className="w-full py-1.5 rounded-lg bg-[#3c2419] hover:bg-[#523020] border border-[#a85832]/70 text-[10px] font-bold text-[#ffd2a6] flex items-center justify-center gap-1.5 transition"
-                              >
-                                <Zap className="w-3 h-3 text-[#ffae4a]" />
-                                {currentThumbMode === 'peak' ? 'Preview: Start Frame' : 'Preview: Peak Action (eventAt)'}
-                              </button>
+                            {beat.staging.length > 0 && (
+                              <div className="text-[9px] font-mono text-[#ffd08a] truncate">
+                                {beat.staging
+                                  .map(
+                                    (s) =>
+                                      `${s.characterId}:${s.action}${
+                                        s.attachedTo ? `@${s.attachSlot}` : ''
+                                      }`
+                                  )
+                                  .join(' · ')}
+                              </div>
                             )}
-
-                            <button
-                              type="button"
-                              disabled={regenLoadingIdx === sc.sceneIndex}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRegenerateScene(sc.sceneIndex);
-                              }}
-                              className="w-full py-1.5 rounded-lg bg-[#27203d] hover:bg-[#392f59] disabled:opacity-50 text-[11px] font-bold text-[#ece5fa] flex items-center justify-center gap-1.5 transition"
-                            >
-                              <RefreshCw
-                                className={`w-3 h-3 ${regenLoadingIdx === sc.sceneIndex ? 'animate-spin' : ''}`}
-                              />
-                              Regenerate Scene
-                            </button>
-
-                            <div className="grid grid-cols-3 gap-1">
-                              <label
-                                onClick={(e) => e.stopPropagation()}
-                                title="Upload PNG Prop gắn trên bàn/sàn"
-                                className="py-1.5 px-1 rounded-lg bg-[#1c2b36] hover:bg-[#243948] border border-[#2d4a5c] text-[9px] font-bold text-[#9be8ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
-                              >
-                                <Upload className="w-2.5 h-2.5 flex-shrink-0" />
-                                <span className="truncate">Prop</span>
-                                <input
-                                  type="file"
-                                  accept="image/png"
-                                  className="hidden"
-                                  onChange={(e) =>
-                                    handleUploadCustomPng(sc.sceneIndex, e.target.files?.[0] ?? null)
-                                  }
-                                />
-                              </label>
-
-                              <label
-                                onClick={(e) => e.stopPropagation()}
-                                title="Upload Hậu cảnh 3D Cyclorama (Illustrated Backdrop)"
-                                className="py-1.5 px-1 rounded-lg bg-[#23203d] hover:bg-[#2f2b52] border border-[#48407a] text-[9px] font-bold text-[#d0c4ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
-                              >
-                                <ImageIcon className="w-2.5 h-2.5 flex-shrink-0" />
-                                <span className="truncate">BG</span>
-                                <input
-                                  type="file"
-                                  accept="image/png,image/jpeg,image/webp"
-                                  className="hidden"
-                                  onChange={(e) =>
-                                    handleUploadBackdropImage(sc.sceneIndex, e.target.files?.[0] ?? null)
-                                  }
-                                />
-                              </label>
-
-                              <label
-                                onClick={(e) => e.stopPropagation()}
-                                title="Upload Tiền cảnh 2.5D (Foreground Overlay PNG)"
-                                className="py-1.5 px-1 rounded-lg bg-[#301e3b] hover:bg-[#412852] border border-[#673e82] text-[9px] font-bold text-[#f0c4ff] flex items-center justify-center gap-0.5 transition cursor-pointer"
-                              >
-                                <Layers className="w-2.5 h-2.5 flex-shrink-0" />
-                                <span className="truncate">FG</span>
-                                <input
-                                  type="file"
-                                  accept="image/png"
-                                  className="hidden"
-                                  onChange={(e) =>
-                                    handleUploadForegroundPng(sc.sceneIndex, e.target.files?.[0] ?? null)
-                                  }
-                                />
-                              </label>
-                            </div>
                           </div>
                         </div>
                       </div>

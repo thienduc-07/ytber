@@ -277,7 +277,8 @@ class FourBusAudioMaster:
         cmd = [
             "ffmpeg", "-y",
             "-f", "f32le", "-ar", str(cls.SAMPLE_RATE), "-ac", "2", "-i", raw_tmp,
-            "-af", f"loudnorm=I={target_lufs}:TP=-1.0:LRA=9,aresample={cls.SAMPLE_RATE}",
+            "-af",
+            f"loudnorm=I={target_lufs}:TP=-1.8:LRA=9,alimiter=limit=0.84:level=disabled:attack=1:release=40,aresample={cls.SAMPLE_RATE}",
             *codec_args,
             output_wav_or_m4a
         ]
@@ -538,7 +539,7 @@ async def _synthesize_batch_chunks_locked(
     n = len(scene_texts)
     if n == 0:
         return []
-    k_chunks = max(1, min(5, num_chunks, n))
+    k_chunks = max(1, min(10, num_chunks, n))
     chunk_size = math.ceil(n / float(k_chunks))
     recovered: List[np.ndarray] = []
 
@@ -546,10 +547,15 @@ async def _synthesize_batch_chunks_locked(
         sub_texts = scene_texts[c_idx * chunk_size : (c_idx + 1) * chunk_size]
         if not sub_texts:
             continue
-        # Ensure each scene is 1 clean terminal sentence so SentenceBoundary maps 1-to-1!
+        # Ensure each beat is 1 clean terminal sentence so SentenceBoundary maps 1-to-1!
         clean_sub: List[str] = []
         for st in sub_texts:
-            inner = _re.sub(r"[.!?]+", ",", st[:-1]).strip(" ,") + st[-1] if len(st) > 1 else st
+            st_s = st.strip()
+            if not st_s:
+                continue
+            term = st_s[-1] if st_s[-1] in ".!?" else "."
+            body = st_s[:-1] if st_s[-1] in ".!?,;:" else st_s
+            inner = _re.sub(r"[.!?]+", ",", body).strip(" ,") + term
             clean_sub.append(inner)
         combined = " ".join(clean_sub)
         if c_idx > 0:

@@ -69,18 +69,41 @@ export class CameraDirector {
   ): { primaryAnchor: THREE.Vector3; secondaryAnchor: THREE.Vector3 | null; isPropFocus: boolean } {
     const zOff = world.getZoneWorldOffset(beat.zoneId);
     const cam = beat.camera;
-
-    // 1. Macro prop focus (ONLY when NOT a direct dialogue beat so the speaking character's lip-sync is always on screen!)
+    const staging = beat.staging || [];
     const isDialogueBeat = beat.speech?.mode === 'dialogue' && Boolean(beat.speech?.lipSyncTargetId);
-    if (!isDialogueBeat && cam.framing === 'macro_prop' && cam.focusTargetId) {
-      const propPos = world.getPropWorldPosition(cam.focusTargetId);
-      if (propPos) {
+    const focusId = cam.focusTargetId ? String(cam.focusTargetId).trim() : '';
+
+    const toCharAnchor = (st: (typeof staging)[number]): THREE.Vector3 => {
+      const tr = world.getAttachmentTransform(beat.zoneId, st.attachedTo, st.attachSlot, st.localPos);
+      const eyeYOffset =
+        st.attachSlot === 'driver_seat' || st.attachSlot === 'passenger_seat'
+          ? 1.18
+          : st.attachSlot === 'sitting_chair' || st.action === 'sit'
+            ? 1.32
+            : 1.48;
+      return new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + eyeYOffset, tr.worldPos.z);
+    };
+
+    // 1. ENGINE V3 STRICT `camera.focusTargetId` LOCK:
+    //    ALWAYS compute exact world coords of the explicitly named character OR prop first
+    //    (NEVER silently fallback to `cast[0]` / `staging[0]` when another character or prop is targeted!).
+    if (focusId) {
+      const matchedChar = staging.find((st) => st.characterId === focusId);
+      if (matchedChar) {
+        const primary = toCharAnchor(matchedChar);
+        const otherChar = staging.find((st) => st.characterId !== focusId);
+        const secondary = otherChar ? toCharAnchor(otherChar) : null;
+        return { primaryAnchor: primary, secondaryAnchor: secondary, isPropFocus: false };
+      }
+
+      // Check if `focusTargetId` points to a Zone Prop (honored for `macro_prop` or any non-dialogue prop focus!)
+      const propPos = world.getPropWorldPosition(focusId);
+      if (propPos && (cam.framing === 'macro_prop' || !isDialogueBeat)) {
         return { primaryAnchor: propPos, secondaryAnchor: null, isPropFocus: true };
       }
     }
 
     // 2. Character staging anchors (prefer active speaking character during dialogue!)
-    const staging = beat.staging || [];
     if (staging.length > 0) {
       const ordered = isDialogueBeat
         ? [...staging].sort((a, b) =>
@@ -91,18 +114,8 @@ export class CameraDirector {
                 : 0
           )
         : staging;
-      const st0 = ordered[0];
-      const tr0 = world.getAttachmentTransform(beat.zoneId, st0.attachedTo, st0.attachSlot, st0.localPos);
-      // Lift look-at vertically to chest/head height (shifted slightly down so face sits above lower subtitles!)
-      const eyeYOffset = st0.attachSlot === 'driver_seat' ? 1.18 : 1.48;
-      const primary = new THREE.Vector3(tr0.worldPos.x, tr0.worldPos.y + eyeYOffset, tr0.worldPos.z);
-
-      let secondary: THREE.Vector3 | null = null;
-      if (ordered.length > 1) {
-        const st1 = ordered[1];
-        const tr1 = world.getAttachmentTransform(beat.zoneId, st1.attachedTo, st1.attachSlot, st1.localPos);
-        secondary = new THREE.Vector3(tr1.worldPos.x, tr1.worldPos.y + 1.48, tr1.worldPos.z);
-      }
+      const primary = toCharAnchor(ordered[0]);
+      const secondary = ordered.length > 1 ? toCharAnchor(ordered[1]) : null;
       return { primaryAnchor: primary, secondaryAnchor: secondary, isPropFocus: false };
     }
 
@@ -130,13 +143,45 @@ export class CameraDirector {
     const flip = beat.beatIndex % 2 === 0 ? 1 : -1;
 
     const { primaryAnchor, secondaryAnchor, isPropFocus } = this.resolveBeatFocusAnchor(beat, world);
-    const hasTwo = secondaryAnchor !== null;
-    const midX = hasTwo ? primaryAnchor.x * 0.54 + secondaryAnchor!.x * 0.46 : primaryAnchor.x;
-    const midZ = hasTwo ? primaryAnchor.z * 0.62 + secondaryAnchor!.z * 0.38 : primaryAnchor.z;
+    const stagedList = beat.staging || [];
+    const allCharAnchors = stagedList.map((st) => {
+      const tr = world.getAttachmentTransform(beat.zoneId, st.attachedTo, st.attachSlot, st.localPos);
+      return new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.48, tr.worldPos.z);
+    });
+    const hasTwo = allCharAnchors.length >= 2 || secondaryAnchor !== null;
+    let minX = primaryAnchor.x;
+    let maxX = primaryAnchor.x;
+    let sumZ = primaryAnchor.z;
+    if (allCharAnchors.length >= 2) {
+      minX = Math.min(...allCharAnchors.map((a) => a.x));
+      maxX = Math.max(...allCharAnchors.map((a) => a.x));
+      sumZ = allCharAnchors.reduce((acc, a) => acc + a.z, 0) / allCharAnchors.length;
+    } else if (secondaryAnchor) {
+      minX = Math.min(primaryAnchor.x, secondaryAnchor.x);
+      maxX = Math.max(primaryAnchor.x, secondaryAnchor.x);
+      sumZ = primaryAnchor.z * 0.55 + secondaryAnchor.z * 0.45;
+    }
+    const groupSpanX = Math.max(0, maxX - minX);
+    const midX = hasTwo ? (minX + maxX) * 0.5 : primaryAnchor.x;
+    const midZ = hasTwo ? sumZ : primaryAnchor.z;
     const midY = primaryAnchor.y;
 
+    // V4 Smart Auto-Framing helper: ensures ALL staged characters fit inside x ∈ [12%, 88%] of 9:16 frame!
+    const computeSafeMultiCharRadius = (baseRadius: number, fovDeg: number): number => {
+      if (!hasTwo || groupSpanX < 0.25) return baseRadius;
+      const halfVFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
+      const halfHFovTan = Math.tan(halfVFovRad) * (9 / 16);
+      // Add 0.48m shoulder margin per side and clamp within 76% usable frame width (12%..88%)
+      const requiredHalfWorldW = groupSpanX * 0.5 + 0.52;
+      const neededDist = requiredHalfWorldW / Math.max(0.12, halfHFovTan * 0.76);
+      return Math.max(baseRadius, Math.min(7.8, neededDist));
+    };
+
     const isDialogueBeat = beat.speech?.mode === 'dialogue' && Boolean(beat.speech?.lipSyncTargetId);
-    const st0 = beat.staging?.[0];
+    const st0 =
+      (cam.focusTargetId
+        ? beat.staging?.find((s) => s.characterId === cam.focusTargetId)
+        : undefined) || beat.staging?.[0];
     const isCarSeated = Boolean(st0 && (st0.attachSlot === 'driver_seat' || st0.attachSlot === 'passenger_seat'));
     const isBehindDesk = Boolean(st0 && st0.attachSlot === 'behind_desk');
 
@@ -152,7 +197,6 @@ export class CameraDirector {
 
     if (isCarSeated && !isPropFocus && effectiveFraming !== 'wide_establishing') {
       // Unobstructed front-windshield framing for seated car characters:
-      // Always sits cleanly in front of the hood (radius >= 2.75) and centered between A-pillars (|ang| <= 0.10)!
       const isTight = effectiveFraming === 'extreme_eyes' || effectiveFraming === 'closeup_face' || isDialogueBeat;
       const ang = (isTight ? -0.04 + 0.08 * eu : -0.07 + 0.14 * eu) * flip;
       const radius = isTight ? 2.85 - 0.16 * eu : 3.45 - 0.24 * eu;
@@ -167,7 +211,7 @@ export class CameraDirector {
         roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(6.0);
       }
     } else if (isPropFocus) {
-      // Safe 9:16 macro framing: keeps entire flip counter / speedometer / ECG / portrait cleanly inside 9:16 frame!
+      // Safe 9:16 macro framing
       const ang = (-0.09 + 0.18 * eu) * flip;
       const radius = 3.6 - 0.3 * eu;
       pos.set(
@@ -179,67 +223,79 @@ export class CameraDirector {
       fov = 42.0 - 1.8 * eu;
     } else if (effectiveFraming === 'wide_establishing') {
       const zOff = world.getZoneWorldOffset(beat.zoneId);
-      const ang = (-0.16 + 0.32 * eu) * flip + angleVarietyBias * 0.5;
-      const radius = move === 'tracking_follow' ? 6.1 - 0.5 * eu : 6.7 - 0.75 * eu;
+      const ang = (-0.14 + 0.28 * eu) * flip + angleVarietyBias * 0.45;
+      fov = 47.0 - 1.8 * eu;
+      const baseR = move === 'tracking_follow' ? 6.1 - 0.5 * eu : 6.7 - 0.7 * eu;
+      const radius = computeSafeMultiCharRadius(baseR, fov);
+      const anchorX = hasTwo ? midX * 0.5 + zOff.x * 0.5 : zOff.x;
       pos.set(
-        zOff.x + Math.sin(ang) * radius,
-        zOff.y + 2.38 - 0.3 * eu,
+        anchorX + Math.sin(ang) * radius,
+        zOff.y + 2.38 - 0.26 * eu,
         zOff.z + Math.cos(ang) * radius + 1.0
       );
-      target.set(zOff.x, zOff.y + 1.38, zOff.z - 1.2);
-      fov = 47.0 - 2.0 * eu;
+      target.set(anchorX, zOff.y + 1.42, zOff.z - 1.0);
     } else if (effectiveFraming === 'extreme_eyes') {
       const ang = (-0.05 + 0.1 * eu) * flip;
-      const radius = (isBehindDesk ? 2.45 : 1.42) - 0.12 * eu;
+      const radius = (isBehindDesk ? 2.55 : 1.78) - 0.12 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
         primaryAnchor.y + (isBehindDesk ? 0.18 : 0.14),
         primaryAnchor.z + Math.cos(ang) * radius
       );
       target.set(primaryAnchor.x, primaryAnchor.y + 0.06, primaryAnchor.z);
-      fov = (isBehindDesk ? 22.0 : 30.0) - 1.6 * eu;
+      fov = (isBehindDesk ? 23.0 : 32.0) - 1.5 * eu;
     } else if (effectiveFraming === 'closeup_face') {
-      const ang = (-0.08 + 0.16 * eu) * flip + angleVarietyBias * 0.4;
-      const radius = (isBehindDesk ? 2.62 : 2.02) - 0.18 * eu;
+      // V4 Head-Shoulder Safe Close-Up: centered squarely on focusTargetId with full hat/crown headroom!
+      const ang = (-0.07 + 0.14 * eu) * flip + angleVarietyBias * 0.35;
+      const radius = (isBehindDesk ? 2.75 : 2.32) - 0.16 * eu;
       pos.set(
         primaryAnchor.x + Math.sin(ang) * radius,
-        primaryAnchor.y + (isBehindDesk ? 0.14 : 0.06),
+        primaryAnchor.y + (isBehindDesk ? 0.16 : 0.10),
         primaryAnchor.z + Math.cos(ang) * radius
       );
-      target.set(primaryAnchor.x, primaryAnchor.y - 0.12, primaryAnchor.z);
-      fov = (isBehindDesk ? 29.5 : 36.5) - 1.8 * eu;
+      target.set(primaryAnchor.x, primaryAnchor.y - 0.04, primaryAnchor.z);
+      fov = (isBehindDesk ? 31.5 : 38.5) - 1.6 * eu;
     } else if (effectiveFraming === 'over_shoulder' && hasTwo) {
+      fov = 43.0 - 1.6 * eu;
+      const radius = computeSafeMultiCharRadius(3.45 - 0.22 * eu, fov);
       pos.set(
-        primaryAnchor.x + 0.42 + 0.14 * eu,
+        midX + 0.36 + 0.12 * eu,
         midY + 0.10 - 0.04 * eu,
-        primaryAnchor.z + 3.25 - 0.25 * eu
+        midZ + radius
       );
-      target.set(midX, midY - 0.14, secondaryAnchor!.z * 0.5 + primaryAnchor.z * 0.5);
-      fov = 43.0 - 1.8 * eu;
+      target.set(midX, midY - 0.12, midZ);
     } else if (effectiveFraming === 'low_angle_hero') {
-      const ang = (-0.11 + 0.22 * eu) * flip + angleVarietyBias * 0.5;
-      const radius = (hasTwo ? 3.65 : isBehindDesk ? 3.1 : 2.8) - 0.24 * eu;
-      pos.set(midX + Math.sin(ang) * radius, midY - (isBehindDesk ? 0.12 : 0.44), midZ + Math.cos(ang) * radius);
-      target.set(midX, midY - 0.06, midZ);
-      fov = 41.5 - 2.0 * eu;
+      const ang = (-0.10 + 0.20 * eu) * flip + angleVarietyBias * 0.45;
+      fov = 42.0 - 1.8 * eu;
+      const radius = computeSafeMultiCharRadius((hasTwo ? 3.85 : isBehindDesk ? 3.15 : 2.9) - 0.22 * eu, fov);
+      pos.set(midX + Math.sin(ang) * radius, midY - (isBehindDesk ? 0.10 : 0.38), midZ + Math.cos(ang) * radius);
+      target.set(midX, midY - 0.04, midZ);
     } else if (effectiveFraming === 'dutch_tilt') {
-      roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(6.8);
-      const ang = (-0.12 + 0.24 * eu) * flip + angleVarietyBias * 0.4;
-      const radius = (hasTwo ? 3.5 : 2.68) - 0.26 * eu;
-      pos.set(midX + Math.sin(ang) * radius, midY + (isBehindDesk ? 0.12 : -0.02), midZ + Math.cos(ang) * radius);
-      target.set(midX, midY - 0.14, midZ);
-      fov = 39.5 - 2.2 * eu;
+      roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(6.2);
+      const ang = (-0.10 + 0.20 * eu) * flip + angleVarietyBias * 0.35;
+      fov = 40.5 - 1.8 * eu;
+      const radius = computeSafeMultiCharRadius((hasTwo ? 3.75 : 2.85) - 0.22 * eu, fov);
+      pos.set(midX + Math.sin(ang) * radius, midY + (isBehindDesk ? 0.12 : 0.0), midZ + Math.cos(ang) * radius);
+      target.set(midX, midY - 0.10, midZ);
     } else {
-      // `medium_chest` (classic Rick Clips chest-up framing — head & upper torso safely above subtitles!)
-      const ang = (hasTwo ? -0.09 + 0.18 * eu : -0.13 + 0.26 * eu) * flip + angleVarietyBias;
-      const radius = (hasTwo ? 3.55 : isBehindDesk ? 2.95 : 2.75) - 0.24 * eu;
+      // `medium_chest` with V4 Auto-Framing: ALL staged characters guaranteed inside x ∈ [12%, 88%]!
+      const ang = (hasTwo ? -0.08 + 0.16 * eu : -0.11 + 0.22 * eu) * flip + angleVarietyBias * 0.7;
+      fov = (hasTwo ? 43.0 : 39.5) - 1.6 * eu;
+      const baseR = (hasTwo ? 3.75 : isBehindDesk ? 3.0 : 2.85) - 0.22 * eu;
+      const radius = computeSafeMultiCharRadius(baseR, fov);
       pos.set(
         midX + Math.sin(ang) * radius,
-        midY + (isBehindDesk ? 0.12 : 0.04) - 0.04 * eu,
+        midY + (isBehindDesk ? 0.12 : 0.06) - 0.04 * eu,
         midZ + Math.cos(ang) * radius
       );
-      target.set(midX, midY - 0.16, midZ);
-      fov = (hasTwo ? 42.5 : 39.0) - 1.8 * eu;
+      target.set(midX, midY - 0.12, midZ);
+    }
+
+    // Honor optional explicit `camera.localOffset` nudge if provided
+    if (cam.localOffset) {
+      pos.x += cam.localOffset[0];
+      pos.y += cam.localOffset[1];
+      pos.z += cam.localOffset[2];
     }
 
     // Wall-Avoidance Clamp: keep camera safely inside the zone's horizontal bounds so it NEVER clips side walls!

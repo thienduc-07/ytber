@@ -18,6 +18,8 @@ BACKGROUNDS_THUMBS_DIR: Path = BACKGROUNDS_DIR / ".thumbs"
 BACKGROUNDS_META_FILE: Path = BACKGROUNDS_DIR / "backgrounds_meta.json"
 SFX_DIR: Path = ASSETS_DIR / "sfx"
 SFX_META_FILE: Path = SFX_DIR / "sfx_meta.json"
+WATERMARK_CONFIG_FILE: Path = ASSETS_DIR / "watermark_config.json"
+THREADS_MEDIA_DIR: Path = ASSETS_DIR / "threads_media"
 FONTS_DIR: Path = ASSETS_DIR / "fonts"
 
 # Existing sound library can act as fallback SFX source
@@ -64,6 +66,7 @@ def ensure_threads_directories() -> None:
         BACKGROUNDS_DIR,
         BACKGROUNDS_THUMBS_DIR,
         SFX_DIR,
+        THREADS_MEDIA_DIR,
         FONTS_DIR,
         STATIC_DIR,
         THREADS_JOBS_DIR,

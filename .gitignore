@@ -48,3 +48,8 @@ puppeteer_dev_chrome_profile-*
 # OS metadata
 .DS_Store
 Thumbs.db
+
+assets/backgrounds/yt_*.mp4
+data/threads_studio/cache/
+data/audio/
+static/*.mp4

@@ -435,12 +435,33 @@ def _generate_starter_sfx() -> None:
     tv_out_r = np.clip(np.roll(raw_n, 47) * snow_env + hum_60 + tone_1k + crt_drop, -0.9, 0.9)
     _save_mono_or_stereo("tv_static_outro.wav", np.stack([tv_out_l, tv_out_r], axis=-1))
 
+    # 14. huh_chime.wav — quick rising inquisitive storytelling pivot chime
+    nhu = int(0.24 * sr)
+    thu = np.linspace(0.0, 0.24, nhu, endpoint=False)
+    f_hu = 520.0 + 360.0 * (thu / 0.24) ** 0.75
+    ph_hu = 2.0 * np.pi * np.cumsum(f_hu) / sr
+    huh_sig = 0.42 * (np.sin(ph_hu) + 0.22 * np.sin(2.0 * ph_hu)) * np.sin(np.pi * thu / 0.24) ** 0.7
+    _save_mono_or_stereo("huh_chime.wav", huh_sig)
+
+    # 15. laugh_burst.wav — playful multi-pulse comedic giggle/pop cadence for Smart Comic SFX Reaction
+    nlb = int(0.62 * sr)
+    tlb = np.linspace(0.0, 0.62, nlb, endpoint=False)
+    lb_sig = np.zeros(nlb, dtype=np.float64)
+    for pi, (st_t, freq_p) in enumerate([(0.00, 620.0), (0.12, 740.0), (0.24, 680.0), (0.36, 820.0), (0.48, 700.0)]):
+        m = (tlb >= st_t) & (tlb < st_t + 0.10)
+        lt = tlb[m] - st_t
+        env = np.sin(np.pi * lt / 0.10) ** 1.3
+        lb_sig[m] += 0.36 * (np.sin(2.0 * np.pi * (freq_p - 120.0 * lt) * lt) + 0.3 * np.sin(4.0 * np.pi * freq_p * lt)) * env
+    _save_mono_or_stereo("laugh_burst.wav", np.clip(lb_sig, -0.9, 0.9))
+
 
 _SFX_CATALOG_LABELS: Dict[str, Tuple[str, str]] = {
     "pop_bright.wav": ("Pop Sáng (Vào Thẻ)", "transition"),
     "whoosh_fast.wav": ("Whoosh Nhanh (Chuyển Cảnh)", "transition"),
     "swish_card.wav": ("Swish Thẻ (Trượt Nhẹ)", "transition"),
     "boing_comic.wav": ("Boing Đàn Hồi (Sticker)", "transition"),
+    "huh_chime.wav": ("Huh?! Chime (Chuyển Ngoặt)", "comedy"),
+    "laugh_burst.wav": ("Cười Hài Vỡ Bụng (Chốt Hài)", "comedy"),
     "vine_boom.wav": ("Vine Boom (Chốt Sốc)", "comedy"),
     "record_scratch.wav": ("Record Scratch (Khựng Lại)", "comedy"),
     "bruh_drop.wav": ("Bruh Drop (Cà Khịa/Tụt Mood)", "comedy"),
@@ -515,6 +536,68 @@ def save_uploaded_sfx(file_bytes: bytes, original_filename: str, display_name: O
 
 def _generate_starter_bgm() -> None:
     sr = 44100
+    # 1. Catchy upbeat Shorts BGM presets: playful_arcade_bossa & happy_lofi_bounce
+    bossa_p = BGM_DIR / "playful_arcade_bossa.wav"
+    if not bossa_p.exists():
+        dur = 8.0
+        n = int(dur * sr)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        sig = np.zeros(n, dtype=np.float64)
+        # Bouncy Cmaj7 -> Am7 -> Dm7 -> G7 marimba/pluck groove (120 BPM = 0.5s beat)
+        progression = [
+            (130.81, [261.63, 329.63, 392.00, 493.88]),
+            (110.00, [220.00, 261.63, 329.63, 392.00]),
+            (146.83, [293.66, 349.23, 440.00, 523.25]),
+            (98.00, [246.94, 293.66, 392.00, 440.00]),
+        ]
+        step = 0.25  # Eighth-note bounce
+        for bi in range(32):
+            bar = bi // 8
+            bass_f, notes = progression[bar % 4]
+            st_t = bi * step
+            m = (t >= st_t) & (t < min(dur, st_t + 0.24))
+            lt = t[m] - st_t
+            # Syncopated bossa pluck pattern
+            if bi % 8 in (0, 3, 6):
+                b_env = np.exp(-lt * 11.0) * np.minimum(1.0, lt / 0.006)
+                sig[m] += 0.34 * np.sin(2.0 * np.pi * bass_f * lt) * b_env
+            if bi % 8 in (0, 2, 3, 5, 6):
+                mel_f = notes[(bi * 3 + bar) % len(notes)]
+                m_env = np.exp(-lt * 15.0) * np.minimum(1.0, lt / 0.005)
+                sig[m] += 0.26 * (np.sin(2.0 * np.pi * mel_f * lt) + 0.22 * np.sin(4.0 * np.pi * mel_f * lt)) * m_env
+            if bi % 4 == 2:
+                # Warm chord stab
+                c_env = np.exp(-lt * 9.0)
+                for cf in notes[:3]:
+                    sig[m] += 0.09 * np.sin(2.0 * np.pi * cf * lt) * c_env
+        sig_r = np.roll(sig, 140)
+        _write_stereo_wav(bossa_p, np.stack([sig * 0.22, sig_r * 0.22], axis=-1), sr)
+
+    bounce_p = BGM_DIR / "happy_lofi_bounce.wav"
+    if not bounce_p.exists():
+        dur = 8.0
+        n = int(dur * sr)
+        t = np.linspace(0.0, dur, n, endpoint=False)
+        sig = np.zeros(n, dtype=np.float64)
+        chords_h = [
+            [261.63, 329.63, 392.00, 493.88],
+            [293.66, 349.23, 440.00, 523.25],
+            [329.63, 392.00, 493.88, 587.33],
+            [196.00, 246.94, 329.63, 392.00],
+        ]
+        for bi in range(16):
+            st_t = bi * 0.5
+            m = (t >= st_t) & (t < min(dur, st_t + 0.48))
+            lt = t[m] - st_t
+            ch = chords_h[(bi // 4) % 4]
+            env = np.exp(-lt * 6.5) * np.minimum(1.0, lt / 0.01)
+            for idx_n, cf in enumerate(ch):
+                sig[m] += (0.14 if idx_n == 0 else 0.11) * np.sin(2.0 * np.pi * cf * lt) * env
+            mel_f = ch[bi % len(ch)] * 2.0
+            sig[m] += 0.08 * np.sin(2.0 * np.pi * mel_f * lt) * np.exp(-lt * 16.0)
+        sig_r = np.roll(sig, 160)
+        _write_stereo_wav(bounce_p, np.stack([sig * 0.20, sig_r * 0.20], axis=-1), sr)
+
     specs = [
         ("warm_lofi.wav", [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], 0.14),
         ("upbeat_chill.wav", [261.63, 329.63, 392.0, 493.88], [196.0, 246.94, 293.66, 392.0], 0.16),
@@ -610,10 +693,13 @@ def list_stickers_by_emotion() -> Dict[str, List[StickerAssetInfo]]:
 def list_bgm_assets() -> List[BgmAssetInfo]:
     ensure_default_starter_assets()
     labels = {
+        "playful_arcade_bossa": "Playful Bossa Bounce (Vui Tươi • Viral Shorts)",
+        "happy_lofi_bounce": "Happy Lo-Fi Bounce (Hài Nhẹ Nhàng)",
         "warm_lofi": "Warm Lo-Fi Rhodes (Chill)",
         "upbeat_chill": "Upbeat Pluck (Năng động)",
         "night_story": "Night Story Ambient (Tâm sự / Drama)",
     }
+    preferred_order = ["playful_arcade_bossa", "happy_lofi_bounce", "upbeat_chill", "warm_lofi", "night_story"]
     out: List[BgmAssetInfo] = []
     for f in sorted(BGM_DIR.iterdir()):
         if not f.is_file() or f.suffix.lower() not in SUPPORTED_BGM_EXTS:
@@ -628,6 +714,7 @@ def list_bgm_assets() -> List[BgmAssetInfo]:
                 durationSec=8.0,
             )
         )
+    out.sort(key=lambda b: (preferred_order.index(b.id) if b.id in preferred_order else 99, b.id))
     return out
 
 

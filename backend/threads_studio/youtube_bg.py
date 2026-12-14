@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -20,6 +22,24 @@ from .backgrounds_manager import (
 )
 from .paths import BACKGROUNDS_DIR, THREADS_JOBS_DIR, ensure_threads_directories
 from .schemas import BackgroundAssetInfo, YouTubeBgSearchResult
+
+
+def _strip_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text or "").strip()
+
+
+def _find_ytdlp_binary() -> Optional[Path]:
+    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("THREADS_FORCE_YTDLP_BIN"):
+        return None
+    candidates = [
+        Path(sys.executable).resolve().parent / "yt-dlp-bin",
+        Path(__file__).resolve().parents[1] / ".venv" / "bin" / "yt-dlp-bin",
+    ]
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    found = shutil.which("yt-dlp-bin")
+    return Path(found) if found else None
 
 
 def _extract_yt_video_id(url: str) -> Optional[str]:
@@ -137,23 +157,85 @@ def download_youtube_background(
     tmp_dir.mkdir(parents=True, exist_ok=True)
     raw_template = str(tmp_dir / f"raw_{vid}.%(ext)s")
 
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "format": "bestvideo[height<=1080][ext=mp4]/bestvideo[height<=1080]/best[height<=1080]",
-        "outtmpl": raw_template,
-        "noplaylist": True,
-        "retries": 2,
-        "socket_timeout": 20,
-    }
-
+    fmt = (
+        "bestvideo[height<=1080][vcodec^=avc1][ext=mp4]/"
+        "bestvideo[height<=1080][ext=mp4]/"
+        "bestvideo[height<=1080]/best[height<=1080]"
+    )
     title_str = custom_name or ""
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if isinstance(info, dict) and not title_str:
-            title_str = str(info.get("title") or "").strip()
+    ytdlp_bin = _find_ytdlp_binary()
 
-    downloaded_files = [f for f in tmp_dir.iterdir() if f.is_file() and f.stat().st_size > 10_000]
+    def _list_ready_files() -> List[Path]:
+        return [
+            f for f in tmp_dir.iterdir()
+            if f.is_file()
+            and not f.name.endswith((".part", ".ytdl", ".temp"))
+            and f.stat().st_size > 10_000
+        ]
+
+    if ytdlp_bin is not None:
+        slice_dur = max(60, min(int(max_duration_sec), 180))
+        base_cmd = [
+            str(ytdlp_bin),
+            "--no-color",
+            "--no-warnings",
+            "--no-playlist",
+            "--retries", "2",
+            "--socket-timeout", "25",
+            "-f", fmt,
+            "-o", raw_template,
+            "--no-simulate",
+            "--print", "title",
+        ]
+        proc = None
+        if shutil.which("ffmpeg"):
+            proc = subprocess.run(
+                base_cmd + ["--download-sections", f"*10-{10 + slice_dur}", url],
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            if proc.returncode != 0 or not _list_ready_files():
+                for f in tmp_dir.iterdir():
+                    if f.is_file():
+                        f.unlink(missing_ok=True)
+                proc = None
+        if proc is None:
+            proc = subprocess.run(
+                base_cmd + [url],
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+        if not title_str and proc.stdout and proc.stdout.strip():
+            title_str = proc.stdout.strip().splitlines()[-1].strip()
+        downloaded_files = _list_ready_files()
+        if proc.returncode != 0 and not downloaded_files:
+            err = _strip_ansi(proc.stderr or proc.stdout or "Lỗi tải YouTube không xác định.")
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise RuntimeError(f"Không tải được video YouTube: {err[:240]}")
+    else:
+        import yt_dlp
+
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "nocolor": True,
+            "format": fmt,
+            "outtmpl": raw_template,
+            "noplaylist": True,
+            "retries": 2,
+            "socket_timeout": 20,
+        }
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                if isinstance(info, dict) and not title_str:
+                    title_str = str(info.get("title") or "").strip()
+        except Exception as exc:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            raise RuntimeError(_strip_ansi(str(exc))) from exc
+        downloaded_files = _list_ready_files()
     if not downloaded_files:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise RuntimeError("Không tải được luồng video từ YouTube URL này.")

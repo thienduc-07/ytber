@@ -6,6 +6,13 @@ import { WorldBuilder } from './WorldBuilder';
 import { CharacterRig25D } from './CharacterRig25D';
 import { CameraDirector } from './CameraDirector';
 import { AudioSyncManager, drawKineticSubtitlesV2 } from './AudioSyncManager';
+import {
+  computeStickyAppearancesV3,
+  rasterizeSvgToImageCached,
+  type StickyCharacterAppearance,
+} from './svgPropRenderer';
+import { drawActionOverlaysV3 } from './actionOverlayRenderer';
+import type { WatermarkConfig } from '../utils/safeFetch';
 
 /**
  * Engine V2 Unified Rick Clips Renderer & WebCodecs MP4 Exporter (`src/engine/RickClipsEngineV2.ts`)
@@ -34,6 +41,7 @@ export interface EngineV2ExportResult {
   fileSizeBytes: number;
   totalFrames: number;
   durationSec: number;
+  audioDurationSec: number;
   codecUsed: string;
   renderSeconds: number;
   peakMemoryMb: number;
@@ -59,7 +67,9 @@ export class RickClipsEngineV2 {
   private readonly rigs = new Map<string, CharacterRig25D>();
 
   private loadedStoryId: string | null = null;
+  private stickyAppearances: Array<Map<string, StickyCharacterAppearance>> = [];
   private showCaptions = true;
+  private watermarkConfig: WatermarkConfig | null = null;
   private disposed = false;
 
   constructor(targetCanvas?: HTMLCanvasElement, width = 1080, height = 1920) {
@@ -86,7 +96,7 @@ export class RickClipsEngineV2 {
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -102,6 +112,62 @@ export class RickClipsEngineV2 {
 
   public setShowCaptions(enabled: boolean): void {
     this.showCaptions = enabled;
+  }
+
+  public setWatermark(wm: WatermarkConfig | null): void {
+    this.watermarkConfig = wm;
+  }
+
+  private drawWatermarkOverlay(): void {
+    const wm = this.watermarkConfig;
+    if (!wm || !wm.enabled || !wm.text?.trim()) return;
+    const ctx = this.outCtx;
+    const text = wm.text.trim().slice(0, 36);
+    const fontSz = Math.max(18, Math.min(54, wm.fontSize || 30));
+    const opacity = Math.max(0.15, Math.min(1.0, wm.opacity ?? 0.72));
+
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.font = `800 ${fontSz}px "Montserrat", "Be Vietnam Pro", Arial, sans-serif`;
+    ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(text).width;
+    const padX = wm.style === 'glass_pill' ? 22 : 8;
+    const pillW = tw + padX * 2;
+    const pillH = fontSz + 20;
+
+    let x = 44;
+    let y = 112;
+    if (wm.position === 'top_right') {
+      x = Math.max(44, this.width - pillW - 44);
+      y = 112;
+    } else if (wm.position === 'bottom_left') {
+      // Strictly separated from y ≈ 77% subtitles -> sits cleanly near bottom safe margin (~90%)!
+      x = 44;
+      y = Math.max(112, this.height - pillH - 135);
+    } else if (wm.position === 'bottom_right') {
+      x = Math.max(44, this.width - pillW - 125);
+      y = Math.max(112, this.height - pillH - 135);
+    }
+
+    if (wm.style === 'glass_pill') {
+      ctx.fillStyle = 'rgba(15, 18, 28, 0.65)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      ctx.fillText(text, x + padX, y + pillH * 0.5);
+    } else {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.textAlign = 'left';
+      ctx.fillText(text, x + 2, y + pillH * 0.5 + 3);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(text, x, y + pillH * 0.5);
+    }
+    ctx.restore();
   }
 
   private sampleMemoryMb(): number {
@@ -128,14 +194,38 @@ export class RickClipsEngineV2 {
     }
     this.rigs.clear();
 
-    // Build unified multi-zone persistent 3D world + rasterize ALL 1024px SVG diorama layers & custom props!
+    // Build unified multi-zone persistent 3D world + rasterize ALL SVG props, states, diorama layers & particles!
     this.worldBuilder.buildWorld(storyboard);
     await this.worldBuilder.prepareSvgAssets();
 
-    // Build 1 persistent articulated `CharacterRig25D` per cast member + custom SVG handheld props
+    // Compute sticky `appearanceOverride` inheritance once across all beats
+    this.stickyAppearances = computeStickyAppearancesV3(storyboard.cast, storyboard.beats);
+
+    // Pre-decode all V3 custom hair/accessory/callout SVGs into hash cache BEFORE frame 0!
+    const svgImgPreload: Array<Promise<unknown>> = [];
+    const heldSvgsByChar = new Map<string, string[]>();
+    for (const beat of storyboard.beats || []) {
+      for (const st of beat.staging || []) {
+        const list = heldSvgsByChar.get(st.characterId) || [];
+        if (st.heldPropSvg) list.push(st.heldPropSvg);
+        if (st.customPropSvg) list.push(st.customPropSvg);
+        if (st.appearanceOverride?.heldPropSvg) list.push(st.appearanceOverride.heldPropSvg);
+        if (st.appearanceOverride?.customHairSvg) svgImgPreload.push(rasterizeSvgToImageCached(st.appearanceOverride.customHairSvg));
+        if (st.appearanceOverride?.customAccessorySvg) svgImgPreload.push(rasterizeSvgToImageCached(st.appearanceOverride.customAccessorySvg));
+        heldSvgsByChar.set(st.characterId, list);
+      }
+      for (const ov of beat.actionOverlays || []) {
+        if (ov.kind === 'callout_bubble' && ov.svgMarkup) {
+          svgImgPreload.push(rasterizeSvgToImageCached(ov.svgMarkup));
+        }
+      }
+    }
+    await Promise.all(svgImgPreload);
+
+    // Build 1 persistent articulated `CharacterRig25D` per cast member + all dynamic SVG held props
     for (const member of storyboard.cast) {
       const rig = new CharacterRig25D(member);
-      await rig.prepareCustomProp();
+      await rig.prepareCustomProp(heldSvgsByChar.get(member.id) || []);
       rig.rootGroup.visible = false;
       this.scene.add(rig.rootGroup);
       this.rigs.set(member.id, rig);
@@ -163,6 +253,7 @@ export class RickClipsEngineV2 {
         this.scene.add(rig.rootGroup);
         this.rigs.set(member.id, rig);
       }
+      this.stickyAppearances = computeStickyAppearancesV3(storyboard.cast, storyboard.beats);
       this.loadedStoryId = storyboard.storyId;
     }
 
@@ -174,10 +265,7 @@ export class RickClipsEngineV2 {
     const snap = this.audioSync.evaluateFrame(storyboard, globalSec);
     const { beat, beatLocalSec, beatProgress, lipSync, subtitle } = snap;
 
-    // 2. Update persistent 3D World props, lights, highway motion & atmospheric VFX
-    this.worldBuilder.updateForFrame(beat, beatProgress, globalSec);
-
-    // 3. Evaluate continuous cross-beat Rick Clips Camera Director
+    // 2. Evaluate continuous cross-beat Rick Clips Camera Director (with strict V3 `focusTargetId` lock!)
     const camEval = this.cameraDirector.evaluateCamera(
       storyboard,
       beat,
@@ -187,10 +275,12 @@ export class RickClipsEngineV2 {
       this.camera
     );
 
-    // 4. Position & animate ONLY staged characters in the active beat (supporting `attachedTo` Z-depth occlusion!)
+    // 3. Position & animate ONLY staged characters in the active beat (sticky V3 `appearanceOverride` + chair Z-order!)
+    const stagedWorldPos = new Map<string, THREE.Vector3>();
     for (const rig of this.rigs.values()) {
       rig.rootGroup.visible = false;
     }
+    const beatAppearances = this.stickyAppearances[beat.beatIndex];
     for (const st of beat.staging || []) {
       const rig = this.rigs.get(st.characterId);
       if (!rig) continue;
@@ -227,28 +317,46 @@ export class RickClipsEngineV2 {
         facingYaw: st.facingYaw ?? tr.rotationY,
         cameraWorldPos: camEval.pose.position,
         isSeatedAttached: st.attachSlot === 'driver_seat' || st.attachSlot === 'passenger_seat',
+        isChairSeated: st.attachSlot === 'sitting_chair' || st.action === 'sit',
+        appearance: beatAppearances?.get(st.characterId),
       });
+      stagedWorldPos.set(st.characterId, new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.52, tr.worldPos.z));
     }
 
-    // 5. Render through CinemaPostProcessor (restrained bloom + color grade + whip-pan directional feel)
+    const resolveTargetWorldPos = (targetId: string | null | undefined): THREE.Vector3 | null => {
+      if (!targetId) return null;
+      const chPos = stagedWorldPos.get(targetId);
+      if (chPos) return chPos;
+      return this.worldBuilder.getPropWorldPosition(targetId);
+    };
+
+    // 4. Update persistent 3D World props (Active Zone Isolation, sticky `swap_state`, billboard facing) & `customParticles`
+    this.worldBuilder.updateForFrame(beat, beatProgress, globalSec, {
+      storyboard,
+      beatLocalSec,
+      cameraWorldPos: camEval.pose.position,
+      resolveTargetWorldPos,
+    });
+
+    // 5. Render through CinemaPostProcessor (calibrated Bloom so skin & white clothes NEVER blow out!)
     const isHorror = storyboard.pacingMode === 'slow_dread' || storyboard.genre === 'horror_folklore';
     const isDay =
       Boolean(beat.zoneId) &&
       storyboard.world.zones.find((z) => z.id === beat.zoneId)?.lightingMood === 'golden_daylight';
-    this.renderer.toneMappingExposure = isDay ? 1.08 : 1.02;
+    this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
     this.postProcessor.render({
       timeSec: globalSec,
-      bloomStrength: isHorror ? 0.20 : 0.15,
-      bloomThreshold: 0.92,
-      vignetteStrength: isHorror ? 0.42 : isDay ? 0.18 : 0.28,
+      bloomStrength: isHorror ? 0.14 : 0.09,
+      bloomThreshold: 0.96,
+      vignetteStrength: isHorror ? 0.42 : isDay ? 0.16 : 0.26,
       chromaticAberration: camEval.whipBlurAmount * 0.0085,
       shadowTintHex: isHorror ? '#0D1528' : isDay ? '#2B3554' : '#181E38',
       highlightTintHex: isHorror ? '#FFB464' : isDay ? '#FFF1D2' : '#FFD49B',
-      splitToneMix: isHorror ? 0.20 : 0.14,
-      contrast: isHorror ? 1.12 : 1.05,
+      splitToneMix: isHorror ? 0.18 : 0.12,
+      contrast: isHorror ? 1.10 : 1.04,
     });
 
-    // 6. Composite WebGL frame + subtle whip-pan smear + Word-by-Word Kinetic Subtitles onto 1080×1920 output canvas
+    // 6. Composite WebGL frame + subtle whip-pan smear + V3 Kinetic Action Overlays + Watermark + Subtitles
     this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
     if (camEval.whipBlurAmount > 0.15) {
       this.outCtx.save();
@@ -258,6 +366,21 @@ export class RickClipsEngineV2 {
       this.outCtx.drawImage(this.webglCanvas, smearPx, 0, this.width, this.height);
       this.outCtx.restore();
     }
+
+    // Engine V3 Kinetic Action Overlays (`comic_text` + `callout_bubble`!)
+    drawActionOverlaysV3(
+      this.outCtx,
+      beat.actionOverlays,
+      beatProgress,
+      globalSec,
+      this.camera,
+      { getTargetWorldPos: resolveTargetWorldPos },
+      this.width,
+      this.height
+    );
+
+    // Optional synced Channel Watermark from Dashboard
+    this.drawWatermarkOverlay();
 
     if (this.showCaptions && storyboard.showCaptions !== false) {
       drawKineticSubtitlesV2(this.outCtx, subtitle, this.width, this.height);
@@ -292,15 +415,15 @@ export class RickClipsEngineV2 {
     await this.loadStoryboard(storyboard);
 
     const fps = storyboard.fps || 30;
-    const totalFrames = Math.max(1, storyboard.totalFrames);
+    const baseTotalFrames = Math.max(1, storyboard.totalFrames);
     const frameDurUs = Math.round(1_000_000 / fps);
 
-    // Fetch & decode mastered audio track if available
+    // Fetch & decode mastered audio track FIRST (V4 Audio-First Duration Lock!)
     let decodedAudio: AudioBuffer | null = null;
     if (storyboard.audioUrl) {
       onProgress?.({
         frame: 0,
-        totalFrames,
+        totalFrames: baseTotalFrames,
         percent: 2,
         effectiveFps: 0,
         memoryMb: this.sampleMemoryMb(),
@@ -322,6 +445,14 @@ export class RickClipsEngineV2 {
         decodedAudio = null;
       }
     }
+
+    // V4 Anti-Cutoff Lock: NEVER stop video before audio finishes!
+    // Guarantee `video_duration >= audio_duration + 0.15s` by holding the last frame cleanly!
+    const audioDurSec = decodedAudio ? decodedAudio.duration : storyboard.totalDurationSec;
+    const totalFrames = Math.max(
+      baseTotalFrames,
+      decodedAudio ? Math.ceil((decodedAudio.duration + 0.15) * fps) : baseTotalFrames
+    );
 
     const hasAudioEncoder = Boolean(decodedAudio && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined');
     const muxerTarget = new ArrayBufferTarget();
@@ -375,7 +506,8 @@ export class RickClipsEngineV2 {
         await new Promise((r) => setTimeout(r, 4));
       }
 
-      this.renderGlobalFrame(storyboard, f);
+      // Hold the clean final storyboard frame smoothly for any extra anti-cutoff tail frames
+      this.renderGlobalFrame(storyboard, Math.min(f, baseTotalFrames - 1));
       const vf = new VideoFrame(this.outputCanvas, {
         timestamp: f * frameDurUs,
         duration: frameDurUs,
@@ -422,7 +554,8 @@ export class RickClipsEngineV2 {
 
       const chData: Float32Array[] = [];
       for (let c = 0; c < nCh; c++) chData.push(decodedAudio.getChannelData(c));
-      const totalAudioSamples = Math.min(decodedAudio.length, Math.ceil((totalFrames / fps) * sr));
+      // Encode the ENTIRE audio buffer — NEVER truncate the ending sentence!
+      const totalAudioSamples = decodedAudio.length;
       const chunkLen = 4096;
 
       for (let offset = 0; offset < totalAudioSamples; offset += chunkLen) {
@@ -460,11 +593,13 @@ export class RickClipsEngineV2 {
       statusText: `Hoàn tất MP4 V2 (${(blob.size / (1024 * 1024)).toFixed(2)} MB · ${storyboard.beats.length} beats)!`,
     });
 
+    const finalVideoDurSec = Math.round((totalFrames / fps) * 1000) / 1000;
     return {
       blob,
       fileSizeBytes: blob.size,
       totalFrames,
-      durationSec: storyboard.totalDurationSec,
+      durationSec: finalVideoDurSec,
+      audioDurationSec: Math.round(audioDurSec * 1000) / 1000,
       codecUsed: chosenCodec,
       renderSeconds,
       peakMemoryMb: peakMem,

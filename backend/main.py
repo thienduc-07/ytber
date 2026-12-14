@@ -1,11 +1,13 @@
 """YTBER — Dual Studio API Gateway (2.5D Story Studio V2 + Threads Reader Studio)."""
 
 import time
+import traceback
 from contextlib import asynccontextmanager
 from typing import Dict
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -14,6 +16,7 @@ from backend.core.database import init_db
 from backend.routers.dashboard import router as dashboard_router
 from backend.routers.director import router as director_router
 from backend.routers.threads import router as threads_router
+from backend.routers.voice import router as voice_router
 from backend.threads_studio.paths import STATIC_DIR, ensure_threads_directories
 from backend.threads_studio.stickers_manager import ensure_default_starter_assets
 
@@ -34,10 +37,23 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             or path.startswith("/healthz")
             or path.startswith("/static")
             or path.startswith("/api/v1/threads/")
+            or path.startswith("/api/v1/voice/")
             or path.startswith("/api/v1/dashboard/")
         )
         if is_exempt:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                traceback.print_exc()
+                if path.startswith("/api/"):
+                    return JSONResponse(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        content={
+                            "detail": f"Lỗi máy chủ: {type(exc).__name__}: {exc}",
+                            "errorType": type(exc).__name__,
+                        },
+                    )
+                raise
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -67,12 +83,13 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
         except Exception as exc:
-            import traceback
             traceback.print_exc()
-            return Response(
-                content=f'{{"detail": "Lỗi máy chủ nội bộ: {str(exc)}"}}',
+            return JSONResponse(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                media_type="application/json",
+                content={
+                    "detail": f"Lỗi máy chủ: {type(exc).__name__}: {exc}",
+                    "errorType": type(exc).__name__,
+                },
             )
 
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -117,7 +134,22 @@ app.add_middleware(
 
 app.include_router(director_router)
 app.include_router(threads_router)
+app.include_router(voice_router)
 app.include_router(dashboard_router)
+
+
+@app.exception_handler(Exception)
+async def global_api_exception_handler(request: Request, exc: Exception):
+    """Guarantee `/api/*` NEVER returns plain-text `Internal Server Error`."""
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "detail": f"Lỗi máy chủ: {type(exc).__name__}: {exc}",
+            "errorType": type(exc).__name__,
+            "path": request.url.path,
+        },
+    )
 
 ensure_threads_directories()
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

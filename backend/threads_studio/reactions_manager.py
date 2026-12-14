@@ -105,19 +105,26 @@ def _ensure_reaction_thumbnail(path: Path, emotion: str) -> Optional[Path]:
     return None
 
 
-def _generate_starter_reaction_card(emotion: ReactionEmotionType) -> Image.Image:
-    """Create bold illustrated comic-meme cutaway card (640x460) ready for punchlines."""
+def _generate_starter_reaction_card(
+    emotion: ReactionEmotionType,
+    custom_label: Optional[str] = None,
+    variant: int = 0,
+) -> Image.Image:
+    """Create bold illustrated comic-meme cutaway card (640x460) ready for viral punchlines."""
     W, H = 640, 460
     palettes = {
-        "laugh": ((254, 240, 138), (245, 158, 11), "XỈU NGANG!!", (180, 83, 9)),
-        "shock": ((186, 230, 253), (37, 99, 235), "HẢ?! CÁI GÌ CƠ!", (30, 58, 138)),
-        "disgust": ((217, 249, 157), (101, 163, 13), "Ủa Alo... Gì Dợ?", (54, 83, 20)),
-        "cry": ((199, 210, 254), (79, 70, 229), "TỦI THÂN QUÁ...", (49, 46, 129)),
-        "angry": ((254, 202, 202), (220, 38, 38), "CỌC NGANG LUÔN!", (127, 29, 29)),
-        "slap": ((253, 186, 116), (234, 88, 12), "BỐP!! TỈNH LẠI!", (124, 45, 18)),
-        "plot_twist": ((233, 213, 255), (147, 51, 234), "PLOT TWIST!", (88, 28, 135)),
+        "laugh": ((254, 240, 138), (245, 158, 11), "XỈU NGANG", (180, 83, 9)),
+        "shock": ((186, 230, 253), (37, 99, 235), "ỦAAAA??", (30, 58, 138)),
+        "disgust": ((217, 249, 157), (101, 163, 13), "Á À...", (54, 83, 20)),
+        "cry": ((199, 210, 254), (79, 70, 229), "CỨU TUI TRỜI ƠI", (49, 46, 129)),
+        "angry": ((254, 202, 202), (220, 38, 38), "HẾT CỨU!!", (127, 29, 29)),
+        "slap": ((253, 186, 116), (234, 88, 12), "ĐỨNG HÌNH!", (124, 45, 18)),
+        "plot_twist": ((233, 213, 255), (147, 51, 234), "ẢO MA CANADA!", (88, 28, 135)),
     }
-    bg_c, burst_c, label, dark_c = palettes.get(emotion, palettes["laugh"])
+    bg_c, burst_c, default_label, dark_c = palettes.get(emotion, palettes["laugh"])
+    if variant == 1:
+        bg_c, burst_c, dark_c = (254, 215, 170), (234, 88, 12), (124, 45, 18)
+    label = custom_label or default_label
 
     img = Image.new("RGBA", (W, H), bg_c + (255,))
     d = ImageDraw.Draw(img)
@@ -180,15 +187,26 @@ def _generate_starter_reaction_card(emotion: ReactionEmotionType) -> Image.Image
     return img
 
 
+_V4_STARTER_MEME_PACK: List[Tuple[ReactionEmotionType, str, str, int]] = [
+    ("laugh", "laugh_starter_meme.png", "XỈU NGANG", 0),
+    ("shock", "shock_starter_meme.png", "ỦAAAA??", 0),
+    ("cry", "cry_starter_meme.png", "CỨU TUI TRỜI ƠI", 0),
+    ("disgust", "disgust_starter_meme.png", "Á À...", 0),
+    ("angry", "angry_starter_meme.png", "HẾT CỨU", 0),
+    ("shock", "shock_nin_tho_starter_meme.png", "NÍN THỞ", 1),
+    ("slap", "slap_starter_meme.png", "ĐỨNG HÌNH", 0),
+    ("plot_twist", "plot_twist_starter_meme.png", "ẢO MA", 0),
+]
+
+
 def ensure_default_starter_reactions() -> None:
-    """Populate rich starter meme reaction graphics for all 7 reaction categories if empty."""
+    """Populate 8 rich illustrated Vietnamese starter meme reaction graphics across all 7 categories."""
     ensure_threads_directories()
-    for r_emo in REACTION_EMOTIONS:
+    for r_emo, fname, caption, variant in _V4_STARTER_MEME_PACK:
         r_dir = REACTIONS_DIR / r_emo
-        existing = [f for f in r_dir.iterdir() if f.is_file() and f.suffix.lower() in SUPPORTED_REACTION_EXTS]
-        if not existing:
-            out_png = r_dir / f"{r_emo}_starter_meme.png"
-            card = _generate_starter_reaction_card(r_emo)  # type: ignore[arg-type]
+        out_png = r_dir / fname
+        if not out_png.is_file():
+            card = _generate_starter_reaction_card(r_emo, custom_label=caption, variant=variant)
             card.save(out_png, format="PNG")
             _ensure_reaction_thumbnail(out_png, r_emo)
 
@@ -221,6 +239,7 @@ def list_reaction_assets() -> List[ReactionAssetInfo]:
                     durationSec=dur,
                     hasAudio=has_aud,
                     isCustom=bool(em.get("isCustom", False if "_starter_meme" in f.name else True)),
+                    chromaKeyGreen=bool(em.get("chromaKeyGreen", False)),
                     defaultSfxId=str(em.get("sfxId") or REACTION_DEFAULT_SFX.get(r_emo, "vine_boom.wav")),
                 )
             )
@@ -228,7 +247,7 @@ def list_reaction_assets() -> List[ReactionAssetInfo]:
 
 
 def resolve_reaction_for_emotion(emotion: str, index: int = 0) -> Optional[ReactionAssetInfo]:
-    """Map Threads comment emotion cleanly to a matching Reaction Meme asset."""
+    """Map Threads comment emotion cleanly to a matching Reaction Meme asset (preferring real uploaded memes)."""
     all_rx = list_reaction_assets()
     emo_map = {
         "laugh": "laugh",
@@ -241,10 +260,37 @@ def resolve_reaction_for_emotion(emotion: str, index: int = 0) -> Optional[React
         "neutral": "plot_twist",
     }
     target_r_emo = emotion if emotion in REACTION_EMOTIONS else emo_map.get(emotion, "laugh")
+    real_matches = [r for r in all_rx if r.isCustom and r.emotion == target_r_emo]
+    if real_matches:
+        return real_matches[index % len(real_matches)]
+    real_any = [r for r in all_rx if r.isCustom]
+    if real_any:
+        return real_any[index % len(real_any)]
     matches = [r for r in all_rx if r.emotion == target_r_emo]
     pool = matches or all_rx
     if not pool:
         return None
+    return pool[index % len(pool)]
+
+
+def resolve_real_reaction_for_emotion(emotion: str, index: int = 0) -> Optional[ReactionAssetInfo]:
+    """Return ONLY real user-uploaded video/GIF/PNG memes (isCustom=True), NEVER synthetic text banners."""
+    all_real = [r for r in list_reaction_assets() if r.isCustom]
+    if not all_real:
+        return None
+    emo_map = {
+        "laugh": "laugh",
+        "shock": "shock",
+        "angry": "angry",
+        "sad": "cry",
+        "sarcastic": "disgust",
+        "thinking": "plot_twist",
+        "love": "laugh",
+        "neutral": "plot_twist",
+    }
+    target_r_emo = emotion if emotion in REACTION_EMOTIONS else emo_map.get(emotion, "laugh")
+    matches = [r for r in all_real if r.emotion == target_r_emo]
+    pool = matches or all_real
     return pool[index % len(pool)]
 
 
@@ -253,6 +299,7 @@ def save_uploaded_reaction(
     original_filename: str,
     emotion: ReactionEmotionType = "laugh",
     name: Optional[str] = None,
+    chroma_key_green: bool = False,
 ) -> ReactionAssetInfo:
     """Upload custom `.mp4/.webm/.gif/.png/.webp` reaction meme (clips video to <= 4.0s)."""
     ensure_threads_directories()
@@ -324,7 +371,12 @@ def save_uploaded_reaction(
     rid = f"{emotion}/{out_name}"
     meta = _load_reaction_meta()
     label = (name or "").strip() or Path(clean).stem.replace("_", " ").title()
-    meta[rid] = {"name": label, "isCustom": True, "sfxId": REACTION_DEFAULT_SFX.get(emotion, "vine_boom.wav")}
+    meta[rid] = {
+        "name": label,
+        "isCustom": True,
+        "chromaKeyGreen": bool(chroma_key_green),
+        "sfxId": REACTION_DEFAULT_SFX.get(emotion, "vine_boom.wav"),
+    }
     _save_reaction_meta(meta)
     thumb = _ensure_reaction_thumbnail(out_path, emotion)
 
@@ -339,6 +391,7 @@ def save_uploaded_reaction(
         durationSec=dur,
         hasAudio=has_aud,
         isCustom=True,
+        chromaKeyGreen=bool(chroma_key_green),
         defaultSfxId=meta[rid]["sfxId"],
     )
 

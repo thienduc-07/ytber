@@ -24,6 +24,7 @@ from .audio_postprocess import (
     measure_wav_ms,
     postprocess_tts_audio,
     read_stereo_f32,
+    verify_audio_audible,
     write_stereo_wav,
 )
 from .paths import CACHE_DIR, TTS_PREVIEW_DIR, ensure_threads_directories
@@ -93,24 +94,32 @@ def collapse_elongated_vietnamese(text: str) -> str:
     return "".join(out)
 
 
+_DRAMATIC_PIVOT_RE = re.compile(
+    r"(?i)(?=\b(?:ai ngờ|tự nhiên|đùng cái|nhưng mà|cuối cùng|hóa ra|thế là|vậy mà|ai dè)\b)"
+)
+
+
 def parse_edge_tts_tagged_segments(
     text: str,
-    base_rate: str = "+3%",
+    base_rate: str = "+4%",
     base_pitch: str = "+0Hz",
-) -> List[Dict[str, str]]:
+    dramatic_pacing: bool = True,
+    is_adam: bool = False,
+) -> List[Dict[str, Any]]:
     """
-    Split text by `[tag]` blocks into clean untagged segments paired with modulated rate/pitch.
-    Ensures `[tag]` is NEVER spoken out loud by Edge-TTS while conveying expressive pacing.
+    Split text by inline `[tag]` markers AND Vietnamese dramatic storytelling pivots
+    (`ai ngờ`, `tự nhiên`, `đùng cái`, `nhưng mà`, `cuối cùng`, `hóa ra`, `thế là`)
+    into expressive Edge-TTS chunks with natural pause beats (`pauseBeforeMs`) and dynamic rate/pitch.
     """
     def _parse_pct(s: str) -> int:
         try:
-            return int(str(s).replace("%", "").strip())
+            return int(re.sub(r"[^0-9+-]", "", s or "0"))
         except Exception:
             return 0
 
     def _parse_hz(s: str) -> int:
         try:
-            return int(str(s).replace("Hz", "").strip())
+            return int(re.sub(r"[^0-9+-]", "", s or "0"))
         except Exception:
             return 0
 
@@ -119,7 +128,7 @@ def parse_edge_tts_tagged_segments(
 
     parts = re.split(r"(\[[a-zA-Z_]{2,24}\])", str(text or ""))
     cur_tag = ""
-    segments: List[Dict[str, str]] = []
+    segments: List[Dict[str, Any]] = []
     for part in parts:
         part_s = part.strip()
         if not part_s:
@@ -132,19 +141,51 @@ def parse_edge_tts_tagged_segments(
         if not clean_seg:
             continue
         dr, dp = _TAG_PROSODY_DELTAS.get(cur_tag, (0, 0))
-        r_val = max(-25, min(35, b_rate + dr))
-        p_val = max(-15, min(15, b_pitch + dp))
-        segments.append(
-            {
-                "text": clean_seg,
-                "tag": cur_tag,
-                "rate": f"{r_val:+d}%",
-                "pitch": f"{p_val:+d}Hz",
-            }
-        )
+
+        # Split longer lines on Vietnamese dramatic pivot words for gripping storytelling rhythm
+        sub_clauses: List[Tuple[str, bool]] = []
+        if dramatic_pacing and len(clean_seg.split()) >= 7 and _DRAMATIC_PIVOT_RE.search(clean_seg):
+            raw_splits = [c.strip(" ,;–—") for c in _DRAMATIC_PIVOT_RE.split(clean_seg) if c and c.strip(" ,;–—")]
+            if len(raw_splits) >= 2:
+                for ci, cl in enumerate(raw_splits):
+                    sub_clauses.append((cl, ci > 0))
+            else:
+                sub_clauses.append((clean_seg, False))
+        else:
+            sub_clauses.append((clean_seg, False))
+
+        for c_idx, (clause, is_pivot) in enumerate(sub_clauses):
+            extra_r = 0
+            extra_p = 0
+            pause_ms = 0
+            if is_pivot:
+                pause_ms = 200 if is_adam else 155
+                extra_r += 10 if is_adam else 6
+                extra_p += 2
+            elif is_adam and len(sub_clauses) > 1 and c_idx == 0:
+                extra_r -= 3  # Measured suspenseful setup before twist
+            if clause.endswith("!"):
+                extra_r += 8 if is_adam else 4
+                extra_p += 2
+            elif clause.endswith("?"):
+                extra_p += 4
+
+            r_val = max(-25, min(35, b_rate + dr + extra_r))
+            p_val = max(-15, min(15, b_pitch + dp + extra_p))
+            segments.append(
+                {
+                    "text": clause,
+                    "tag": cur_tag,
+                    "rate": f"{r_val:+d}%",
+                    "pitch": f"{p_val:+d}Hz",
+                    "pauseBeforeMs": pause_ms if segments else 0,
+                }
+            )
     if not segments:
         fallback = collapse_elongated_vietnamese(strip_audio_tags(text)) or "Bình luận."
-        segments.append({"text": fallback, "tag": "", "rate": f"{b_rate:+d}%", "pitch": f"{b_pitch:+d}Hz"})
+        segments.append(
+            {"text": fallback, "tag": "", "rate": f"{b_rate:+d}%", "pitch": f"{b_pitch:+d}Hz", "pauseBeforeMs": 0}
+        )
     return segments
 
 
@@ -229,6 +270,48 @@ def _synthesize_fallback_cadence_wav(text: str, out_wav: Path, sr: int = SAMPLE_
     pcm = np.stack([mono, mono], axis=-1)
     write_stereo_wav(out_wav, pcm, sr=sr)
     return int(round(len(mono) * 1000.0 / sr)), timings
+
+
+def _concat_pcm_with_crossfade(chunks: List[np.ndarray], sr: int = SAMPLE_RATE, fade_ms: int = 15) -> np.ndarray:
+    """Join multi-sentence TTS chunks using a buttery 15ms linear crossfade to eliminate clicks or breath breaks."""
+    valid = [c for c in chunks if len(c) > 0]
+    if not valid:
+        return np.zeros((0, 2), dtype=np.float32)
+    if len(valid) == 1:
+        return valid[0]
+    fade_n = max(4, int(round((fade_ms / 1000.0) * sr)))
+    out = valid[0].copy()
+    for nxt in valid[1:]:
+        n_xf = min(fade_n, len(out) // 3, len(nxt) // 3)
+        if n_xf >= 4:
+            ramp_out = np.linspace(1.0, 0.0, n_xf, dtype=np.float32)[:, None]
+            ramp_in = np.linspace(0.0, 1.0, n_xf, dtype=np.float32)[:, None]
+            blended = out[-n_xf:] * ramp_out + nxt[:n_xf] * ramp_in
+            out = np.concatenate([out[:-n_xf], blended, nxt[n_xf:]], axis=0)
+        else:
+            out = np.concatenate([out, nxt], axis=0)
+    return out
+
+
+def _split_long_text_by_sentences(text: str, max_chars: int = 215) -> List[str]:
+    """Keep short comments (<220 chars) completely intact in 1 smooth breath; split only long blocks at `.!?\\n`."""
+    s = (text or "").strip()
+    if len(s) <= max_chars:
+        return [s] if s else []
+    sentences = [p.strip() for p in re.split(r"(?<=[.!?\n])\s+", s) if p.strip()]
+    grouped: List[str] = []
+    buf = ""
+    for sent in sentences:
+        if not buf:
+            buf = sent
+        elif len(buf) + 1 + len(sent) <= max_chars:
+            buf = f"{buf} {sent}"
+        else:
+            grouped.append(buf)
+            buf = sent
+    if buf:
+        grouped.append(buf)
+    return grouped or [s]
 
 
 def _fill_proportional_word_timings(text: str, duration_ms: int) -> List[WordTiming]:
@@ -375,13 +458,48 @@ async def fetch_elevenlabs_voices(
         return out
 
 
+def build_elevenlabs_payload(text_with_tags: str, voice_id: str, cfg: TTSEngineConfig) -> Dict[str, Any]:
+    """Build ElevenLabs v3 / multilingual_v2 request payload with dedicated expressive Adam settings."""
+    from .schemas import ADAM_ELEVEN_VOICE_ID
+
+    model_id = cfg.elevenModelId or "eleven_v3"
+    is_adam = voice_id == ADAM_ELEVEN_VOICE_ID
+
+    if is_adam and model_id == "eleven_multilingual_v2":
+        voice_settings: Dict[str, Any] = {
+            "stability": 0.35,
+            "similarity_boost": 0.80,
+            "style": 0.68,
+            "use_speaker_boost": True,
+        }
+    elif is_adam:
+        voice_settings = {
+            "stability": _STABILITY_VALUES.get(cfg.stabilityMode, 0.0),
+            "similarity_boost": 0.80,
+            "use_speaker_boost": True,
+            "speed": 1.0,
+        }
+    else:
+        voice_settings = {
+            "stability": _STABILITY_VALUES.get(cfg.stabilityMode, 0.0),
+            "similarity_boost": 0.78,
+            "speed": 1.0,
+        }
+
+    return {
+        "text": text_with_tags,
+        "model_id": model_id,
+        "voice_settings": voice_settings,
+    }
+
+
 async def _elevenlabs_synthesize(
     text_with_tags: str,
     voice_id: str,
     cfg: TTSEngineConfig,
     out_audio: Path,
 ) -> Tuple[bool, List[WordTiming]]:
-    """Call ElevenLabs v3 (or custom proxy baseUrl) keeping inline `[tag]` & speed=1.0."""
+    """Call ElevenLabs v3 / multilingual_v2 (or custom proxy baseUrl) keeping inline `[tag]` & Adam expressive tuning."""
     api_key = (cfg.elevenApiKey or os.getenv("ELEVENLABS_API_KEY") or "").strip()
     if not api_key:
         return False, []
@@ -389,16 +507,7 @@ async def _elevenlabs_synthesize(
         return False, []
 
     base = (cfg.elevenBaseUrl or "https://api.elevenlabs.io").strip().rstrip("/")
-    stability = _STABILITY_VALUES.get(cfg.stabilityMode, 0.0)
-    payload: Dict[str, Any] = {
-        "text": text_with_tags,
-        "model_id": cfg.elevenModelId or "eleven_v3",
-        "voice_settings": {
-            "stability": stability,
-            "similarity_boost": 0.78,
-            "speed": 1.0,
-        },
-    }
+    payload = build_elevenlabs_payload(text_with_tags, voice_id, cfg)
     headers = {"xi-api-key": api_key, "Content-Type": "application/json"}
 
     try:
@@ -500,13 +609,19 @@ async def synthesize_item_tts(
     if cached_final_wav.is_file() and cached_meta.is_file():
         try:
             meta = json.loads(cached_meta.read_text(encoding="utf-8"))
+            cached_eng = str(meta.get("engine") or "")
+            allow_synth_cache = bool(os.getenv("THREADS_DISABLE_MAC_SAY"))
             dur_ms = int(meta.get("durationMs") or measure_audio_duration_ms(cached_final_wav))
-            if dur_ms > 80:
+            if (
+                dur_ms > 180
+                and (allow_synth_cache or cached_eng != "synthetic_offline_fallback")
+                and verify_audio_audible(cached_final_wav, min_max_db=-52.0, min_duration_sec=0.18)["audible"]
+            ):
                 timings = [WordTiming(**wt) for wt in (meta.get("wordTimings") or [])]
                 item.audioDurationMs = dur_ms
                 item.wordTimings = timings or _fill_proportional_word_timings(raw_tts_text, dur_ms)
                 item.waveformPeaks = list(meta.get("waveformPeaks") or [])
-                return cached_final_wav, dur_ms, str(meta.get("engine") or cfg.provider)
+                return cached_final_wav, dur_ms, str(cached_eng or cfg.provider)
         except Exception:
             pass
 
@@ -521,27 +636,87 @@ async def synthesize_item_tts(
         el_text = prepare_tts_input_text(raw_tts_text, "elevenlabs_v3")
         ok_el, el_wt = await _elevenlabs_synthesize(el_text, el_vid, cfg, el_mp3)
         if ok_el and _decode_to_stereo_wav(el_mp3, raw_wav, sr=sample_rate):
-            synth_ok = True
-            dur_raw = measure_audio_duration_ms(raw_wav)
-            raw_timings = el_wt if len(el_wt) >= 1 else _fill_proportional_word_timings(raw_tts_text, dur_raw)
-            engine_used = "elevenlabs_v3"
+            if verify_audio_audible(raw_wav, min_max_db=-55.0, min_duration_sec=0.18)["audible"]:
+                synth_ok = True
+                dur_raw = measure_audio_duration_ms(raw_wav)
+                raw_timings = el_wt if len(el_wt) >= 1 else _fill_proportional_word_timings(raw_tts_text, dur_raw)
+                engine_used = "elevenlabs_v3"
 
-    # 1B. Edge-TTS Expressive path (strips ALL `[tag]`, collapses vowel elongation, modulates segment rate/pitch)
+    # 1B. Edge-TTS Expressive Smooth Continuous Path (NO choppy micro-slicing on comments < 220 chars!)
     if not synth_ok:
-        tagged_segs = parse_edge_tts_tagged_segments(raw_tts_text, base_rate=vp.rate, base_pitch=vp.pitch)
+        is_adam_persona = (vp_persona in ("adam_viral_free", "adam_eleven_viral") or vp_eq == "adam_narrator")
+        if is_adam_persona and not vp.voiceId.endswith("Neural"):
+            vp_eq = "adam_narrator"
+            vp_pf = 0.93
+        edge_voice = (
+            vp.voiceId
+            if vp.voiceId.endswith("Neural")
+            else ("vi-VN-NamMinhNeural" if (is_adam_persona or item.gender == "male") else "vi-VN-HoaiMyNeural")
+        )
+        stripped_for_len = collapse_elongated_vietnamese(strip_audio_tags(raw_tts_text)).strip()
+        all_tags_found = re.findall(r"\[([a-zA-Z_]{2,24})\]", raw_tts_text)
+        has_mid_tags = len(all_tags_found) > 1 or (
+            len(all_tags_found) == 1 and not raw_tts_text.lstrip().startswith("[")
+        )
+        # Keep short comments (<220 chars) with <=1 leading tag as ONE continuous smooth Edge-TTS utterance!
+        if len(stripped_for_len) < 220 and not has_mid_tags:
+            lead_tag = all_tags_found[0].lower() if all_tags_found else ""
+            dr, dp = _TAG_PROSODY_DELTAS.get(lead_tag, (0, 0))
+            try:
+                br = int(re.sub(r"[^0-9+-]", "", vp.rate or "0"))
+            except Exception:
+                br = 0
+            try:
+                bp = int(re.sub(r"[^0-9+-]", "", vp.pitch or "0"))
+            except Exception:
+                bp = 0
+            tagged_segs = [
+                {
+                    "text": stripped_for_len or "Bình luận.",
+                    "tag": lead_tag,
+                    "rate": f"{max(-20, min(35, br + dr)):+d}%",
+                    "pitch": f"{max(-12, min(12, bp + dp)):+d}Hz",
+                    "pauseBeforeMs": 0,
+                }
+            ]
+        else:
+            raw_tagged = parse_edge_tts_tagged_segments(
+                raw_tts_text,
+                base_rate=vp.rate,
+                base_pitch=vp.pitch,
+                dramatic_pacing=bool(getattr(cfg, "dramaticPacing", True)),
+                is_adam=is_adam_persona,
+            )
+            tagged_segs = []
+            for seg in raw_tagged:
+                for sub_i, sub_txt in enumerate(_split_long_text_by_sentences(str(seg["text"]), max_chars=215)):
+                    tagged_segs.append(
+                        {
+                            **seg,
+                            "text": sub_txt,
+                            "pauseBeforeMs": seg.get("pauseBeforeMs", 0) if sub_i == 0 else 0,
+                        }
+                    )
+
         seg_pcms: List[np.ndarray] = []
         acc_timings: List[WordTiming] = []
         cursor_ms = 0
         all_segs_ok = True
 
         for s_idx, seg in enumerate(tagged_segs):
+            pause_before = int(seg.get("pauseBeforeMs") or 0)
+            if pause_before > 0 and s_idx > 0:
+                pause_arr = np.zeros((int(round(pause_before / 1000.0 * sample_rate)), 2), dtype=np.float32)
+                seg_pcms.append(pause_arr)
+                cursor_ms += pause_before
+
             seg_mp3 = work_dir / f"edge_{item_index:02d}_{s_idx}_{sig}.mp3"
             seg_wav = work_dir / f"edge_{item_index:02d}_{s_idx}_{sig}.wav"
             ok_s, boundaries = await _edge_tts_synthesize_single(
-                text=seg["text"],
-                voice=vp.voiceId if vp.voiceId.endswith("Neural") else "vi-VN-HoaiMyNeural",
-                rate=seg["rate"],
-                pitch=seg["pitch"],
+                text=str(seg["text"]),
+                voice=edge_voice,
+                rate=str(seg["rate"]),
+                pitch=str(seg["pitch"]),
                 out_mp3=seg_mp3,
             )
             if not ok_s or not _decode_to_stereo_wav(seg_mp3, seg_wav, sr=sample_rate):
@@ -550,23 +725,41 @@ async def synthesize_item_tts(
             pcm_s, sr_s = read_stereo_f32(seg_wav)
             seg_dur_ms = int(round(len(pcm_s) * 1000.0 / sr_s))
             seg_pcms.append(pcm_s)
-            local_wt = boundaries if len(boundaries) >= 1 else _fill_proportional_word_timings(seg["text"], seg_dur_ms)
+            local_wt = boundaries if len(boundaries) >= 1 else _fill_proportional_word_timings(str(seg["text"]), seg_dur_ms)
             for wt in local_wt:
                 acc_timings.append(
                     WordTiming(word=wt.word, startMs=cursor_ms + wt.startMs, endMs=cursor_ms + wt.endMs)
                 )
             cursor_ms += seg_dur_ms
-            if s_idx < len(tagged_segs) - 1:
-                pause = np.zeros((int(0.08 * sample_rate), 2), dtype=np.float32)
-                seg_pcms.append(pause)
-                cursor_ms += 80
 
         if all_segs_ok and seg_pcms:
-            combined = np.concatenate(seg_pcms, axis=0)
+            combined = _concat_pcm_with_crossfade(seg_pcms, sr=sample_rate, fade_ms=15)
             write_stereo_wav(raw_wav, combined, sr=sample_rate)
-            raw_timings = acc_timings
-            engine_used = "edge_tts_expressive"
-            synth_ok = True
+            if verify_audio_audible(raw_wav, min_max_db=-55.0, min_duration_sec=0.18)["audible"]:
+                raw_timings = acc_timings
+                engine_used = "adam_viral_free" if is_adam_persona else "edge_tts_expressive"
+                synth_ok = True
+
+        # V6 Chốt 1 Clean Retry: if Edge-TTS failed or returned silent audio, retry ONCE with clean neutral settings
+        if not synth_ok:
+            retry_text = collapse_elongated_vietnamese(strip_audio_tags(raw_tts_text)).strip() or "Bình luận."
+            retry_mp3 = work_dir / f"edge_retry_{item_index:02d}_{sig}.mp3"
+            ok_r, r_bounds = await _edge_tts_synthesize_single(
+                text=retry_text,
+                voice=edge_voice,
+                rate="+0%",
+                pitch="+0Hz",
+                out_mp3=retry_mp3,
+            )
+            if (
+                ok_r
+                and _decode_to_stereo_wav(retry_mp3, raw_wav, sr=sample_rate)
+                and verify_audio_audible(raw_wav, min_max_db=-55.0, min_duration_sec=0.18)["audible"]
+            ):
+                dur_r = measure_audio_duration_ms(raw_wav)
+                raw_timings = r_bounds if len(r_bounds) >= 1 else _fill_proportional_word_timings(retry_text, dur_r)
+                engine_used = "edge_tts_clean_retry"
+                synth_ok = True
 
     # 1C. Offline fallbacks (macOS `say` Linh or synthetic cadence for CI)
     if not synth_ok:
@@ -591,10 +784,11 @@ async def synthesize_item_tts(
             engine_used = "synthetic_offline_fallback"
             dur_syn, raw_timings = _synthesize_fallback_cadence_wav(clean_fallback_text, raw_wav, sr=sample_rate)
 
-    # 2. CapCut Post-Processing (smart silence trim + pitch-preserving atempo speed + manual trim/cutRanges + persona EQ/formant)
+    # 2. CapCut Post-Processing (NEVER cache synthetic fallback into shared TTS_CACHE_DIR!)
+    target_out_wav = cached_final_wav if engine_used != "synthetic_offline_fallback" else (work_dir / f"syn_{item_index:02d}_{sig}.wav")
     final_ms, final_timings, peaks = postprocess_tts_audio(
         raw_wav=raw_wav,
-        final_wav=cached_final_wav,
+        final_wav=target_out_wav,
         word_timings=raw_timings,
         smart_trim=cfg.smartTrimSilence,
         post_speed=cfg.postSpeed,
@@ -606,6 +800,18 @@ async def synthesize_item_tts(
         work_dir=work_dir,
     )
 
+    # V6 Chốt 1 Final Audibility Recovery: if post-processing produced silence, preserve raw audible TTS!
+    qa_final = verify_audio_audible(target_out_wav, min_max_db=-55.0, min_duration_sec=0.18)
+    if not qa_final["audible"]:
+        qa_raw = verify_audio_audible(raw_wav, min_max_db=-55.0, min_duration_sec=0.18)
+        if qa_raw["audible"]:
+            shutil.copy2(raw_wav, target_out_wav)
+            final_ms = measure_audio_duration_ms(target_out_wav)
+            final_timings = raw_timings or _fill_proportional_word_timings(raw_tts_text, final_ms)
+        else:
+            final_ms, final_timings = _synthesize_fallback_cadence_wav(raw_tts_text, target_out_wav, sr=sample_rate)
+            engine_used = "synthetic_offline_fallback"
+
     if not final_timings:
         final_timings = _fill_proportional_word_timings(raw_tts_text, final_ms)
 
@@ -613,23 +819,24 @@ async def synthesize_item_tts(
     item.wordTimings = final_timings
     item.waveformPeaks = peaks
 
-    try:
-        cached_meta.write_text(
-            json.dumps(
-                {
-                    "durationMs": final_ms,
-                    "engine": engine_used,
-                    "wordTimings": [wt.model_dump() for wt in final_timings],
-                    "waveformPeaks": peaks,
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-    except Exception:
-        pass
+    if target_out_wav == cached_final_wav:
+        try:
+            cached_meta.write_text(
+                json.dumps(
+                    {
+                        "durationMs": final_ms,
+                        "engine": engine_used,
+                        "wordTimings": [wt.model_dump() for wt in final_timings],
+                        "waveformPeaks": peaks,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
 
-    return cached_final_wav, final_ms, engine_used
+    return target_out_wav, final_ms, engine_used
 
 
 async def synthesize_all_items(

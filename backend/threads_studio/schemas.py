@@ -1,9 +1,11 @@
-"""Pydantic schemas for Threads Reader Studio V3 (16:9 & 9:16, YouTube Minecraft, Reactions, TV Outro, Privacy Override)."""
+"""Pydantic schemas for Threads Reader Studio V4 (9:16 Shorts default & 16:9, Strict Scraper Pool, Kinetic Meme Cutaways, Adam Voice)."""
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
+
+ADAM_ELEVEN_VOICE_ID = "pNInz6obpgDQGcFmaJgB"
 
 EmotionType = Literal[
     "laugh",
@@ -39,7 +41,14 @@ AspectRatio = Literal["16:9", "9:16"]
 BackgroundType = Literal["youtube_minecraft", "video", "gradient", "post_media"]
 OpCardSize = Literal["large", "compact", "hidden"]
 BackgroundBlurLevel = Literal["none", "light", "medium"]
-TransitionStyle = Literal["cut", "tv_glitch_flash"]
+TransitionStyle = Literal["clean_pop", "cut", "tv_glitch_flash"]
+OutroStyle = Literal["punch_out", "tv_static", "none"]
+MemePlacement = Literal["below_card", "top_right_corner", "fullscreen_cutaway"]
+MemePairMode = Literal["none", "single", "setup_payoff", "dual_corner"]
+MemeZone = Literal["bottom_free", "top_right_free", "fullscreen_cutaway"]
+AttachedMediaRevealMode = Literal["after_text", "with_text", "off"]
+WatermarkPosition = Literal["top_left", "top_right", "bottom_left", "bottom_right"]
+WatermarkStyle = Literal["clean_shadow", "glass_pill"]
 
 StickerZone = Literal[
     "auto_free_space",
@@ -58,15 +67,21 @@ StickerZone = Literal[
 TTSProviderType = Literal["edge_tts_expressive", "elevenlabs_v3"]
 ElevenStabilityMode = Literal["creative", "natural", "robust"]
 
+MemeStyle = Literal["auto", "kinetic_slam", "zoom_shake", "comic_burst", "vhs_glitch"]
+
 PersonaId = Literal[
+    "adam_viral_free",
+    "adam_eleven_viral",
     "female_storyteller",
     "female_energetic",
     "female_sarcastic",
     "female_high_drama",
+    "female_viral_narrator",
     "male_chill",
     "male_hyper",
     "male_deep_uncle",
     "male_sarcastic",
+    "male_drama_host",
 ]
 
 
@@ -99,19 +114,126 @@ class StickerPlacement(BaseModel):
     flipX: bool = False
 
 
+class WatermarkConfig(BaseModel):
+    enabled: bool = True
+    text: str = "@tenkenhcuaban"
+    position: WatermarkPosition = "bottom_right"
+    opacity: float = Field(default=0.72, ge=0.15, le=1.0)
+    fontSize: int = Field(default=30, ge=18, le=56)
+    style: WatermarkStyle = "clean_shadow"
+
+
+class AttachedMediaSpec(BaseModel):
+    enabled: bool = False
+    revealMode: AttachedMediaRevealMode = "after_text"
+    displayDurationSec: float = Field(default=2.2, ge=0.8, le=5.0)
+    sfxId: str = "pop_bright.wav"
+
+
+class MemePairSpec(BaseModel):
+    mode: MemePairMode = "none"
+    presetId: Optional[str] = None
+    primaryReactionId: Optional[str] = None
+    secondaryReactionId: Optional[str] = None
+    primaryZone: MemeZone = "bottom_free"
+    secondaryZone: MemeZone = "top_right_free"
+    sfxId: str = "auto"
+    chromaKeyGreen: bool = False
+    primaryAssetPath: Optional[str] = None
+    secondaryAssetPath: Optional[str] = None
+    primaryAssetUrl: Optional[str] = None
+    secondaryAssetUrl: Optional[str] = None
+
+
+class MemePairPresetInfo(BaseModel):
+    id: str
+    name: str
+    mode: MemePairMode
+    emotions: List[str] = Field(default_factory=list)
+    description: str
+    primaryHint: str
+    secondaryHint: str
+    primaryEmotion: ReactionEmotionType = "laugh"
+    secondaryEmotion: ReactionEmotionType = "laugh"
+    primaryZone: MemeZone = "bottom_free"
+    secondaryZone: MemeZone = "top_right_free"
+    defaultSfxId: str = "laugh_burst.wav"
+
+
+class MemeCatalogItem(BaseModel):
+    id: str
+    title: str
+    emotion: ReactionEmotionType
+    source: Literal["curated", "tenor", "giphy", "youtube_greenscreen"] = "curated"
+    previewUrl: Optional[str] = None
+    downloadUrl: Optional[str] = None
+    youtubeQuery: Optional[str] = None
+    chromaKeyGreen: bool = False
+    kind: Literal["video", "gif", "image"] = "gif"
+    tags: List[str] = Field(default_factory=list)
+
+
+class MemeImportOnlineRequest(BaseModel):
+    url: Optional[str] = None
+    youtubeQuery: Optional[str] = None
+    catalogId: Optional[str] = None
+    emotion: ReactionEmotionType = "laugh"
+    name: Optional[str] = None
+    chromaKeyGreen: bool = False
+    clipDurationSec: float = Field(default=2.6, ge=1.0, le=4.0)
+
+
+class AiDirectRequest(BaseModel):
+    post: "ThreadsPostData"
+    angle: Literal["auto", "dramatic", "comedy", "fast_punch"] = "auto"
+    variationSeed: int = 0
+    enableLlm: bool = False
+
+
+class AiDirectPlanBeat(BaseModel):
+    itemId: str
+    role: str
+    displayName: str
+    emotion: EmotionType
+    personaId: str
+    punchlineReveal: bool = False
+    stackedWithPrev: bool = False
+    memePairMode: MemePairMode = "none"
+    memePairPresetId: Optional[str] = None
+    note: str = ""
+
+
+class AiDirectPlanResponse(BaseModel):
+    post: "ThreadsPostData"
+    pacingProfile: Literal["micro_short", "viral_escalation"]
+    pacingLabel: str
+    summary: str
+    estimatedDurationSec: float
+    hookHeadline: str
+    useHookHeadline: bool = False
+    recommendedTransition: TransitionStyle = "clean_pop"
+    recommendedOutro: OutroStyle = "punch_out"
+    recommendedBgmId: str = "playful_arcade_bossa"
+    recommendedPostSpeed: float = 1.18
+    memeComboCount: int = 0
+    beats: List[AiDirectPlanBeat] = Field(default_factory=list)
+
+
 class ReactionPunchlineSpec(BaseModel):
     model_config = {"extra": "allow"}
     type: Optional[str] = None
-    enabled: bool = True
+    enabled: bool = False
     reactionId: str = "auto"
     durationSec: float = Field(default=1.6, ge=0.6, le=4.0)
     sfxId: str = "auto"
+    memeStyle: MemeStyle = "auto"
+    placement: MemePlacement = "below_card"
+    chromaKeyGreen: bool = False
     assetPath: Optional[str] = None
     assetUrl: Optional[str] = None
     emotion: Optional[str] = None
     assetType: Optional[str] = None
     useAssetAudio: bool = True
-
 
     @property
     def assetId(self):
@@ -131,10 +253,12 @@ class TTSEngineConfig(BaseModel):
     femaleVoiceId: Optional[str] = None
     maleVoiceIds: List[str] = Field(default_factory=list)
     femaleVoiceIds: List[str] = Field(default_factory=list)
-    postSpeed: float = Field(default=1.08, ge=0.80, le=1.40)
+    postSpeed: float = Field(default=1.18, ge=0.80, le=1.40)
     smartTrimSilence: bool = True
     autoProsodyTags: bool = True
     autoElongateEmphasis: bool = False
+    dramaticPacing: bool = True
+    customPronunciationDict: Dict[str, str] = Field(default_factory=dict)
 
 
 class ThreadsItem(BaseModel):
@@ -152,6 +276,8 @@ class ThreadsItem(BaseModel):
     replyCount: int = 0
     mediaUrls: List[str] = Field(default_factory=list)
     localMediaPaths: List[str] = Field(default_factory=list)
+    mediaPreviewUrls: List[str] = Field(default_factory=list)
+    attachedMedia: AttachedMediaSpec = Field(default_factory=AttachedMediaSpec)
     isAuthorReply: bool = False
     parentCommentId: Optional[str] = None
     gender: Literal["male", "female", "neutral"] = "neutral"
@@ -163,8 +289,11 @@ class ThreadsItem(BaseModel):
     stickerUrl: Optional[str] = None
     stickers: List[StickerPlacement] = Field(default_factory=list)
     reactionPunchline: Optional[ReactionPunchlineSpec] = Field(default_factory=ReactionPunchlineSpec)
+    memePair: Optional[MemePairSpec] = None
     sfxTransitionId: Optional[str] = None
     topicTitle: Optional[str] = None
+    punchlineReveal: bool = False
+    stackedWithPrev: bool = False
     voiceProfile: VoiceProfile = Field(default_factory=VoiceProfile)
     enabled: bool = True
     audioDurationMs: Optional[int] = None
@@ -178,34 +307,43 @@ class ThreadsItem(BaseModel):
 
 class ThreadsPostData(BaseModel):
     url: str = ""
+    resolvedUrl: Optional[str] = None
+    topicTitle: Optional[str] = None
     source: Literal["playwright", "http", "manual", "mock"] = "mock"
     op: ThreadsItem
     comments: List[ThreadsItem] = Field(default_factory=list)
+    commentPool: List[ThreadsItem] = Field(default_factory=list)
+    strictCountNote: Optional[str] = None
+    verifiedCommentCount: int = 0
     warnings: List[str] = Field(default_factory=list)
 
 
 class RenderSettings(BaseModel):
-    aspectRatio: AspectRatio = "16:9"
-    theme: ThemeMode = "dark"
+    aspectRatio: AspectRatio = "9:16"
+    theme: ThemeMode = "light"
     backgroundType: BackgroundType = "youtube_minecraft"
     backgroundAsset: Optional[str] = None
     backgroundBlur: BackgroundBlurLevel = "none"
     randomStartOffset: bool = True
     opCardSize: OpCardSize = "large"
     hideThreadId: bool = True
-    enableTopicHook: bool = True
-    enableTvStaticOutro: bool = True
-    transitionStyle: TransitionStyle = "tv_glitch_flash"
+    showTopicHookIntro: bool = False
+    enableTopicHook: bool = False
+    outroStyle: OutroStyle = "punch_out"
+    enableTvStaticOutro: bool = False
+    transitionStyle: TransitionStyle = "clean_pop"
     enableReactionPunchlines: bool = True
-    showSubtitles: bool = True
+    showSubtitles: bool = False
     showSticker: bool = True
     defaultWiggleStyle: Optional[WiggleStyle] = None
-    bgmId: Optional[str] = "warm_lofi"
+    bgmId: Optional[str] = "playful_arcade_bossa"
     bgmVolumeDb: float = -22.0
     sfxEnabled: bool = True
     maxComments: int = Field(default=6, ge=1, le=12)
     targetDurationSec: int = Field(default=55, ge=15, le=120)
     enableLlmEmotion: bool = False
+    preferAdamOp: bool = False
+    watermark: Optional[WatermarkConfig] = None
     ttsConfig: TTSEngineConfig = Field(default_factory=TTSEngineConfig)
 
 
@@ -218,6 +356,38 @@ class FetchThreadsRequest(BaseModel):
     defaultWiggleStyle: Optional[WiggleStyle] = None
     autoProsodyTags: bool = True
     autoElongateEmphasis: bool = False
+    preferAdamOp: bool = False
+    customPronunciationDict: Dict[str, str] = Field(default_factory=dict)
+
+
+class FetchMoreCommentsRequest(BaseModel):
+    url: str
+    existingIds: List[str] = Field(default_factory=list)
+    excludedIds: List[str] = Field(default_factory=list)
+    existingFingerprints: List[str] = Field(default_factory=list)
+    excludedFingerprints: List[str] = Field(default_factory=list)
+    limit: int = Field(default=8, ge=1, le=30)
+    autoProsodyTags: bool = True
+    autoElongateEmphasis: bool = False
+    customPronunciationDict: Dict[str, str] = Field(default_factory=dict)
+
+
+class FetchMoreCommentsResponse(BaseModel):
+    newComments: List[ThreadsItem] = Field(default_factory=list)
+    totalScraped: int = 0
+    resolvedUrl: Optional[str] = None
+    warnings: List[str] = Field(default_factory=list)
+
+
+class NormalizeTextRequest(BaseModel):
+    text: str
+    customPronunciationDict: Dict[str, str] = Field(default_factory=dict)
+    autoProsodyTags: bool = False
+    emotion: Optional[EmotionType] = None
+
+
+class NormalizeTextResponse(BaseModel):
+    ttsText: str
 
 
 class OneClickRequest(BaseModel):
@@ -257,6 +427,7 @@ class ReactionAssetInfo(BaseModel):
     durationSec: float = 1.6
     hasAudio: bool = False
     isCustom: bool = False
+    chromaKeyGreen: bool = False
     defaultSfxId: str = "vine_boom.wav"
 
     @property
@@ -313,6 +484,7 @@ class YouTubeBgSearchResult(BaseModel):
 class YouTubeDownloadRequest(BaseModel):
     url: str
     name: Optional[str] = None
+    customName: Optional[str] = None
     maxDurationSec: int = Field(default=180, ge=30, le=300)
 
 
@@ -321,6 +493,7 @@ class AssetsInventoryResponse(BaseModel):
     bgmList: List[BgmAssetInfo]
     backgrounds: List[BackgroundAssetInfo]
     reactions: List[ReactionAssetInfo] = Field(default_factory=list)
+    memePairPresets: List[MemePairPresetInfo] = Field(default_factory=list)
     sfxList: List[SfxAssetInfo] = Field(default_factory=list)
     voiceProfiles: List[VoiceProfile]
     emotionTags: Dict[str, str] = Field(default_factory=dict)
@@ -329,8 +502,10 @@ class AssetsInventoryResponse(BaseModel):
 class EnvironmentHealthResponse(BaseModel):
     playwrightInstalled: bool
     chromiumReady: bool
-    ytDlpInstalled: bool
+    ytDlpInstalled: bool = True
+    ytDlpReady: bool = True
     ffmpegReady: bool
+    missing: List[str] = Field(default_factory=list)
     installCommand: str = (
         "backend/.venv/bin/pip install -r backend/requirements.txt && "
         "backend/.venv/bin/playwright install chromium"
@@ -374,4 +549,9 @@ class JobStatusResponse(BaseModel):
     itemCount: int = 0
     error: Optional[str] = None
     post: Optional[ThreadsPostData] = None
+    audioQa: Optional[Dict[str, Any]] = None
     meta: Dict[str, Any] = Field(default_factory=dict)
+
+
+AiDirectRequest.model_rebuild()
+AiDirectPlanResponse.model_rebuild()

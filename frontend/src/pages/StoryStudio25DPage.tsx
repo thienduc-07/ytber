@@ -1,17 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/layout/Header';
 import {
+  UnifiedVoicePanel,
+  type UnifiedVoiceConfig,
+  type UnifiedVoicePersona,
+} from '../components/voice/UnifiedVoicePanel';
+import {
   RickClipsEngineV2,
   type EngineV2ExportProgress,
 } from '../engine/RickClipsEngineV2';
 import {
-  buildFreeAiDirectorPromptV2,
+  buildFreeAiDirectorPromptV4,
   importDirectorV2JsonPipeline,
   runTwoStageDirectorPipeline,
   type PipelineProgressEvent,
 } from '../ai/directorPipeline';
 import {
+  DEFAULT_WATERMARK,
+  safeReadJson,
+  type WatermarkConfig,
+} from '../utils/safeFetch';
+import {
   parseAndValidateStoryboardV2,
+  type BgmPackV4,
   type CameraMoveV2,
   type CastMemberV2,
   type FramingPresetV2,
@@ -44,6 +55,7 @@ import {
   ChevronDown,
   ChevronUp,
   Wand2,
+  Music,
 } from 'lucide-react';
 
 const TAGGED_SCRIPT_TEMPLATE = `[BỐI CẢNH]: Phòng cấp cứu bệnh viện lúc 3 giờ sáng, ánh đèn huỳnh quang xanh lạnh, máy đo nhịp tim phát sáng giữa màn đêm.
@@ -171,11 +183,26 @@ function castMemberToPortraitDna(ch: CastMemberV2): CharacterDNASpec {
     mentor: 'mentor',
     supporting: 'mentor',
   };
-  const heldPropMap: Partial<Record<CastMemberV2['heldProp'], CharacterDNASpec['heldProp']>> = {
-    flashlight: 'lantern',
-    stethoscope: 'none',
-    key: 'none',
+  const allowedDnaProps = new Set<CharacterDNASpec['heldProp']>([
+    'none', 'scroll', 'blueprint', 'tablet', 'lantern', 'sword_hilt', 'newspaper', 'flask', 'briefcase', 'bolt',
+  ]);
+  const mappedHeldProp: CharacterDNASpec['heldProp'] =
+    ch.heldProp === 'flashlight'
+      ? 'lantern'
+      : allowedDnaProps.has(ch.heldProp as CharacterDNASpec['heldProp'])
+      ? (ch.heldProp as CharacterDNASpec['heldProp'])
+      : 'none';
+  const safeHairStyle: CharacterDNASpec['hairStyle'] =
+    ch.hairStyle === 'custom_svg' ? 'short' : (ch.hairStyle || 'short');
+  const headgearPortraitMap: Record<string, CharacterDNASpec['headgear']> = {
+    conical_soldier_hat: 'pith_helmet',
+    conical_leaf_hat: 'pith_helmet',
+    mandarin_hat: 'crown_turban',
+    royal_crown: 'crown_turban',
   };
+  const safeHeadgear: CharacterDNASpec['headgear'] =
+    headgearPortraitMap[ch.headgear] ||
+    ((ch.headgear as CharacterDNASpec['headgear']) || 'none');
   return {
     id: ch.id,
     name: ch.name,
@@ -183,15 +210,15 @@ function castMemberToPortraitDna(ch: CastMemberV2): CharacterDNASpec {
     entityType: ch.entityType || 'human',
     bodyBuild: ch.bodyBuild || 'average',
     skinTone: ch.skinTone || '#F0C29B',
-    hairStyle: ch.hairStyle || 'short',
+    hairStyle: safeHairStyle,
     hairColor: ch.hairColor || '#231B1E',
     facialHair: ch.facialHair || 'none',
-    headgear: ch.headgear || 'none',
+    headgear: safeHeadgear,
     outfitStyle: outfitMap[ch.outfitStyle] || 'casual_street',
     primaryColor: ch.primaryColor || '#3B4C59',
     secondaryColor: ch.secondaryColor || '#E5DCCB',
     accentColor: ch.accentColor || '#D98A3C',
-    heldProp: heldPropMap[ch.heldProp] ?? (ch.heldProp as CharacterDNASpec['heldProp']) ?? 'none',
+    heldProp: mappedHeldProp,
     rimLightColor: '#FFD08A',
   };
 }
@@ -282,26 +309,62 @@ const PIPELINE_STAGES: Array<{ id: PipelineProgressEvent['stage']; label: string
   { id: 'done', label: '5. WebGL Ready' },
 ];
 
+const BGM_PACK_OPTIONS: Array<{ id: BgmPackV4; label: string }> = [
+  { id: 'auto_story', label: 'Tự động theo truyện (Tươi → Chiêm nghiệm)' },
+  { id: 'explainer_bright', label: 'Giải thích sôi động (Bright)' },
+  { id: 'reflective_piano', label: 'Piano chiêm nghiệm (Reflective)' },
+  { id: 'comedy_playful', label: 'Hài hước nhí nhảnh (Playful)' },
+  { id: 'drama_tension', label: 'Kịch tính dồn dập (Drama)' },
+  { id: 'horror_ambient', label: 'Kinh dị rùng rợn (Horror)' },
+  { id: 'none', label: 'Tắt nhạc nền' },
+];
+
+interface ExportQaReport {
+  passed: boolean;
+  videoDurationSec: number;
+  audioDurationSec: number;
+  driftSec: number;
+  maxVolumeDb: number;
+  summary: string;
+  errors?: string[];
+}
+
 export const StoryStudio25DPage: React.FC = () => {
   const [scriptText, setScriptText] = useState<string>(SCRIPT_PRESETS[0].script);
   const [pacingMode, setPacingMode] = useState<PacingMode>('slow_dread');
+  const [bgmPack, setBgmPack] = useState<BgmPackV4>('auto_story');
   const [synthesizeAudio, setSynthesizeAudio] = useState<boolean>(true);
+  const [unifiedVoiceId, setUnifiedVoiceId] = useState<string>('vi-VN-NamMinhNeural');
+  const [unifiedPersonaId, setUnifiedPersonaId] = useState<string>('adam_viral_free');
   const [showCaptions, setShowCaptions] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'auto' | 'free_bridge'>('auto');
+  const [studioTab, setStudioTab] = useState<'script' | 'beats' | 'export'>('script');
+  const [useWatermark, setUseWatermark] = useState<boolean>(true);
+  const [watermark, setWatermark] = useState<WatermarkConfig>(() => {
+    try {
+      const cached = localStorage.getItem('ytber_channel_watermark');
+      if (cached) return { ...DEFAULT_WATERMARK, ...(JSON.parse(cached) as Partial<WatermarkConfig>) };
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_WATERMARK;
+  });
 
-  // Optional direct API keys & Script Format Helper state
+  // Optional direct API keys, Script Format Helper & Raw JSON Accordion (collapsed by default)
   const [showFormatGuide, setShowFormatGuide] = useState<boolean>(false);
   const [showLlmConfig, setShowLlmConfig] = useState<boolean>(false);
+  const [showRawJsonAccordion, setShowRawJsonAccordion] = useState<boolean>(false);
+  const [rawJsonDraft, setRawJsonDraft] = useState<string>('');
+  const [rawJsonError, setRawJsonError] = useState<string | null>(null);
   const [geminiKey, setGeminiKey] = useState<string>('');
   const [openaiKey, setOpenaiKey] = useState<string>('');
   const [ollamaUrl, setOllamaUrl] = useState<string>('');
 
-  // Free AI Bridge (0đ — Copy Prompt V2 -> Paste JSON V2 or legacy V1)
+  // Free AI Bridge V3 (0đ — Copy Prompt V3 -> Paste JSON V3 / V2 / V1)
   const [pastedJson, setPastedJson] = useState<string>('');
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
   const [semanticWarnings, setSemanticWarnings] = useState<string[]>([]);
 
-  // Engine V2 Storyboard state
+  // Engine V3 Storyboard state
   const [storyboard, setStoryboard] = useState<StoryboardV2 | null>(null);
   const [ttsEngineUsed, setTtsEngineUsed] = useState<string>('none');
   const [audioMetaSummary, setAudioMetaSummary] = useState<{
@@ -314,11 +377,13 @@ export const StoryStudio25DPage: React.FC = () => {
   } | null>(null);
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
   const [selectedBeatIdx, setSelectedBeatIdx] = useState<number>(0);
+  const [previewingBeatId, setPreviewingBeatId] = useState<string | null>(null);
+  const beatPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [pipelineProgress, setPipelineProgress] = useState<PipelineProgressEvent | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>(
-    'Engine V2 (Rick Clips Standard) đang sẵn sàng! Chọn Test A / Test B hoặc dán kịch bản tiếng Việt để sinh 20–32 Visual Beats liền mạch.'
+    'Engine V4 sẵn sàng! Chọn mẫu, nhập kịch bản hoặc dán JSON V4/V3/V2 từ AI miễn phí.'
   );
 
   // Live preview & MP4 export state
@@ -332,12 +397,62 @@ export const StoryStudio25DPage: React.FC = () => {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportProgress, setExportProgress] = useState<EngineV2ExportProgress | null>(null);
   const [lastExportInfo, setLastExportInfo] = useState<string>('');
+  const [exportQaReport, setExportQaReport] = useState<ExportQaReport | null>(null);
+  const [exportedVideoUrl, setExportedVideoUrl] = useState<string | null>(null);
 
   const latestStoryboardRef = useRef<StoryboardV2 | null>(null);
   useEffect(() => {
     latestStoryboardRef.current = storyboard;
     window.__E2E_V2_STORYBOARD__ = storyboard;
+    if (storyboard) {
+      setRawJsonDraft(JSON.stringify(storyboard, null, 2));
+    }
   }, [storyboard]);
+
+  // Live-sync Channel Watermark saved on Dashboard (mount + focus + storage + pre-export)
+  const syncWatermarkFromDashboard = async (): Promise<WatermarkConfig> => {
+    try {
+      const resp = await fetch('/api/v1/threads/watermark', { cache: 'no-store' });
+      const res = await safeReadJson<WatermarkConfig>(resp);
+      if (res.ok && res.data) {
+        setWatermark(res.data);
+        setUseWatermark(Boolean(res.data.enabled));
+        try {
+          localStorage.setItem('ytber_channel_watermark', JSON.stringify(res.data));
+        } catch {
+          // ignore quota error
+        }
+        return res.data;
+      }
+    } catch {
+      // Keep cached/default
+    }
+    return watermark;
+  };
+
+  useEffect(() => {
+    void syncWatermarkFromDashboard();
+    const onFocus = () => {
+      void syncWatermarkFromDashboard();
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'ytber_channel_watermark' && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue) as WatermarkConfig;
+          setWatermark(parsed);
+          setUseWatermark(Boolean(parsed.enabled));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   const castPortraits = useMemo(() => {
     if (!storyboard) return {};
@@ -348,18 +463,19 @@ export const StoryStudio25DPage: React.FC = () => {
     return out;
   }, [storyboard?.storyId, storyboard?.cast]);
 
-  // Sync Kinetic Captions toggle cleanly into live WebGL preview & export engine
+  // Sync Kinetic Captions & Channel Watermark cleanly into live WebGL preview & export engine
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.setShowCaptions(showCaptions);
+    engine.setWatermark(useWatermark ? watermark : null);
     const cur = latestStoryboardRef.current;
     if (cur) {
       const updated: StoryboardV2 = { ...cur, showCaptions };
       latestStoryboardRef.current = updated;
       engine.renderGlobalFrame(updated, previewFrame);
     }
-  }, [showCaptions]);
+  }, [showCaptions, useWatermark, watermark]);
 
   const renderAllBeatThumbnails = async (sb: StoryboardV2) => {
     const engine = engineRef.current;
@@ -500,7 +616,10 @@ export const StoryStudio25DPage: React.FC = () => {
         scriptText,
         targetDurationSec: 55,
         pacingMode,
+        bgmPack,
         synthesizeAudio,
+        narratorVoice: unifiedVoiceId,
+        personaId: unifiedPersonaId,
         geminiApiKey: geminiKey.trim() || null,
         openaiApiKey: openaiKey.trim() || null,
         ollamaUrl: ollamaUrl.trim() || null,
@@ -512,19 +631,19 @@ export const StoryStudio25DPage: React.FC = () => {
       });
       await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
-      setStatusMessage(`Lỗi Two-Stage Pipeline V2: ${err?.message || String(err)}`);
+      setStatusMessage(`Lỗi Two-Stage Pipeline V4: ${err?.message || String(err)}`);
     } finally {
       setIsGenerating(false);
     }
   };
 
   const handleCopyDirectorPrompt = async () => {
-    const prompt = buildFreeAiDirectorPromptV2(scriptText, pacingMode);
+    const prompt = buildFreeAiDirectorPromptV4(scriptText, pacingMode, bgmPack);
     try {
       await navigator.clipboard.writeText(prompt);
       setCopiedPrompt(true);
       setStatusMessage(
-        'Đã copy Director Prompt V2! Dán vào Gemini / Claude / ChatGPT miễn phí, rồi dán JSON V2 (hoặc JSON V1 cũ) vào ô Import.'
+        'Đã copy Prompt Đạo diễn AI V4! Dán vào Gemini / Claude / ChatGPT miễn phí, rồi dán JSON trả về vào ô Import.'
       );
       setTimeout(() => setCopiedPrompt(false), 2600);
     } catch {
@@ -534,7 +653,7 @@ export const StoryStudio25DPage: React.FC = () => {
 
   const handleImportDirectorJson = async () => {
     if (!pastedJson.trim()) {
-      setStatusMessage('Vui lòng dán JSON V2 (hoặc JSON V1 cũ) từ Gemini / Claude / ChatGPT vào ô Import.');
+      setStatusMessage('Vui lòng dán JSON V4 / V3 / V2 (hoặc V1 cũ) vào ô Import.');
       return;
     }
     setIsGenerating(true);
@@ -547,7 +666,10 @@ export const StoryStudio25DPage: React.FC = () => {
       const res = await importDirectorV2JsonPipeline({
         rawJsonText: pastedJson,
         pacingMode,
+        bgmPack,
         synthesizeAudio,
+        narratorVoice: unifiedVoiceId,
+        personaId: unifiedPersonaId,
         onProgress: (ev) => {
           setPipelineProgress(ev);
           setStatusMessage(ev.message);
@@ -555,9 +677,64 @@ export const StoryStudio25DPage: React.FC = () => {
       });
       await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
-      setStatusMessage(`Lỗi Import JSON V2/V1: ${err?.message || String(err)}`);
+      setStatusMessage(`Lỗi Import JSON: ${err?.message || String(err)}`);
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleUpdateBeatText = (beatIdx: number, nextText: string) => {
+    setStoryboard((prev) => {
+      if (!prev) return prev;
+      const nextBeats = prev.beats.map((b, i) =>
+        i === beatIdx ? { ...b, speech: { ...b.speech, text: nextText } } : b
+      );
+      const updated = { ...prev, beats: nextBeats };
+      latestStoryboardRef.current = updated;
+      return updated;
+    });
+  };
+
+  const handlePreviewBeatVoice = async (beatIdx: number) => {
+    if (!storyboard) return;
+    const beat = storyboard.beats[beatIdx];
+    if (!beat?.speech.text?.trim()) return;
+    setPreviewingBeatId(beat.beatId);
+    try {
+      const resp = await fetch('/api/v1/voice/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: beat.speech.text,
+          personaId: unifiedPersonaId,
+        }),
+      });
+      const res = await safeReadJson<{ audioUrl?: string }>(resp);
+      if (res.ok && res.data?.audioUrl) {
+        if (!beatPreviewAudioRef.current) {
+          beatPreviewAudioRef.current = new Audio();
+        }
+        beatPreviewAudioRef.current.src = res.data.audioUrl;
+        await beatPreviewAudioRef.current.play().catch(() => {});
+      }
+    } finally {
+      setPreviewingBeatId(null);
+    }
+  };
+
+  const handleApplyRawJsonEdit = async () => {
+    setRawJsonError(null);
+    try {
+      const parsed = JSON.parse(rawJsonDraft);
+      const checked = parseAndValidateStoryboardV2(parsed);
+      const nextSb: StoryboardV2 = { ...checked.storyboard, showCaptions };
+      setStoryboard(nextSb);
+      latestStoryboardRef.current = nextSb;
+      setSemanticWarnings(checked.warnings);
+      await renderAllBeatThumbnails(nextSb);
+      setStatusMessage(`Đã cập nhật trực tiếp ${nextSb.beats.length} beats từ JSON nâng cao!`);
+    } catch (err: any) {
+      setRawJsonError(err?.message || 'JSON không hợp lệ.');
     }
   };
 
@@ -640,14 +817,23 @@ export const StoryStudio25DPage: React.FC = () => {
     setIsPlaying(false);
     audioRef.current?.pause();
     setLastExportInfo('');
+    setExportQaReport(null);
 
     try {
+      // Refresh latest Dashboard watermark immediately before export so edits apply instantly
+      const freshWm = await syncWatermarkFromDashboard();
+      const effectiveWm = useWatermark && freshWm.enabled ? freshWm : useWatermark ? freshWm : null;
       const exportSb: StoryboardV2 = { ...storyboard, showCaptions };
       engineRef.current.setShowCaptions(showCaptions);
+      engineRef.current.setWatermark(effectiveWm);
       const res = await engineRef.current.exportMP4(exportSb, (ev) => {
         setExportProgress(ev);
       });
       const url = URL.createObjectURL(res.blob);
+      setExportedVideoUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
       window.__LAST_WEB_EXPORTED_MP4__ = {
         blob: res.blob,
         url,
@@ -662,22 +848,36 @@ export const StoryStudio25DPage: React.FC = () => {
       };
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${storyboard.storyId}_v2.mp4`;
+      a.download = `${storyboard.storyId}_v4.mp4`;
       a.click();
-      // Persist non-blocking copy to Dashboard Unified Video Library
+
+      // Persist to Dashboard Unified Video Library AND run backend ffprobe + volumedetect QA Gate
       try {
         const fd = new FormData();
-        fd.append('file', res.blob, `${storyboard.storyId}_v2.mp4`);
+        fd.append('file', res.blob, `${storyboard.storyId}_v4.mp4`);
         fd.append('storyId', storyboard.storyId || 'story_25d');
-        fetch('/api/v1/dashboard/videos/save-25d', { method: 'POST', body: fd }).catch(() => {});
+        const expectedVoiceEnd =
+          typeof storyboard.expectedVoiceEndSec === 'number' && storyboard.expectedVoiceEndSec > 0
+            ? storyboard.expectedVoiceEndSec
+            : res.audioDurationSec > 0
+            ? Math.max(0, res.audioDurationSec - 0.1)
+            : 0;
+        if (expectedVoiceEnd > 0) {
+          fd.append('expectedVoiceEndSec', expectedVoiceEnd.toFixed(3));
+        }
+        const saveResp = await fetch('/api/v1/dashboard/videos/save-25d', { method: 'POST', body: fd });
+        const saveRes = await safeReadJson<{ qa?: ExportQaReport }>(saveResp);
+        if (saveRes.ok && saveRes.data?.qa) {
+          setExportQaReport(saveRes.data.qa);
+        }
       } catch {
-        // Non-fatal background library save
+        // Non-fatal background QA save
       }
       setLastExportInfo(
-        `Xuất MP4 V2 thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalBeats} beats / ${res.zonesCount} zones · ${res.codecUsed}) trong ${res.renderSeconds}s · Peak RAM: ${res.peakMemoryMb} MB`
+        `Xuất MP4 thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalBeats} beats · ${res.codecUsed}) trong ${res.renderSeconds}s · RAM: ${res.peakMemoryMb} MB`
       );
     } catch (err: any) {
-      setLastExportInfo(`Lỗi xuất MP4 V2: ${err?.message || String(err)}`);
+      setLastExportInfo(`Lỗi xuất MP4: ${err?.message || String(err)}`);
     } finally {
       setIsExporting(false);
     }
@@ -688,312 +888,300 @@ export const StoryStudio25DPage: React.FC = () => {
     : -1;
 
   return (
-    <div className="min-h-screen bg-[#120f1c] text-[#f5efe6] font-sans flex flex-col">
+    <div className="min-h-screen bg-[#110f1a] text-[#f5efe6] font-sans flex flex-col">
       <Header />
       {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
 
-      <main className="max-w-[1560px] w-full mx-auto px-5 py-6 grid grid-cols-1 xl:grid-cols-12 gap-6 flex-1">
-        {/* LEFT COLUMN: Script Input, Free AI Bridge V2 (0đ), SSE Progress & Live 9:16 WebGL Player */}
-        <section className="xl:col-span-4 space-y-5">
-          <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded bg-[#ffae4a]/20 text-[#ffd08a]">
-                  <Clapperboard className="w-3.5 h-3.5" /> Engine V2 · Rick Clips Standard (Default)
-                </span>
-                <h1 className="text-lg font-bold text-white mt-1.5">
-                  Multi-Zone 3D · 20–32 Beats · Khóa Lip-Sync RMS
-                </h1>
-              </div>
+      <main className="max-w-[1520px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start flex-1">
+        {/* LEFT COLUMN (~60%): 3 Clean Workflow Tabs */}
+        <section className="xl:col-span-7 space-y-4">
+          {/* Compact Top Title + 3-Tab Switcher */}
+          <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Clapperboard className="w-4 h-4 text-amber-400" />
+              <span className="text-sm font-extrabold text-white">2.5D Story Studio</span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
+                Engine V4
+              </span>
             </div>
 
-            {/* Mode Switcher: Two-Stage Auto vs Free AI Bridge V2/V1 (0đ) */}
-            <div className="grid grid-cols-2 gap-1.5 bg-[#120f1c] p-1 rounded-xl border border-[#2f2747]">
-              <button
-                type="button"
-                onClick={() => setActiveTab('auto')}
-                className={`py-2 rounded-lg text-xs font-bold transition ${
-                  activeTab === 'auto'
-                    ? 'bg-[#ffae4a] text-[#1a1614]'
-                    : 'text-[#b7add0] hover:text-white'
-                }`}
-              >
-                Two-Stage V2 (Auto / API)
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('free_bridge')}
-                className={`py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
-                  activeTab === 'free_bridge'
-                    ? 'bg-[#664db2] text-white'
-                    : 'text-[#b7add0] hover:text-white'
-                }`}
-              >
-                <FileJson className="w-3.5 h-3.5" />
-                Free AI Bridge (V2 / V1)
-              </button>
+            <div className="grid grid-cols-3 gap-1 bg-[#110f1a] p-1 rounded-xl border border-[#2b2440]">
+              {(
+                [
+                  { id: 'script', label: '1. Kịch bản & JSON' },
+                  { id: 'beats', label: `2. Beats & Giọng${storyboard ? ` (${storyboard.beats.length})` : ''}` },
+                  { id: 'export', label: '3. Xuất Video' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStudioTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                    studioTab === tab.id
+                      ? 'bg-amber-400 text-slate-950 shadow'
+                      : 'text-[#b7add0] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
+          </div>
 
-            {/* Multi-Genre Presets (Test A & Test B first, plus Historical, Science, Maritime) */}
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[#b8aed0]">
-                Kịch bản mẫu đa chủ đề (không giới hạn 13 cảnh):
-              </div>
-              <div className="grid grid-cols-1 gap-1.5">
-                {SCRIPT_PRESETS.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    data-testid={`preset-btn-${idx}`}
-                    onClick={() => {
-                      setScriptText(p.script);
-                      setPacingMode(p.defaultPacing);
-                    }}
-                    className="text-left px-3 py-2 rounded-xl bg-[#251f38] hover:bg-[#31294b] border border-[#3b3259] flex items-center justify-between gap-2 transition"
-                  >
-                    <span className="text-xs font-semibold text-white truncate">{p.label}</span>
-                    <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded flex-shrink-0 ${
-                        p.defaultPacing === 'slow_dread'
-                          ? 'bg-[#2ef2c2]/15 text-[#88ffe2]'
-                          : 'bg-[#ffae4a]/15 text-[#ffd08a]'
-                      }`}
-                    >
-                      {p.badge}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {/* TAB 1: Kịch bản & JSON (Unified Script + Free AI Bridge V3) */}
+          {studioTab === 'script' && (
+            <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-5 space-y-4 shadow-xl">
+              {/* Compact Presets + Pacing Row */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-7 space-y-1.5">
+                  <span className="text-[11px] font-semibold text-[#b8aed0] block">Kịch bản mẫu nhanh</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCRIPT_PRESETS.map((p, idx) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        data-testid={`preset-btn-${idx}`}
+                        onClick={() => {
+                          setScriptText(p.script);
+                          setPacingMode(p.defaultPacing);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#231e36] hover:bg-[#31294b] border border-[#3a3159] text-[11px] font-semibold text-white transition truncate max-w-[200px]"
+                        title={p.label}
+                      >
+                        {p.label.split('·')[0].trim()} · {p.badge.split('·')[0].trim()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            {/* Genre-Adaptive Pacing Mode Selector */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#b8aed0]">Nhịp điệu & Âm thanh (Pacing Mode):</label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'fast_viral', label: 'Fast Viral', sub: '1.5–2.5s · +6%' },
-                    { id: 'slow_dread', label: 'Slow Dread', sub: 'Kinh dị · -10%' },
-                    { id: 'balanced', label: 'Balanced', sub: 'Cân bằng · 0%' },
-                  ] as const
-                ).map((pm) => (
-                  <button
-                    key={pm.id}
-                    type="button"
-                    onClick={() => setPacingMode(pm.id)}
-                    className={`p-2 rounded-xl border text-left transition ${
-                      pacingMode === pm.id
-                        ? pm.id === 'slow_dread'
-                          ? 'bg-[#19353a] border-[#5eead4] text-white'
-                          : 'bg-[#2f2648] border-[#ffae4a] text-white'
-                        : 'bg-[#141121] border-[#2d2642] text-[#a69bc4] hover:border-[#493d6b]'
-                    }`}
-                  >
-                    <div className="text-[11px] font-bold">{pm.label}</div>
-                    <div className="text-[10px] font-mono opacity-80">{pm.sub}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Script Textarea + Collapsible Dual-Mode Format Guide & Insert Template Button */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-[#b8aed0]">
-                  Kịch bản tiếng Việt (Văn xuôi tự do hoặc Thẻ chuẩn):
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="btn-toggle-format-guide"
-                    onClick={() => setShowFormatGuide((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-[#251f38] hover:bg-[#332b4d] border border-[#433966] text-[10px] font-bold text-[#9be8ff] flex items-center gap-1 transition"
-                  >
-                    <BookOpen className="w-3 h-3" />
-                    Hướng dẫn thẻ
-                    {showFormatGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="btn-insert-tagged-template"
-                    onClick={() => {
-                      setScriptText(TAGGED_SCRIPT_TEMPLATE);
-                      setPacingMode('balanced');
-                      setShowFormatGuide(true);
-                    }}
-                    className="px-2 py-1 rounded-lg bg-[#ffae4a]/20 hover:bg-[#ffae4a]/30 border border-[#ffae4a]/50 text-[10px] font-bold text-[#ffd08a] flex items-center gap-1 transition"
-                  >
-                    <Wand2 className="w-3 h-3" />
-                    Chèn mẫu kịch bản chuẩn
-                  </button>
+                <div className="md:col-span-5 space-y-1.5">
+                  <span className="text-[11px] font-semibold text-[#b8aed0] block">Nhịp điệu (Pacing)</span>
+                  <div className="grid grid-cols-3 gap-1 bg-[#110f1a] p-1 rounded-xl border border-[#2c2542]">
+                    {(
+                      [
+                        { id: 'fast_viral', label: 'Nhanh' },
+                        { id: 'slow_dread', label: 'Kinh dị' },
+                        { id: 'balanced', label: 'Cân bằng' },
+                      ] as const
+                    ).map((pm) => (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => setPacingMode(pm.id)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          pacingMode === pm.id
+                            ? pm.id === 'slow_dread'
+                              ? 'bg-teal-500/30 text-teal-100 border border-teal-400/50'
+                              : 'bg-amber-400/20 text-amber-200 border border-amber-400/50'
+                            : 'text-[#9e93ba] hover:text-white'
+                        }`}
+                      >
+                        {pm.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              {showFormatGuide && (
-                <div
-                  data-testid="script-format-guide"
-                  className="rounded-xl bg-[#131020] border border-[#3a305c] p-3 text-[11px] space-y-1.5 text-[#d9d0f2]"
-                >
-                  <div className="font-bold text-[#ffd08a]">
-                    Hỗ trợ nhập văn xuôi tự do HOẶC 4 thẻ hướng dẫn nhẹ (ưu tiên tuân thủ 100%):
+              {/* Script Input + Collapsible Format Guide */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-white">Kịch bản tiếng Việt</label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="btn-toggle-format-guide"
+                      onClick={() => setShowFormatGuide((v) => !v)}
+                      className="px-2.5 py-1 rounded-lg bg-[#241f37] hover:bg-[#322b4d] border border-[#3f3560] text-[11px] font-semibold text-sky-200 flex items-center gap-1"
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      Hướng dẫn thẻ
+                      {showFormatGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-insert-tagged-template"
+                      onClick={() => {
+                        setScriptText(TAGGED_SCRIPT_TEMPLATE);
+                        setPacingMode('balanced');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-[11px] font-bold text-amber-200 flex items-center gap-1"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      Chèn mẫu chuẩn
+                    </button>
                   </div>
-                  <div className="font-mono text-[10px] space-y-1 text-[#b7add0]">
-                    <div><span className="text-[#88ffe2]">[BỐI CẢNH]:</span> Mô tả không gian (tự dựng 2.5D Diorama nếu là bối cảnh lạ)</div>
-                    <div><span className="text-[#88ffe2]">[NHÂN VẬT]:</span> Tên (trang phục, đạo cụ) | Tên 2 (...)</div>
-                    <div><span className="text-[#ffd08a]">[KỂ]:</span> Lời dẫn chuyện → Khóa cứng miệng khép 100% (`lipSyncTargetId = null`)</div>
-                    <div><span className="text-[#9be8ff]">[THOẠI - Tên]:</span> Lời thoại → Khóa lip-sync RMS & ép góc máy cận mặt người nói</div>
-                    <div><span className="text-[#ffb5f4]">(Hình: ... | SFX: ...)</span> Chỉ đạo góc máy, đạo cụ, hiệu ứng âm thanh cuối dòng (tùy chọn)</div>
+                </div>
+
+                {showFormatGuide && (
+                  <div
+                    data-testid="script-format-guide"
+                    className="rounded-xl bg-[#120f1e] border border-[#382f57] p-3 text-[11px] font-mono space-y-1 text-[#bfb6d9]"
+                  >
+                    <div><span className="text-teal-300">[BỐI CẢNH]:</span> Mô tả phòng/không gian (tự dựng 2.5D Diorama)</div>
+                    <div><span className="text-teal-300">[NHÂN VẬT]:</span> Tên (trang phục, đạo cụ) | Tên 2 (...)</div>
+                    <div><span className="text-amber-300">[KỂ]:</span> Dẫn chuyện (khóa cứng miệng khép 100%)</div>
+                    <div><span className="text-sky-300">[THOẠI - Tên]:</span> Lời thoại (nhép miệng theo âm thanh RMS)</div>
+                  </div>
+                )}
+
+                <textarea
+                  rows={6}
+                  value={scriptText}
+                  onChange={(e) => setScriptText(e.target.value)}
+                  placeholder="Dán bất kỳ kịch bản nào (đời thường, hài, kinh dị, y khoa, lịch sử, viễn tưởng...)..."
+                  className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-sm text-[#f4eee5] focus:outline-none focus:border-amber-400 leading-relaxed"
+                />
+              </div>
+
+              {/* Compact Multi-Mood BGM Pack Selector */}
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#120f1e] border border-[#2d2644] rounded-xl px-3 py-2">
+                <span className="text-[11px] font-semibold text-[#c9c0df] flex items-center gap-1.5">
+                  <Music className="w-3.5 h-3.5 text-amber-300" />
+                  Gói Nhạc Nền (Multi-Mood BGM)
+                </span>
+                <select
+                  data-testid="select-bgm-pack"
+                  value={bgmPack}
+                  onChange={(e) => setBgmPack(e.target.value as BgmPackV4)}
+                  className="rounded-lg bg-[#1b162d] border border-[#3a3159] px-2.5 py-1 text-xs font-semibold text-white focus:outline-none focus:border-amber-400"
+                >
+                  {BGM_PACK_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Action Row: Auto Generate + Copy V4 Prompt */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  data-testid="btn-generate-storyboard"
+                  onClick={handleGenerateStoryboard}
+                  disabled={isGenerating}
+                  className="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs sm:text-sm shadow-lg transition flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {isGenerating ? 'Đang dựng Storyboard...' : 'Tạo Storyboard Tự Động'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyDirectorPrompt}
+                  className="py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] border border-[#4e3f7d] text-white font-bold text-xs flex items-center gap-2 transition"
+                >
+                  {copiedPrompt ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4 text-amber-300" />}
+                  {copiedPrompt ? 'Đã Copy Prompt V4!' : 'Copy Prompt Đạo diễn AI V4 (0đ)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLlmConfig((s) => !s)}
+                  className="p-2.5 rounded-xl bg-[#141120] hover:bg-[#241e38] border border-[#30284a] text-[#b4a9cf] hover:text-white transition"
+                  title="Cấu hình API Key (tùy chọn)"
+                >
+                  <Sliders className="w-4 h-4" />
+                </button>
+              </div>
+
+              {showLlmConfig && (
+                <div className="bg-[#120f1d] border border-[#2f2747] rounded-xl p-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <input
+                    type="password"
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                    placeholder="GEMINI_API_KEY"
+                    className="rounded-lg bg-[#1c172d] border border-[#352d50] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="password"
+                    value={openaiKey}
+                    onChange={(e) => setOpenaiKey(e.target.value)}
+                    placeholder="OPENAI_API_KEY"
+                    className="rounded-lg bg-[#1c172d] border border-[#352d50] px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    type="text"
+                    value={ollamaUrl}
+                    onChange={(e) => setOllamaUrl(e.target.value)}
+                    placeholder="OLLAMA_URL"
+                    className="rounded-lg bg-[#1c172d] border border-[#352d50] px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              )}
+
+              {/* Free AI Bridge V3 / V2 / V1 JSON Paste Box */}
+              <div className="bg-[#120f1e] border border-[#372d58] rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                    <FileJson className="w-3.5 h-3.5 text-amber-300" />
+                    Import JSON từ AI miễn phí (V3 · V2 · V1)
+                  </span>
+                  <button
+                    data-testid="btn-import-director-json"
+                    type="button"
+                    onClick={handleImportDirectorJson}
+                    disabled={isGenerating}
+                    className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-purple-500 hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5 transition"
+                  >
+                    <FileJson className="w-3.5 h-3.5" />
+                    {isGenerating ? 'Đang nạp...' : 'Import JSON'}
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={pastedJson}
+                  onChange={(e) => setPastedJson(e.target.value)}
+                  placeholder='Dán JSON kết quả từ Gemini / Claude / ChatGPT (hỗ trợ svgMarkup, svgStates, appearanceOverride, customParticles, actionOverlays)...'
+                  className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-xs font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              {/* Live SSE Progress + Status */}
+              {pipelineProgress && (
+                <div
+                  data-testid="sse-pipeline-progress"
+                  className="bg-[#120f1e] border border-[#352b54] rounded-xl p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="text-amber-300 font-bold">
+                      {pipelineProgress.stage.toUpperCase()}
+                      {pipelineProgress.totalBeats
+                        ? ` (${pipelineProgress.completedBeats ?? 0}/${pipelineProgress.totalBeats})`
+                        : ''}
+                    </span>
+                    <span className="text-emerald-300 font-bold">{Math.round(pipelineProgress.percent)}%</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#241e38] overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-indigo-400 transition-all duration-300"
+                      style={{ width: `${Math.max(4, Math.min(100, pipelineProgress.percent))}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {PIPELINE_STAGES.map((st, idx) => {
+                      const done = activeStageIdx > idx || pipelineProgress.stage === 'done';
+                      const cur = activeStageIdx === idx && pipelineProgress.stage !== 'done';
+                      return (
+                        <div
+                          key={st.id}
+                          className={`text-center text-[9px] font-mono py-0.5 rounded border truncate px-1 ${
+                            done
+                              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                              : cur
+                              ? 'bg-amber-950/60 border-amber-400/60 text-amber-200 font-bold'
+                              : 'bg-[#181427] border-[#2b2440] text-[#7b709c]'
+                          }`}
+                        >
+                          {st.label}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              <textarea
-                rows={6}
-                value={scriptText}
-                onChange={(e) => setScriptText(e.target.value)}
-                placeholder="Dán văn xuôi tự do HOẶC dùng thẻ [BỐI CẢNH], [NHÂN VẬT], [KỂ], [THOẠI - Tên] + (Hình: ... | SFX: ...)..."
-                className="w-full rounded-xl bg-[#120f1c] border border-[#352c4f] p-3 text-sm text-[#f4eee5] focus:outline-none focus:border-[#ffae4a] leading-relaxed"
-              />
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-[#d6cde8] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={synthesizeAudio}
-                onChange={(e) => setSynthesizeAudio(e.target.checked)}
-                className="accent-[#ffae4a]"
-              />
-              Tổng hợp giọng Neural Edge-TTS (SSE + RMS 30fps + Master -14 LUFS)
-            </label>
-
-            {activeTab === 'auto' ? (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setShowLlmConfig((s) => !s)}
-                  className="flex items-center gap-1.5 text-xs text-[#9f93bd] hover:text-[#ffd08a] transition"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  {showLlmConfig ? 'Ẩn cấu hình API Key' : 'Cấu hình API Key (Gemini / OpenAI / Ollama — tùy chọn)'}
-                </button>
-
-                {showLlmConfig && (
-                  <div className="bg-[#131020] border border-[#2f2747] rounded-xl p-3 space-y-2 text-xs">
-                    <input
-                      type="password"
-                      value={geminiKey}
-                      onChange={(e) => setGeminiKey(e.target.value)}
-                      placeholder="GEMINI_API_KEY (tùy chọn)"
-                      className="w-full rounded-lg bg-[#1d182e] border border-[#352d50] px-2.5 py-1.5 text-white"
-                    />
-                    <input
-                      type="password"
-                      value={openaiKey}
-                      onChange={(e) => setOpenaiKey(e.target.value)}
-                      placeholder="OPENAI_API_KEY (tùy chọn)"
-                      className="w-full rounded-lg bg-[#1d182e] border border-[#352d50] px-2.5 py-1.5 text-white"
-                    />
-                    <input
-                      type="text"
-                      value={ollamaUrl}
-                      onChange={(e) => setOllamaUrl(e.target.value)}
-                      placeholder="OLLAMA_URL (vd: http://127.0.0.1:11434)"
-                      className="w-full rounded-lg bg-[#1d182e] border border-[#352d50] px-2.5 py-1.5 text-white"
-                    />
-                  </div>
-                )}
-
-                <button
-                  data-testid="btn-generate-storyboard"
-                  onClick={handleGenerateStoryboard}
-                  disabled={isGenerating}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffae4a] to-[#ff8442] hover:brightness-110 disabled:opacity-50 text-[#1a1614] font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {isGenerating ? 'Đang chạy Two-Stage Engine V2...' : 'Generate Storyboard V2 (20–32 Beats)'}
-                </button>
-              </div>
-            ) : (
-              /* FREE AI BRIDGE V2 (0đ — Copy Prompt V2 -> Paste V2 or legacy V1 JSON) */
-              <div className="bg-[#131020] border border-[#3d3163] rounded-xl p-3.5 space-y-3">
-                <div className="text-xs text-[#d9d0f2] leading-relaxed">
-                  <strong className="text-[#ffd08a]">Quy trình 0đ (Hỗ trợ cả JSON V2 & V1 cũ):</strong> Copy Prompt V2 → Dán vào Gemini / Claude / ChatGPT miễn phí → Dán JSON trả về để chạy thẳng Engine V2 + Semantic Validator + SSE Audio!
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyDirectorPrompt}
-                  className="w-full py-2.5 rounded-xl bg-[#2a2244] hover:bg-[#382d5b] border border-[#524382] text-white font-bold text-xs flex items-center justify-center gap-2 transition"
-                >
-                  {copiedPrompt ? <Check className="w-4 h-4 text-[#7ef4c2]" /> : <Copy className="w-4 h-4 text-[#ffd08a]" />}
-                  {copiedPrompt ? 'Đã Copy Director Prompt V2!' : '1. Copy Director Prompt V2 (20–32 Beats + Multi-Zone)'}
-                </button>
-
-                <textarea
-                  rows={5}
-                  value={pastedJson}
-                  onChange={(e) => setPastedJson(e.target.value)}
-                  placeholder='2. Dán JSON V2 (world.zones + beats) hoặc JSON V1 cũ vào đây — tự động kiểm duyệt Zod & khóa Narrator Lip-Sync...'
-                  className="w-full rounded-xl bg-[#1b162b] border border-[#3b305c] p-2.5 text-xs font-mono text-[#e9e3f8] focus:outline-none focus:border-[#8e74e6]"
-                />
-
-                <button
-                  data-testid="btn-import-director-json"
-                  type="button"
-                  onClick={handleImportDirectorJson}
-                  disabled={isGenerating}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#6c52c2] to-[#9160e6] hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-xs shadow-lg flex items-center justify-center gap-2 transition"
-                >
-                  <FileJson className="w-4 h-4" />
-                  {isGenerating ? 'Đang Import & Stream SSE Audio...' : '2. Import Director JSON (V2 / V1)'}
-                </button>
-              </div>
-            )}
-
-            {/* Live SSE Multi-Stage Progress Bar */}
-            {pipelineProgress && (
-              <div
-                data-testid="sse-pipeline-progress"
-                className="bg-[#131020] border border-[#362c54] rounded-xl p-3 space-y-2"
-              >
-                <div className="flex items-center justify-between text-[11px] font-mono">
-                  <span className="text-[#ffd08a] font-bold">
-                    {pipelineProgress.stage.toUpperCase()}
-                    {pipelineProgress.totalBeats
-                      ? ` (${pipelineProgress.completedBeats ?? 0}/${pipelineProgress.totalBeats} beats)`
-                      : ''}
-                  </span>
-                  <span className="text-[#7ef4c2] font-bold">{Math.round(pipelineProgress.percent)}%</span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#251f3a] overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-[#ffae4a] via-[#7ef4c2] to-[#7c64e6] transition-all duration-300"
-                    style={{ width: `${Math.max(4, Math.min(100, pipelineProgress.percent))}%` }}
-                  />
-                </div>
-                <div className="grid grid-cols-5 gap-1 pt-0.5">
-                  {PIPELINE_STAGES.map((st, idx) => {
-                    const done = activeStageIdx > idx || pipelineProgress.stage === 'done';
-                    const cur = activeStageIdx === idx && pipelineProgress.stage !== 'done';
-                    return (
-                      <div
-                        key={st.id}
-                        className={`text-center text-[9px] font-mono py-1 rounded border truncate px-1 ${
-                          done
-                            ? 'bg-[#13352f] border-[#287a6a] text-[#7ef4c2]'
-                            : cur
-                            ? 'bg-[#3d2c19] border-[#ffae4a] text-[#ffd08a] font-bold'
-                            : 'bg-[#1a1529] border-[#2c2542] text-[#7b709c]'
-                        }`}
-                      >
-                        {st.label}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Status + TTS Engine Lock + Semantic Validator Warnings */}
-            <div className="space-y-2">
               {ttsEngineUsed !== 'none' && (
                 <div
                   data-testid="tts-engine-badge"
@@ -1004,60 +1192,401 @@ export const StoryStudio25DPage: React.FC = () => {
                   }`}
                 >
                   {ttsEngineUsed === 'edge_tts_neural' ? (
-                    <Volume2 className="w-4 h-4 flex-shrink-0" />
+                    <Volume2 className="w-4 h-4 shrink-0" />
                   ) : (
-                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
                   )}
-                  <span>
+                  <span className="truncate">
                     {ttsEngineUsed === 'edge_tts_neural'
-                      ? `TTS Locked: ${audioMetaSummary?.lockedVoice || 'vi-VN-NamMinhNeural'} ✓` +
-                        (audioMetaSummary
-                          ? ` · ${audioMetaSummary.narratorBeats ?? 0} Narrator (Silent) / ${audioMetaSummary.dialogueBeats ?? 0} Dialogue (RMS)` +
-                            (audioMetaSummary.sfxEvents != null ? ` · ${audioMetaSummary.sfxEvents} Foley` : '')
-                          : '')
-                      : `CẢNH BÁO TTS: ${ttsEngineUsed}`}
+                      ? `Giọng khóa: ${audioMetaSummary?.lockedVoice || 'vi-VN-NamMinhNeural'} · ${audioMetaSummary?.narratorBeats ?? 0} Kể / ${audioMetaSummary?.dialogueBeats ?? 0} Thoại`
+                      : `Cảnh báo TTS: ${ttsEngineUsed}`}
                   </span>
                 </div>
               )}
 
               {semanticWarnings.length > 0 && (
-                <div className="text-[11px] font-mono text-[#ffd08a] bg-[#2a2216] border border-[#5e4722] rounded-xl p-2.5 space-y-1">
-                  <div className="font-bold flex items-center gap-1 text-[#ffb85c]">
-                    <ShieldCheck className="w-3.5 h-3.5" /> Semantic Validator Repairs ({semanticWarnings.length}):
+                <div className="text-[11px] font-mono text-amber-200 bg-amber-950/30 border border-amber-500/35 rounded-xl p-2.5 space-y-1">
+                  <div className="font-bold flex items-center gap-1 text-amber-300">
+                    <ShieldCheck className="w-3.5 h-3.5" /> Kiểm duyệt tự động ({semanticWarnings.length}):
                   </div>
-                  {semanticWarnings.slice(0, 6).map((w, i) => (
+                  {semanticWarnings.slice(0, 4).map((w, i) => (
                     <div key={i}>• {w}</div>
                   ))}
                 </div>
               )}
 
-              <p className="text-xs text-[#cfc6e2] font-mono bg-[#131020] border border-[#2d2642] rounded-xl p-3">
+              <p className="text-xs text-[#c7bddc] font-mono bg-[#120f1e] border border-[#2c2542] rounded-xl px-3 py-2">
                 {statusMessage}
               </p>
             </div>
-          </div>
+          )}
 
-          {/* Live 9:16 WebGL Preview Player + WebCodecs MP4 Export */}
-          <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                <Film className="w-4 h-4 text-[#ffae4a]" />
-                Xem Trước WebGL V2 (9:16) & Xuất MP4
+          {/* TAB 2: Beats, Đạo cụ & Giọng */}
+          {studioTab === 'beats' && (
+            <div className="space-y-4">
+              {/* Compact Unified Voice Control */}
+              <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                    <Volume2 className="w-4 h-4 text-fuchsia-400" />
+                    Giọng Đọc Đồng Bộ (Threads ↔ 2.5D)
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-gray-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={synthesizeAudio}
+                      onChange={(e) => setSynthesizeAudio(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    Bật tổng hợp TTS
+                  </label>
+                </div>
+                {synthesizeAudio && (
+                  <UnifiedVoicePanel
+                    compact
+                    sampleText={scriptText.split('\n')[0]?.slice(0, 120) || undefined}
+                    onConfigSynced={(cfg: UnifiedVoiceConfig, p: UnifiedVoicePersona | null) => {
+                      setUnifiedPersonaId(p?.personaId || cfg.defaultPersonaId || 'adam_viral_free');
+                      setUnifiedVoiceId(p?.voiceId || cfg.defaultVoiceId || 'vi-VN-NamMinhNeural');
+                    }}
+                    onInsertEmotionTag={(tag) => setScriptText((prev) => `${prev}${prev.endsWith(' ') ? '' : ' '}${tag}`)}
+                  />
+                )}
+              </div>
+
+              {!storyboard ? (
+                <div className="bg-[#191626] border border-dashed border-[#382f56] rounded-2xl p-10 text-center space-y-2">
+                  <Layers className="w-9 h-9 text-amber-400/70 mx-auto" />
+                  <p className="text-sm font-bold text-white">Chưa có Storyboard</p>
+                  <p className="text-xs text-gray-400">
+                    Quay lại Tab <strong>1. Kịch bản &amp; JSON</strong> để tạo tự động hoặc dán JSON V3/V2.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Compact Cast + Zones Summary */}
+                  <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-amber-400" />
+                        Nhân vật ({storyboard.cast.length}) &amp; Bối cảnh ({storyboard.world.zones.length} Zones)
+                      </span>
+                      <span className="text-[11px] font-mono text-gray-400">
+                        v{storyboard.version} · {storyboard.totalDurationSec.toFixed(1)}s
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {storyboard.cast.map((ch) => (
+                        <div
+                          key={ch.id}
+                          className="flex items-center gap-2 bg-[#120f1d] border border-[#2e2646] rounded-xl px-2.5 py-1.5"
+                        >
+                          {castPortraits[ch.id] && (
+                            <img
+                              src={castPortraits[ch.id]}
+                              alt={ch.name}
+                              className="w-8 h-8 rounded-lg object-contain bg-[#201b34]"
+                            />
+                          )}
+                          <div className="text-[11px] leading-tight">
+                            <div className="font-bold text-white">{ch.name}</div>
+                            <div className="text-[10px] text-gray-400">
+                              {ch.outfitStyle} · {ch.heldPropLabel || ch.heldProp}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
+                      {storyboard.world.zones.map((z) => (
+                        <span
+                          key={z.id}
+                          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-lg bg-[#120f1e] border border-[#2f2748] text-teal-200"
+                        >
+                          <Compass className="w-3 h-3 text-teal-400" />
+                          {z.name} ({z.shellType || z.theme} · {z.props.length} props)
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Compact Editable Beats List */}
+                  <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Video className="w-4 h-4 text-amber-400" />
+                        Danh sách Beats ({storyboard.beats.length})
+                      </span>
+                      <span className="text-[11px] text-gray-400">Nhấn beat để xem khung hình bên phải</span>
+                    </div>
+
+                    <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-1">
+                      {storyboard.beats.map((beat, idx) => {
+                        const active = idx === selectedBeatIdx;
+                        const frameBadge = getFramingBadge(beat.camera.framing);
+                        const isDialogue = beat.speech.mode === 'dialogue';
+                        const spkName = beat.speech.lipSyncTargetId
+                          ? storyboard.cast.find((c) => c.id === beat.speech.lipSyncTargetId)?.name ||
+                            beat.speech.lipSyncTargetId
+                          : null;
+                        const hasAppearanceChange = beat.staging.some((s) => Boolean(s.appearanceOverride));
+                        const particleCount = beat.customParticles?.length || 0;
+                        const overlayCount = beat.actionOverlays?.length || 0;
+
+                        return (
+                          <div
+                            key={beat.beatId}
+                            onClick={() => jumpToBeat(idx)}
+                            className={`rounded-xl border p-2.5 flex gap-3 transition cursor-pointer ${
+                              active
+                                ? 'bg-[#211c33] border-amber-400/80 shadow'
+                                : 'bg-[#120f1e] border-[#2d2644] hover:border-[#4b3e72]'
+                            }`}
+                          >
+                            <div className="w-16 aspect-[9/16] rounded-lg overflow-hidden bg-black shrink-0 relative border border-white/10">
+                              {thumbnails[idx] ? (
+                                <img src={thumbnails[idx]} alt={beat.title} className="w-full h-full object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-[9px] text-gray-500">
+                                  #{idx + 1}
+                                </div>
+                              )}
+                              <span className="absolute top-1 left-1 text-[9px] font-mono font-bold px-1 rounded bg-black/75 text-amber-300">
+                                #{idx + 1}
+                              </span>
+                            </div>
+
+                            <div className="flex-1 min-w-0 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className={`text-[9px] font-extrabold font-mono px-1.5 py-0.5 rounded ${frameBadge.className}`}>
+                                    {frameBadge.label}
+                                  </span>
+                                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-black/40 text-sky-200 border border-sky-500/30">
+                                    {getCameraMoveLabel(beat.camera.moveType)}
+                                  </span>
+                                  {isDialogue ? (
+                                    <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-950/70 text-sky-200 border border-sky-400/40">
+                                      <MessageSquareQuote className="w-2.5 h-2.5" />
+                                      Thoại: {spkName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white/5 text-gray-300 border border-white/10">
+                                      Kể (Miệng khép)
+                                    </span>
+                                  )}
+                                  {hasAppearanceChange && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200">
+                                      Biến đổi
+                                    </span>
+                                  )}
+                                  {particleCount > 0 && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200">
+                                      +{particleCount} hạt
+                                    </span>
+                                  )}
+                                  {overlayCount > 0 && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200">
+                                      +{overlayCount} overlay
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] font-mono text-gray-400">
+                                    {beat.durationSec.toFixed(1)}s
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePreviewBeatVoice(idx)}
+                                    disabled={previewingBeatId === beat.beatId}
+                                    className="px-2 py-0.5 rounded-md bg-indigo-500/20 hover:bg-indigo-500/35 border border-indigo-400/40 text-[10px] font-bold text-indigo-200"
+                                  >
+                                    {previewingBeatId === beat.beatId ? '...' : '▶ Nghe'}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <textarea
+                                rows={2}
+                                value={beat.speech.text}
+                                onChange={(e) => handleUpdateBeatText(idx, e.target.value)}
+                                className="w-full rounded-lg bg-[#191529] border border-[#31294a] focus:border-amber-400 px-2.5 py-1.5 text-xs text-white outline-none leading-snug"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Collapsed-by-default Raw JSON Advanced Editor Accordion */}
+                  <div className="bg-[#191626] border border-[#2f2746] rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowRawJsonAccordion((v) => !v)}
+                      className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-gray-200 hover:bg-white/[0.03] transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FileJson className="w-4 h-4 text-indigo-300" />
+                        Chỉnh JSON nâng cao (Storyboard V3/V2 thô)
+                      </span>
+                      {showRawJsonAccordion ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+
+                    {showRawJsonAccordion && (
+                      <div className="px-4 pb-4 space-y-2.5 border-t border-white/10 pt-3">
+                        <textarea
+                          rows={10}
+                          value={rawJsonDraft}
+                          onChange={(e) => setRawJsonDraft(e.target.value)}
+                          className="w-full rounded-xl bg-[#100d19] border border-[#362c54] p-3 text-[11px] font-mono text-indigo-100 focus:outline-none focus:border-amber-400"
+                        />
+                        {rawJsonError && <p className="text-xs text-rose-300">{rawJsonError}</p>}
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => void handleApplyRawJsonEdit()}
+                            className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold transition"
+                          >
+                            Áp dụng JSON vào Preview
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: Xuất Video */}
+          {studioTab === 'export' && (
+            <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-5 space-y-4 shadow-xl">
+              <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Download className="w-4 h-4 text-amber-400" />
+                Cấu hình Xuất Video 9:16 (1080×1920 · 30fps)
+              </h2>
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 bg-[#120f1e] border border-[#2e2646] rounded-xl px-3.5 py-2.5">
+                  <span className="text-xs font-semibold text-gray-200 flex items-center gap-2">
+                    <Subtitles className="w-4 h-4 text-sky-300" />
+                    Phụ đề Kinetic Subtitles (9:16)
+                  </span>
+                  <button
+                    data-testid="btn-toggle-captions"
+                    type="button"
+                    onClick={() => setShowCaptions((v) => !v)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-extrabold font-mono transition ${
+                      showCaptions
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50'
+                        : 'bg-white/5 text-gray-400 border border-white/10'
+                    }`}
+                  >
+                    {showCaptions ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 bg-[#120f1e] border border-[#2e2646] rounded-xl px-3.5 py-2.5">
+                  <span className="text-xs font-semibold text-gray-200 flex items-center gap-2">
+                    <Music className="w-4 h-4 text-amber-300" />
+                    Gói Nhạc Nền (Multi-Mood BGM)
+                  </span>
+                  <select
+                    value={bgmPack}
+                    onChange={(e) => setBgmPack(e.target.value as BgmPackV4)}
+                    className="rounded-lg bg-[#1b162d] border border-[#3a3159] px-2.5 py-1 text-xs font-semibold text-white focus:outline-none focus:border-amber-400"
+                  >
+                    {BGM_PACK_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 bg-[#120f1e] border border-[#2e2646] rounded-xl px-3.5 py-2.5">
+                  <div className="text-xs">
+                    <div className="font-semibold text-gray-200">Watermark Kênh (Đồng bộ Dashboard)</div>
+                    <div className="text-[11px] text-gray-400">
+                      {watermark.text || 'Chưa cấu hình'} · vị trí {watermark.position}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUseWatermark((v) => !v)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-extrabold font-mono transition ${
+                      useWatermark
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                        : 'bg-white/5 text-gray-400 border border-white/10'
+                    }`}
+                  >
+                    {useWatermark ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportMP4}
+                disabled={!storyboard || isExporting}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 transition"
+              >
+                <Download className="w-4 h-4" />
+                {isExporting ? 'Đang kết xuất MP4...' : 'Xuất Video MP4 (1080×1920)'}
+              </button>
+
+              {exportQaReport && (
+                <div
+                  data-testid="export-qa-badge"
+                  className={`flex items-center gap-2 text-xs font-bold px-3.5 py-2.5 rounded-xl border ${
+                    exportQaReport.passed
+                      ? 'bg-emerald-950/45 border-emerald-500/45 text-emerald-200'
+                      : 'bg-rose-950/45 border-rose-500/45 text-rose-200'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>{exportQaReport.summary}</span>
+                </div>
+              )}
+
+              {lastExportInfo && (
+                <div
+                  data-testid="export-result-banner"
+                  className="text-xs font-mono text-emerald-200 bg-emerald-950/35 border border-emerald-500/35 rounded-xl p-3"
+                >
+                  {lastExportInfo}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* RIGHT COLUMN (~40% Sticky): Live 9:16 WebGL Preview + Progress + Exported MP4 */}
+        <aside className="xl:col-span-5 xl:sticky xl:top-16 space-y-4">
+          <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs sm:text-sm font-extrabold text-white flex items-center gap-2">
+                <Film className="w-4 h-4 text-amber-400" />
+                Xem Trước 9:16 (Live WebGL)
               </h2>
               {storyboard && (
-                <span className="text-[11px] font-mono text-[#ffd08a]">
+                <span className="text-[11px] font-mono text-amber-300">
                   {(previewFrame / (storyboard.fps || 30)).toFixed(1)}s / {storyboard.totalDurationSec.toFixed(1)}s
                 </span>
               )}
             </div>
 
             <div className="flex justify-center">
-              <div className="rounded-xl overflow-hidden border border-[#3e345c] bg-black shadow-2xl">
+              <div className="rounded-2xl overflow-hidden border border-[#3e345c] bg-black shadow-2xl">
                 <canvas
                   ref={previewCanvasRef}
                   width={1080}
                   height={1920}
-                  className="block w-[225px] h-[400px]"
+                  className="block w-[240px] h-[426px] sm:w-[270px] sm:h-[480px]"
                 />
               </div>
             </div>
@@ -1070,318 +1599,87 @@ export const StoryStudio25DPage: React.FC = () => {
                   max={Math.max(1, storyboard.totalFrames - 1)}
                   value={previewFrame}
                   onChange={(e) => scrubFrame(Number(e.target.value))}
-                  className="w-full accent-[#ffae4a] cursor-pointer"
+                  className="w-full accent-amber-400 cursor-pointer"
                 />
-                <div className="flex items-center justify-between gap-2 bg-[#131020] border border-[#2f2747] rounded-xl px-3 py-2">
-                  <span className="text-[11px] font-semibold text-[#cfc6e2] flex items-center gap-1.5">
-                    <Subtitles className="w-3.5 h-3.5 text-[#7ee8ff]" />
-                    Kinetic Subtitles (Word-by-Word 9:16)
-                  </span>
-                  <button
-                    data-testid="btn-toggle-captions"
-                    type="button"
-                    onClick={() => setShowCaptions((v) => !v)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold font-mono transition ${
-                      showCaptions
-                        ? 'bg-[#1a4942] text-[#7ef4c2] border border-[#2ca898]/70'
-                        : 'bg-[#2a223d] text-[#9b8fbf] border border-[#443861]'
-                    }`}
-                  >
-                    {showCaptions ? 'ON' : 'OFF'}
-                  </button>
-                </div>
 
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={togglePlay}
-                    className="flex-1 py-2 rounded-xl bg-[#2d2645] hover:bg-[#3c335c] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="flex-1 py-2 rounded-xl bg-[#2a2342] hover:bg-[#382f57] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
                   >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                     {isPlaying ? 'Tạm dừng' : 'Phát thử'}
                   </button>
                   <button
                     data-testid="btn-render-mp4"
+                    type="button"
                     onClick={handleExportMP4}
                     disabled={isExporting}
-                    className="flex-[1.5] py-2 rounded-xl bg-[#664db2] hover:bg-[#775cc9] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="flex-[1.4] py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 hover:brightness-110 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
                   >
                     <Download className="w-4 h-4" />
-                    {isExporting ? 'Đang xuất MP4 V2...' : 'Render MP4 (1080×1920)'}
+                    {isExporting ? 'Đang xuất...' : 'Xuất Video MP4'}
                   </button>
                 </div>
 
                 {exportProgress && (
-                  <div className="bg-[#131020] rounded-xl p-3 space-y-1.5 text-xs font-mono border border-[#2f2747]">
-                    <div className="flex justify-between text-[#ffd08a]">
-                      <span>{exportProgress.statusText}</span>
+                  <div className="bg-[#120f1e] rounded-xl p-3 space-y-1.5 text-xs font-mono border border-[#2f2747]">
+                    <div className="flex justify-between text-amber-300">
+                      <span className="truncate">{exportProgress.statusText}</span>
                       <span>{exportProgress.percent}%</span>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-[#2a2340] overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-[#ffae4a] to-[#ff7252] transition-all"
+                        className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all"
                         style={{ width: `${exportProgress.percent}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#a69bc4]">
-                      <span>Tốc độ: {exportProgress.effectiveFps} fps</span>
+                    <div className="flex justify-between text-[10px] text-[#a69bc4]">
+                      <span>{exportProgress.effectiveFps} fps</span>
                       <span className="flex items-center gap-1">
-                        <Cpu className="w-3 h-3" /> RAM: {exportProgress.memoryMb || 'N/A'} MB
+                        <Cpu className="w-3 h-3" /> {exportProgress.memoryMb || 'N/A'} MB
                       </span>
                     </div>
                   </div>
                 )}
 
-                {lastExportInfo && (
-                  <div
-                    data-testid="export-result-banner"
-                    className="text-xs font-mono text-[#7ef4c2] bg-[#132426] border border-[#254b4d] rounded-xl p-2.5"
-                  >
-                    {lastExportInfo}
+                {exportedVideoUrl && (
+                  <div className="bg-[#120f1e] border border-emerald-500/35 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-emerald-300">MP4 Đã Xuất</span>
+                      <a
+                        href={exportedVideoUrl}
+                        download={`${storyboard.storyId}_v4.mp4`}
+                        className="inline-flex items-center gap-1 text-emerald-200 hover:text-white font-bold"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Tải xuống
+                      </a>
+                    </div>
+                    {exportQaReport && (
+                      <div
+                        className={`flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border ${
+                          exportQaReport.passed
+                            ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                            : 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                        }`}
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{exportQaReport.summary}</span>
+                      </div>
+                    )}
+                    <video
+                      src={exportedVideoUrl}
+                      controls
+                      playsInline
+                      className="w-full max-h-56 rounded-lg bg-black object-contain"
+                    />
                   </div>
                 )}
               </div>
             )}
           </div>
-        </section>
-
-        {/* RIGHT COLUMN: Cast Sheet + Persistent Multi-Zone World Map + 20–36+ Visual Beats Grid */}
-        <section className="xl:col-span-8 space-y-6">
-          {!storyboard ? (
-            <div className="h-full min-h-[560px] bg-[#1b1729]/60 border border-dashed border-[#3b3159] rounded-2xl flex flex-col items-center justify-center p-10 text-center space-y-3">
-              <Layers className="w-12 h-12 text-[#ffae4a]/70" />
-              <h2 className="text-xl font-bold text-white">
-                Xưởng Phim 2.5D Chuẩn Rick Clips (Engine V2)
-              </h2>
-              <p className="text-sm text-[#b4a9cc] max-w-xl leading-relaxed">
-                Thế giới 3D đa khu vực liên hoàn (<span className="font-mono text-[#88ffe2]">world.zones[]</span>), camera bay nối tiếp giữa <strong>20–32 Visual Beats</strong>, nhân vật 2.5D có khớp tay/chân & Z-depth occlusion (<span className="font-mono text-[#ffd08a]">attachedTo</span>), và khóa tuyệt đối 0% nhép miệng khi người kể chuyện dẫn lời.
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* Character Cast Sheet */}
-              <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-bold text-white flex items-center gap-2">
-                      <Users className="w-4 h-4 text-[#ffae4a]" />
-                      Dàn Nhân Vật 2.5D Có Khớp ({storyboard.cast.length} Cast · Articulated Rig)
-                    </h2>
-                    <p className="text-xs text-[#b8aed0]">
-                      {storyboard.eraLabel} · Genre: <span className="text-[#ffd08a] font-mono">{storyboard.genre}</span> · Pacing:{' '}
-                      <span className="text-[#88ffe2] font-mono">{storyboard.pacingMode}</span>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {storyboard.cast.map((ch) => (
-                    <div
-                      key={ch.id}
-                      className="bg-[#131020] border border-[#2f2747] rounded-xl p-3 flex items-center gap-3"
-                    >
-                      <div className="w-20 h-20 rounded-xl bg-gradient-to-b from-[#2b2442] to-[#1a152b] border border-[#3d345c] flex items-center justify-center overflow-hidden flex-shrink-0">
-                        {castPortraits[ch.id] && (
-                          <img
-                            src={castPortraits[ch.id]}
-                            alt={ch.name}
-                            className="w-full h-full object-contain"
-                          />
-                        )}
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <div className="text-sm font-bold text-white truncate">{ch.name}</div>
-                        <div className="text-[11px] font-mono text-[#ffd08a] uppercase">
-                          {ch.entityType && ch.entityType !== 'human' ? ch.entityType : ch.role} · {ch.bodyBuild}
-                        </div>
-                        <div className="text-[11px] text-[#afa3ca] truncate">
-                          {ch.outfitStyle} · {ch.headgear}
-                        </div>
-                        <div className="text-[10px] font-mono text-[#7ee8ff] truncate">
-                          voice: {ch.voiceId}
-                        </div>
-                        <div className="flex items-center gap-1.5 pt-0.5">
-                          {[ch.primaryColor, ch.secondaryColor, ch.accentColor].map((col, idx) => (
-                            <span
-                              key={idx}
-                              className="w-3.5 h-3.5 rounded-full border border-white/30"
-                              style={{ backgroundColor: col }}
-                              title={col}
-                            />
-                          ))}
-                          <span className="text-[10px] font-mono text-[#9689b8] ml-1 truncate">
-                            prop: {ch.heldProp}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Persistent Multi-Zone 3D World Map */}
-              <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-4 space-y-3 shadow-xl">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-[#7ef4c2]" />
-                    Bản Đồ Thế Giới 3D Liên Hoàn ({storyboard.world.zones.length} Persistent Zones · 0 Scene Teardown)
-                  </h2>
-                  <span className="text-[11px] font-mono text-[#a69bc4]">
-                    Avg {(storyboard.totalDurationSec / Math.max(1, storyboard.beats.length)).toFixed(2)}s / beat ·{' '}
-                    {storyboard.beats.length} visual beats
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {storyboard.world.zones.map((z) => {
-                    const beatCount = storyboard.beats.filter((b) => b.zoneId === z.id).length;
-                    return (
-                      <div
-                        key={z.id}
-                        className="bg-[#131020] border border-[#2f2747] rounded-xl p-2.5 text-xs space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#18353b] text-[#8cf0ff] border border-[#2c6e7a]">
-                            {z.id}
-                          </span>
-                          <span className="font-semibold text-white truncate flex-1">{z.name}</span>
-                          <span className="text-[10px] font-mono text-[#ffd08a]">{beatCount} beats</span>
-                        </div>
-                        <div className="text-[10px] font-mono text-[#b0a4cf]">
-                          theme: <span className="text-[#88ffe2]">{z.theme}</span> · {z.lightingMood}
-                        </div>
-                        <div className="text-[10px] font-mono text-[#8e82b0]">
-                          offset: [{z.worldOffset.join(', ')}] · {z.ambienceBed}
-                        </div>
-                        {z.props.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {z.props.map((pr) => (
-                              <span
-                                key={pr.id}
-                                className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#251f3b] text-[#ffd08a] border border-[#433669]"
-                              >
-                                {pr.kind}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* High-Density Visual Beats Grid (20–36+ Beats) */}
-              <div className="bg-[#1b1729] border border-[#32294a] rounded-2xl p-5 space-y-4 shadow-xl">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <Video className="w-4 h-4 text-[#ffae4a]" />
-                    Timeline Visual Beats ({storyboard.beats.length} beats · {storyboard.totalDurationSec.toFixed(1)}s)
-                  </h2>
-                  <span className="text-xs text-[#b8aed0]">
-                    Nhấn beat bất kỳ để tua tới khung hình WebGL thực tế · Liên kết camera mượt xuyên zone
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-                  {storyboard.beats.map((beat, idx) => {
-                    const active = idx === selectedBeatIdx;
-                    const frameBadge = getFramingBadge(beat.camera.framing);
-                    const isDialogue = beat.speech.mode === 'dialogue';
-                    const spkName = beat.speech.lipSyncTargetId
-                      ? storyboard.cast.find((c) => c.id === beat.speech.lipSyncTargetId)?.name ||
-                        beat.speech.lipSyncTargetId
-                      : null;
-
-                    return (
-                      <div
-                        key={beat.beatId}
-                        onClick={() => jumpToBeat(idx)}
-                        className={`rounded-xl overflow-hidden border transition cursor-pointer bg-[#131020] flex flex-col ${
-                          active
-                            ? 'border-[#ffae4a] ring-2 ring-[#ffae4a]/40'
-                            : 'border-[#2f2747] hover:border-[#53467d]'
-                        }`}
-                      >
-                        <div className="relative aspect-[9/16] bg-black overflow-hidden">
-                          {thumbnails[idx] ? (
-                            <img
-                              src={thumbnails[idx]}
-                              alt={beat.title}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs text-gray-500">
-                              Rendering WebGL...
-                            </div>
-                          )}
-                          <span className="absolute top-2 left-2 text-[10px] font-bold font-mono px-1.5 py-0.5 rounded bg-black/75 text-[#ffd08a]">
-                            #{idx + 1} · {beat.durationSec.toFixed(1)}s
-                          </span>
-                          <span
-                            className={`absolute top-2 right-2 text-[9px] font-extrabold font-mono px-1.5 py-0.5 rounded ${frameBadge.className}`}
-                          >
-                            {frameBadge.label}
-                          </span>
-                          <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1">
-                            <span className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-black/75 text-[#9be8ff] border border-[#3aa8d8]/40">
-                              {getCameraMoveLabel(beat.camera.moveType)}
-                            </span>
-                            {beat.propAnimations.map((pa, pi) => (
-                              <span
-                                key={pi}
-                                className="text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#4c2f14]/90 text-[#ffd08a] border border-[#ff9d42]/50"
-                              >
-                                {pa.type}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                          <div className="space-y-1.5">
-                            <div className="text-[11px] font-semibold text-white line-clamp-2 leading-snug">
-                              {beat.speech.text}
-                            </div>
-
-                            {/* Strict Narrator vs Dialogue Lip-Sync Badge */}
-                            <div>
-                              {isDialogue ? (
-                                <span className="inline-flex items-center gap-1 text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#143746] text-[#8cf0ff] border border-[#2d88a8]/70">
-                                  <MessageSquareQuote className="w-2.5 h-2.5 flex-shrink-0" />
-                                  DIALOGUE (RMS: {spkName || 'Char'})
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center text-[9px] font-bold font-mono px-1.5 py-0.5 rounded bg-[#27203a] text-[#cfc4eb] border border-[#4a3e6b]">
-                                  NARRATOR (Miệng Khép 100%)
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="text-[9px] font-mono text-[#7ef4c2] truncate">
-                              {beat.zoneId} · {beat.sfx.length} SFX · {beat.vfx.length} VFX
-                            </div>
-
-                            {beat.staging.length > 0 && (
-                              <div className="text-[9px] font-mono text-[#ffd08a] truncate">
-                                {beat.staging
-                                  .map(
-                                    (s) =>
-                                      `${s.characterId}:${s.action}${
-                                        s.attachedTo ? `@${s.attachSlot}` : ''
-                                      }`
-                                  )
-                                  .join(' · ')}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-        </section>
+        </aside>
       </main>
     </div>
   );

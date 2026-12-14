@@ -39,6 +39,7 @@ class VideoItem(BaseModel):
     sizeMb: float
     createdAt: str
     durationSec: Optional[float] = None
+    qa: Optional[Dict[str, Any]] = None
 
 
 class DashboardStats(BaseModel):
@@ -189,8 +190,11 @@ async def get_dashboard_summary():
 async def save_25d_exported_video(
     file: UploadFile = File(...),
     storyId: str = Form("story_25d"),
+    expectedVoiceEndSec: Optional[float] = Form(None),
 ):
-    """Persist a WebCodecs-exported 2.5D MP4 into the unified Creator Hub library."""
+    """Persist a WebCodecs-exported 2.5D MP4 into the unified Creator Hub library + run V4 Pre-Export QA Gate."""
+    from backend.shared.audio_director import run_mp4_qa_gate
+
     _ensure_dashboard_dirs()
     raw = await file.read()
     if len(raw) < 1024:
@@ -202,6 +206,7 @@ async def save_25d_exported_video(
         raise HTTPException(status_code=400, detail="Đường dẫn lưu không hợp lệ.")
     out_path.write_bytes(raw)
     st = out_path.stat()
+    qa_report = run_mp4_qa_gate(out_path, expected_voice_end_sec=expectedVoiceEndSec)
     return VideoItem(
         id=f"story_25d:{fname}",
         filename=fname,
@@ -210,7 +215,8 @@ async def save_25d_exported_video(
         videoUrl=f"/api/v1/dashboard/videos/file/{fname}",
         sizeMb=round(st.st_size / (1024 * 1024), 2),
         createdAt=datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
-        durationSec=_probe_mp4_duration(out_path, st.st_mtime),
+        durationSec=qa_report.get("videoDurationSec") or _probe_mp4_duration(out_path, st.st_mtime),
+        qa=qa_report,
     )
 
 

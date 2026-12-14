@@ -68,6 +68,91 @@ def write_stereo_wav(wav_path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE)
         wf.writeframes(pcm16.tobytes())
 
 
+def measure_audio_volume_db(audio_path: Path) -> Tuple[float, float]:
+    """
+    Measure `(mean_volume_db, max_volume_db)` for any WAV/MP3/MP4 via FFmpeg `volumedetect`
+    (with fast NumPy fallback for WAV files). Returns `(-91.0, -91.0)` if unreadable or silent.
+    """
+    if not audio_path or not audio_path.is_file():
+        return -91.0, -91.0
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        try:
+            res = subprocess.run(
+                [ffmpeg, "-hide_banner", "-i", str(audio_path), "-af", "volumedetect", "-f", "null", "-"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            stderr = res.stderr or ""
+            m_mean = re.search(r"mean_volume:\s*(-?[0-9.]+)\s*dB", stderr)
+            m_max = re.search(r"max_volume:\s*(-?[0-9.]+)\s*dB", stderr)
+            if m_mean and m_max:
+                return float(m_mean.group(1)), float(m_max.group(1))
+        except Exception:
+            pass
+    if audio_path.suffix.lower() == ".wav":
+        try:
+            pcm, _ = read_stereo_f32(audio_path)
+            if len(pcm) > 0:
+                pk = float(np.max(np.abs(pcm)))
+                rms = float(np.sqrt(np.mean(pcm.astype(np.float64) ** 2)))
+                max_db = 20.0 * math.log10(max(pk, 1e-5))
+                mean_db = 20.0 * math.log10(max(rms, 1e-5))
+                return round(mean_db, 1), round(max_db, 1)
+        except Exception:
+            pass
+    return -91.0, -91.0
+
+
+def verify_audio_audible(
+    audio_path: Path,
+    min_max_db: float = -55.0,
+    min_duration_sec: float = 0.25,
+) -> dict:
+    """
+    Verify an audio/video file contains real audible audio (`max_volume > min_max_db` and duration >= `min_duration_sec`).
+    """
+    if not audio_path or not audio_path.is_file() or audio_path.stat().st_size < 128:
+        return {
+            "audible": False,
+            "hasAudioStream": False,
+            "durationSec": 0.0,
+            "meanDb": -91.0,
+            "maxDb": -91.0,
+        }
+
+    dur_ms = measure_wav_ms(audio_path)
+    dur_sec = round(dur_ms / 1000.0, 3)
+    has_audio_stream = True
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe and audio_path.suffix.lower() in {".mp4", ".mov", ".m4a", ".webm", ".mkv"}:
+        try:
+            import json as _json
+
+            res = subprocess.run(
+                [ffprobe, "-v", "quiet", "-print_format", "json", "-show_streams", str(audio_path)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if res.returncode == 0 and res.stdout:
+                streams = _json.loads(res.stdout).get("streams") or []
+                has_audio_stream = any(s.get("codec_type") == "audio" for s in streams)
+        except Exception:
+            pass
+
+    mean_db, max_db = measure_audio_volume_db(audio_path)
+    audible = bool(has_audio_stream and dur_sec >= min_duration_sec and max_db > min_max_db)
+    return {
+        "audible": audible,
+        "hasAudioStream": has_audio_stream,
+        "durationSec": dur_sec,
+        "meanDb": round(mean_db, 1),
+        "maxDb": round(max_db, 1),
+    }
+
+
 def detect_ffmpeg_silences_ms(
     wav_path: Path,
     noise_db: float = -38.0,
@@ -198,11 +283,11 @@ def smart_trim_silence(
     in_wav: Path,
     out_wav: Path,
     word_timings: List[WordTiming],
-    min_pause_ms: int = 450,
-    target_pause_ms: int = 165,
+    min_pause_ms: int = 260,
+    target_pause_ms: int = 105,
 ) -> Tuple[int, List[WordTiming]]:
     """
-    Tighten leading/trailing silence and compress abnormally long pauses (>450ms -> ~165ms),
+    Tighten leading/trailing silence and compress dead pauses (>260ms -> ~90-120ms) for snappy viral pacing,
     NEVER clipping the final syllable and accurately remapping all `word_timings`.
     """
     pcm, sr = read_stereo_f32(in_wav)
@@ -226,34 +311,42 @@ def smart_trim_silence(
             speech_end_ms = int((active[-1] + 1) * 10)
 
     cuts: List[Tuple[int, int]] = []
-    # Trim excess leading silence (> 80ms -> keep 35ms)
-    if speech_start_ms > 80:
-        cuts.append((0, speech_start_ms - 35))
+    # Trim excess leading silence (> 55ms -> keep 25ms)
+    if speech_start_ms > 55:
+        cuts.append((0, speech_start_ms - 25))
 
-    # Compress internal silences (> 450ms -> keep target_pause_ms ~ 165ms)
+    # Compress internal silences (> 260ms -> keep target_pause_ms ~ 105ms)
     ff_silences = detect_ffmpeg_silences_ms(in_wav, noise_db=-38.0, min_silence_sec=min_pause_ms / 1000.0)
-    half_keep = max(60, target_pause_ms // 2)
+    half_keep = max(45, target_pause_ms // 2)
     for ss, se in ff_silences:
-        # Stay strictly inside active speech range so leading/trailing aren't double-counted
         if se <= speech_start_ms or ss >= speech_end_ms:
             continue
         if (se - ss) > min_pause_ms:
             cs = ss + half_keep
             ce = se - half_keep
             if ce > cs:
-                # Verify RMS safety so active speech is never sliced
                 i0, i1 = int(cs * sr / 1000.0), int(ce * sr / 1000.0)
                 if i1 > i0 and float(np.sqrt(np.mean(mono_abs[i0:i1] ** 2))) < 0.025:
                     cuts.append((cs, ce))
 
-    # Preserve >= 140ms breathing tail after final syllable; trim extra dead air beyond that
-    tail_keep_end = min(total_ms, speech_end_ms + 140)
-    if total_ms - tail_keep_end > 90:
+    # Preserve crisp 95ms natural release tail after final syllable; trim extra dead air
+    tail_keep_end = min(total_ms, speech_end_ms + 95)
+    if total_ms - tail_keep_end > 60:
         cuts.append((tail_keep_end, total_ms))
 
     trimmed_pcm = _cut_audio_intervals_with_crossfade(pcm, sr, cuts)
-    write_stereo_wav(out_wav, trimmed_pcm, sr)
     out_ms = int(round(len(trimmed_pcm) * 1000.0 / sr))
+    in_peak = float(np.max(np.abs(pcm))) if len(pcm) > 0 else 0.0
+    out_peak = float(np.max(np.abs(trimmed_pcm))) if len(trimmed_pcm) > 0 else 0.0
+    out_peak_db = 20.0 * math.log10(max(out_peak, 1e-5))
+    in_peak_db = 20.0 * math.log10(max(in_peak, 1e-5))
+
+    # V6 Audibility Guard: NEVER allow silence trimming to cut audio below 0.25s or turn audible speech silent (<-55dB)!
+    if (out_ms < 250 and total_ms >= 250) or (out_peak_db < -55.0 and in_peak_db > -55.0):
+        write_stereo_wav(out_wav, pcm, sr)
+        return total_ms, word_timings
+
+    write_stereo_wav(out_wav, trimmed_pcm, sr)
     new_timings = remap_word_timings_for_cuts(word_timings, _merge_sorted_cuts(cuts, total_ms), final_total_ms=out_ms)
     return out_ms, new_timings
 
@@ -299,6 +392,54 @@ def apply_manual_cuts_and_trim(
     return out_ms, remapped
 
 
+def build_persona_eq_filters(
+    eq_preset: str = "clean",
+    pitch_factor: float = 1.0,
+    post_speed: float = 1.18,
+    normalize_loudness: bool = True,
+) -> List[str]:
+    """Build clean natural FFmpeg `-af` chain (`-15 LUFS`, light compression, no robotic pitch distortion)."""
+    spd = max(0.80, min(1.40, float(post_speed or 1.0)))
+    # Restrict asetrate shift strictly so voices never sound metallic/distorted
+    pf = max(0.91, min(1.04, float(pitch_factor or 1.0)))
+    filters: List[str] = []
+
+    if abs(pf - 1.0) > 0.015:
+        shifted_sr = int(round(SAMPLE_RATE * pf))
+        filters.append(f"asetrate={shifted_sr}")
+        filters.append(f"aresample={SAMPLE_RATE}")
+        filters.append(f"atempo={1.0 / pf:.4f}")
+
+    if abs(spd - 1.0) > 0.005:
+        filters.append(f"atempo={spd:.4f}")
+
+    if normalize_loudness:
+        if eq_preset == "adam_narrator":
+            filters.append("highpass=f=70")
+            filters.append("equalizer=f=120:t=q:w=1.0:g=3.6")
+            filters.append("equalizer=f=350:t=q:w=1.2:g=-2.2")
+            filters.append("equalizer=f=3200:t=q:w=1.4:g=3.0")
+            filters.append("equalizer=f=9000:t=q:w=1.5:g=1.4")
+            filters.append("acompressor=threshold=-16dB:ratio=3.2:attack=6:release=60:makeup=2")
+        else:
+            filters.append("highpass=f=85")
+            if eq_preset == "deep_uncle":
+                filters.append("equalizer=f=180:t=q:w=1.2:g=2.6")
+                filters.append("equalizer=f=2800:t=q:w=1.4:g=1.6")
+            elif eq_preset == "bright_pop":
+                filters.append("equalizer=f=3500:t=q:w=1.3:g=2.8")
+            elif eq_preset == "crisp_sarcastic":
+                filters.append("equalizer=f=2500:t=q:w=1.4:g=2.4")
+            elif eq_preset == "dramatic_mid":
+                filters.append("equalizer=f=1800:t=q:w=1.2:g=2.2")
+            else:
+                filters.append("equalizer=f=3200:t=q:w=1.4:g=2.2")
+            filters.append("acompressor=threshold=-18dB:ratio=2.2:attack=8:release=70:makeup=1.5")
+        filters.append("loudnorm=I=-15:TP=-1.5:LRA=8")
+
+    return filters
+
+
 def apply_post_speed_and_master_eq(
     in_wav: Path,
     out_wav: Path,
@@ -310,41 +451,22 @@ def apply_post_speed_and_master_eq(
 ) -> Tuple[int, List[WordTiming]]:
     """
     Apply CapCut-style pitch-preserving speed (`atempo`) + distinct Persona timbre EQ/formant nuance
-    + broadcast vocal clarity (`loudnorm`), scaling all `word_timings` by `1 / post_speed`.
+    (including `adam_narrator` studio EQ + compressor) + broadcast vocal clarity (`loudnorm`),
+    scaling all `word_timings` by `1 / post_speed`.
     """
     spd = max(0.80, min(1.40, float(post_speed or 1.0)))
-    pf = max(0.92, min(1.08, float(pitch_factor or 1.0)))
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         if in_wav.resolve() != out_wav.resolve():
             shutil.copy2(in_wav, out_wav)
         return measure_wav_ms(out_wav), word_timings
 
-    filters: List[str] = []
-    # Subtle natural formant/timbre nuance for 8 voice personas (duration invariant!)
-    if abs(pf - 1.0) > 0.005:
-        shifted_sr = int(round(SAMPLE_RATE * pf))
-        filters.append(f"asetrate={shifted_sr}")
-        filters.append(f"aresample={SAMPLE_RATE}")
-        filters.append(f"atempo={1.0 / pf:.4f}")
-
-    if abs(spd - 1.0) > 0.005:
-        filters.append(f"atempo={spd:.4f}")
-
-    if normalize_loudness:
-        filters.append("highpass=f=85")
-        if eq_preset == "deep_uncle":
-            filters.append("equalizer=f=180:t=q:w=1.2:g=3.2")
-            filters.append("equalizer=f=2800:t=q:w=1.4:g=1.5")
-        elif eq_preset == "bright_pop":
-            filters.append("equalizer=f=3600:t=q:w=1.3:g=3.5")
-        elif eq_preset == "crisp_sarcastic":
-            filters.append("equalizer=f=2400:t=q:w=1.5:g=3.0")
-        elif eq_preset == "dramatic_mid":
-            filters.append("equalizer=f=1600:t=q:w=1.2:g=2.8")
-        else:  # warm_story / clean
-            filters.append("equalizer=f=3200:t=q:w=1.4:g=2.5")
-        filters.append("loudnorm=I=-16:TP=-1.5:LRA=9")
+    filters = build_persona_eq_filters(
+        eq_preset=eq_preset,
+        pitch_factor=pitch_factor,
+        post_speed=spd,
+        normalize_loudness=normalize_loudness,
+    )
 
     if not filters:
         if in_wav.resolve() != out_wav.resolve():
@@ -370,7 +492,31 @@ def apply_post_speed_and_master_eq(
         str(out_wav),
     ]
     res = subprocess.run(cmd, capture_output=True, timeout=20)
-    if res.returncode != 0 or not out_wav.is_file():
+    ok_out = res.returncode == 0 and out_wav.is_file()
+    if ok_out:
+        qa = verify_audio_audible(out_wav, min_max_db=-55.0, min_duration_sec=0.18)
+        if not qa["audible"]:
+            in_qa = verify_audio_audible(in_wav, min_max_db=-55.0, min_duration_sec=0.18)
+            if in_qa["audible"]:
+                # Safe fallback: apply ONLY atempo + loudnorm without EQ/formant chain
+                safe_af = [f"atempo={spd:.4f}"] if abs(spd - 1.0) > 0.005 else []
+                if normalize_loudness:
+                    safe_af.append("loudnorm=I=-15:TP=-1.5:LRA=8")
+                if safe_af:
+                    res2 = subprocess.run(
+                        [
+                            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                            "-i", str(in_wav), "-af", ",".join(safe_af),
+                            "-ar", str(SAMPLE_RATE), "-ac", "2", "-c:a", "pcm_s16le", str(out_wav),
+                        ],
+                        capture_output=True,
+                        timeout=20,
+                    )
+                    qa2 = verify_audio_audible(out_wav, min_max_db=-55.0, min_duration_sec=0.18) if res2.returncode == 0 else {"audible": False}
+                    ok_out = bool(qa2["audible"])
+                else:
+                    ok_out = False
+    if not ok_out:
         if in_wav.resolve() != out_wav.resolve():
             shutil.copy2(in_wav, out_wav)
         return measure_wav_ms(out_wav), word_timings

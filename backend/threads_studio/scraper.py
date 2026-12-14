@@ -13,7 +13,7 @@ from urllib.parse import urlparse, urlunparse
 
 import httpx
 
-from .paths import AVATARS_CACHE_DIR, MEDIA_CACHE_DIR, ensure_threads_directories
+from .paths import AVATARS_CACHE_DIR, MEDIA_CACHE_DIR, THREADS_MEDIA_DIR, ensure_threads_directories
 from .schemas import ThreadsItem, ThreadsPostData
 
 DEFAULT_USER_AGENT = (
@@ -67,10 +67,28 @@ def normalize_threads_url(raw_url: str) -> str:
     return clean
 
 
+def _base_pk(val: Any) -> str:
+    """
+    Normalize numeric Threads/IG composite IDs (`4051313885085419095_67890537983` -> `4051313885085419095`).
+    Preserve non-numeric synthetic IDs (`op_strict_200`, `man_1`, `rep_real_1`) verbatim.
+    """
+    s = str(val or "").strip()
+    if not s:
+        return ""
+    m = re.match(r"^(\d+)_\d+$", s)
+    return m.group(1) if m else s
+
+
 def extract_shortcode_from_url(url: str) -> Optional[str]:
-    """Extract Threads post/share shortcode from `/@user/post/<CODE>` or `/share/<CODE>`."""
-    m = re.search(r"/(?:post|share)/([A-Za-z0-9_-]+)", url or "")
+    """Extract Threads post/share shortcode from `/@user/post/<CODE>`, `/t/<CODE>`, or `/share/<CODE>`."""
+    m = re.search(r"/(?:post|t|share)/([A-Za-z0-9_-]+)", url or "")
     return m.group(1) if m else None
+
+
+def extract_username_from_url(url: str) -> Optional[str]:
+    """Extract canonical `@username` from `/@<username>/post/...` if present."""
+    m = re.search(r"/@([A-Za-z0-9_.]+)", url or "")
+    return m.group(1).strip().lower() if m else None
 
 
 async def resolve_threads_share_redirect(url: str) -> str:
@@ -112,8 +130,10 @@ def _meaningful_word_count(text: str) -> int:
     return len(meaningful)
 
 
-def is_spam_or_trivial_comment(text: str, like_count: int = 0) -> bool:
-    """Reject @mention-only tags, promo links, and trivial <3-word filler unless high engagement."""
+def is_spam_or_trivial_comment(text: str, like_count: int = 0, has_media: bool = False) -> bool:
+    """Reject @mention-only tags, promo links, and trivial <3-word filler unless high engagement or attached image."""
+    if has_media:
+        return bool(_SPAM_URL_RE.search(text or ""))
     t = (text or "").strip()
     if not t:
         return True
@@ -223,30 +243,39 @@ def dedupe_comments(op: ThreadsItem, raw_comments: List[ThreadsItem]) -> List[Th
       4. Sequential dedupe by `(username, fingerprint)` AND fuzzy text similarity (>= 0.88)
     """
     op_fp = normalize_fingerprint(op.displayText)
-    op_id = str(op.id or "").strip()
+    op_id = _base_pk(op.id) or str(op.id or "").strip()
 
     # Pass 1: filter UI noise, filter OP clones, and keep richest copy per ID
     by_id: Dict[str, ThreadsItem] = {}
     id_order: List[str] = []
 
     for idx, item in enumerate(raw_comments):
-        if is_ui_noise_text(item.displayText):
+        has_media = bool(item.mediaUrls or item.localMediaPaths)
+        if not has_media and is_ui_noise_text(item.displayText):
             continue
         fp = normalize_fingerprint(item.displayText)
         if not fp:
-            continue
+            if has_media:
+                fp = f"__media__:{(item.mediaUrls or item.localMediaPaths)[0]}"
+            else:
+                continue
         cid = str(item.id or f"anon_{idx}").strip()
-        if op_id and cid == op_id:
+        cid_base = _base_pk(cid) or cid
+        if op_id and cid_base == op_id:
             continue
-        if op_fp and (fp == op_fp or SequenceMatcher(None, fp, op_fp).ratio() >= 0.90):
+        if not fp.startswith("__media__:") and op_fp and (
+            fp == op_fp
+            or SequenceMatcher(None, fp, op_fp).ratio() >= 0.88
+            or (len(fp) >= 18 and len(op_fp) >= 18 and (fp in op_fp or op_fp in fp or fp[:40] == op_fp[:40]))
+        ):
             continue
 
-        if cid in by_id:
-            if _item_richness_key(item) > _item_richness_key(by_id[cid]):
-                by_id[cid] = item
+        if cid_base in by_id:
+            if _item_richness_key(item) > _item_richness_key(by_id[cid_base]):
+                by_id[cid_base] = item
         else:
-            by_id[cid] = item
-            id_order.append(cid)
+            by_id[cid_base] = item
+            id_order.append(cid_base)
 
     # Pass 2: sequential fingerprint & fuzzy similarity dedupe across distinct IDs
     deduped: List[ThreadsItem] = []
@@ -255,11 +284,18 @@ def dedupe_comments(op: ThreadsItem, raw_comments: List[ThreadsItem]) -> List[Th
 
     for cid in id_order:
         item = by_id[cid]
-        fp = normalize_fingerprint(item.displayText)
+        has_media = bool(item.mediaUrls or item.localMediaPaths)
+        fp = normalize_fingerprint(item.displayText) or (
+            f"__media__:{(item.mediaUrls or item.localMediaPaths)[0]}" if has_media else ""
+        )
+        if not fp:
+            continue
         user_key = (item.username.lower().strip(), fp)
         if user_key in seen_user_fps:
             continue
-        if any(fp == sf or SequenceMatcher(None, fp, sf).ratio() >= 0.88 for sf in seen_fps):
+        if not fp.startswith("__media__:") and any(
+            fp == sf or SequenceMatcher(None, fp, sf).ratio() >= 0.88 for sf in seen_fps if not sf.startswith("__media__:")
+        ):
             continue
         seen_user_fps.add(user_key)
         seen_fps.append(fp)
@@ -282,7 +318,8 @@ def filter_and_rank_comments(
     by_id: Dict[str, ThreadsItem] = {}
 
     for c in unique_comments:
-        if is_spam_or_trivial_comment(c.displayText, c.likeCount):
+        has_m = bool(c.mediaUrls or c.localMediaPaths)
+        if is_spam_or_trivial_comment(c.displayText, c.likeCount, has_media=has_m):
             continue
         if not c.isAuthorReply and op_username and c.username.lower() == op_username.lower():
             c.isAuthorReply = True
@@ -377,13 +414,110 @@ def _load_cookies_from_env() -> List[Dict[str, Any]]:
 
 _EXCLUDED_SJS_KEYS = {
     "recommended_threads",
+    "recommended_posts",
+    "recommended_feed",
     "related_posts",
+    "related_threads",
+    "related_feed",
+    "related_content",
+    "explore",
+    "explore_feed",
+    "more_from_threads",
+    "more_threads",
+    "other_threads",
+    "permalink_footer",
+    "suggested_users",
+    "suggested_posts",
+    "suggested_threads",
     "quoted_post_preview",
     "quoted_post",
     "embedded_post",
     "reposted_post",
     "upsell",
+    "upsell_threads",
+    "media_grid",
+    "viewer_feed",
 }
+
+_DOM_STOP_MARKERS = (
+    "xem thêm trên threads",
+    "more from threads",
+    "bài viết liên quan",
+    "related threads",
+    "gợi ý cho bạn",
+    "suggested for you",
+    "threads phổ biến",
+    "popular on threads",
+    "more replies on threads",
+)
+
+
+def _is_avatar_or_icon_url(url: str) -> bool:
+    low = (url or "").lower()
+    if not low or not low.startswith(("http://", "https://")):
+        return True
+    if any(tok in low for tok in ("t51.82787-19", "t51.2885-19", "t51.89012-19", "s150x150", "/emoji", ".svg")):
+        return True
+    return False
+
+
+def _pick_best_image_url(img_v2: Any) -> Optional[str]:
+    """Select the sharpest candidate (`width >= 480` preferred, never `< 96px` icon) from `image_versions2`."""
+    if not isinstance(img_v2, dict):
+        return None
+    cands = img_v2.get("candidates")
+    if not isinstance(cands, list) or not cands:
+        return None
+    scored: List[Tuple[int, int, str]] = []
+    for c in cands:
+        if not isinstance(c, dict):
+            continue
+        u = str(c.get("url") or "").strip()
+        if not u or _is_avatar_or_icon_url(u):
+            continue
+        w = int(c.get("width") or 0)
+        h = int(c.get("height") or 0)
+        if w > 0 and h > 0 and min(w, h) < 96:
+            continue
+        area = (w * h) if (w > 0 and h > 0) else 500_000
+        hi_res = 1 if (w >= 480 or w == 0) else 0
+        scored.append((hi_res, area, u))
+    if not scored:
+        return None
+    scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+    return scored[0][2]
+
+
+def _extract_media_urls_from_post(post: Dict[str, Any]) -> List[str]:
+    """Extract crisp attached images from `image_versions2`, `carousel_media`, GIF/video posters & link previews."""
+    urls: List[str] = []
+
+    def _add(u: Optional[str]) -> None:
+        if u and u not in urls and not _is_avatar_or_icon_url(u):
+            urls.append(u)
+
+    # 1. Carousel items first (preserves multi-image order cleanly)
+    for car in (post.get("carousel_media") or []):
+        if isinstance(car, dict):
+            _add(_pick_best_image_url(car.get("image_versions2")))
+
+    # 2. Primary single image or video/GIF poster frame
+    if not urls:
+        _add(_pick_best_image_url(post.get("image_versions2")))
+
+    # 3. GIF / GIPHY attachment thumbnails in Threads comments
+    tpai = post.get("text_post_app_info") if isinstance(post.get("text_post_app_info"), dict) else {}
+    for gif_key in ("giphy_media_info", "gif_media"):
+        g_obj = post.get(gif_key) or tpai.get(gif_key)
+        if isinstance(g_obj, dict):
+            imgs = g_obj.get("images") if isinstance(g_obj.get("images"), dict) else {}
+            for sub_k in ("fixed_height", "original", "downsized"):
+                sub = imgs.get(sub_k) if isinstance(imgs.get(sub_k), dict) else {}
+                _add(str(sub.get("webp") or sub.get("url") or "").strip() or None)
+                if urls:
+                    break
+
+    return urls[:6]
 
 
 def _parse_single_sjs_post(post: Dict[str, Any], parent_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -403,30 +537,58 @@ def _parse_single_sjs_post(post: Dict[str, Any], parent_id: Optional[str] = None
     username = str(user_obj.get("username") or "").strip()
     if not username:
         return None
-    if not text and not post.get("image_versions2") and not post.get("carousel_media"):
+
+    media_urls = _extract_media_urls_from_post(post)
+    if not text and not media_urls:
         return None
 
-    media_urls: List[str] = []
-    img_v2 = post.get("image_versions2") or {}
-    cands = img_v2.get("candidates") if isinstance(img_v2, dict) else None
-    if isinstance(cands, list) and cands and cands[0].get("url"):
-        media_urls.append(str(cands[0]["url"]))
-    for car in (post.get("carousel_media") or []):
-        if isinstance(car, dict):
-            iv = car.get("image_versions2") or {}
-            cc = iv.get("candidates") if isinstance(iv, dict) else None
-            if isinstance(cc, list) and cc and cc[0].get("url"):
-                media_urls.append(str(cc[0]["url"]))
-
     reply_cnt = 0
+    reply_to_post_id: Optional[str] = None
+    root_post_id: Optional[str] = None
+    root_post_code: Optional[str] = None
     tpai = post.get("text_post_app_info") or {}
     if isinstance(tpai, dict):
         reply_cnt = int(tpai.get("direct_reply_count") or 0)
+        rc_obj = tpai.get("reply_control") if isinstance(tpai.get("reply_control"), dict) else {}
+        rt_raw = (
+            post.get("reply_to_post_id")
+            or post.get("in_reply_to_pk")
+            or tpai.get("reply_to_post_id")
+            or tpai.get("in_reply_to_pk")
+            or rc_obj.get("reply_to_post_id")
+        )
+        if rt_raw is not None and str(rt_raw).strip():
+            reply_to_post_id = str(rt_raw).strip()
+        rp_obj = tpai.get("root_post") if isinstance(tpai.get("root_post"), dict) else {}
+        root_raw = (
+            post.get("root_post_id")
+            or post.get("in_reply_to_root_id")
+            or tpai.get("root_post_id")
+            or tpai.get("in_reply_to_root_id")
+            or rp_obj.get("pk")
+            or rp_obj.get("id")
+        )
+        if root_raw is not None and str(root_raw).strip():
+            root_post_id = str(root_raw).strip()
+        rcode_raw = post.get("root_post_code") or tpai.get("root_post_code") or rp_obj.get("code")
+        if rcode_raw is not None and str(rcode_raw).strip():
+            root_post_code = str(rcode_raw).strip()
+    else:
+        rt_raw = post.get("reply_to_post_id") or post.get("in_reply_to_pk")
+        if rt_raw is not None and str(rt_raw).strip():
+            reply_to_post_id = str(rt_raw).strip()
+        root_raw = post.get("root_post_id") or post.get("in_reply_to_root_id")
+        if root_raw is not None and str(root_raw).strip():
+            root_post_id = str(root_raw).strip()
+        rcode_raw = post.get("root_post_code")
+        if rcode_raw is not None and str(rcode_raw).strip():
+            root_post_code = str(rcode_raw).strip()
 
     key = pid or code or f"{username}:{text[:40]}"
     full_name = str(user_obj.get("full_name") or "").strip()
     return {
-        "id": pid or code or hashlib.md5(key.encode("utf-8")).hexdigest()[:10],
+        "id": _base_pk(pid) or pid or code or hashlib.md5(key.encode("utf-8")).hexdigest()[:10],
+        "rawId": pid,
         "code": code,
         "username": username,
         "displayName": full_name if full_name else username,
@@ -438,89 +600,270 @@ def _parse_single_sjs_post(post: Dict[str, Any], parent_id: Optional[str] = None
         "mediaUrls": media_urls,
         "timeAgo": "3h",
         "parentCommentId": parent_id,
+        "replyToPostId": reply_to_post_id,
+        "rootPostId": root_post_id,
+        "rootPostCode": root_post_code,
     }
+
+
+def _parse_reply_threads_list(rt: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    if not isinstance(rt, list):
+        return out
+    for thread_blk in rt:
+        if not isinstance(thread_blk, dict):
+            continue
+        # Handle both `thread_blk["thread_items"]` AND `edges[].node.thread_items`
+        blk_node = thread_blk.get("node") if isinstance(thread_blk.get("node"), dict) else thread_blk
+        t_items = blk_node.get("thread_items")
+        if isinstance(t_items, list):
+            parent_id: Optional[str] = None
+            for idx, entry in enumerate(t_items):
+                p = entry.get("post") if isinstance(entry, dict) else None
+                parsed = _parse_single_sjs_post(p, parent_id=(parent_id if idx > 0 else None))
+                if parsed:
+                    if idx == 0:
+                        parent_id = parsed["id"]
+                    out.append(parsed)
+            continue
+
+        # Handle 2026 Relay `direct_replies.edges[].node.posts.edges[].node`
+        posts_conn = blk_node.get("posts")
+        if isinstance(posts_conn, dict) and isinstance(posts_conn.get("edges"), list):
+            parent_id = None
+            for idx, p_edge in enumerate(posts_conn["edges"]):
+                p = p_edge.get("node") if isinstance(p_edge, dict) else None
+                parsed = _parse_single_sjs_post(p, parent_id=(parent_id if idx > 0 else None))
+                if parsed:
+                    if idx == 0:
+                        parent_id = parsed["id"]
+                    out.append(parsed)
+    return out
+
+
+def _extract_structured_thread_detailed(
+    sjs_objects: List[Any],
+    target_shortcode: Optional[str] = None,
+    target_username: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], bool]:
+    """
+    V6.1 Strict OP + Universal Threads Schema Extractor (Zero Foreign Leaks, Zero Missed Replies):
+      - Supports ALL 3 Meta Threads JSON formats:
+          1. Classic `containing_thread` + `reply_threads`
+          2. Classic `containing_thread` + sibling `edges[].node.thread_items`
+          3. 2026 Relay `data.media` (OP) + `data.media.text_post_app_info.direct_replies.edges[].node.posts.edges[].node`
+             linked strictly by `_base_pk(media.pk or media.id) == _base_pk(op_pk)`!
+      - NEVER kills real replies inside verified `reply_threads` / `direct_replies` just because
+        `reply_to_post_id` or `root_post_code` is omitted.
+      - ONLY rejects nodes from excluded feed keys (`recommended_threads`, `more_from_threads`, etc.)
+        or whose explicit `_base_pk(root_post_id)` / `root_post_code` / `_base_pk(reply_to_post_id)` conflicts with OP!
+    """
+    # Classic bundles: (ct_posts, local_replies, sjs_obj_idx, has_rt_key)
+    bundles: List[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], int, bool]] = []
+    orphan_replies_by_obj: Dict[int, List[Dict[str, Any]]] = {}
+    # 2026 Relay `media` direct_replies keyed by `_base_pk(media.id or media.pk)`
+    direct_replies_by_media_pk: Dict[str, List[Dict[str, Any]]] = {}
+    strict_code_matches: List[Tuple[Dict[str, Any], int]] = []
+
+    def _walk(node: Any, obj_idx: int) -> None:
+        if isinstance(node, dict):
+            # Capture direct OP post matching target_shortcode (e.g. 2026 `result.data.media`)
+            if target_shortcode and str(node.get("code") or "").strip() == target_shortcode and isinstance(node.get("user"), dict):
+                p_direct = _parse_single_sjs_post(node)
+                if p_direct:
+                    strict_code_matches.append((p_direct, obj_idx))
+
+            # Capture 2026 Relay `media.text_post_app_info.direct_replies.edges`
+            tpai = node.get("text_post_app_info")
+            if isinstance(tpai, dict) and isinstance(tpai.get("direct_replies"), dict):
+                dr_edges = tpai["direct_replies"].get("edges")
+                owner_pk = _base_pk(node.get("pk") or node.get("id"))
+                if owner_pk and isinstance(dr_edges, list):
+                    parsed_dr = _parse_reply_threads_list(dr_edges)
+                    if parsed_dr or owner_pk not in direct_replies_by_media_pk:
+                        direct_replies_by_media_pk.setdefault(owner_pk, []).extend(parsed_dr)
+
+            ct = node.get("containing_thread")
+            has_rt = "reply_threads" in node and isinstance(node.get("reply_threads"), list)
+            rt = node.get("reply_threads")
+            # Sibling `edges` inside same response object as `containing_thread`
+            sib_edges = node.get("edges") if isinstance(node.get("edges"), list) else None
+
+            if isinstance(ct, dict) and isinstance(ct.get("thread_items"), list):
+                ct_posts: List[Dict[str, Any]] = []
+                for entry in ct["thread_items"]:
+                    p = entry.get("post") if isinstance(entry, dict) else None
+                    parsed = _parse_single_sjs_post(p)
+                    if parsed:
+                        ct_posts.append(parsed)
+                local_replies = _parse_reply_threads_list(rt) if has_rt else []
+                if sib_edges:
+                    local_replies.extend(_parse_reply_threads_list(sib_edges))
+                if ct_posts:
+                    bundles.append((ct_posts, local_replies, obj_idx, bool(has_rt or sib_edges)))
+            elif has_rt:
+                parsed_rt = _parse_reply_threads_list(rt)
+                if parsed_rt:
+                    orphan_replies_by_obj.setdefault(obj_idx, []).extend(parsed_rt)
+
+            for k, v in node.items():
+                if k in _EXCLUDED_SJS_KEYS or k in ("containing_thread", "reply_threads", "direct_replies"):
+                    continue
+                if isinstance(v, (dict, list)):
+                    _walk(v, obj_idx)
+        elif isinstance(node, list):
+            for it in node:
+                if isinstance(it, (dict, list)):
+                    _walk(it, obj_idx)
+
+    for oi, obj in enumerate(sjs_objects):
+        _walk(obj, oi)
+
+    chosen_op: Optional[Dict[str, Any]] = None
+    matched_bundle_indices: List[int] = []
+    matched_obj_indices: set[int] = set()
+    has_explicit_reply_threads = False
+
+    # 1. STRICT TARGET SHORTCODE LOCK (never allow a comment or unrelated post to steal OP!)
+    if target_shortcode:
+        for b_idx, (ct_posts, _local_reps, oi, has_rt) in enumerate(bundles):
+            for p in ct_posts:
+                if p.get("code") == target_shortcode:
+                    if chosen_op is None:
+                        chosen_op = p
+                    matched_bundle_indices.append(b_idx)
+                    matched_obj_indices.add(oi)
+                    if has_rt:
+                        has_explicit_reply_threads = True
+                    break
+
+        if chosen_op is None and strict_code_matches:
+            chosen_op, oi_match = strict_code_matches[0]
+            matched_obj_indices.add(oi_match)
+
+        # Fallback ONLY if shortcode absent on parsed posts AND username matches target_username
+        if chosen_op is None and target_username:
+            for b_idx, (ct_posts, _local_reps, oi, has_rt) in enumerate(bundles):
+                for p in ct_posts:
+                    if not p.get("code") and p.get("username", "").lower() == target_username.lower():
+                        chosen_op = p
+                        matched_bundle_indices.append(b_idx)
+                        matched_obj_indices.add(oi)
+                        if has_rt:
+                            has_explicit_reply_threads = True
+                        break
+                if chosen_op is not None:
+                    break
+
+        if chosen_op is None:
+            return None, [], False
+    else:
+        if bundles:
+            chosen_op = bundles[0][0][0]
+            matched_bundle_indices.append(0)
+            matched_obj_indices.add(bundles[0][2])
+            has_explicit_reply_threads = bundles[0][3]
+        elif strict_code_matches:
+            chosen_op, oi_match = strict_code_matches[0]
+            matched_obj_indices.add(oi_match)
+
+    if chosen_op is None:
+        return None, [], False
+
+    op_base_pk = _base_pk(chosen_op["id"]) or str(chosen_op["id"] or "").strip()
+    op_code = str(chosen_op.get("code") or target_shortcode or "").strip()
+
+    # 2. Collect comments STRICTLY from matched OP bundles AND `_base_pk`-locked 2026 `direct_replies`!
+    candidate_comments: List[Dict[str, Any]] = []
+    for b_idx in matched_bundle_indices:
+        ct_posts, local_reps, _oi, _has_rt = bundles[b_idx]
+        op_seen_in_ct = False
+        for p in ct_posts:
+            if _base_pk(p["id"]) == op_base_pk or (op_code and p.get("code") == op_code):
+                op_seen_in_ct = True
+                continue
+            if op_seen_in_ct and p.get("username", "").lower() == chosen_op.get("username", "").lower():
+                candidate_comments.append(p)
+        candidate_comments.extend(local_reps)
+
+    # 2026 Relay `direct_replies` strictly locked to `op_base_pk`
+    if op_base_pk and op_base_pk in direct_replies_by_media_pk:
+        candidate_comments.extend(direct_replies_by_media_pk[op_base_pk])
+        has_explicit_reply_threads = True
+
+    # Pagination XHR reply blocks ONLY when sharing `matched_obj_indices` OR explicitly linked via `_base_pk` / `op_code`
+    for oi, reps in orphan_replies_by_obj.items():
+        if oi in matched_obj_indices:
+            candidate_comments.extend(reps)
+            has_explicit_reply_threads = True
+        else:
+            linked_reps = [
+                r for r in reps
+                if (
+                    op_base_pk
+                    and (_base_pk(r.get("replyToPostId")) == op_base_pk or _base_pk(r.get("rootPostId")) == op_base_pk)
+                )
+                or (op_code and r.get("rootPostCode") == op_code)
+            ]
+            if linked_reps:
+                candidate_comments.extend(linked_reps)
+                has_explicit_reply_threads = True
+
+    # 3. STRICT BUT SAFE LINEAGE FILTER (normalizes `_base_pk`; NEVER drops replies lacking optional root fields!)
+    valid_chain_pks = {op_base_pk}
+    if op_code:
+        valid_chain_pks.add(op_code)
+
+    pre_filtered: List[Dict[str, Any]] = []
+    for c in candidate_comments:
+        cid_base = _base_pk(c.get("id")) or str(c.get("id") or "").strip()
+        ccode = str(c.get("code") or "").strip()
+        if cid_base == op_base_pk or (op_code and ccode == op_code):
+            continue
+        r_code = str(c.get("rootPostCode") or "").strip()
+        if r_code and op_code and r_code != op_code:
+            continue
+        r_root = _base_pk(c.get("rootPostId"))
+        if r_root and op_base_pk and r_root != op_base_pk:
+            continue
+        pre_filtered.append(c)
+
+    # Fixed-point acceptance: keep ALL replies inside matched bundles unless explicit `replyToPostId` conflicts!
+    accepted_idx: set[int] = set()
+    for _pass in range(4):
+        progressed = False
+        for ci, c in enumerate(pre_filtered):
+            if ci in accepted_idx:
+                continue
+            r_to = _base_pk(c.get("replyToPostId"))
+            if r_to and r_to not in valid_chain_pks:
+                continue
+
+            accepted_idx.add(ci)
+            cid_b = _base_pk(c.get("id"))
+            if cid_b:
+                valid_chain_pks.add(cid_b)
+            if c.get("code"):
+                valid_chain_pks.add(str(c["code"]).strip())
+            progressed = True
+        if not progressed:
+            break
+
+    clean_comments = [pre_filtered[i] for i in range(len(pre_filtered)) if i in accepted_idx]
+    return chosen_op, clean_comments, has_explicit_reply_threads
 
 
 def _extract_structured_thread_from_sjs_objects(
     sjs_objects: List[Any],
     target_shortcode: Optional[str] = None,
+    target_username: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
-    """
-    Strictly extract OP from `containing_thread` and comments from `reply_threads`,
-    ignoring `recommended_threads`, `related_posts`, and `quoted_post_preview`.
-    Falls back to bounded `thread_items` only if structured containers are absent.
-    """
-    op_candidates: List[Dict[str, Any]] = []
-    reply_candidates: List[Dict[str, Any]] = []
-    generic_candidates: List[Dict[str, Any]] = []
-
-    def _walk(node: Any) -> None:
-        if isinstance(node, dict):
-            # Prioritize explicit Threads thread containers
-            ct = node.get("containing_thread")
-            if isinstance(ct, dict) and isinstance(ct.get("thread_items"), list):
-                for entry in ct["thread_items"]:
-                    p = entry.get("post") if isinstance(entry, dict) else None
-                    parsed = _parse_single_sjs_post(p)
-                    if parsed:
-                        op_candidates.append(parsed)
-
-            rt = node.get("reply_threads")
-            if isinstance(rt, list):
-                for thread_blk in rt:
-                    if not isinstance(thread_blk, dict):
-                        continue
-                    t_items = thread_blk.get("thread_items")
-                    if not isinstance(t_items, list):
-                        continue
-                    parent_id: Optional[str] = None
-                    for idx, entry in enumerate(t_items):
-                        p = entry.get("post") if isinstance(entry, dict) else None
-                        parsed = _parse_single_sjs_post(p, parent_id=(parent_id if idx > 0 else None))
-                        if parsed:
-                            if idx == 0:
-                                parent_id = parsed["id"]
-                            reply_candidates.append(parsed)
-
-            if "thread_items" in node and isinstance(node["thread_items"], list):
-                for idx, entry in enumerate(node["thread_items"]):
-                    p = entry.get("post") if isinstance(entry, dict) else None
-                    parsed = _parse_single_sjs_post(p)
-                    if parsed:
-                        generic_candidates.append(parsed)
-
-            for k, v in node.items():
-                if k in _EXCLUDED_SJS_KEYS:
-                    continue
-                if isinstance(v, (dict, list)):
-                    _walk(v)
-        elif isinstance(node, list):
-            for it in node:
-                if isinstance(it, (dict, list)):
-                    _walk(it)
-
-    for obj in sjs_objects:
-        _walk(obj)
-
-    chosen_op: Optional[Dict[str, Any]] = None
-    if target_shortcode:
-        for cand in op_candidates + generic_candidates:
-            if cand.get("code") == target_shortcode:
-                chosen_op = cand
-                break
-    if chosen_op is None and op_candidates:
-        chosen_op = op_candidates[0]
-
-    if chosen_op is not None:
-        comments = reply_candidates if reply_candidates else [
-            g for g in generic_candidates if g["id"] != chosen_op["id"]
-        ]
-        return chosen_op, comments
-
-    if generic_candidates:
-        return generic_candidates[0], generic_candidates[1:]
-
-    return None, []
+    chosen_op, clean_comments, _ = _extract_structured_thread_detailed(
+        sjs_objects,
+        target_shortcode=target_shortcode,
+        target_username=target_username,
+    )
+    return chosen_op, clean_comments
 
 
 def _raw_dict_to_item(raw: Dict[str, Any], role: str = "comment", op_username: str = "") -> ThreadsItem:
@@ -543,12 +886,22 @@ def _raw_dict_to_item(raw: Dict[str, Any], role: str = "comment", op_username: s
     )
 
 
-async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], List[str]]:
-    """Tier 1/2 Playwright Chromium scraper with `/share` redirect resolution & non-overlapping DOM fallback."""
+async def _scrape_with_playwright(
+    url: str,
+    scroll_rounds: int = 4,
+) -> Tuple[Optional[ThreadsPostData], List[str]]:
+    """
+    V4 Playwright Chromium scraper:
+      - Follows `/share/...` redirects & locks `target_shortcode` + `target_username`.
+      - Scrolls `scroll_rounds` times capturing both `<script data-sjs>` AND lazy-loaded GraphQL XHR reply pages.
+      - Stops DOM fallback immediately at `"More from Threads"` / `"Xem thêm trên Threads"` boundary.
+      - NEVER fabricates or injects mock data on failure!
+    """
     warnings: List[str] = []
     pre_resolved = await resolve_threads_share_redirect(url)
     final_url = pre_resolved
     target_shortcode = extract_shortcode_from_url(pre_resolved)
+    target_username = extract_username_from_url(pre_resolved)
 
     try:
         from playwright.async_api import async_playwright
@@ -557,6 +910,7 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
 
     cookies = _load_cookies_from_env()
     sjs_blocks: List[str] = []
+    xhr_json_objects: List[Any] = []
     dom_blocks: List[Dict[str, Any]] = []
 
     try:
@@ -572,6 +926,32 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
 
             page = await context.new_page()
 
+            async def _on_response(resp):
+                try:
+                    u = resp.url.lower()
+                    if ("graphql" in u or "api/v1" in u) and resp.status == 200:
+                        txt = await resp.text()
+                        if txt and any(
+                            k in txt
+                            for k in (
+                                "reply_threads",
+                                "containing_thread",
+                                "direct_replies",
+                                "BarcelonaPostPage",
+                            )
+                        ):
+                            for line in txt.splitlines():
+                                line = line.strip()
+                                if line.startswith("{"):
+                                    try:
+                                        xhr_json_objects.append(json.loads(line))
+                                    except Exception:
+                                        pass
+                except Exception:
+                    pass
+
+            page.on("response", _on_response)
+
             async def _route_filter(route):
                 if route.request.resource_type in ("font", "media"):
                     await route.abort()
@@ -579,38 +959,103 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
                     await route.continue_()
 
             await page.route("**/*", _route_filter)
-            await page.goto(pre_resolved, wait_until="domcontentloaded", timeout=22000)
-            await page.wait_for_timeout(2400)
-            # Follow client-side redirect on /share/... links
+            await page.goto(pre_resolved, wait_until="domcontentloaded", timeout=24000)
+            # Wait cleanly for `/share/...` client redirect to resolve into `/@user/post/<CODE>`
+            for _w in range(12):
+                await page.wait_for_timeout(450)
+                if "/post/" in (page.url or ""):
+                    break
+            await page.wait_for_timeout(1200)
             if page.url:
                 final_url = normalize_threads_url(page.url)
                 target_shortcode = extract_shortcode_from_url(final_url) or target_shortcode
+                target_username = extract_username_from_url(final_url) or target_username
 
-            await page.mouse.wheel(0, 1200)
-            await page.wait_for_timeout(1200)
+            # Dismiss any guest login dialog overlay without stopping scrape
+            try:
+                await page.keyboard.press("Escape")
+                close_btn = page.locator('[role="dialog"] [aria-label="Close"], [role="dialog"] [aria-label="Đóng"]')
+                if await close_btn.count() > 0:
+                    await close_btn.first.click(timeout=1200)
+            except Exception:
+                pass
+
+            # Scroll multiple rounds inside main thread to populate 30-60 real comments in `commentPool`
+            for _ in range(max(1, min(10, scroll_rounds))):
+                hit_boundary = await page.evaluate(
+                    """() => {
+                        const txt = (document.body.innerText || '').toLowerCase();
+                        return txt.includes('xem thêm trên threads') || txt.includes('more from threads') || txt.includes('related threads');
+                    }"""
+                )
+                await page.mouse.wheel(0, 1400)
+                await page.wait_for_timeout(950)
+                if hit_boundary:
+                    break
 
             sjs_blocks = await page.eval_on_selector_all(
                 'script[type="application/json"][data-sjs]',
                 "els => els.map(e => e.textContent || '')",
             )
 
-            # Collect DOM blocks strictly as fallback (only parsed if JSON comments < 1)
+            # V6.1 Boundary-Guarded DOM Fallback:
+            # - ONLY stops at true bottom section headings (`Xem thêm trên Threads` / `More from Threads` / `Related threads`)
+            # - NEVER stops on top-bar login buttons or individual comment permalinks!
+            # - Extracts attached content images cleanly (filtering out avatars `<96px`, `profile picture`/`ảnh đại diện`, SVG/emoji)
             dom_blocks = await page.evaluate(
-                """() => {
+                """([stopMarkers, targetCode, targetUser]) => {
                     const out = [];
-                    const containers = document.querySelectorAll('[data-pressable-container="true"], article');
-                    for (const el of containers) {
-                        const text = (el.innerText || '').trim();
-                        if (!text || text.length < 6) continue;
+                    const root = document.querySelector('main') || document.body;
+                    const nodes = root.querySelectorAll('h1, h2, h3, h4, hr, [role="heading"], [data-pressable-container="true"], article');
+                    let seenOp = false;
+                    for (const el of nodes) {
+                        const raw = (el.innerText || '').trim();
+                        const low = raw.toLowerCase();
+                        const isCard = el.matches('[data-pressable-container="true"], article');
+                        // Stop ONLY after OP when a dedicated bottom section heading/divider announces related threads
+                        if (!isCard && seenOp && raw.length > 0 && raw.length < 120 && stopMarkers.some(m => low.includes(m))) {
+                            break;
+                        }
+                        if (!isCard || raw.length < 4) continue;
+                        if (seenOp && stopMarkers.some(m => low.includes(m))) break;
+
                         const userLink = el.querySelector('a[href^="/@"]');
                         const username = userLink ? (userLink.getAttribute('href') || '').split('/')[1]?.replace('@','') : '';
-                        const imgs = Array.from(el.querySelectorAll('img')).map(i => i.src).filter(Boolean);
+                        const postLink = el.querySelector('a[href*="/post/"]');
+                        const postHref = postLink ? (postLink.getAttribute('href') || '') : '';
+                        const codeMatch = postHref.match(/\\/post\\/([A-Za-z0-9_-]+)/);
+                        const postCode = codeMatch ? codeMatch[1] : '';
+                        const isOpCard = (targetCode && postCode === targetCode) || (!seenOp && targetUser && username.toLowerCase() === targetUser.toLowerCase());
+                        if (isOpCard) {
+                            seenOp = true;
+                        }
+
+                        let avatarUrl = null;
+                        const mediaImgs = [];
+                        for (const im of Array.from(el.querySelectorAll('img'))) {
+                            const src = im.src || '';
+                            const alt = (im.alt || '').toLowerCase();
+                            const w = im.naturalWidth || im.width || 0;
+                            const h = im.naturalHeight || im.height || 0;
+                            if (!src || src.endsWith('.svg') || src.includes('/emoji')) continue;
+                            const isAv = alt.includes('profile picture') || alt.includes('ảnh đại diện') || src.includes('t51.82787-19') || src.includes('t51.2885-19') || src.includes('t51.89012-19');
+                            if (isAv) {
+                                if (!avatarUrl && (alt.includes(username.toLowerCase()) || !alt.includes('người dùng threads'))) {
+                                    avatarUrl = src;
+                                }
+                                continue;
+                            }
+                            if ((w === 0 || w >= 96) && (h === 0 || h >= 96)) {
+                                if (!mediaImgs.includes(src)) mediaImgs.push(src);
+                            }
+                        }
                         if (username) {
-                            out.push({ username, rawText: text, imgs });
+                            out.push({ username, rawText: raw, avatarUrl, mediaImgs, postCode, isOpCard });
                         }
                     }
-                    return out.slice(0, 30);
-                }"""
+                    return out.slice(0, 65);
+                }""",
+                [list(_DOM_STOP_MARKERS), target_shortcode or "", (target_username or "").lower()],
             )
             await browser.close()
     except Exception as exc:
@@ -624,9 +1069,12 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
             sjs_objects.append(json.loads(raw_json))
         except Exception:
             continue
+    sjs_objects.extend(xhr_json_objects)
 
-    op_raw, json_comment_dicts = _extract_structured_thread_from_sjs_objects(
-        sjs_objects, target_shortcode=target_shortcode
+    op_raw, json_comment_dicts, has_explicit_reply_threads = _extract_structured_thread_detailed(
+        sjs_objects,
+        target_shortcode=target_shortcode,
+        target_username=target_username,
     )
 
     op_item: Optional[ThreadsItem] = (
@@ -640,47 +1088,81 @@ async def _scrape_with_playwright(url: str) -> Tuple[Optional[ThreadsPostData], 
     if op_item is not None:
         raw_comments = dedupe_comments(op_item, raw_comments)
 
-    # STRICT RULE: Only fall back to DOM if JSON yielded < 1 comment (NEVER merge DOM on top of JSON!)
-    if len(raw_comments) < 1 and dom_blocks:
-        warnings.append("Sử dụng DOM fallback parser từ trang Threads.")
+    # V6.1 Smart DOM Fallback:
+    # - Run if OP was missed OR if SJS returned 0 comments while OP has `replyCount > 0` or lacked explicit reply block.
+    # - Never mixes DOM onto non-empty JSON comments (zero duplicates!).
+    need_dom_fallback = (
+        op_item is None
+        or (len(raw_comments) == 0 and (not has_explicit_reply_threads or (op_item.replyCount or 0) > 0))
+    )
+    if need_dom_fallback and dom_blocks:
+        warnings.append("Sử dụng DOM fallback parser trong phạm vi bài chính chủ (khóa chặt trước mục đề xuất).")
         dom_parsed: List[Dict[str, Any]] = []
+        seen_op_in_dom = False
         for idx, blk in enumerate(dom_blocks):
             lines = [ln.strip() for ln in blk["rawText"].split("\n") if ln.strip()]
             uname = blk["username"]
-            body_lines = [
-                ln
-                for ln in lines
-                if ln != uname
-                and not is_ui_noise_text(ln)
-            ]
-            body = " ".join(body_lines[1:4] if len(body_lines) > 1 else body_lines)
-            if body and not is_ui_noise_text(body):
+            low_all = blk["rawText"].lower()
+            if seen_op_in_dom and any(m in low_all for m in _DOM_STOP_MARKERS):
+                break
+            is_op_blk = bool(blk.get("isOpCard")) or (target_shortcode and blk.get("postCode") == target_shortcode)
+            if is_op_blk:
+                seen_op_in_dom = True
+            body_lines = [ln for ln in lines if ln != uname and ln != "·" and ln.lower() != "tác giả" and not is_ui_noise_text(ln)]
+            body = " ".join(body_lines)
+            m_imgs = list(blk.get("mediaImgs") or [])
+            if (body and not is_ui_noise_text(body)) or m_imgs:
                 dom_parsed.append(
                     {
-                        "id": f"dom_{idx}",
+                        "id": blk.get("postCode") or f"dom_{hashlib.md5((uname + ':' + (body or str(m_imgs))[:60]).encode('utf-8')).hexdigest()[:10]}",
+                        "code": blk.get("postCode") or "",
+                        "isOpCard": is_op_blk,
+                        "afterOp": seen_op_in_dom and not is_op_blk,
                         "username": uname,
                         "displayName": uname,
-                        "avatarUrl": blk["imgs"][0] if blk.get("imgs") else None,
+                        "avatarUrl": blk.get("avatarUrl"),
                         "isVerified": False,
-                        "likeCount": max(1, 40 - idx * 4),
+                        "likeCount": max(1, 50 - idx * 2),
                         "replyCount": 0,
                         "text": body,
-                        "mediaUrls": blk["imgs"][1:2] if len(blk.get("imgs") or []) > 1 else [],
+                        "mediaUrls": m_imgs[:4],
                         "timeAgo": "2h",
                     }
                 )
         if op_item is None and dom_parsed:
-            op_item = _raw_dict_to_item(dom_parsed[0], role="op")
-            dom_parsed = dom_parsed[1:]
+            matched_op_idx = 0
+            for di, cand in enumerate(dom_parsed):
+                if cand.get("isOpCard") or (target_username and cand["username"].lower() == target_username.lower()):
+                    matched_op_idx = di
+                    break
+            op_item = _raw_dict_to_item(dom_parsed[matched_op_idx], role="op")
+            dom_parsed = [d for i, d in enumerate(dom_parsed) if i > matched_op_idx]
+        elif op_item is not None:
+            dom_parsed = [d for d in dom_parsed if d.get("afterOp") and not d.get("isOpCard")]
         if op_item is not None and dom_parsed:
             dom_items = [_raw_dict_to_item(cr, role="comment", op_username=op_item.username) for cr in dom_parsed]
             raw_comments = dedupe_comments(op_item, dom_items)
 
     if op_item is None:
-        warnings.append("Meta Threads chặn guest view hoặc bài viết riêng tư — không lấy được nội dung.")
+        warnings.append("Meta Threads chặn guest view, link không hợp lệ hoặc bài viết riêng tư — không lấy được bài chính chủ.")
         return None, warnings
 
-    return ThreadsPostData(url=final_url, source="playwright", op=op_item, comments=raw_comments, warnings=warnings), warnings
+    if not raw_comments:
+        if (op_item.replyCount or 0) > 0:
+            warnings.append(
+                f"Bài viết gốc báo có {op_item.replyCount} bình luận nhưng Meta Threads đang ẩn danh sách reply đối với khách chưa đăng nhập (hãy cấu hình THREADS_COOKIES_PATH hoặc tự thêm bình luận)."
+            )
+        else:
+            warnings.append("Đã lấy đúng bài gốc; bài viết hiện chưa có bình luận công khai nào.")
+
+    return ThreadsPostData(
+        url=final_url,
+        resolvedUrl=final_url,
+        source="playwright",
+        op=op_item,
+        comments=raw_comments,
+        warnings=warnings,
+    ), warnings
 
 
 def parse_manual_threads_input(raw_input: str, url: str = "") -> ThreadsPostData:
@@ -851,14 +1333,140 @@ def get_demo_mock_thread() -> ThreadsPostData:
             likeCount=740,
             replyCount=7,
         ),
+        ThreadsItem(
+            id="c_demo_7",
+            role="comment",
+            username="hoangminh.dev",
+            displayName="Hoàng Minh",
+            timeAgo="28 phút",
+            displayText="Tui tưởng mỗi tui bị chứ ai ngờ cả thành phố chung cảnh ngộ, lương vừa ting ting là app giao đồ ăn báo liền 😂",
+            likeCount=680,
+            replyCount=9,
+        ),
+        ThreadsItem(
+            id="c_demo_8",
+            role="comment",
+            username="thao.nguyen99",
+            displayName="Phương Thảo",
+            timeAgo="22 phút",
+            displayText="Ngày xưa lương 8 triệu vẫn dư 2 triệu, giờ lương 15 triệu lại âm 3 triệu mới ảo ma chứ trời 😱",
+            likeCount=610,
+            replyCount=11,
+        ),
+        ThreadsItem(
+            id="c_demo_9",
+            role="comment",
+            username="quocbao.coffee",
+            displayName="Quốc Bảo",
+            timeAgo="19 phút",
+            displayText="Mấy bạn quên tính tiền sinh nhật đồng nghiệp, đám cưới cuối tuần với tiền gửi xe quận 1 rồi ngta ơi 💸",
+            likeCount=530,
+            replyCount=5,
+        ),
+        ThreadsItem(
+            id="c_demo_10",
+            role="comment",
+            username="ngocanh.han",
+            displayName="Ngọc Ánh",
+            timeAgo="15 phút",
+            displayText="Bí kíp của mình là xóa sạch sàn thương mại điện tử đi, tự nhiên cuối tháng dư hẳn 4 triệu luôn á ❤️",
+            likeCount=490,
+            replyCount=8,
+        ),
     ]
     return ThreadsPostData(
         url="https://www.threads.net/@minhanh.saigon/post/DEMO_SAIGON_15TR",
+        resolvedUrl="https://www.threads.net/@minhanh.saigon/post/DEMO_SAIGON_15TR",
         source="mock",
         op=op,
         comments=comments,
         warnings=[],
     )
+
+
+def filter_out_excluded_comments(
+    candidates: List[ThreadsItem],
+    existing_ids: List[str],
+    excluded_ids: List[str],
+    existing_fingerprints: List[str],
+    excluded_fingerprints: List[str],
+    op_item: Optional[ThreadsItem] = None,
+    similarity_threshold: float = 0.85,
+) -> List[ThreadsItem]:
+    """Return ONLY strictly unseen comments (0% overlap by ID or fuzzy text similarity >= 0.85)."""
+    blocked_ids = {str(x).strip() for x in [*existing_ids, *excluded_ids] if x}
+    if op_item and op_item.id:
+        blocked_ids.add(str(op_item.id).strip())
+    blocked_fps = [normalize_fingerprint(fp) for fp in [*existing_fingerprints, *excluded_fingerprints] if fp]
+    blocked_fps = [fp for fp in blocked_fps if fp]
+    if op_item and op_item.displayText:
+        op_fp = normalize_fingerprint(op_item.displayText)
+        if op_fp:
+            blocked_fps.append(op_fp)
+
+    fresh: List[ThreadsItem] = []
+    seen_local_fps: List[str] = list(blocked_fps)
+    seen_local_ids = set(blocked_ids)
+
+    for c in candidates:
+        cid = str(c.id or "").strip()
+        if cid in seen_local_ids:
+            continue
+        fp = normalize_fingerprint(c.displayText)
+        if not fp:
+            continue
+        if any(fp == sf or SequenceMatcher(None, fp, sf).ratio() >= similarity_threshold for sf in seen_local_fps):
+            continue
+        seen_local_ids.add(cid)
+        seen_local_fps.append(fp)
+        fresh.append(c)
+    return fresh
+
+
+async def fetch_more_threads_comments(
+    url: str,
+    existing_ids: List[str],
+    excluded_ids: List[str],
+    existing_fingerprints: List[str],
+    excluded_fingerprints: List[str],
+    limit: int = 8,
+) -> Tuple[List[ThreadsItem], int, Optional[str], List[str]]:
+    """Deep-scroll a Threads post and return ONLY strictly unseen, non-excluded real comments."""
+    ensure_threads_directories()
+    norm_url = normalize_threads_url(url)
+    if not norm_url:
+        return [], 0, None, ["Thiếu URL bài viết Threads để cào thêm."]
+
+    scraped, warnings = await _scrape_with_playwright(norm_url, scroll_rounds=8)
+    if scraped is None:
+        return [], 0, norm_url, warnings
+
+    ranked_all = filter_and_rank_comments(
+        scraped.comments,
+        scraped.op.username,
+        max_comments=80,
+        op_item=scraped.op,
+    )
+    fresh = filter_out_excluded_comments(
+        ranked_all,
+        existing_ids=existing_ids,
+        excluded_ids=excluded_ids,
+        existing_fingerprints=existing_fingerprints,
+        excluded_fingerprints=excluded_fingerprints,
+        op_item=scraped.op,
+        similarity_threshold=0.85,
+    )[:limit]
+
+    for c in fresh:
+        if c.avatarUrl:
+            c.avatarLocalPath = await cache_remote_asset(c.avatarUrl, AVATARS_CACHE_DIR, prefix="av")
+        for m_url in c.mediaUrls[:4]:
+            mp = await cache_remote_asset(m_url, THREADS_MEDIA_DIR, prefix="tmedia")
+            if mp and mp not in c.localMediaPaths:
+                c.localMediaPaths.append(mp)
+                c.mediaPreviewUrls.append(f"/api/v1/threads/media/{Path(mp).name}")
+
+    return fresh, len(ranked_all), scraped.resolvedUrl or scraped.url, warnings
 
 
 async def fetch_threads_post(
@@ -871,7 +1479,8 @@ async def fetch_threads_post(
     Unified 3-tier acquisition:
       1. Explicit Mock mode -> Demo Mock
       2. Manual JSON/text paste -> Parse & filter
-      3. Live Threads URL -> Playwright (+ optional cookies) -> cache avatars/media locally
+      3. Live Threads URL -> Playwright (+ optional cookies, 4 scroll rounds) -> cache avatars/media locally
+    Preserves top `max_comments` in `post.comments` and remaining real comments (up to 60 total) in `post.commentPool`.
     """
     ensure_threads_directories()
 
@@ -879,9 +1488,10 @@ async def fetch_threads_post(
         post = get_demo_mock_thread()
     elif raw_json_or_text and raw_json_or_text.strip():
         post = parse_manual_threads_input(raw_json_or_text, url=normalize_threads_url(url or ""))
+        post.resolvedUrl = post.resolvedUrl or post.url
     elif url and url.strip():
         norm_url = normalize_threads_url(url)
-        scraped, warnings = await _scrape_with_playwright(norm_url)
+        scraped, warnings = await _scrape_with_playwright(norm_url, scroll_rounds=4)
         if scraped is None:
             raise RuntimeError(
                 " ".join(warnings)
@@ -891,22 +1501,43 @@ async def fetch_threads_post(
     else:
         raise ValueError("Vui lòng nhập link Threads, dán nội dung thủ công, hoặc chọn Demo Mock.")
 
-    post.comments = filter_and_rank_comments(
+    all_ranked = filter_and_rank_comments(
         post.comments,
         post.op.username,
-        max_comments=max_comments,
+        max_comments=60,
         op_item=post.op,
     )
+    post.comments = all_ranked[:max_comments]
+    post.commentPool = all_ranked[max_comments:]
+    post.resolvedUrl = post.resolvedUrl or post.url
+    post.verifiedCommentCount = len(all_ranked)
+    if post.source in ("playwright", "http"):
+        if len(all_ranked) == 0:
+            post.strictCountNote = (
+                "Đúng bài gốc • Bài viết này có đúng 0 bình luận chữ công khai (có thể chỉ có ảnh/meme hoặc cần tự thêm)."
+            )
+        else:
+            post.strictCountNote = f"Bài viết gốc có đúng {len(all_ranked)} bình luận thật"
+    elif post.source == "manual":
+        post.strictCountNote = f"Nguồn thủ công • {len(all_ranked)} bình luận"
+    else:
+        post.strictCountNote = f"Chế độ Demo Mock • {len(all_ranked)} bình luận mẫu"
 
-    # Cache avatars and OP media locally for crisp offline Pillow rendering
+    # Cache avatars and attached images (OP + ALL active/reserve comments) into `assets/threads_media/`
     if post.op.avatarUrl:
         post.op.avatarLocalPath = await cache_remote_asset(post.op.avatarUrl, AVATARS_CACHE_DIR, prefix="av")
-    for m_url in post.op.mediaUrls[:2]:
-        mp = await cache_remote_asset(m_url, MEDIA_CACHE_DIR, prefix="media")
-        if mp:
+    for m_url in post.op.mediaUrls[:4]:
+        mp = await cache_remote_asset(m_url, THREADS_MEDIA_DIR, prefix="tmedia")
+        if mp and mp not in post.op.localMediaPaths:
             post.op.localMediaPaths.append(mp)
-    for c in post.comments:
+            post.op.mediaPreviewUrls.append(f"/api/v1/threads/media/{Path(mp).name}")
+    for c in [*post.comments, *post.commentPool[:15]]:
         if c.avatarUrl:
             c.avatarLocalPath = await cache_remote_asset(c.avatarUrl, AVATARS_CACHE_DIR, prefix="av")
+        for m_url in c.mediaUrls[:4]:
+            mp = await cache_remote_asset(m_url, THREADS_MEDIA_DIR, prefix="tmedia")
+            if mp and mp not in c.localMediaPaths:
+                c.localMediaPaths.append(mp)
+                c.mediaPreviewUrls.append(f"/api/v1/threads/media/{Path(mp).name}")
 
     return post

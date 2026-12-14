@@ -14,6 +14,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
+from backend.shared.voice_engine import (
+    get_unified_personas,
+    load_unified_voice_config,
+    to_threads_tts_config,
+)
 from backend.threads_studio.backgrounds_manager import (
     delete_background_asset,
     list_background_assets,
@@ -24,12 +29,14 @@ from backend.threads_studio.paths import (
     BACKGROUNDS_THUMBS_DIR,
     BGM_DIR,
     EMOTIONS,
+    MEDIA_CACHE_DIR,
     REACTION_EMOTIONS,
     REACTIONS_DIR,
     REACTIONS_THUMBS_DIR,
     SFX_DIR,
     STICKERS_DIR,
     THREADS_JOBS_DIR,
+    THREADS_MEDIA_DIR,
     TTS_PREVIEW_DIR,
     ensure_threads_directories,
 )
@@ -38,26 +45,43 @@ from backend.threads_studio.planner import (
     COMMENTER_VOICE_PROFILES,
     EMOTION_TAGS,
     OP_VOICE_PROFILE,
+    format_tts_prosody,
     normalize_vietnamese_for_tts,
+    plan_single_items_batch,
     plan_threads_items,
+)
+from backend.threads_studio.content_director import direct_threads_story
+from backend.threads_studio.meme_library import (
+    import_online_meme,
+    list_meme_pair_presets,
+    search_online_memes,
 )
 from backend.threads_studio.reactions_manager import (
     delete_reaction_asset,
     list_reaction_assets,
     resolve_reaction_for_emotion,
+    resolve_real_reaction_for_emotion,
     save_uploaded_reaction,
 )
 from backend.threads_studio.renderer import render_threads_video
 from backend.threads_studio.schemas import (
+    AiDirectPlanResponse,
+    AiDirectRequest,
     AssetsInventoryResponse,
     BackgroundAssetInfo,
     ElevenVoiceInfo,
     ElevenVoicesRequest,
     EmotionType,
     EnvironmentHealthResponse,
+    FetchMoreCommentsRequest,
+    FetchMoreCommentsResponse,
     FetchThreadsRequest,
     FetchThreadsResponse,
     JobStatusResponse,
+    MemeImportOnlineRequest,
+    MemePairPresetInfo,
+    NormalizeTextRequest,
+    NormalizeTextResponse,
     OneClickRequest,
     PreviewTtsRequest,
     PreviewTtsResponse,
@@ -69,10 +93,16 @@ from backend.threads_studio.schemas import (
     StickerAssetInfo,
     ThreadsItem,
     ThreadsPostData,
+    WatermarkConfig,
     YouTubeBgSearchResult,
     YouTubeDownloadRequest,
 )
-from backend.threads_studio.scraper import fetch_threads_post
+from backend.threads_studio.watermark_config import load_watermark_config, save_watermark_config
+from backend.threads_studio.scraper import (
+    dedupe_comments,
+    fetch_more_threads_comments,
+    fetch_threads_post,
+)
 from backend.threads_studio.stickers_manager import (
     delete_sticker_asset,
     ensure_default_starter_assets,
@@ -161,10 +191,30 @@ def _rehydrate_sticker_paths(items: List[ThreadsItem]) -> None:
 
 
 def _rehydrate_reaction_paths(items: List[ThreadsItem]) -> None:
-    """Resolve reaction punchline file paths from assetId or emotion."""
+    """Resolve reaction punchline & V6 memePair file paths cleanly from real uploaded memes."""
     for idx, item in enumerate(items):
+        # 1. Rehydrate V6 MemePair primary & secondary asset paths
+        mp = getattr(item, "memePair", None)
+        if mp is not None and mp.mode != "none":
+            for rid_attr, path_attr, url_attr in (
+                ("primaryReactionId", "primaryAssetPath", "primaryAssetUrl"),
+                ("secondaryReactionId", "secondaryAssetPath", "secondaryAssetUrl"),
+            ):
+                rid = getattr(mp, rid_attr, None)
+                if rid and "/" in rid:
+                    ep, fn = rid.split("/", 1)
+                    cand = REACTIONS_DIR / Path(ep).name / Path(fn).name
+                    if cand.is_file():
+                        setattr(mp, path_attr, str(cand))
+                        setattr(mp, url_attr, f"/api/v1/threads/reactions/file/{Path(ep).name}/{Path(fn).name}")
+
+        # 2. Rehydrate legacy single reactionPunchline
         rp = getattr(item, "reactionPunchline", None)
         if rp is None or not rp.enabled:
+            continue
+        if rp.reactionId == "smart_sfx_only":
+            rp.assetPath = None
+            rp.assetUrl = None
             continue
         if rp.assetId and "/" in rp.assetId:
             emo_p, fn_p = rp.assetId.split("/", 1)
@@ -174,7 +224,7 @@ def _rehydrate_reaction_paths(items: List[ThreadsItem]) -> None:
                 rp.assetUrl = f"/api/v1/threads/reactions/file/{Path(emo_p).name}/{Path(fn_p).name}"
                 continue
         if not rp.assetPath or not Path(rp.assetPath).is_file():
-            found = resolve_reaction_for_emotion(rp.emotion or item.emotion or "laugh", index=idx)
+            found = resolve_real_reaction_for_emotion(rp.emotion or item.emotion or "laugh", index=idx)
             if found:
                 rp.assetId = found.id
                 rp.assetPath = found.filePath
@@ -190,21 +240,40 @@ async def _execute_render_pipeline(
     work_dir = THREADS_JOBS_DIR / f"work_{job_id}"
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        items_all: List[ThreadsItem] = [post.op, *post.comments]
-        enabled = [it for it in items_all if it.enabled]
+        # Final pre-render deduplication guard on active comments (0% duplicate ID or text in output MP4!)
+        enabled_comments_raw = [c for c in post.comments if c.enabled]
+        deduped_enabled_comments = dedupe_comments(post.op, enabled_comments_raw)
+        enabled: List[ThreadsItem] = ([post.op] if post.op.enabled else []) + deduped_enabled_comments
         if not enabled:
             raise ValueError("Phải bật ít nhất 1 thẻ (OP hoặc Comment) để dựng video.")
 
+        effective_tts_cfg = to_threads_tts_config(load_unified_voice_config(), override=settings.ttsConfig)
+        custom_dict = getattr(effective_tts_cfg, "customPronunciationDict", None) or {}
         for it in enabled:
             if not it.ttsText.strip():
-                it.ttsText = normalize_vietnamese_for_tts(it.displayText)
+                it.ttsText = normalize_vietnamese_for_tts(it.displayText, extra_dict=custom_dict)
             if settings.defaultWiggleStyle and not it.wiggleStyle:
                 it.wiggleStyle = settings.defaultWiggleStyle
 
         _rehydrate_sticker_paths(enabled)
         _rehydrate_reaction_paths(enabled)
+        # Rehydrate V6.1 attached media paths from preview URLs cleanly
+        for it in enabled:
+            resolved_media: List[str] = []
+            for p_str in list(it.localMediaPaths or []):
+                p = Path(p_str)
+                if p.is_file():
+                    resolved_media.append(str(p))
+            for u_str in list(it.mediaPreviewUrls or []):
+                fname = Path(str(u_str).split("?")[0]).name
+                cand = THREADS_MEDIA_DIR / fname
+                if not cand.is_file():
+                    cand = MEDIA_CACHE_DIR / fname
+                if cand.is_file() and str(cand) not in resolved_media:
+                    resolved_media.append(str(cand))
+            it.localMediaPaths = resolved_media
 
-        res_str = "1920x1080" if getattr(settings, "aspectRatio", "16:9") == "16:9" else "1080x1920"
+        res_str = "1920x1080" if getattr(settings, "aspectRatio", "9:16") == "16:9" else "1080x1920"
 
         def _update_tts_prog(done_n: int, total_n: int) -> None:
             pct = 26 + int(round((done_n / max(1, total_n)) * 32))
@@ -220,21 +289,21 @@ async def _execute_render_pipeline(
             j.status = "tts"
             j.progress = 26
             j.itemCount = len(enabled)
-            j.message = f"Đang tổng hợp giọng đọc AI ({settings.ttsConfig.provider}) cho {len(enabled)} thẻ..."
+            j.message = f"Đang tổng hợp giọng đọc AI ({effective_tts_cfg.provider}) cho {len(enabled)} thẻ..."
             _save_job(j)
 
         synth_items, tts_meta = await synthesize_all_items(
             enabled,
             work_dir=work_dir,
             on_progress=_update_tts_prog,
-            tts_config=settings.ttsConfig,
+            tts_config=effective_tts_cfg,
         )
 
         j = _load_job(job_id)
         if j:
             j.status = "rendering"
             j.progress = 60
-            j.message = f"Đang vẽ thẻ Threads V3 & Meme Cutaway ({res_str})..."
+            j.message = f"Đang vẽ thẻ Threads & Cặp Meme ({res_str})..."
             j.meta.update(tts_meta)
             _save_job(j)
 
@@ -246,6 +315,7 @@ async def _execute_render_pipeline(
                 cur.message = msg
                 _save_job(cur)
 
+        qa_summary: Dict[str, Any] = {}
         out_mp4, dur_sec = await asyncio.to_thread(
             render_threads_video,
             post,
@@ -254,31 +324,34 @@ async def _execute_render_pipeline(
             job_id,
             work_dir,
             _render_progress,
+            qa_summary,
         )
 
         done_job = _load_job(job_id) or JobStatusResponse(jobId=job_id, status="done", progress=100)
         done_job.status = "done"
         done_job.progress = 100
-        ar = getattr(settings, "aspectRatio", "16:9") or "16:9"
-        done_job.message = f"Hoàn tất! Video {ar} ({res_str}) đã sẵn sàng xem trước và tải về."
+        ar = getattr(settings, "aspectRatio", "9:16") or "9:16"
+        done_job.message = f"Hoàn tất! Video {ar} ({res_str}) đã kiểm định âm thanh ({qa_summary.get('audioMeanDb', -16)} dB) & sẵn sàng tải về."
         done_job.videoUrl = f"/static/{out_mp4.name}"
         done_job.durationSec = dur_sec
         done_job.itemCount = len(synth_items)
         done_job.post = post
+        done_job.audioQa = qa_summary
         done_job.meta.update(
             {
                 "theme": settings.theme,
                 "aspectRatio": ar,
                 "hideThreadId": bool(getattr(settings, "hideThreadId", True)),
-                "enableTopicHook": bool(getattr(settings, "enableTopicHook", True)),
-                "enableTvStaticOutro": bool(getattr(settings, "enableTvStaticOutro", True)),
-                "transitionStyle": getattr(settings, "transitionStyle", "tv_glitch_flash"),
+                "enableTopicHook": bool(getattr(settings, "enableTopicHook", False)),
+                "enableTvStaticOutro": bool(getattr(settings, "enableTvStaticOutro", False)),
+                "transitionStyle": getattr(settings, "transitionStyle", "clean_pop"),
                 "backgroundType": settings.backgroundType,
                 "opCardSize": settings.opCardSize,
                 "resolution": res_str,
                 "fps": 30,
-                "postSpeed": settings.ttsConfig.postSpeed,
-                "ttsProvider": settings.ttsConfig.provider,
+                "postSpeed": effective_tts_cfg.postSpeed,
+                "ttsProvider": effective_tts_cfg.provider,
+                "audioQa": qa_summary,
             }
         )
         _save_job(done_job)
@@ -322,6 +395,8 @@ async def _run_one_click_job(job_id: str, req: OneClickRequest) -> None:
             sticker_resolver=resolve_sticker_for_emotion,
             auto_prosody_tags=req.settings.ttsConfig.autoProsodyTags,
             auto_elongate_emphasis=req.settings.ttsConfig.autoElongateEmphasis,
+            prefer_adam_op=getattr(req.settings, "preferAdamOp", False),
+            custom_pronunciation_dict=getattr(req.settings.ttsConfig, "customPronunciationDict", None),
         )
 
         j = _load_job(job_id)
@@ -357,12 +432,77 @@ async def fetch_threads_endpoint(req: FetchThreadsRequest):
             sticker_resolver=resolve_sticker_for_emotion,
             auto_prosody_tags=req.autoProsodyTags,
             auto_elongate_emphasis=req.autoElongateEmphasis,
+            prefer_adam_op=req.preferAdamOp,
+            custom_pronunciation_dict=req.customPronunciationDict,
         )
         return FetchThreadsResponse(post=post, estimatedDurationSec=est)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi lấy dữ liệu Threads: {exc}") from exc
+
+
+@router.post("/fetch-more", response_model=FetchMoreCommentsResponse)
+async def fetch_more_threads_comments_endpoint(req: FetchMoreCommentsRequest):
+    """Deep-scroll Threads post to pull strictly unseen, non-excluded comments ready for reroll/append."""
+    try:
+        fresh, total_scraped, resolved_url, warnings = await fetch_more_threads_comments(
+            url=req.url,
+            existing_ids=req.existingIds,
+            excluded_ids=req.excludedIds,
+            existing_fingerprints=req.existingFingerprints,
+            excluded_fingerprints=req.excludedFingerprints,
+            limit=req.limit,
+        )
+        planned_fresh = await plan_single_items_batch(
+            fresh,
+            enable_llm=False,
+            sticker_resolver=resolve_sticker_for_emotion,
+            auto_prosody_tags=req.autoProsodyTags,
+            auto_elongate_emphasis=req.autoElongateEmphasis,
+            custom_pronunciation_dict=req.customPronunciationDict,
+            start_idx=max(1, len(req.existingIds)),
+        )
+        return FetchMoreCommentsResponse(
+            newComments=planned_fresh,
+            totalScraped=total_scraped,
+            resolvedUrl=resolved_url,
+            warnings=warnings,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Lỗi cào thêm bình luận: {exc}") from exc
+
+
+@router.post("/normalize-text", response_model=NormalizeTextResponse)
+async def normalize_threads_text_endpoint(req: NormalizeTextRequest):
+    """Auto-expand Vietnamese Threads slang & user custom pronunciation dictionary into natural TTS text."""
+    try:
+        base = normalize_vietnamese_for_tts(req.text, extra_dict=req.customPronunciationDict)
+        if req.autoProsodyTags:
+            base = format_tts_prosody(base, emotion=req.emotion or "neutral", auto_prosody_tags=True)
+        return NormalizeTextResponse(ttsText=base)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi chuẩn hóa văn bản TTS: {exc}") from exc
+
+
+@router.get("/watermark", response_model=WatermarkConfig)
+async def get_channel_watermark():
+    """Return persistent channel watermark config shared between Dashboard and Threads Studio."""
+    try:
+        return load_watermark_config()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi đọc cấu hình Watermark: {exc}") from exc
+
+
+@router.put("/watermark", response_model=WatermarkConfig)
+async def update_channel_watermark(cfg: WatermarkConfig):
+    """Save channel watermark config persistently to `assets/watermark_config.json`."""
+    try:
+        return save_watermark_config(cfg)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi lưu cấu hình Watermark: {exc}") from exc
 
 
 @router.post("/one-click", response_model=JobStatusResponse)
@@ -450,6 +590,7 @@ async def get_threads_environment_health():
     return EnvironmentHealthResponse(
         playwrightInstalled=pw_ok,
         chromiumReady=chromium_ready,
+        ytDlpInstalled=yt_ok,
         ytDlpReady=yt_ok,
         ffmpegReady=ff_ok,
         missing=missing,
@@ -459,7 +600,7 @@ async def get_threads_environment_health():
 
 @router.get("/assets", response_model=AssetsInventoryResponse)
 async def get_threads_assets():
-    """Return stickers, reactions, 14+ SFX, BGM tracks, gameplay backgrounds, 8 voice personas, and emotion tags."""
+    """Return stickers, reactions, 6 viral meme pair presets, SFX, BGM tracks, backgrounds, 12 unified personas & 15 emotion tags."""
     ensure_default_starter_assets()
     return AssetsInventoryResponse(
         stickersByEmotion=list_stickers_by_emotion(),
@@ -467,9 +608,74 @@ async def get_threads_assets():
         sfxList=list_sfx_assets(),
         backgrounds=list_background_assets(),
         reactions=list_reaction_assets(),
-        voiceProfiles=[OP_VOICE_PROFILE, *ALL_VOICE_PERSONAS],
+        memePairPresets=list_meme_pair_presets(),
+        voiceProfiles=get_unified_personas(),
         emotionTags=EMOTION_TAGS,
     )
+
+
+# ---------------------------------------------------------------------------
+# V6 AI Content & Pacing Director + Online Meme Library & Pairs
+# ---------------------------------------------------------------------------
+
+
+@router.post("/ai-direct", response_model=AiDirectPlanResponse)
+async def ai_direct_threads_story(req: AiDirectRequest):
+    """Analyze OP + strictly verified real comments and propose a catchy pacing, ordering, persona & Meme Pair plan."""
+    try:
+        return await asyncio.to_thread(
+            direct_threads_story,
+            req.post,
+            req.angle,
+            req.variationSeed,
+            req.enableLlm,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi AI Content Director: {exc}") from exc
+
+
+@router.get("/memes/pairs", response_model=List[MemePairPresetInfo])
+async def get_viral_meme_pairs():
+    """Return the 6 classic Viral Meme Pair Presets (`setup_payoff` & `dual_corner`)."""
+    return list_meme_pair_presets()
+
+
+@router.get("/memes/search-online")
+async def search_online_memes_endpoint(
+    q: str = Query(""),
+    emotion: Optional[str] = Query(None),
+    source: str = Query("all"),
+    tenorApiKey: Optional[str] = Query(None),
+    giphyApiKey: Optional[str] = Query(None),
+    limit: int = Query(12, ge=1, le=24),
+):
+    """Search transparent stickers (Tenor/GIPHY), curated 6-emotion catalog, or YouTube Green-Screen memes."""
+    try:
+        return await search_online_memes(
+            query=q,
+            emotion=emotion,
+            source=source,
+            tenor_api_key=tenorApiKey,
+            giphy_api_key=giphyApiKey,
+            limit=limit,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tìm kiếm kho Meme online: {exc}") from exc
+
+
+@router.post("/memes/import-online", response_model=ReactionAssetInfo)
+async def import_online_meme_endpoint(req: MemeImportOnlineRequest):
+    """Import a transparent meme (GIF/WebP/PNG) or YouTube Green-Screen clip (2–3s) into local library."""
+    try:
+        return await import_online_meme(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi nhập Meme online: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -651,6 +857,8 @@ async def preview_single_comment_tts(req: PreviewTtsRequest):
             engineUsed=eng,
             effectiveText=prepare_tts_input_text(item.ttsText or item.displayText, req.ttsConfig.provider),
         )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tạo bản nghe thử TTS: {exc}") from exc
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -678,6 +886,8 @@ async def upload_threads_sfx(
         return save_uploaded_sfx(raw, file.filename or "sfx.wav", display_name=name)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tải lên SFX: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -694,6 +904,8 @@ async def youtube_search_minecraft_backgrounds(
         return await asyncio.to_thread(search_youtube_parkour, query=q, limit=limit)
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tìm kiếm YouTube Minecraft: {exc}") from exc
 
 
 @router.post("/backgrounds/youtube-download", response_model=BackgroundAssetInfo)
@@ -704,13 +916,39 @@ async def youtube_download_minecraft_background(req: YouTubeDownloadRequest):
         return await asyncio.to_thread(
             download_youtube_background,
             req.url.strip(),
-            req.customName,
+            req.customName or req.name,
             req.maxDurationSec,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tải video YouTube: {exc}") from exc
+
+
+@router.post("/backgrounds/youtube-quick-minecraft", response_model=BackgroundAssetInfo)
+async def youtube_quick_download_minecraft_parkour():
+    """1-Click auto-search & download 1 vibrant 3D Minecraft Parkour clip from YouTube into local library."""
+    try:
+        results = await asyncio.to_thread(
+            search_youtube_parkour,
+            query="minecraft game parkour shaders no copyright gameplay 1080p",
+            limit=5,
+        )
+        if not results:
+            raise RuntimeError("Không tìm thấy clip Minecraft Parkour phù hợp trên YouTube.")
+        chosen = results[0]
+        return await asyncio.to_thread(
+            download_youtube_background,
+            chosen.url,
+            chosen.title[:50],
+            180,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tải nhanh Minecraft Parkour 3D: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -728,6 +966,7 @@ async def upload_threads_reaction(
     file: UploadFile = File(...),
     emotion: ReactionEmotionType = Form("laugh"),
     name: Optional[str] = Form(None),
+    chromaKeyGreen: bool = Form(False),
 ):
     raw = await file.read()
     if not raw:
@@ -741,9 +980,12 @@ async def upload_threads_reaction(
             file.filename or "reaction.png",
             emotion,
             name,
+            chromaKeyGreen,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lỗi tải lên reaction meme: {exc}") from exc
 
 
 @router.delete("/reactions/{emotion}/{filename}")
@@ -775,3 +1017,41 @@ async def serve_tts_preview_audio(filename: str):
     if not target.is_file() or not target.is_relative_to(TTS_PREVIEW_DIR.resolve()):
         raise HTTPException(status_code=404, detail="Preview audio not found")
     return FileResponse(path=str(target), media_type="audio/wav")
+
+
+# ---------------------------------------------------------------------------
+# V6.1 Attached Media Serve & Manual Image Upload (`assets/threads_media/`)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/media/{filename}")
+async def serve_threads_attached_media(filename: str):
+    """Serve cached or user-uploaded OP/Comment attached image safely."""
+    safe_name = Path(filename).name
+    for base_dir in (THREADS_MEDIA_DIR, MEDIA_CACHE_DIR):
+        target = (base_dir / safe_name).resolve()
+        if target.is_file() and target.is_relative_to(base_dir.resolve()):
+            return FileResponse(path=str(target))
+    raise HTTPException(status_code=404, detail="Attached media not found")
+
+
+@router.post("/media/upload")
+async def upload_threads_attached_media(file: UploadFile = File(...)):
+    """Upload a custom funny image / screenshot to attach to any OP or Comment card."""
+    ensure_threads_directories()
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="File ảnh đính kèm rỗng.")
+    if len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Ảnh đính kèm tối đa 20MB.")
+    ext = Path(file.filename or "image.png").suffix.lower()
+    if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        raise HTTPException(status_code=400, detail=f"Chỉ hỗ trợ PNG/JPG/WebP/GIF (nhận được {ext}).")
+    out_name = f"manual_media_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = THREADS_MEDIA_DIR / out_name
+    out_path.write_bytes(raw)
+    return {
+        "filename": out_name,
+        "localPath": str(out_path),
+        "previewUrl": f"/api/v1/threads/media/{out_name}",
+    }

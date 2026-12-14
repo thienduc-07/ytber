@@ -68,6 +68,20 @@ from backend.providers.diorama_builder import (
     make_custom_prop_svg,
     parse_structured_tagged_script,
 )
+from backend.providers.svg_prop_renderer import (
+    VALID_CALLOUT_MOTIONS,
+    VALID_CALLOUT_POSITIONS,
+    VALID_COMIC_TEXT_STYLES,
+    VALID_CUSTOM_PARTICLE_KINDS,
+    VALID_CUSTOM_PARTICLE_MOTIONS,
+    VALID_FACE_EFFECTS,
+    VALID_LAYER_DEPTHS,
+    VALID_SHELL_TYPES,
+    generate_fallback_prop_svg,
+    resolve_sticky_character_appearances,
+    resolve_zone_shell_type,
+    sanitize_svg_markup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +143,9 @@ VALID_POSES_V2 = (
     "thinking",
     "celebrating",
     "terrified_pale",
+    "angry",
+    "happy",
+    "proud",
 )
 VALID_ACTIONS_V2 = (
     "idle",
@@ -174,6 +191,15 @@ VALID_PROP_ANIMS_V2 = (
     "scale_pop",
     "ship_pitch",
     "needle_sweep",
+    # Engine V3 universal physical prop actions
+    "swap_state",
+    "swing_use",
+    "shake_vibrate",
+    "pop_in",
+    "fade_out",
+    "detach_fall",
+    "move_to",
+    "scale_pulse",
 )
 VALID_VFX_V2 = (
     "slanted_rain",
@@ -1175,9 +1201,25 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
     zone_ids = set()
     for z in zones:
-        z["theme"] = _clamp(z.get("theme"), VALID_THEMES_V2, "village_wooden_house" if is_horror else "city_street")
+        raw_theme = str(z.get("theme") or "").strip()
+        z["theme"] = raw_theme if raw_theme in VALID_THEMES_V2 else ("village_wooden_house" if is_horror else "universal_diorama")
         z["lightingMood"] = _clamp(z.get("lightingMood"), VALID_LIGHTING_MOODS_V2, "oil_lamp_flicker" if is_horror else "golden_daylight")
         z["skyStyle"] = _clamp(z.get("skyStyle"), VALID_SKY_STYLES_V2, "horror_indigo" if is_horror else "day_gradient")
+
+        # Engine V3: Infer & lock `shellType` (HARD LAW: interior_enclosed <-> enclosed_room!)
+        resolved_shell = resolve_zone_shell_type(z)
+        z["shellType"] = resolved_shell
+        if resolved_shell == "enclosed_room":
+            z["skyStyle"] = "interior_enclosed"
+        if isinstance(z.get("palette"), dict):
+            pal = z["palette"]
+            clean_pal = {}
+            for pk in ("wall", "floor", "trim", "accent"):
+                if pal.get(pk) and re.match(r"^#[0-9a-fA-F]{6}$", str(pal[pk]).strip()):
+                    clean_pal[pk] = str(pal[pk]).strip()
+            if clean_pal:
+                z["palette"] = clean_pal
+
         if is_horror and z["theme"] in ("office_balcony", "science_lab", "highway_traffic"):
             warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'village_wooden_house' (cấm bối cảnh hiện đại trong truyện ma).")
             z["theme"] = "village_wooden_house"
@@ -1185,6 +1227,57 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         elif is_historical and z["theme"] in ("office_balcony", "highway_traffic", "car_interior", "science_lab"):
             warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'historical_hall'.")
             z["theme"] = "historical_hall"
+
+        # Sanitize all Zone Interactive Props (V3 infinite free-form `kind`, `svgMarkup`, `svgStates`, fallback)
+        clean_props: List[Dict[str, Any]] = []
+        z_accent = (z.get("palette") or {}).get("accent") or z.get("accentHex") or "#FFB84D"
+        z_wall = (z.get("palette") or {}).get("wall") or "#243044"
+        _builtin_3d_kinds = {
+            "wooden_door", "ancestral_altar_table", "oil_lamp", "framed_altar_portrait",
+            "flip_counter_board", "speedometer", "highway_sign", "sedan_car",
+            "office_chair", "grandfather_clock", "ocean_liner_hull", "iceberg",
+            "judge_bench", "balcony_railing",
+        }
+        for p in z.get("props") or []:
+            if not isinstance(p, dict) or not p.get("id"):
+                continue
+            p_copy = dict(p)
+            p_kind = str(p_copy.get("kind") or "custom_svg_prop").strip() or "custom_svg_prop"
+            p_copy["kind"] = p_kind
+            if p_copy.get("svgMarkup"):
+                p_copy["svgMarkup"] = sanitize_svg_markup(p_copy["svgMarkup"])
+            if p_copy.get("customSvg"):
+                p_copy["customSvg"] = sanitize_svg_markup(p_copy["customSvg"])
+                if not p_copy.get("svgMarkup") and p_copy["customSvg"]:
+                    p_copy["svgMarkup"] = p_copy["customSvg"]
+            if isinstance(p_copy.get("svgStates"), dict):
+                clean_states: Dict[str, str] = {}
+                for sk, sv in p_copy["svgStates"].items():
+                    safe_st = sanitize_svg_markup(sv)
+                    if safe_st:
+                        clean_states[str(sk)] = safe_st
+                p_copy["svgStates"] = clean_states
+                if clean_states and not p_copy.get("currentState"):
+                    p_copy["currentState"] = next(iter(clean_states.keys()))
+                if clean_states and not p_copy.get("svgMarkup"):
+                    p_copy["svgMarkup"] = clean_states.get(str(p_copy.get("currentState")), next(iter(clean_states.values())))
+            # Guarantee NO novel prop without `svgMarkup` is EVER invisible!
+            if p_kind not in _builtin_3d_kinds and not p_copy.get("svgMarkup") and not p_copy.get("svgStates"):
+                p_copy["svgMarkup"] = generate_fallback_prop_svg(
+                    kind=p_kind,
+                    label=str(p_copy.get("label") or p_kind),
+                    accent_hex=str(z_accent),
+                    bg_hex=str(z_wall),
+                )
+            if p_copy.get("layerDepth") not in VALID_LAYER_DEPTHS:
+                p_copy.pop("layerDepth", None)
+            if p_copy.get("billboard") is None and p_kind not in _builtin_3d_kinds:
+                p_copy["billboard"] = True
+            if p_copy.get("visible") is None:
+                p_copy["visible"] = True
+            clean_props.append(p_copy)
+        z["props"] = clean_props
+
         if z.get("custom3DBlocks"):
             z["custom3DBlocks"] = sanitize_custom_3d_blocks(z["custom3DBlocks"], warnings)
         if z.get("customSvgLayers"):
@@ -1193,7 +1286,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             clean_dl = []
             for dl in z["dioramaLayers"][:4]:
                 if isinstance(dl, dict) and dl.get("svg"):
-                    safe_svg = sanitize_custom_svg(str(dl["svg"]))
+                    safe_svg = sanitize_svg_markup(str(dl["svg"])) or sanitize_custom_svg(str(dl["svg"]))
                     if safe_svg:
                         clean_dl.append({**dl, "svg": safe_svg})
             z["dioramaLayers"] = clean_dl
@@ -1216,6 +1309,10 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         elif is_historical and c["outfitStyle"] in ("modern_suit", "lab_coat", "casual_street"):
             c["outfitStyle"] = "historical_tunic"
             warnings.append(f"Semantic Repair: Nhân vật '{c.get('name')}' đổi sang 'historical_tunic'.")
+        if c.get("heldPropSvg"):
+            c["heldPropSvg"] = sanitize_svg_markup(c["heldPropSvg"])
+        if c.get("customPropSvg"):
+            c["customPropSvg"] = sanitize_svg_markup(c["customPropSvg"])
         cast_ids.add(c["id"])
 
     default_zone_id = zones[0]["id"]
@@ -1262,7 +1359,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                 clean_segs.append({**s, "mode": "dialogue", "speakerId": stgt, "lipSyncTargetId": stgt})
         b["speechSegments"] = clean_segs
 
-        # Validate staging & ban cartoon steam in serious horror
+        # Validate staging, sanitize V3 `heldPropSvg` + `appearanceOverride`, & ban cartoon steam in serious horror
         staging = b.get("staging") or []
         for st in staging:
             if st.get("characterId") not in cast_ids:
@@ -1272,6 +1369,24 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             if is_horror and st["pose"] in ("furious_purple_steam", "celebrating"):
                 st["pose"] = "terrified_pale"
                 warnings.append(f"Semantic Repair: Beat #{idx + 1} chặn pose hài 'furious_purple_steam' trong truyện kinh dị.")
+            if st.get("heldPropSvg"):
+                st["heldPropSvg"] = sanitize_svg_markup(st["heldPropSvg"])
+            if st.get("customPropSvg"):
+                st["customPropSvg"] = sanitize_svg_markup(st["customPropSvg"])
+            ov = st.get("appearanceOverride")
+            if isinstance(ov, dict):
+                clean_ov = dict(ov)
+                if clean_ov.get("customHairSvg"):
+                    clean_ov["customHairSvg"] = sanitize_svg_markup(clean_ov["customHairSvg"])
+                if clean_ov.get("customAccessorySvg"):
+                    clean_ov["customAccessorySvg"] = sanitize_svg_markup(clean_ov["customAccessorySvg"])
+                if clean_ov.get("heldPropSvg"):
+                    clean_ov["heldPropSvg"] = sanitize_svg_markup(clean_ov["heldPropSvg"])
+                if clean_ov.get("faceEffect") is not None:
+                    clean_ov["faceEffect"] = _clamp(clean_ov.get("faceEffect"), VALID_FACE_EFFECTS, "none")
+                if clean_ov.get("outfitTint") and not re.match(r"^#[0-9a-fA-F]{6}$", str(clean_ov["outfitTint"]).strip()):
+                    clean_ov.pop("outfitTint", None)
+                st["appearanceOverride"] = clean_ov
         # Guarantee speaking character is ALWAYS staged on dialogue beats (so RMS lip-sync is always visible!)
         if sp["mode"] == "dialogue" and sp.get("lipSyncTargetId"):
             spk = sp["lipSyncTargetId"]
@@ -1309,6 +1424,66 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             if isinstance(vf, dict)
         ]
 
+        # Engine V3: Sanitize `customParticles[]` & `actionOverlays[]`
+        clean_particles: List[Dict[str, Any]] = []
+        for pt in b.get("customParticles") or []:
+            if not isinstance(pt, dict):
+                continue
+            p_kind = _clamp(pt.get("kind"), VALID_CUSTOM_PARTICLE_KINDS, "spark")
+            p_mot = _clamp(pt.get("motion"), VALID_CUSTOM_PARTICLE_MOTIONS, "fall_gravity")
+            clean_particles.append(
+                {
+                    "kind": p_kind,
+                    "svgMarkup": sanitize_svg_markup(pt.get("svgMarkup")) if pt.get("svgMarkup") else None,
+                    "color": _valid_hex(pt.get("color"), "#1E1A1D"),
+                    "motion": p_mot,
+                    "originTargetId": pt.get("originTargetId"),
+                    "count": max(1, min(64, int(pt.get("count") or 16))),
+                    "intensity": max(0.1, min(2.0, float(pt.get("intensity") or 0.8))),
+                }
+            )
+        b["customParticles"] = clean_particles
+
+        clean_overlays: List[Dict[str, Any]] = []
+        for ov_item in b.get("actionOverlays") or []:
+            if not isinstance(ov_item, dict):
+                continue
+            ov_kind = str(ov_item.get("kind") or "").strip()
+            if ov_kind == "comic_text" and str(ov_item.get("text") or "").strip():
+                off_raw = ov_item.get("offsetNorm")
+                off_norm = (
+                    [float(off_raw[0]), float(off_raw[1])]
+                    if isinstance(off_raw, (list, tuple)) and len(off_raw) == 2
+                    else [0.16, -0.14]
+                )
+                clean_overlays.append(
+                    {
+                        "kind": "comic_text",
+                        "text": str(ov_item["text"]).strip()[:36],
+                        "style": _clamp(ov_item.get("style"), VALID_COMIC_TEXT_STYLES, "impact_burst"),
+                        "color": _valid_hex(ov_item.get("color"), "#FFD166"),
+                        "strokeColor": _valid_hex(ov_item.get("strokeColor"), "#111111"),
+                        "anchorTargetId": ov_item.get("anchorTargetId"),
+                        "offsetNorm": off_norm,
+                        "triggerNorm": max(0.0, min(1.0, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.18))),
+                        "durationNorm": max(0.1, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.6))),
+                    }
+                )
+            elif ov_kind == "callout_bubble":
+                clean_overlays.append(
+                    {
+                        "kind": "callout_bubble",
+                        "title": str(ov_item.get("title") or "").strip()[:32] or None,
+                        "svgMarkup": sanitize_svg_markup(ov_item.get("svgMarkup")) if ov_item.get("svgMarkup") else None,
+                        "anchorTargetId": ov_item.get("anchorTargetId"),
+                        "position": _clamp(ov_item.get("position"), VALID_CALLOUT_POSITIONS, "top_right"),
+                        "motion": _clamp(ov_item.get("motion"), VALID_CALLOUT_MOTIONS, "pop_zoom"),
+                        "triggerNorm": max(0.0, min(1.0, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.15))),
+                        "durationNorm": max(0.1, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.75))),
+                    }
+                )
+        b["actionOverlays"] = clean_overlays
+
         dur = max(0.9, min(6.0, float(b.get("durationSec") or 2.2)))
         fc = max(27, int(round(dur * fps)))
         b["startFrame"] = cursor_frame
@@ -1318,7 +1493,29 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         b["durationSec"] = round(fc / float(fps), 3)
         cursor_frame += fc
 
-    sb["version"] = "2.0"
+    # Engine V3: Guard against abusing `flip_counter_board` in stories with zero numbers/quantities
+    combined_beat_text = " ".join(
+        str((b.get("speech") or {}).get("text") or "") for b in beats
+    ).lower()
+    has_numeric_context = bool(
+        re.search(r"\d", combined_beat_text)
+        or any(
+            kw in combined_beat_text
+            for kw in ("năm", "triệu", "tỷ", "nghìn", "phần trăm", "km", "giờ", "phút", "giây", "đếm", "số lượng", "tỉ số", "lưu lượng")
+        )
+    )
+    if not has_numeric_context:
+        for z in zones:
+            if any(p.get("kind") == "flip_counter_board" for p in (z.get("props") or [])):
+                warnings.append(
+                    f"V3 Advisory: Zone '{z.get('name') or z.get('id')}' có 'flip_counter_board' dù kịch bản không chứa số liệu — nên dùng đạo cụ SVG/biến đổi trực quan phù hợp chủ đề."
+                )
+
+    sb["version"] = (
+        str(sb.get("version") or "").strip()
+        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0")
+        else "2.0"
+    )
     sb["fps"] = fps
     sb["width"] = 1080
     sb["height"] = 1920
@@ -1898,11 +2095,19 @@ class DirectorV2Engine:
             obj.setdefault("storyId", f"storyv2_import_{uuid.uuid4().hex[:8]}")
             obj.setdefault("sourceEngine", "free_ai_bridge_v2")
             obj.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
-            # Sanitize any inline customSvg inside zone props
+            # Sanitize all inline V3 SVGs inside zone props (svgMarkup, customSvg, svgStates)
             for z in (obj.get("world") or {}).get("zones") or []:
                 for p in z.get("props") or []:
                     if p.get("customSvg"):
-                        p["customSvg"] = sanitize_custom_svg(p["customSvg"])
+                        p["customSvg"] = sanitize_svg_markup(p["customSvg"])
+                    if p.get("svgMarkup"):
+                        p["svgMarkup"] = sanitize_svg_markup(p["svgMarkup"])
+                    if isinstance(p.get("svgStates"), dict):
+                        p["svgStates"] = {
+                            str(k): safe_v
+                            for k, v in p["svgStates"].items()
+                            if (safe_v := sanitize_svg_markup(v))
+                        }
             return validate_and_repair_v2_semantics(obj)
 
         # Backward-compatible Legacy V1 JSON -> repair with StoryArtDirector then upgrade cleanly to V2!
@@ -2105,16 +2310,51 @@ async def synthesize_v2_storyboard_audio_stream(
     storyboard: Dict[str, Any],
     output_m4a_path: str,
     narrator_voice: str = "vi-VN-NamMinhNeural",
+    persona_id: Optional[str] = None,
+    bgm_pack: Optional[str] = None,
     target_lufs: float = -14.0,
 ) -> AsyncIterator[Dict[str, Any]]:
     """
-    Anti-throttling SSE Audio Synthesis Pipeline for 20–36+ Visual Beats:
+    Anti-throttling SSE Audio Synthesis Pipeline for 20–36+ Visual Beats (V4 Audio-First + Multi-Mood BGM):
       - Streams live progress events (`stage`, `percent`, `message`) so proxies/browsers NEVER timeout!
-      - Synthesizes ALL `narrator` beats in 2–4 polite neural chunks locked to ONE `narrator_voice`.
-      - Synthesizes ALL `dialogue` beats grouped by character voice with pitch/EQ distinction.
-      - Computes real 30fps `rmsEnvelope` per beat (strictly `[0.0, ...]` for every `narrator` beat!).
-      - Masters 4 buses (Voice + 50-asset Foley + 0.4s crossfaded Ambience + subtle Music) to `-14.0 LUFS / <= -1.0 dBTP`.
+      - Audio-First Beat Timeline Lock: `actual_beat_dur = max(tts_dur + pause, beat.durationSec)`,
+        plus `0.75s` tail padding on the final beat so NO sentence is EVER cut off!
+      - Multi-Mood BGM (`explainer_bright`, `reflective_piano`, `comedy_playful`, `drama_tension`, `horror_ambient`)
+        with smooth 1.2s equal-power crossfades & dynamic SFX ducking (-21dB -> -28dB).
+      - Tone-safe clean SFX filter (prevents jarring horror stings in non-horror stories).
+      - Syncs directly with `backend/shared/voice_engine.py` (`assets/voice_settings.json`).
+      - Masters 4 buses (Voice + Foley + Ambience + Multi-Mood BGM) to `-14.0 LUFS / <= -1.0 dBTP`.
     """
+    from pathlib import Path as _Path
+    from backend.shared.audio_director import (
+        build_multi_mood_bgm_track,
+        resolve_beat_bgm_moods,
+        resolve_beat_tts_rate,
+        sanitize_sfx_cue_for_genre,
+    )
+    from backend.shared.voice_engine import (
+        load_unified_voice_config,
+        normalize_vietnamese_for_unified_tts,
+        resolve_persona_for_voice,
+        synthesize_unified_speech_pcm,
+    )
+
+    unified_cfg = load_unified_voice_config()
+    eff_persona_id = persona_id or (narrator_voice if not str(narrator_voice or "").endswith("Neural") else None)
+    active_persona = resolve_persona_for_voice(
+        persona_id=eff_persona_id or unified_cfg.defaultPersonaId,
+        voice_id=narrator_voice,
+    )
+    use_unified_per_beat = bool(
+        (unified_cfg.provider == "elevenlabs_v3" and (unified_cfg.elevenApiKey or os.getenv("ELEVENLABS_API_KEY")))
+        or (persona_id is not None and active_persona.personaId in ("adam_viral_free", "adam_eleven_viral"))
+    )
+    effective_narrator_voice = (
+        active_persona.voiceId
+        if active_persona.voiceId.endswith("Neural")
+        else (narrator_voice if str(narrator_voice or "").endswith("Neural") else "vi-VN-NamMinhNeural")
+    )
+
     sb, warnings = validate_and_repair_v2_semantics(storyboard)
     beats = sb["beats"]
     zones_by_id = {z["id"]: z for z in sb["world"]["zones"]}
@@ -2126,14 +2366,21 @@ async def synthesize_v2_storyboard_audio_stream(
     max_pause = 0.48 if is_slow_dread else 0.16
     tts_rate = "-8%" if is_slow_dread else ("+7%" if pacing_mode == "fast_viral" else "+2%")
 
-    yield {"event": "progress", "stage": "prepare", "percent": 5, "message": f"Chuẩn bị tổng hợp âm thanh cho {len(beats)} Visual Beats ({narrator_voice})..."}
+    yield {
+        "event": "progress",
+        "stage": "prepare",
+        "percent": 5,
+        "message": f"Chuẩn bị tổng hợp âm thanh cho {len(beats)} Visual Beats ({active_persona.label})...",
+    }
 
     narrator_jobs: List[Tuple[int, str]] = []
     dialogue_jobs: List[Tuple[int, str, str, Dict[str, Any]]] = []
 
     for idx, b in enumerate(beats):
         sp = b["speech"]
-        clean_txt = _sanitize_vietnamese_tts_text(sp.get("text") or f"Nhịp {idx + 1}.", idx)
+        raw_line = str(sp.get("text") or f"Nhịp {idx + 1}.")
+        norm_line = normalize_vietnamese_for_unified_tts(raw_line, custom_dict=unified_cfg.customPronunciationDict)
+        clean_txt = _sanitize_vietnamese_tts_text(norm_line, idx)
         if sp["mode"] == "dialogue" and sp.get("lipSyncTargetId"):
             dialogue_jobs.append((idx, clean_txt, str(sp["lipSyncTargetId"]), sp))
         else:
@@ -2144,23 +2391,51 @@ async def synthesize_v2_storyboard_audio_stream(
 
     beat_pcms: Dict[int, np.ndarray] = {}
     tts_engine_used = "edge_tts_neural"
-    locked_voice_used = narrator_voice
+    locked_voice_used = active_persona.voiceId if use_unified_per_beat else effective_narrator_voice
 
     with tempfile.TemporaryDirectory(prefix="ytber_v2_audio_") as tmp_dir:
-        # 1. Batched Neural Edge-TTS for ALL Narrator Beats (3-4 chunks max -> ultra-fast, zero rate-limit!)
-        if narrator_jobs:
+        # 1. Unified Voice Engine path (ElevenLabs v3 / Adam Studio Persona) OR Batched Neural Edge-TTS
+        if narrator_jobs and use_unified_per_beat:
             yield {
                 "event": "progress",
                 "stage": "tts_narrator",
                 "percent": 18,
-                "message": f"Đang tổng hợp {len(narrator_jobs)} beat giọng Người Kể Chuyện ({narrator_voice}) theo lô chống nghẽn...",
+                "message": f"Đang tổng hợp {len(narrator_jobs)} beat bằng Unified Voice Engine ({active_persona.label})...",
+            }
+            tmp_path = _Path(tmp_dir)
+            for k, (b_idx, n_txt) in enumerate(narrator_jobs):
+                pcm_u, _dur_u, eng_u, vid_u = await synthesize_unified_speech_pcm(
+                    text=n_txt,
+                    persona_id=active_persona.personaId,
+                    voice_id=active_persona.voiceId,
+                    sample_rate=sr,
+                    config_override=unified_cfg,
+                    pacing_mode=pacing_mode,
+                    work_dir=tmp_path / f"ub_{k}",
+                )
+                beat_pcms[b_idx] = pcm_u
+                tts_engine_used = eng_u
+                locked_voice_used = vid_u
+                if k % 2 == 1 or k == len(narrator_jobs) - 1:
+                    pct = 18 + int(36 * (k + 1) / max(1, len(narrator_jobs)))
+                    yield {
+                        "event": "progress",
+                        "stage": "tts_narrator",
+                        "percent": pct,
+                        "message": f"Unified Voice: đã tổng hợp {k + 1}/{len(narrator_jobs)} beats...",
+                    }
+        elif narrator_jobs:
+            yield {
+                "event": "progress",
+                "stage": "tts_narrator",
+                "percent": 18,
+                "message": f"Đang tổng hợp {len(narrator_jobs)} beat giọng Người Kể Chuyện ({effective_narrator_voice}) theo lô chống nghẽn...",
             }
             narr_texts = [t for _, t in narrator_jobs]
-            # Keep 4–5 beats per Edge-TTS batch so every chunk aligns cleanly & fast with ZERO throttling!
             n_chunks = max(2, int(math.ceil(len(narr_texts) / 4.5)))
             batch_pcms = await _synthesize_batch_chunks_locked(
                 scene_texts=narr_texts,
-                locked_voice=narrator_voice,
+                locked_voice=effective_narrator_voice,
                 rate=tts_rate,
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
@@ -2170,15 +2445,15 @@ async def synthesize_v2_storyboard_audio_stream(
                 for (b_idx, _), pcm in zip(narrator_jobs, batch_pcms):
                     beat_pcms[b_idx] = pcm
             else:
-                # Polite per-beat synthesis with progress updates every 2 beats
                 recovered: List[Optional[np.ndarray]] = []
                 for k, (b_idx, n_txt) in enumerate(narrator_jobs):
                     if k > 0:
                         await asyncio.sleep(0.32)
+                    b_rate = resolve_beat_tts_rate(pacing_mode, beats[b_idx].get("energy"))
                     pcm = await _synthesize_sentence_edge_tts_locked(
                         norm_text=n_txt,
-                        locked_voice=narrator_voice,
-                        rate=tts_rate,
+                        locked_voice=effective_narrator_voice,
+                        rate=b_rate,
                         tmp_dir=tmp_dir,
                         scene_idx=k,
                         sample_rate=sr,
@@ -2245,42 +2520,65 @@ async def synthesize_v2_storyboard_audio_stream(
 
         yield {"event": "progress", "stage": "timeline_sync", "percent": 74, "message": "Đang tính RMS Lip-Sync 30fps, khớp phụ đề từng từ & ghép Foley..."}
 
-        # 3. Trim silences, lock exact frame boundaries, compute 30fps RMS envelopes & word captions!
+        # 3. V4 AUDIO-FIRST BEAT TIMELINE LOCK + 0.75s FINAL TAIL PADDING (ZERO FINAL-SENTENCE CUTOFF!)
         cursor_frame = 0
         padded_clips: List[np.ndarray] = []
         ambience_spans: List[Tuple[int, int, str]] = []
+        bgm_mood_spans: List[Tuple[int, int, str]] = []
         beat_meta_for_sfx: List[Tuple[int, int, int, List[Dict[str, Any]], Dict[str, Any]]] = []
+        effective_bgm_pack = str(bgm_pack or sb.get("bgmPack") or "auto_story")
+        beat_moods = resolve_beat_bgm_moods(beats, genre=sb["genre"], bgm_pack=effective_bgm_pack)
+        last_voice_end_sec = 0.0
 
         for idx, b in enumerate(beats):
+            is_last_beat = idx == len(beats) - 1
             raw_pcm = beat_pcms.get(idx)
             if raw_pcm is None or len(raw_pcm) < int(0.2 * sr):
                 raw_pcm = np.zeros(int(1.6 * sr), dtype=np.float32)
-            trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause)
-            lead_pad = int(round((0.12 if is_slow_dread else 0.05) * sr))
-            tail_pad = int(round((0.20 if is_slow_dread else 0.08) * sr))
-            clip = np.concatenate([np.zeros(lead_pad, dtype=np.float32), trimmed, np.zeros(tail_pad, dtype=np.float32)])
 
-            # Align exact integer frame count at 30fps
-            dur_sec = max(1.1, len(clip) / float(sr))
-            frame_count = max(33, int(round(dur_sec * fps)))
+            # Optional light reflective tempo stretch for closing reflective beats when generated in batch
+            b_energy = str(b.get("energy") or "normal").lower()
+            if b_energy == "reflective" and not use_unified_per_beat and len(raw_pcm) > int(0.35 * sr):
+                # Subtle 5% calmer cadence via linear interpolation (keeps voice warm & natural)
+                new_len = int(round(len(raw_pcm) * 1.05))
+                x_old = np.linspace(0.0, 1.0, len(raw_pcm), dtype=np.float32)
+                x_new = np.linspace(0.0, 1.0, new_len, dtype=np.float32)
+                raw_pcm = np.interp(x_new, x_old, raw_pcm).astype(np.float32)
+
+            trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause)
+            lead_sec = 0.10 if is_slow_dread else 0.05
+            beat_pause_sec = 0.42 if is_slow_dread else 0.24  # Natural 0.18–0.28s breath pause
+            tail_extra_sec = 0.75 if is_last_beat else 0.0  # Mandatory 0.75s outro tail pad on final beat!
+            tts_audio_dur = max(0.35, len(trimmed) / float(sr))
+
+            declared_dur = float(b.get("durationSec") or 1.4)
+            # Audio-First Lock: NEVER let declared beat duration truncate actual TTS speech!
+            min_audio_slot = lead_sec + tts_audio_dur + beat_pause_sec + tail_extra_sec
+            actual_beat_dur = max(min_audio_slot, declared_dur + (tail_extra_sec if is_last_beat else 0.0))
+
+            frame_count = max(33, int(math.ceil(actual_beat_dur * fps)))
             target_samples = int(round(frame_count * sr / float(fps)))
-            if len(clip) < target_samples:
-                clip = np.concatenate([clip, np.zeros(target_samples - len(clip), dtype=np.float32)])
-            else:
-                clip = clip[:target_samples]
+            lead_pad = int(round(lead_sec * sr))
+            clip = np.zeros(target_samples, dtype=np.float32)
+            copy_len = min(len(trimmed), max(0, target_samples - lead_pad))
+            if copy_len > 0:
+                clip[lead_pad : lead_pad + copy_len] = trimmed[:copy_len]
 
             start_sec = round(cursor_frame / float(fps), 3)
             end_sec = round((cursor_frame + frame_count) / float(fps), 3)
             speech_start = start_sec + lead_pad / float(sr)
-            speech_dur = max(0.35, len(trimmed) / float(sr))
+            speech_dur = max(0.35, copy_len / float(sr))
+            speech_end = speech_start + speech_dur
+            last_voice_end_sec = max(last_voice_end_sec, speech_end)
 
             b["startFrame"] = cursor_frame
             b["endFrame"] = cursor_frame + frame_count
             b["startSec"] = start_sec
             b["endSec"] = end_sec
             b["durationSec"] = round(frame_count / float(fps), 3)
+            b["bgmMood"] = beat_moods[idx] if idx < len(beat_moods) else "explainer_bright"
             b["speech"]["startSec"] = round(speech_start, 3)
-            b["speech"]["endSec"] = round(speech_start + speech_dur, 3)
+            b["speech"]["endSec"] = round(speech_end, 3)
             b["speechSegments"] = [b["speech"]]
 
             is_dialogue = b["speech"]["mode"] == "dialogue" and bool(b["speech"].get("lipSyncTargetId"))
@@ -2332,21 +2630,24 @@ async def synthesize_v2_storyboard_audio_stream(
             zone = zones_by_id.get(b["zoneId"]) or {}
             amb_bed = zone.get("ambienceBed") or infer_ambience_bed_for_scene(b["speech"]["text"], sb["genre"])
             ambience_spans.append((s0_sample, s1_sample, amb_bed))
+            bgm_mood_spans.append((s0_sample, s1_sample, b["bgmMood"]))
             beat_meta_for_sfx.append((idx, s0_sample, s1_sample, captions, b))
             padded_clips.append(clip)
             cursor_frame += frame_count
 
         sb["totalFrames"] = cursor_frame
         sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
+        sb["expectedVoiceEndSec"] = round(last_voice_end_sec, 3)
+        sb["bgmPack"] = effective_bgm_pack
         sb["ttsEngineUsed"] = tts_engine_used
         sb["lockedNarratorVoice"] = locked_voice_used
 
         voice_mono = np.concatenate(padded_clips).astype(np.float32)
         total_samples = len(voice_mono)
 
-        # 4. Mix Real 50-Asset Foley + Crossfaded Ambience + Subtle Underscore
+        # 4. Mix Clean Tone-Safe Foley + Crossfaded Ambience + Multi-Mood BGM (1.2s crossfades at -21dB!)
         lib = get_sfx_library()
-        amb_l, amb_r = lib.build_crossfaded_ambience_bus(ambience_spans, total_samples, crossfade_sec=0.4, base_gain=0.28)
+        amb_l, amb_r = lib.build_crossfaded_ambience_bus(ambience_spans, total_samples, crossfade_sec=0.4, base_gain=0.22)
         sfx_l = np.zeros(total_samples, dtype=np.float32)
         sfx_r = np.zeros(total_samples, dtype=np.float32)
         sfx_events_placed = 0
@@ -2366,25 +2667,41 @@ async def synthesize_v2_storyboard_audio_stream(
                 if cue.get("silenceDropBeforeSec"):
                     drop_len = int(round(float(cue["silenceDropBeforeSec"]) * sr))
                     _apply_silence_drop_notch([amb_l, amb_r, sfx_l, sfx_r], cue_sample - drop_len, cue_sample, sr)
+                safe_type, safe_vol = sanitize_sfx_cue_for_genre(
+                    str(cue.get("type") or "whoosh_soft_air"),
+                    genre=sb["genre"],
+                    volume=float(cue.get("volume", 0.56)),
+                )
                 lib.mix_cue_into_bus(
-                    sfx_l, sfx_r, cue_sample, str(cue.get("type") or "whoosh_soft_air"),
-                    volume=float(cue.get("volume", 0.62)), pan=float(cue.get("pan", 0.0)),
+                    sfx_l, sfx_r, cue_sample, safe_type,
+                    volume=safe_vol, pan=float(cue.get("pan", 0.0)),
                 )
                 sfx_events_placed += 1
 
-        # Smooth voice-priority ducking envelope
+        # Smooth voice-priority ducking envelope for ambience + Multi-Mood BGM with SFX transient ducking
         duck = np.ones(total_samples, dtype=np.float32)
         win = int(0.04 * sr)
         for i in range(0, total_samples, win):
             seg = voice_mono[i : i + win]
             if len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.015:
-                duck[i : i + win] = 0.42
+                duck[i : i + win] = 0.45
         kern = np.ones(int(0.12 * sr), dtype=np.float32) / float(int(0.12 * sr))
         duck = np.convolve(duck, kern, mode="same").astype(np.float32)
 
-        bgm_l, bgm_r = _synthesize_horror_dread_bed(total_samples, sr) if is_slow_dread else (np.zeros(total_samples, dtype=np.float32), np.zeros(total_samples, dtype=np.float32))
-        mix_l = voice_mono * 1.05 + amb_l * duck + bgm_l * duck + sfx_l * 0.68
-        mix_r = voice_mono * 1.05 + amb_r * duck + bgm_r * duck + sfx_r * 0.68
+        sfx_mono = (sfx_l + sfx_r) * 0.5
+        bgm_l, bgm_r, bgm_segments = build_multi_mood_bgm_track(
+            beat_mood_spans=bgm_mood_spans,
+            total_samples=total_samples,
+            sample_rate=sr,
+            crossfade_sec=1.2,
+            base_db=-21.0,
+            sfx_duck_db=-28.0,
+            sfx_mix_mono=sfx_mono,
+            tail_fade_sec=0.72,
+        )
+        # Voice stays crystal clear on top; ambience & BGM breathe gently underneath
+        mix_l = voice_mono * 1.06 + amb_l * duck + bgm_l * (0.72 + 0.28 * duck) + sfx_l * 0.62
+        mix_r = voice_mono * 1.06 + amb_r * duck + bgm_r * (0.72 + 0.28 * duck) + sfx_r * 0.62
         mix_l = np.tanh(mix_l * 0.90).astype(np.float32)
         mix_r = np.tanh(mix_r * 0.90).astype(np.float32)
 
@@ -2412,9 +2729,14 @@ async def synthesize_v2_storyboard_audio_stream(
     audio_meta = {
         "output_path": output_m4a_path,
         "duration_seconds": sb["totalDurationSec"],
+        "expected_voice_end_sec": sb["expectedVoiceEndSec"],
         "total_frames": sb["totalFrames"],
+        "bgm_pack": effective_bgm_pack,
+        "bgm_segments": bgm_segments,
         "tts_engine_used": tts_engine_used,
         "locked_narrator_voice": locked_voice_used,
+        "unified_persona_id": active_persona.personaId,
+        "unified_provider": unified_cfg.provider,
         "narrator_beats_count": len(narrator_jobs),
         "dialogue_beats_count": len(dialogue_jobs),
         "dialogue_voices_used": dialogue_voices_used,

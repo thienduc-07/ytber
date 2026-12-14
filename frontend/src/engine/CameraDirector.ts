@@ -31,6 +31,7 @@ export interface CameraEvalResultV2 {
   panOffsetPx: { x: number; y: number }; // V4.6 Multi-layer parallax pan offset
   zoomFactor: number; // V4.2/V4.6 Parallax zoom factor (1.0..1.55)
   dofStrength: number; // V4.5 Depth of Field strength (0..1) on closeups / rack_focus
+  activeShotStyle: string; // V5 Real Cinematic Shot Style (`spotlight_dramatic`, `split_screen_vs`, `freeze_intro`, `crash_zoom`, ...)
 }
 
 function easeInOutCubic(t: number): number {
@@ -111,16 +112,17 @@ export class CameraDirector {
         return { primaryAnchor: primary, secondaryAnchor: secondary, isPropFocus: false };
       }
 
-      // Check if `focusTargetId` points to a Zone Prop:
-      // V4.1 Smart Auto-Framing: if focusTargetId is a BACKGROUND prop (`layerDepth === 'back'`, e.g., tower/gate)
-      // AND the beat also has staged characters, frame BOTH characters + landmark together instead of cropping characters out!
+      // Check if `focusTargetId` points to ANY Zone Prop:
+      // V5 Joint Auto-Framing Law: whenever the beat ALSO has staged character(s) AND `framing !== 'macro_prop'`,
+      // ALWAYS frame BOTH the hero character(s) AND the focal prop together (NEVER push the main character off-screen!)
       const propPos = world.getPropWorldPosition(focusId);
       if (propPos && (cam.framing === 'macro_prop' || !isDialogueBeat)) {
-        const propDepth = world.getPropLayerDepth(focusId);
-        if (propDepth === 'back' && staging.length > 0 && cam.framing !== 'macro_prop') {
+        if (staging.length > 0 && cam.framing !== 'macro_prop') {
           const heroChar = toCharAnchor(staging[0]);
-          const jointCenter = heroChar.clone().lerp(propPos, 0.36);
-          return { primaryAnchor: jointCenter, secondaryAnchor: heroChar, isPropFocus: false };
+          const propDepth = world.getPropLayerDepth(focusId);
+          const blend = propDepth === 'back' ? 0.34 : 0.44;
+          const jointCenter = heroChar.clone().lerp(propPos, blend);
+          return { primaryAnchor: jointCenter, secondaryAnchor: propPos, isPropFocus: false };
         }
         return { primaryAnchor: propPos, secondaryAnchor: null, isPropFocus: true };
       }
@@ -447,7 +449,7 @@ export class CameraDirector {
       }
     }
 
-    // V4.2 Crash Zoom (`1.0x -> 1.48x` sudden punch in 0.18s + exponentially decaying shake!)
+    // V5 Crash Zoom (`1.0x -> 1.38x` rapid punch in 0.20s + damped shake + Speed Lines!)
     const shotStyle =
       beat.camera.shotStyle ||
       (move === 'crash_zoom' || move === 'rack_focus' || move === 'dramatic_reveal' || move === 'over_the_shoulder'
@@ -456,10 +458,10 @@ export class CameraDirector {
     let parallaxZoom = 1.0;
 
     if (shotStyle === 'crash_zoom' || move === 'crash_zoom') {
-      const czT = Math.min(1, beatLocalSec / 0.18);
+      const czT = Math.min(1, beatLocalSec / 0.20);
       const czEase = easeOutBack(czT);
-      parallaxZoom = 1.0 + 0.48 * Math.min(1.08, czEase);
-      finalFov = Math.max(22, finalFov / (1.0 + 0.34 * Math.min(1.05, czEase)));
+      parallaxZoom = 1.0 + 0.38 * Math.min(1.06, czEase);
+      finalFov = Math.max(22, finalFov / (1.0 + 0.30 * Math.min(1.04, czEase)));
       const decay = Math.exp(-beatLocalSec / 0.22);
       const shk = Math.max(0.08, beat.camera.shakeIntensity ?? 0.11) * decay;
       finalPos.x += Math.sin(beatLocalSec * 78) * shk;
@@ -524,6 +526,7 @@ export class CameraDirector {
       panOffsetPx,
       zoomFactor: parallaxZoom,
       dofStrength,
+      activeShotStyle: shotStyle,
     };
   }
 }

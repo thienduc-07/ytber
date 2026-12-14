@@ -56,8 +56,9 @@ export function drawActionOverlaysV3(
     if (beatProgress < startNorm || beatProgress > endNorm) continue;
 
     const u = Math.max(0, Math.min(1, (beatProgress - startNorm) / Math.max(0.05, endNorm - startNorm)));
-    const popIn = u < 0.18 ? u / 0.18 : 1.0;
-    const fadeOut = u > 0.86 ? (1.0 - u) / 0.14 : 1.0;
+    // V5 Snappy Overlay Pop: fade-in <= 0.12s (u < 0.08), solid opacity = 1.0 throughout active display!
+    const popIn = u < 0.08 ? u / 0.08 : 1.0;
+    const fadeOut = u > 0.90 ? (1.0 - u) / 0.10 : 1.0;
     const alpha = Math.max(0, Math.min(1, popIn * fadeOut));
     if (alpha < 0.02) continue;
 
@@ -160,13 +161,21 @@ function drawComicTextOverlay(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Bold cartoon offset drop shadow
-  ctx.fillStyle = 'rgba(12, 10, 14, 0.72)';
+  // V5 High-Contrast Backing Ribbon + Bold Cartoon Drop Shadow (crystal clear even over bright yellow/orange sky!)
+  const measuredW = ctx.measureText(text).width;
+  ctx.save();
+  ctx.fillStyle = 'rgba(14, 14, 22, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(-measuredW * 0.5 - 24, -fontSize * 0.58, measuredW + 48, fontSize * 1.16, 18);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(10, 10, 14, 0.88)';
   ctx.fillText(text, 7, 9);
 
-  // Thick ink outline + vibrant fill + crisp top highlight
+  // Thick ink outline (>= 14px on 1080p) + vibrant fill!
   ctx.strokeStyle = strokeCol;
-  ctx.lineWidth = Math.max(12, Math.round(fontSize * 0.2));
+  ctx.lineWidth = Math.max(14, Math.round(fontSize * 0.22));
   ctx.strokeText(text, 0, 0);
 
   ctx.fillStyle = fillCol;
@@ -295,16 +304,28 @@ function drawCalloutBubbleOverlay(
     ctx.stroke();
   }
 
-  // Vietnamese caption title pill at bottom of callout bubble (skipped when SVG already contains matching `<text>`!)
+  // V5 Callout Title Auto-Fit Pill: dynamically measures text width + enforces >= 16px horizontal padding
+  // on BOTH sides so ZERO leading/trailing Vietnamese characters EVER clip!
   if (showTitlePill && ov.title) {
-    const titleStr = ov.title.trim().slice(0, 22);
+    const titleStr = ov.title.trim().slice(0, 32);
+    const pillPadX = 16;
+    const pillW = bubbleW - 24;
+    const maxTextW = pillW - pillPadX * 2;
+    let tFontSz = 24;
+    ctx.font = `800 ${tFontSz}px "Montserrat", "Be Vietnam Pro", Arial, sans-serif`;
+    let tw = ctx.measureText(titleStr).width;
+    while (tw > maxTextW && tFontSz > 12) {
+      tFontSz -= 1;
+      ctx.font = `800 ${tFontSz}px "Montserrat", "Be Vietnam Pro", Arial, sans-serif`;
+      tw = ctx.measureText(titleStr).width;
+    }
+    const effPillW = Math.max(pillW, Math.ceil(tw + pillPadX * 2));
     ctx.fillStyle = '#1A1614';
     ctx.beginPath();
-    ctx.roundRect(bx + 18, by + bubbleH - 64, bubbleW - 36, 48, 16);
+    ctx.roundRect(-effPillW * 0.5, by + bubbleH - 64, effPillW, 48, 16);
     ctx.fill();
 
     ctx.fillStyle = '#FFD166';
-    ctx.font = '800 24px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(titleStr, 0, by + bubbleH - 40);

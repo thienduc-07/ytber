@@ -5,6 +5,7 @@ import { createVolumetricLightShaft, evaluateHorrorLightFlicker } from '../engin
 import { sanitizeSvgString } from '../engine25d/propBuilder';
 import {
   buildFallbackPropSvgV3,
+  clampPropAnimRotationRadV5,
   computeSafePropDimensionsV41,
   createCachedSvgTexture,
   resolveVisibleZoneIdsForBeat,
@@ -856,6 +857,12 @@ export class WorldBuilder {
 
   public zoneHasCustomScenery(zoneId: string): boolean {
     return Boolean(this.zones.get(zoneId)?.hasCustomScenery);
+  }
+
+  public setAllZonesVisibleForOverlayPass(visible: boolean): void {
+    for (const zHandle of this.zones.values()) {
+      zHandle.group.visible = visible;
+    }
   }
 
   public getPropLayerDepth(propId: string): 'back' | 'mid' | 'front' | null {
@@ -2816,14 +2823,15 @@ export class WorldBuilder {
         spec.customSvg ||
         buildFallbackPropSvgV3(spec.kind, spec.label, zAccent, zWall);
 
-      // V4.1 Prop Scale, Bottom-Anchor, Waist-Clearance & Safe Horizontal Edge Clamp!
+      // V4.1 / V5 Role-Based Prop Scale, Bottom-Anchor, Waist-Clearance & Safe Horizontal Edge Clamp!
       const safeDims = computeSafePropDimensionsV41(
         spec.kind,
         spec.label,
         spec.localPos[1],
         spec.width,
         spec.height,
-        spec.layerDepth
+        spec.layerDepth,
+        spec.localPos[0]
       );
       const pw = safeDims.width;
       const ph = safeDims.height;
@@ -2839,10 +2847,10 @@ export class WorldBuilder {
       this.materials.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
 
-      // Keep foreground/midground non-backdrop props safely inside horizontal framing so trucks/desks never get sliced in half!
-      if (spec.layerDepth !== 'back' && Math.abs(root.position.x) > 2.25) {
-        root.position.x = Math.sign(root.position.x) * 2.25;
-        handle.basePos.x = root.position.x;
+      // Keep foreground/midground props (animals, vehicles, documents) strictly inside safe 8%..92% bounds!
+      if (spec.layerDepth !== 'back') {
+        root.position.x = safeDims.clampedLocalX;
+        handle.basePos.x = safeDims.clampedLocalX;
       }
 
       if (safeDims.isSignBanner && root.position.y < 2.45) {
@@ -2854,15 +2862,15 @@ export class WorldBuilder {
           root.position.y = 0;
           handle.basePos.y = 0;
         }
-        // V4.5 Soft Contact Shadow directly underneath grounded floor props (`baseY <= 0.12`)!
+        // V5 Soft Oval Contact Shadow (`rgba(0,0,0,0.22)`) directly underneath grounded floor props!
         if (root.position.y <= 0.12 && spec.layerDepth !== 'back') {
-          const shGeo = new THREE.CircleGeometry(Math.min(1.15, pw * 0.45), 16);
+          const shGeo = new THREE.CircleGeometry(Math.min(1.1, pw * 0.42), 16);
           shGeo.rotateX(-Math.PI / 2);
-          shGeo.scale(1.0, 1.0, 0.38);
+          shGeo.scale(1.0, 1.0, 0.36);
           const shMat = new THREE.MeshBasicMaterial({
-            color: 0x14121c,
+            color: 0x000000,
             transparent: true,
-            opacity: 0.26,
+            opacity: 0.22,
             depthWrite: false,
           });
           this.geometries.push(shGeo);
@@ -3101,12 +3109,20 @@ export class WorldBuilder {
       ctx.fill();
       ctx.stroke();
     } else if (kind === 'smoke_puff') {
-      const g = ctx.createRadialGradient(48, 48, 8, 48, 48, 42);
-      g.addColorStop(0, col);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
+      // V5 Crisp Cartoon Scalloped Dust Puff (creamy warm tan/off-white cloud with thin dark ink outline — ZERO muddy grey smudges!)
+      ctx.fillStyle = '#F2E7D3';
+      ctx.strokeStyle = '#3B3028';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.arc(48, 48, 42, 0, Math.PI * 2);
+      ctx.arc(36, 56, 18, Math.PI * 0.5, Math.PI * 1.55);
+      ctx.arc(52, 42, 20, Math.PI * 1.05, Math.PI * 1.95);
+      ctx.arc(68, 56, 16, Math.PI * 1.45, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 253, 248, 0.65)';
+      ctx.beginPath();
+      ctx.arc(48, 42, 10, 0, Math.PI * 2);
       ctx.fill();
     } else {
       // `spark` (crisp diamond glint)
@@ -3440,16 +3456,20 @@ export class WorldBuilder {
         }
       }
     } else if (anim.type === 'swing_use') {
-      const swing = Math.sin(localU * Math.PI * 4) * 0.38 * anim.intensity;
-      p.root.rotation.z += swing;
-      p.root.position.x = p.basePos.x + Math.sin(localU * Math.PI * 4) * 0.14 * anim.intensity;
-      p.root.position.y = p.basePos.y + Math.abs(Math.cos(localU * Math.PI * 4)) * 0.08 * anim.intensity;
+      // V5 Safe Prop Rotation Clamp: strictly ±12° (±0.209 rad) so animals/props NEVER flip 45°-90° sideways!
+      const swing = clampPropAnimRotationRadV5('swing_use', Math.sin(localU * Math.PI * 4) * 0.18 * anim.intensity);
+      p.root.rotation.z = swing;
+      p.root.position.x = p.basePos.x + Math.sin(localU * Math.PI * 4) * 0.08 * anim.intensity;
+      p.root.position.y = p.basePos.y + Math.abs(Math.cos(localU * Math.PI * 4)) * 0.05 * anim.intensity;
     } else if (anim.type === 'shake_vibrate') {
       if (beatProgress >= anim.triggerNorm && localU < 1.0) {
-        const amp = 0.055 * anim.intensity * (1 - localU * 0.25);
+        const amp = 0.045 * anim.intensity * (1 - localU * 0.25);
         p.root.position.x = p.basePos.x + Math.sin(globalSec * 74) * amp;
-        p.root.position.y = p.basePos.y + Math.cos(globalSec * 82) * amp * 0.7;
-        p.root.rotation.z += Math.sin(globalSec * 66) * 0.09 * anim.intensity;
+        p.root.position.y = p.basePos.y + Math.cos(globalSec * 82) * amp * 0.6;
+        p.root.rotation.z = clampPropAnimRotationRadV5(
+          'shake_vibrate',
+          Math.sin(globalSec * 66) * 0.085 * anim.intensity
+        );
       }
     } else if (anim.type === 'pop_in') {
       if (beatProgress < anim.triggerNorm) {
@@ -3542,7 +3562,14 @@ export class WorldBuilder {
         let py = origin.y;
         let pz = origin.z + (r3 - 0.5) * 0.45;
 
-        if (spec.motion === 'fall_gravity') {
+        if (spec.kind === 'star') {
+          // V5 Star Halo Arc: radiate stars along upper & side flanks (NEVER piling over character's face/crown!)
+          const arcAng = Math.PI * 0.12 + (i / Math.max(1, count - 1)) * Math.PI * 0.76 + Math.sin(globalSec * 2.2 + i) * 0.12;
+          const haloR = (0.72 + 0.32 * life) * Math.max(0.85, inten);
+          px = origin.x + Math.cos(arcAng) * haloR;
+          py = origin.y + 0.42 + Math.sin(arcAng) * haloR * 0.58;
+          pz = origin.z - 0.08;
+        } else if (spec.motion === 'fall_gravity') {
           px += (r2 - 0.5) * 0.95 * inten + Math.sin(globalSec * 3.5 + i * 1.7) * 0.14 * life;
           py += 0.25 - 0.5 * 3.4 * life * life * inten;
           py = Math.max(zoneOffset.y + 0.04, py);
@@ -3553,7 +3580,7 @@ export class WorldBuilder {
           py += Math.sin(ang) * spd * life - 0.8 * life * life;
         } else if (spec.motion === 'float_up') {
           px += (r2 - 0.5) * 0.85 + Math.sin(globalSec * 2.4 + i) * 0.16;
-          py += life * 1.75 * inten;
+          py += life * (spec.kind === 'smoke_puff' ? 0.55 : 1.75) * inten;
         } else {
           // `swirl`
           const ang = globalSec * 3.4 + i * 0.9 + life * Math.PI * 2;
@@ -3564,11 +3591,11 @@ export class WorldBuilder {
         }
 
         sp.position.set(px, py, pz);
-        const baseSz = spec.kind === 'strand' ? 0.18 : spec.kind === 'smoke_puff' ? 0.42 : 0.22;
-        const sz = baseSz * (0.75 + 0.55 * r3) * (spec.kind === 'smoke_puff' ? 1 + life : 1);
+        const baseSz = spec.kind === 'strand' ? 0.18 : spec.kind === 'smoke_puff' ? 0.26 : 0.21;
+        const sz = baseSz * (0.75 + 0.45 * r3) * (spec.kind === 'smoke_puff' ? 0.85 + life * 0.6 : 1);
         sp.scale.set(sz, sz, 1);
-        mat.rotation = (r2 - 0.5) * 3.2 + life * 2.6;
-        mat.opacity = Math.sin(Math.min(1, life) * Math.PI) * 0.92;
+        mat.rotation = spec.kind === 'smoke_puff' ? (r2 - 0.5) * 0.5 : (r2 - 0.5) * 3.2 + life * 2.6;
+        mat.opacity = Math.sin(Math.min(1, life) * Math.PI) * (spec.kind === 'smoke_puff' ? 0.65 : 0.90);
       }
     }
   }

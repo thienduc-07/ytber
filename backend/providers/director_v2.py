@@ -185,6 +185,17 @@ VALID_SHOT_STYLES_V42 = (
     "dramatic_reveal",
     "over_the_shoulder",
     "dutch_tension",
+    "spotlight_dramatic",
+    "split_screen_vs",
+    "freeze_intro",
+)
+VALID_TRANSITION_TYPES_V5 = (
+    "none",
+    "cut",
+    "crossfade",
+    "whip_pan",
+    "iris_wipe",
+    "fade_black",
 )
 VALID_CROWD_ARCHETYPES = (
     "business_tycoon",
@@ -1471,6 +1482,10 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             cam["focusTargetId"] = sp.get("lipSyncTargetId")
         b["camera"] = cam
 
+        # V5 Beat Transition Type (`iris_wipe`, `fade_black`, `whip_pan`, `crossfade`, `cut`, `none`)
+        raw_trans = str(b.get("transitionType") or "none").strip().lower()
+        b["transitionType"] = _clamp(raw_trans, VALID_TRANSITION_TYPES_V5, "none")
+
         # V4.2 Validate explicit `crowdGroups[]` + run Headcount Auto-Sync Guard
         clean_crowds: List[Dict[str, Any]] = []
         for cg in b.get("crowdGroups") or []:
@@ -1504,6 +1519,8 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         headcount_note = _auto_sync_beat_headcount(b, cast, genre, idx)
         if headcount_note:
             warnings.append(headcount_note)
+        # V5 Non-Overlapping Crowd & Staging Spacing Guard (`min_dx >= 0.42m`)
+        resolve_non_overlapping_crowd_positions(b["staging"], b["crowdGroups"], min_dx=0.42)
 
         b["propAnimations"] = [
             {**pa, "type": _clamp(pa.get("type"), VALID_PROP_ANIMS_V2, "scale_pop")}
@@ -1605,7 +1622,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
     sb["version"] = (
         str(sb.get("version") or "").strip()
-        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6")
+        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6", "5.0")
         else "2.0"
     )
     sb["fps"] = fps
@@ -1614,6 +1631,103 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
     sb["totalFrames"] = cursor_frame
     sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
     return sb, warnings
+
+
+def resolve_non_overlapping_crowd_positions(
+    staging: List[Dict[str, Any]],
+    crowd_groups: List[Dict[str, Any]],
+    min_dx: float = 0.42,
+) -> List[Dict[str, Any]]:
+    """
+    V5 Non-Overlapping Crowd & Staging Layout Solver:
+      Computes exact world `(x, z)` slots for every hero in `staging[]` + every extra in `crowdGroups[]`,
+      guarantees `|dx| >= min_dx` (default `0.42m`) on the same depth row, pushes colliding crowd anchors
+      outward/back onto a clean rear row (`dz <= -0.58m`, `scale * 0.86`), and returns all resolved slots
+      strictly sorted back-to-front by Z for clean 2.5D depth occlusion!
+    """
+    slots: List[Dict[str, Any]] = []
+    # 1. Separate same-row staged heroes so two heroes never overlap
+    hero_xs: List[Tuple[float, float]] = []
+    for st in staging or []:
+        pos = list(st.get("localPos") or [0.0, 0.0, 0.5])
+        if len(pos) < 3:
+            pos = [0.0, 0.0, 0.5]
+        x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
+        for ox, oz in hero_xs:
+            if abs(z - oz) < 0.35 and abs(x - ox) < min_dx:
+                x = ox + (min_dx + 0.08 if x >= ox else -(min_dx + 0.08))
+        st["localPos"] = [round(x, 3), round(y, 3), round(z, 3)]
+        hero_xs.append((x, z))
+        slots.append({"id": str(st.get("characterId") or "hero"), "kind": "hero", "x": x, "z": z, "scale": 1.0})
+
+    # 2. Place crowd group extras ensuring ZERO head overlaps with heroes or sibling extras!
+    for gi, cg in enumerate(crowd_groups or []):
+        count = max(1, min(10, int(cg.get("count") or 3)))
+        anchor = list(cg.get("anchorPos") or [0.75, 0.0, -0.55])
+        if len(anchor) < 3:
+            anchor = [0.75, 0.0, -0.55]
+        ax, ay, az = float(anchor[0]), float(anchor[1]), float(anchor[2])
+
+        # Keep crowd group anchor cleanly behind heroes or offset to side flank if too close to any hero
+        for hx, hz in hero_xs:
+            if abs(az - hz) < 0.42 and abs(ax - hx) < (min_dx + 0.25):
+                az = min(az, hz - 0.62)
+                if abs(ax - hx) < min_dx:
+                    ax = hx + (0.78 if ax >= hx else -0.78)
+        cg["anchorPos"] = [round(ax, 3), round(ay, 3), round(az, 3)]
+
+        # Compute deterministic spaced member slots for this crowd group (`min_dx >= 0.46m`)
+        step = max(min_dx + 0.06, 0.54)
+        formation = str(cg.get("formation") or "semicircle")
+        member_coords: List[Tuple[float, float, int]] = []
+        if formation == "two_rows" or count >= 5:
+            front_n = (count + 1) // 2
+            back_n = count - front_n
+            for i in range(front_n):
+                mx = ax + (i - (front_n - 1) * 0.5) * step
+                member_coords.append((mx, az, 0))
+            for i in range(back_n):
+                mx = ax + (i - (back_n - 1) * 0.5) * (step + 0.06) + step * 0.35
+                member_coords.append((mx, az - 0.62, 1))
+        else:
+            for i in range(count):
+                frac = 0.5 if count == 1 else i / float(count - 1)
+                mx = ax + (i - (count - 1) * 0.5) * step
+                mz = az - (0.0 if formation == "line_row" else (1.0 - math.cos((frac - 0.5) * math.pi * 0.7)) * 0.45)
+                row = 1 if mz < az - 0.22 else 0
+                member_coords.append((mx, mz, row))
+
+        # Final collision sweep against ALL already-placed slots (heroes + earlier extras)
+        resolved_group_members: List[Dict[str, Any]] = []
+        for mi, (mx, mz, row) in enumerate(member_coords):
+            for _attempt in range(8):
+                colliding = [
+                    s for s in slots if abs(s["z"] - mz) < 0.38 and abs(s["x"] - mx) < min_dx
+                ]
+                if not colliding:
+                    break
+                # Nudge laterally away from closest collision; if crowded, drop cleanly to rear row!
+                nearest = min(colliding, key=lambda s: abs(s["x"] - mx))
+                if abs(mx) < 1.8:
+                    mx = nearest["x"] + (min_dx + 0.08 if mx >= nearest["x"] else -(min_dx + 0.08))
+                else:
+                    mz -= 0.58
+                    row = 1
+            slot_rec = {
+                "id": f"crowd_{gi}_{mi}",
+                "kind": "crowd",
+                "x": round(mx, 3),
+                "z": round(mz, 3),
+                "row": row,
+                "scale": 0.86 if row >= 1 else 0.96,
+            }
+            slots.append(slot_rec)
+            resolved_group_members.append(slot_rec)
+        cg["resolvedSlots"] = resolved_group_members
+
+    # Strict back-to-front Z sort (most negative Z renders first, foreground hero renders cleanly on top!)
+    slots.sort(key=lambda s: (s["z"], s["x"]))
+    return slots
 
 
 _VN_NUMBER_WORDS: Dict[str, int] = {
@@ -2574,6 +2688,7 @@ async def synthesize_v2_storyboard_audio_stream(
     from backend.shared.voice_engine import (
         load_unified_voice_config,
         normalize_vietnamese_for_unified_tts,
+        resolve_dialogue_character_voice,
         resolve_persona_for_voice,
         synthesize_unified_speech_pcm,
     )
@@ -2730,8 +2845,14 @@ async def synthesize_v2_storyboard_audio_stream(
             male_shift_palette = [(-1.4, "deep_radio"), (1.6, "crisp_bright"), (-2.3, "vintage_mid"), (0.9, "warm_story")]
             for b_idx, d_txt, spk_id, sp in dialogue_jobs:
                 c_spec = cast_by_id.get(spk_id)
-                dv, shift, eq_p = _select_dialogue_voice_and_shift(c_spec, narrator_voice, sp.get("voicePitchShift"))
-                if "NamMinh" in dv and sp.get("voicePitchShift") is None:
+                role_voice = resolve_dialogue_character_voice(c_spec, unified_cfg)
+                dv = role_voice["edgeVoiceId"]
+                shift = float(role_voice["pitchShift"])
+                eq_p = str(role_voice["eqProfile"])
+                if sp.get("voicePitchShift") is not None:
+                    shift = float(sp["voicePitchShift"])
+                # V5: Only spread pitch across multiple MALE speakers; preserve female HoaiMy natural timbre!
+                if role_voice["gender"] == "male" and sp.get("voicePitchShift") is None:
                     if spk_id not in distinct_male_order:
                         distinct_male_order.append(spk_id)
                     m_rank = distinct_male_order.index(spk_id)
@@ -2800,9 +2921,9 @@ async def synthesize_v2_storyboard_audio_stream(
             cur_mode = str((b.get("speech") or {}).get("mode") or "narrator")
             next_mode = str((beats[idx + 1].get("speech") or {}).get("mode") or "narrator") if idx + 1 < len(beats) else cur_mode
             is_dialogue_narrator_handoff = (cur_mode != next_mode) and (not is_slow_dread)
-            lead_sec = 0.10 if is_slow_dread else (0.03 if cur_mode == "dialogue" else 0.04)
-            # V4.5: Keep dialogue <-> narrator transitions ultra-tight (<= 0.16s, zero awkward dead air!)
-            beat_pause_sec = 0.42 if is_slow_dread else (0.11 if is_dialogue_narrator_handoff else 0.22)
+            lead_sec = 0.10 if is_slow_dread else 0.04
+            # V5: Natural 0.22s breath buffer at narrator <-> dialogue handoff (0.18s tail + 0.04s next lead = 0.22s!)
+            beat_pause_sec = 0.42 if is_slow_dread else (0.18 if is_dialogue_narrator_handoff else 0.22)
             tail_extra_sec = 0.75 if is_last_beat else 0.0  # Mandatory 0.75s outro tail pad on final beat!
             tts_audio_dur = max(0.35, len(trimmed) / float(sr))
 

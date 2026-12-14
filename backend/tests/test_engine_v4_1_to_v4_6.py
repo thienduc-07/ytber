@@ -76,11 +76,15 @@ def test_v41_low_prop_scale_and_bottom_anchor_never_blocks_character_head():
     assert desk["height"] <= 0.95
     assert desk["topY"] <= 0.95  # Standing character head (~1.45m..1.90m) stays 100% unobstructed above desk!
 
-    # Tabletop small props (newspaper, suitcase, cup) MUST cap <= 0.62m, never wall-sized!
-    paper = compute_safe_prop_dimensions(kind="newspaper", label="Tờ báo Paris", local_pos_y=0.75, width=1.8, height=1.6)
+    # V5: Readable documents (`newspaper`) stay legible >= 34% width; tiny tabletop items (`cup`, `vali`) cap <= 0.62m!
+    paper = compute_safe_prop_dimensions(kind="newspaper", label="Tờ báo Paris", local_pos_y=0.75, width=0.35, height=0.35)
     assert paper["bottomAnchored"] is True
-    assert paper["width"] <= 0.62
-    assert paper["height"] <= 0.62
+    assert paper["screenWidthFrac"] >= 0.34
+
+    cup = compute_safe_prop_dimensions(kind="coffee_cup", label="Ly cà phê", local_pos_y=0.75, width=1.8, height=1.6)
+    assert cup["bottomAnchored"] is True
+    assert cup["width"] <= 0.62
+    assert cup["height"] <= 0.62
 
     vali = compute_safe_prop_dimensions(kind="custom_svg_prop", label="Vali tiền mặt", local_pos_y=0.0, width=2.0, height=1.9)
     assert vali["width"] <= 0.62
@@ -396,11 +400,11 @@ def test_v45_tight_dialogue_narrator_transition_gap_under_200ms(tmp_path: Path, 
     res = asyncio.run(_run())
     assert res is not None
     out_beats = res["storyboard"]["beats"]
-    # Verify both Narrator->Dialogue AND Dialogue->Narrator spoken gaps stay <= 0.20s!
+    # V5: Verify crisp natural ~0.22s breath buffer at Narrator <-> Dialogue handoffs (0.15s..0.28s, zero dead air!)
     gap_0_1 = out_beats[1]["speech"]["startSec"] - out_beats[0]["speech"]["endSec"]
     gap_1_2 = out_beats[2]["speech"]["startSec"] - out_beats[1]["speech"]["endSec"]
-    assert 0.0 <= gap_0_1 <= 0.20, f"Narrator->Dialogue gap too long: {gap_0_1:.3f}s"
-    assert 0.0 <= gap_1_2 <= 0.20, f"Dialogue->Narrator gap too long: {gap_1_2:.3f}s"
+    assert 0.15 <= gap_0_1 <= 0.28, f"Narrator->Dialogue gap out of natural V5 range: {gap_0_1:.3f}s"
+    assert 0.15 <= gap_1_2 <= 0.28, f"Dialogue->Narrator gap out of natural V5 range: {gap_1_2:.3f}s"
     # Verify original subtitles preserved `Eiffel` & `Poisson` verbatim (NOT phonetic spelling!)
     assert any("Poisson" in c["word"] for c in out_beats[0]["captions"])
     assert any("Eiffel" in c["word"] for c in out_beats[1]["captions"])

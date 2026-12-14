@@ -230,6 +230,19 @@ def autofit_svg_text_elements(clean_svg: str) -> str:
     return re.sub(r"<text\b([^>]*)>([\s\S]*?)</text>", _fit_one, clean_svg, flags=re.IGNORECASE)
 
 
+def clamp_prop_animation_rotation_deg(anim_type: str, raw_deg: float) -> float:
+    """
+    V5 Safe Prop Rotation Clamp:
+      Clamps `swing_use` and `shake_vibrate` strictly inside `[-12°, +12°]` so animals,
+      vehicles, or standing props NEVER flip 45°–90° upside down!
+    """
+    t = str(anim_type or "").strip().lower()
+    val = float(raw_deg)
+    if t in ("swing_use", "shake_vibrate"):
+        return round(max(-12.0, min(12.0, val)), 3)
+    return round(val, 3)
+
+
 def compute_safe_prop_dimensions(
     kind: str,
     label: str = "",
@@ -237,44 +250,83 @@ def compute_safe_prop_dimensions(
     width: Optional[float] = None,
     height: Optional[float] = None,
     layer_depth: str = "mid",
+    local_pos_x: float = 0.0,
 ) -> Dict[str, Any]:
     """
-    V4.1 Prop Scale, Bottom-Anchor & Waist-Clearance Law:
-      - Low furniture (`desk`, `table`, `counter`, `ban`, `quay`, `bench`):
-        capped height <= 0.95m (waist height) and bottom-anchored to ground so standing characters'
-        chest/neck/head ALWAYS stay unobstructed above the table!
-      - Tabletop / handheld props (`newspaper`, `cup`, `mug`, `suitcase`, `vali`, `book`, `paper`,
-        `contract`, `document`, `phone`, `bottle`, `bowl`, `plate`, `bell`):
-        capped width/height <= 0.60m (never inflated to wall size!).
-      - Any prop at ground/table height (`local_pos_y <= 0.8`) is bottom-anchored (`bottomAnchored=True`).
+    V4.1 / V5 Role-Based Prop Scale, Bottom-Anchor, Waist-Clearance & Safe Horizontal Bounds Law:
+      - Readable documents / newspapers / decrees / small signs (`newspaper`, `decree`, `contract`,
+        `document`, `tờ báo`, `mật lệnh`, `hợp đồng`, `thông báo`, `tài liệu`, `bức thư`, `bản đồ`):
+        enforces readable screen width `34%–56%` (`worldWidth ∈ [0.95m, 1.45m]`, NEVER shrunk to a 60px stamp!).
+      - Large props / animals / vehicles (`emu`, `bird`, `chim`, `đà điểu`, `truck`, `xe`, `elephant`,
+        `horse`, `tower`, `cannon`, `ship`): strictly clamped horizontally inside `x ∈ [8%, 92%]`
+        so heads, beaks, or tails NEVER slice off frame edges (>5% overflow forbidden!).
+      - Low furniture (`desk`, `table`, `counter`, `bàn`, `quầy`, `bench`): capped height `<= 0.95m`
+        and bottom-anchored to ground so standing characters' chest/neck/head stay 100% unobstructed!
+      - Small tabletop items (`cup`, `mug`, `suitcase`, `vali`, `phone`, `lamp`, `bell`, `bottle`, `bowl`):
+        capped width/height `<= 0.62m`.
     """
     low = f"{kind} {label}".lower()
-    raw_w = float(width) if width is not None else (1.75 if kind == "custom_svg_prop" else 1.35)
+    raw_w = float(width) if width is not None else (1.55 if kind == "custom_svg_prop" else 1.35)
     raw_h = float(height) if height is not None else 1.35
 
     is_back = str(layer_depth or "mid").lower() == "back"
-    is_sign = bool(re.search(r"sign|banner|biển|bảng hiệu|hoành phi", low))
-    is_low_furniture = (not is_back) and bool(
+    is_sign = bool(re.search(r"sign|banner|biển hiệu|hoành phi", low))
+    is_readable_document = (not is_back) and bool(
+        re.search(
+            r"newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|"
+            r"document|tài liệu|hồ sơ|notice|thông báo|letter|bức thư|poster|áp phích|map|bản đồ|biển nhỏ",
+            low,
+        )
+    )
+    is_large_entity = bool(
+        re.search(
+            r"emu|đà điểu|bird|chim|truck|xe tải|car|ô tô|elephant|voi|horse|ngựa|"
+            r"tower|tháp|cannon|pháo|tank|ship|tàu|boat|thuyền|train|đoàn tàu",
+            low,
+        )
+    )
+    is_low_furniture = (not is_back) and (not is_readable_document) and bool(
         re.search(r"\b(desk|table|counter|bench|stool|bàn|quầy|bục)\b|ban_lam_viec|ban_cafe|quay_bar", low)
     )
-    is_tabletop_small = (not is_back) and (not is_low_furniture) and bool(
+    is_tabletop_small = (not is_back) and (not is_low_furniture) and (not is_readable_document) and (not is_large_entity) and bool(
         re.search(
-            r"newspaper|tờ báo|\bbáo\b|cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|"
-            r"book|ledger|sổ|paper|contract|hợp đồng|document|hồ sơ|tài liệu|phone|điện thoại|"
-            r"bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền",
+            r"cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|"
+            r"book|ledger|sổ|phone|điện thoại|bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền",
             low,
         )
     )
 
+    # Canonical 9:16 visible horizontal world span at medium_chest (~2.7m usable width)
+    frame_world_w = 2.70
     out_w, out_h = raw_w, raw_h
-    if is_low_furniture:
+    if is_readable_document:
+        # Enforce readable screen width strictly in [34%, 56%] of 9:16 frame (NEVER tiny 60px stamp!)
+        min_doc_w = frame_world_w * 0.36  # ~0.97m
+        max_doc_w = frame_world_w * 0.54  # ~1.46m
+        out_w = max(min_doc_w, min(max_doc_w, out_w))
+        out_h = max(0.72, min(1.25, out_h if out_h >= 0.72 else out_w * 0.78))
+    elif is_low_furniture:
         out_h = min(out_h, 0.95)
         out_w = min(out_w, 1.95)
     elif is_tabletop_small:
         out_w = min(out_w, 0.62)
         out_h = min(out_h, 0.62)
+    elif is_large_entity and not is_back:
+        # Keep large animals/vehicles inside safe 84% width envelope (`x ∈ [8%, 92%]`)!
+        out_w = min(out_w, frame_world_w * 0.78)
+        out_h = min(out_h, 2.35)
 
-    bottom_anchored = (not is_sign) and (local_pos_y <= 0.82 or is_low_furniture or is_tabletop_small or out_h >= 2.0)
+    # Compute safe horizontal clamp so projected `[xLeftNorm, xRightNorm]` stays strictly inside `[0.08, 0.92]`!
+    max_half_norm = 0.42  # 0.50 - 0.08
+    half_w_norm = min(max_half_norm, (out_w / frame_world_w) * 0.5)
+    max_center_x = max(0.0, (max_half_norm - half_w_norm) * frame_world_w)
+    clamped_x = float(local_pos_x) if is_back else max(-max_center_x, min(max_center_x, float(local_pos_x)))
+    center_norm = 0.5 + clamped_x / frame_world_w
+    left_norm = round(max(0.05, center_norm - half_w_norm), 3)
+    right_norm = round(min(0.95, center_norm + half_w_norm), 3)
+    screen_width_frac = round(right_norm - left_norm, 3)
+
+    bottom_anchored = (not is_sign) and (local_pos_y <= 0.82 or is_low_furniture or is_tabletop_small or is_large_entity or out_h >= 2.0)
     base_y = max(0.0, float(local_pos_y))
     if is_sign:
         base_y = max(2.65, base_y)
@@ -287,10 +339,16 @@ def compute_safe_prop_dimensions(
     return {
         "width": round(out_w, 3),
         "height": round(out_h, 3),
+        "clampedLocalX": round(clamped_x, 3),
+        "screenLeftNorm": left_norm,
+        "screenRightNorm": right_norm,
+        "screenWidthFrac": screen_width_frac,
         "bottomAnchored": bottom_anchored,
         "baseY": round(base_y, 3),
         "centerY": round(center_y, 3),
         "topY": round((base_y + out_h) if bottom_anchored else (center_y + out_h * 0.5), 3),
+        "isReadableDocument": is_readable_document,
+        "isLargeEntity": is_large_entity,
         "isLowFurniture": is_low_furniture,
         "isTabletopSmall": is_tabletop_small,
         "isSign": is_sign,

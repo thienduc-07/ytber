@@ -350,11 +350,11 @@ export function buildFreeAiDirectorPromptV4(
   pacingMode: 'fast_viral' | 'slow_dread' | 'balanced',
   bgmPack: string = 'auto_story'
 ): string {
-  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V4.6 — Infinite Scenery + Crowd + Cinema Camera) cho video dọc 9:16 tiếng Việt.
-Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V4.6/V4/V3/V2, không viết thêm chữ ngoài JSON):
+  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V5 — Cinema Shots + Crowd + Infinite Scenery) cho video dọc 9:16 tiếng Việt.
+Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V5/V4.6/V4/V3/V2, không viết thêm chữ ngoài JSON):
 
 {
-  "version": "4.6",
+  "version": "5.0",
   "title": "Tiêu đề ngắn gọn",
   "genre": "everyday_comedy | historical_ancient | explainer_traffic_city | horror_folklore | medical_drama | culinary_life | courtroom_legal | science_space | business_drama | universal_diorama",
   "eraLabel": "Tên bối cảnh / chủ đề tiếng Việt",
@@ -437,6 +437,7 @@ export function buildFreeAiDirectorPromptV4(
       "durationSec": 2.2,
       "bgmMood": "explainer_bright | reflective_piano | comedy_playful | drama_tension | horror_ambient",
       "energy": "normal | excited | reflective",
+      "transitionType": "none | cut | crossfade | whip_pan | iris_wipe | fade_black",
       "speech": {
         "mode": "narrator | dialogue",
         "speakerId": null,
@@ -445,7 +446,7 @@ export function buildFreeAiDirectorPromptV4(
       },
       "camera": {
         "moveType": "smooth_fly_pan | whip_pan | dolly_through | tracking_follow | punch_zoom | crash_zoom | rack_focus | dramatic_reveal | over_the_shoulder | orbit | dolly_in",
-        "shotStyle": "standard | crash_zoom | whip_pan | rack_focus | dramatic_reveal | over_the_shoulder | dutch_tension",
+        "shotStyle": "standard | spotlight_dramatic | split_screen_vs | freeze_intro | crash_zoom | whip_pan | rack_focus | dramatic_reveal | over_the_shoulder | dutch_tension",
         "framing": "wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop",
         "transitionDurationSec": 0.42,
         "focusTargetId": "char_1 (HOẶC char_2 HOẶC prop_id cụ thể!)"
@@ -543,9 +544,10 @@ LUẬT CỨNG BẮT BUỘC (UNIVERSAL ENGINE V4.6 — CHUẨN SHORTS CHUYÊN NGH
    - **CẤM TUYỆT ĐỐI 2 zone khác nhau dùng chung bố cục kiến trúc hoặc bảng màu giống nhau!**
 3. ĐỦ QUÂN SỐ & ĐÁM ĐÔNG (\`crowdGroups[]\`):
    - Khi lời thoại nhắc tới nhiều người ("năm ông trùm", "ba tên lính", "đám đông", "dân làng", "cả lớp"...), BẮT BUỘC thêm \`crowdGroups[]\` đủ quân số với \`archetype\`, \`formation\`, \`reaction\` phù hợp.
-4. CAMERA ĐIỆN ẢNH & ĐẠO CỤ ĐÚNG TỶ LỆ:
-   - Phối hợp đa dạng \`shotStyle\` (\`crash_zoom\` ở cú twist/cao trào, \`rack_focus\` khi cận mặt nổi bật nền mờ, \`dramatic_reveal\`, \`whip_pan\`, \`over_the_shoulder\`, \`dutch_tension\`) — KHÔNG lia ngang đơn điệu!
-   - Đạo cụ bàn/quầy cao tối đa \`<= 0.95m\`; đồ cầm tay/để bàn (báo, ly, vali) \`<= 0.55m\` để KHÔNG che mặt nhân vật.
+4. CAMERA ĐIỆN ẢNH THẬT & ĐẠO CỤ ĐÚNG TỶ LỆ:
+   - Phối hợp đa dạng \`shotStyle\` (\`spotlight_dramatic\` rọi đèn sân khấu vào nhân vật tâm điểm, \`split_screen_vs\` chia 2 khung đối đầu Trên/Dưới, \`freeze_intro\` mờ nền + dải băng giới thiệu nhân vật, \`crash_zoom\` giật cận + Speed Lines ở cú twist, \`rack_focus\`, \`dramatic_reveal\`) và dùng \`"transitionType": "iris_wipe"\` (hoặc \`"fade_black"\`) ở beat cuối để kết phim trọn vẹn!
+   - Đạo cụ tài liệu/báo/mật lệnh luôn đủ lớn để đọc rõ (\`width: 1.0–1.4\`); bàn/quầy cao \`<= 0.95m\`; đồ cầm tay nhỏ (ly, vali, điện thoại) \`<= 0.55m\`.
+   - Với nhân vật nữ có thoại (\`mode: "dialogue"\`), ghi đúng \`voiceId: "vi-VN-HoaiMyNeural"\` trong \`cast[]\` để giữ đúng giọng nữ chuẩn!
 5. TẠO HÌNH, MŨ LỊCH SỬ & NON-STICKY FACE EFFECT:
    - Dùng đúng \`bowler_hat\` (mũ quả dưa cổ điển), \`conical_soldier_hat\`, \`mandarin_hat\`, \`conical_leaf_hat\`, \`royal_crown\`.
    - Thay đổi vật lý (\`hairStyle\`, \`customHairSvg\`, \`outfitStyle\`, \`outfitTint\`, \`headgear\`) kế thừa sang beat sau; \`faceEffect\` và \`heldPropSvg\` theo beat tự reset ở beat kế tiếp.

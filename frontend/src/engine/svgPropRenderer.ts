@@ -137,19 +137,33 @@ export function autofitSvgTextElementsV45(cleanSvg: string): string {
 export interface SafePropDimensionsV41 {
   width: number;
   height: number;
+  clampedLocalX: number;
   bottomAnchored: boolean;
+  isReadableDocument: boolean;
+  isLargeEntity: boolean;
   isLowFurniture: boolean;
   isTabletopSmall: boolean;
   isSignBanner: boolean;
 }
 
+/** V5 Safe Rotation Clamp: strictly bounds `swing_use` / `shake_vibrate` inside ±12° (±0.2094 rad)! */
+export function clampPropAnimRotationRadV5(animType: string, rawRad: number): number {
+  const maxRad = (12 * Math.PI) / 180;
+  if (animType === 'swing_use' || animType === 'shake_vibrate') {
+    return Math.max(-maxRad, Math.min(maxRad, rawRad));
+  }
+  return rawRad;
+}
+
 /**
- * V4.1 Prop Scale, Bottom-Anchor & Waist-Clearance Guard:
- *  - Low furniture (`desk`, `table`, `counter`, `bàn`, `quầy`, `bench`): capped height <= 0.95m (waist height)
- *    so standing characters' chest/neck/head NEVER get occluded by an oversized desk!
- *  - Tabletop / small props (`newspaper`, `cup`, `suitcase`, `vali`, `book`, `paper`, `contract`, ...):
- *    capped width/height <= 0.62m (never wall-sized!).
- *  - Ground/table height (`localPosY <= 0.82`) props are strictly bottom-anchored.
+ * V4.1 / V5 Role-Based Prop Scale, Bottom-Anchor, Waist-Clearance & Frame Bounds Guard:
+ *  - Readable documents / newspapers / decrees (`newspaper`, `tờ báo`, `decree`, `mật lệnh`, `contract`,
+ *    `hợp đồng`, `document`, `tài liệu`, `notice`, `thông báo`, `letter`, `bức thư`, `map`, `bản đồ`):
+ *    kept clearly legible at `34%–56%` of 9:16 screen width (`0.97m–1.46m`, NEVER shrunk to a 60px stamp!).
+ *  - Large entities / animals / vehicles (`emu`, `đà điểu`, `bird`, `chim`, `truck`, `xe`, `elephant`,
+ *    `horse`, `tower`, `cannon`, `ship`): strictly bounded inside `x ∈ [8%, 92%]` so heads/tails never clip!
+ *  - Low furniture (`desk`, `table`, `counter`, `bàn`, `quầy`, `bench`): capped height `<= 0.95m` bottom-anchored.
+ *  - Tiny tabletop items (`cup`, `mug`, `suitcase`, `vali`, `phone`, `lamp`, `bell`, `bowl`): capped `<= 0.62m`.
  */
 export function computeSafePropDimensionsV41(
   kind: string,
@@ -157,32 +171,69 @@ export function computeSafePropDimensionsV41(
   localPosY = 0,
   width?: number,
   height?: number,
-  layerDepth?: string
+  layerDepth?: string,
+  localPosX = 0
 ): SafePropDimensionsV41 {
   const low = `${kind || ''} ${label || ''}`.toLowerCase();
   const isBack = (layerDepth || 'mid').toLowerCase() === 'back';
-  const isSignBanner = /sign|banner|biển|bảng hiệu|hoành phi/.test(low);
+  const isSignBanner = /sign|banner|biển hiệu|hoành phi/.test(low);
+  const isReadableDocument =
+    !isBack &&
+    /(newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|document|tài liệu|hồ sơ|notice|thông báo|letter|bức thư|poster|áp phích|map|bản đồ|biển nhỏ)/.test(
+      low
+    );
+  const isLargeEntity =
+    /(emu|đà điểu|bird|chim|truck|xe tải|car|ô tô|elephant|voi|horse|ngựa|tower|tháp|cannon|pháo|tank|ship|tàu|boat|thuyền|train|đoàn tàu)/.test(
+      low
+    );
   const isLowFurniture =
-    !isBack && /(\b(desk|table|counter|bench|stool|bàn|quầy|bục)\b|ban_lam_viec|ban_cafe|quay_bar)/.test(low);
+    !isBack &&
+    !isReadableDocument &&
+    /(\b(desk|table|counter|bench|stool|bàn|quầy|bục)\b|ban_lam_viec|ban_cafe|quay_bar)/.test(low);
   const isTabletopSmall =
     !isBack &&
     !isLowFurniture &&
-    /(newspaper|tờ báo|\bbáo\b|cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|book|ledger|sổ|paper|contract|hợp đồng|document|hồ sơ|tài liệu|phone|điện thoại|bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền)/.test(
+    !isReadableDocument &&
+    !isLargeEntity &&
+    /(cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|book|ledger|sổ|phone|điện thoại|bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền)/.test(
       low
     );
 
+  const frameWorldW = 2.7;
   let w = width ?? (kind === 'custom_svg_prop' ? 1.55 : 1.35);
   let h = height ?? 1.35;
-  if (isLowFurniture) {
+  if (isReadableDocument) {
+    w = Math.max(frameWorldW * 0.36, Math.min(frameWorldW * 0.54, w));
+    h = Math.max(0.72, Math.min(1.25, h >= 0.72 ? h : w * 0.78));
+  } else if (isLowFurniture) {
     h = Math.min(h, 0.95);
     w = Math.min(w, 1.95);
   } else if (isTabletopSmall) {
     w = Math.min(w, 0.62);
     h = Math.min(h, 0.62);
+  } else if (isLargeEntity && !isBack) {
+    w = Math.min(w, frameWorldW * 0.78);
+    h = Math.min(h, 2.35);
   }
 
-  const bottomAnchored = !isSignBanner && (localPosY <= 0.82 || isLowFurniture || isTabletopSmall || h >= 2.0);
-  return { width: w, height: h, bottomAnchored, isLowFurniture, isTabletopSmall, isSignBanner };
+  const maxHalfNorm = 0.42;
+  const halfWNorm = Math.min(maxHalfNorm, (w / frameWorldW) * 0.5);
+  const maxCenterX = Math.max(0, (maxHalfNorm - halfWNorm) * frameWorldW);
+  const clampedLocalX = isBack ? localPosX : Math.max(-maxCenterX, Math.min(maxCenterX, localPosX));
+
+  const bottomAnchored =
+    !isSignBanner && (localPosY <= 0.82 || isLowFurniture || isTabletopSmall || isLargeEntity || h >= 2.0);
+  return {
+    width: w,
+    height: h,
+    clampedLocalX,
+    bottomAnchored,
+    isReadableDocument,
+    isLargeEntity,
+    isLowFurniture,
+    isTabletopSmall,
+    isSignBanner,
+  };
 }
 
 /**

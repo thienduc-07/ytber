@@ -191,8 +191,21 @@ export const CameraShotStyleV42Schema = z.enum([
   'dramatic_reveal',
   'over_the_shoulder',
   'dutch_tension',
+  'spotlight_dramatic',
+  'split_screen_vs',
+  'freeze_intro',
 ]);
 export type CameraShotStyleV42 = z.infer<typeof CameraShotStyleV42Schema>;
+
+export const TransitionTypeV5Schema = z.enum([
+  'none',
+  'cut',
+  'crossfade',
+  'whip_pan',
+  'iris_wipe',
+  'fade_black',
+]);
+export type TransitionTypeV5 = z.infer<typeof TransitionTypeV5Schema>;
 
 export const CrowdArchetypeV42Schema = z.enum([
   'business_tycoon',
@@ -235,6 +248,17 @@ export const CrowdGroupV42Schema = z.object({
   reaction: CrowdReactionV42Schema.catch('idle').default('idle'),
   outfitPalette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
   seed: z.number().int().optional(),
+  resolvedSlots: z
+    .array(
+      z.object({
+        id: z.string(),
+        x: z.number(),
+        z: z.number(),
+        row: z.number().int().optional(),
+        scale: z.number().optional(),
+      })
+    )
+    .optional(),
 });
 export type CrowdGroupV42 = z.infer<typeof CrowdGroupV42Schema>;
 
@@ -627,6 +651,7 @@ export const VisualBeatV2Schema = z.object({
   sfx: z.array(SfxCueV2Schema).default([]),
   bgmMood: BgmMoodV4Schema.optional(),
   energy: BeatEnergyV4Schema.optional(),
+  transitionType: TransitionTypeV5Schema.optional(),
   captions: z.array(CaptionWordV2Schema).default([]),
   /** Real 30fps normalized [0..1] audio RMS amplitude envelope per frame of this beat (0 for narrator!). */
   rmsEnvelope: z.array(z.number().min(0).max(1)).optional(),
@@ -661,7 +686,7 @@ function stripNullOptionals(input: unknown): unknown {
 }
 
 const StoryboardV2ObjectSchema = z.object({
-  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0'), z.literal('4.6')]).default('2.0'),
+  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0'), z.literal('4.6'), z.literal('5.0')]).default('2.0'),
   storyId: z.string().min(1),
   title: z.string().min(1),
   genre: z.string().default('explainer_general'),

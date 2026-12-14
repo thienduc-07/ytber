@@ -196,53 +196,57 @@ function mapReactionToActing(
   idx: number,
   globalSec: number
 ): { action: CharacterActionV2; pose: CharacterPoseV2; lookAt: LookAtTarget; extraYaw: number } {
+  // V5 Expression Diversity Law: NEVER clone 100% open-O shocked mouths across a crowd!
+  // At most 25% (`idx % 4 === 0`) show surprised O (`shocked_sweat`); remaining 75% display
+  // varied closed-mouth expressions (worried, furrowed-brow angry, thinking, smiling, neutral)!
+  const variedClosedPoses: CharacterPoseV2[] = ['worried', 'thinking', 'angry', 'neutral', 'happy', 'smug'];
   switch (reaction) {
     case 'murmur':
       return {
-        action: idx % 2 === 0 ? 'whisper' : 'idle',
-        pose: idx % 2 === 0 ? 'thinking' : 'worried',
+        action: idx % 3 === 0 ? 'whisper' : 'idle',
+        pose: variedClosedPoses[idx % 4],
         lookAt: idx % 2 === 0 ? 'right' : 'left',
-        extraYaw: idx % 2 === 0 ? 0.28 : -0.28,
+        extraYaw: idx % 2 === 0 ? 0.24 : -0.24,
       };
     case 'shocked_lean':
       return {
-        action: 'startled',
-        pose: 'shocked_sweat',
+        action: idx % 4 === 0 ? 'startled' : 'idle',
+        pose: idx % 4 === 0 ? 'shocked_sweat' : idx % 4 === 1 ? 'worried' : idx % 4 === 2 ? 'terrified_pale' : 'thinking',
         lookAt: 'speaker',
-        extraYaw: Math.sin(globalSec * 3.5 + idx) * 0.08,
+        extraYaw: Math.sin(globalSec * 3.5 + idx) * 0.06,
       };
     case 'pointing':
       return {
-        action: 'point',
-        pose: idx % 2 === 0 ? 'angry' : 'explaining',
+        action: idx % 2 === 0 ? 'point' : 'idle',
+        pose: idx % 3 === 0 ? 'angry' : idx % 3 === 1 ? 'explaining' : 'worried',
         lookAt: 'speaker',
-        extraYaw: -0.14,
+        extraYaw: -0.12,
       };
     case 'cheering':
       return {
         action: 'idle',
-        pose: idx % 2 === 0 ? 'celebrating' : 'happy',
+        pose: idx % 3 === 0 ? 'celebrating' : idx % 3 === 1 ? 'happy' : 'proud',
         lookAt: 'camera',
-        extraYaw: Math.sin(globalSec * 4.2 + idx) * 0.1,
+        extraYaw: Math.sin(globalSec * 4.2 + idx) * 0.08,
       };
     case 'fleeing':
       return {
         action: 'walk',
-        pose: 'terrified_pale',
+        pose: idx % 4 === 0 ? 'shocked_sweat' : idx % 2 === 0 ? 'terrified_pale' : 'worried',
         lookAt: idx % 2 === 0 ? 'left' : 'right',
-        extraYaw: idx % 2 === 0 ? -0.65 : 0.65,
+        extraYaw: idx % 2 === 0 ? -0.58 : 0.58,
       };
     case 'nodding':
       return {
         action: 'idle',
-        pose: idx % 2 === 0 ? 'happy' : 'neutral',
+        pose: idx % 3 === 0 ? 'happy' : idx % 3 === 1 ? 'neutral' : 'smug',
         lookAt: 'speaker',
         extraYaw: 0,
       };
     default:
       return {
         action: 'idle',
-        pose: idx % 3 === 0 ? 'thinking' : 'neutral',
+        pose: variedClosedPoses[idx % variedClosedPoses.length],
         lookAt: 'speaker',
         extraYaw: 0,
       };
@@ -273,8 +277,8 @@ export class CrowdManager {
       const dna = buildArchetypeExtraDna(cacheKey, i, spec.archetype, palette, rand);
       const rig = new CharacterRig25D(dna);
       const heightVar = 0.94 + rand() * 0.12; // natural ±6% height variation!
-      const rowScale = offsets[i].row === 1 ? 0.90 : 0.97;
-      const depthDim = offsets[i].row === 1 ? 0.87 : 0.96; // Rear row ~12% darker for clear 2.5D depth!
+      const rowScale = offsets[i].row === 1 ? 0.86 : 0.96; // V5 rear row `scale * 0.86` for clear 2.5D depth!
+      const depthDim = offsets[i].row === 1 ? 0.87 : 0.96;
       rig.rootGroup.scale.setScalar(heightVar * rowScale);
       rig.rootGroup.visible = false;
       this.scene.add(rig.rootGroup);
@@ -298,7 +302,8 @@ export class CrowdManager {
     beatProgress: number,
     globalSec: number,
     cameraWorldPos: THREE.Vector3,
-    ambientHex?: string
+    ambientHex?: string,
+    stagedHeroWorldPositions: THREE.Vector3[] = []
   ): THREE.Vector3[] {
     // Hide every pooled crowd rig first (Active Zone Isolation!)
     for (const recs of this.groupCache.values()) {
@@ -309,6 +314,9 @@ export class CrowdManager {
     if (!groups || groups.length === 0) return [];
 
     const activeWorldAnchors: THREE.Vector3[] = [];
+    // Track occupied `(wx, wz)` slots starting with staged heroes so crowd extras NEVER overlap heads (`min_dx >= 0.42m`)!
+    const occupied: Array<{ x: number; z: number }> = stagedHeroWorldPositions.map((p) => ({ x: p.x, z: p.z }));
+    const MIN_DX = 0.44;
 
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
@@ -316,17 +324,36 @@ export class CrowdManager {
       const records = this.getOrBuildGroup(key, g);
       const anchor = g.anchorPos || [0.6, 0, -0.4];
 
-      for (const rec of records) {
+      for (let ri = 0; ri < records.length; ri++) {
+        const rec = records[ri];
         rec.rig.rootGroup.visible = true;
         rec.rig.setVisualTint(rec.depthDim, ambientHex, 0.08);
 
-        // Compute world position (with fleeing drift when reaction === 'fleeing')
         const fleeShift = g.reaction === 'fleeing' ? beatProgress * 1.45 * (rec.memberIndex % 2 === 0 ? -1 : 1) : 0;
-        const wx = zoneOffset.x + anchor[0] + rec.localOffset.x + fleeShift;
+        const preSlot = g.resolvedSlots?.[ri];
+        let wx = preSlot ? zoneOffset.x + preSlot.x + fleeShift : zoneOffset.x + anchor[0] + rec.localOffset.x + fleeShift;
         const wy = zoneOffset.y + Math.max(0, anchor[1]) + rec.localOffset.y;
-        const wz = zoneOffset.z + anchor[2] + rec.localOffset.z;
-        const worldPos = new THREE.Vector3(wx, wy, wz);
+        let wz = preSlot ? zoneOffset.z + preSlot.z : zoneOffset.z + anchor[2] + rec.localOffset.z;
 
+        // V5 Live Non-Overlap Guard: guarantee `min_dx >= 0.42m` against heroes & earlier extras!
+        let pushedRear = rec.rowIndex >= 1 || (preSlot?.row ?? 0) >= 1;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const hit = occupied.find((o) => Math.abs(o.z - wz) < 0.36 && Math.abs(o.x - wx) < MIN_DX);
+          if (!hit) break;
+          if (Math.abs(wx - zoneOffset.x) < 1.85) {
+            wx = hit.x + (wx >= hit.x ? MIN_DX + 0.06 : -(MIN_DX + 0.06));
+          } else {
+            wz -= 0.58;
+            pushedRear = true;
+          }
+        }
+        occupied.push({ x: wx, z: wz });
+        if (pushedRear) {
+          rec.rig.rootGroup.scale.setScalar(Math.min(rec.heightScale, 0.86));
+          rec.rig.setVisualTint(0.86, ambientHex, 0.08);
+        }
+
+        const worldPos = new THREE.Vector3(wx, wy, wz);
         const baseFacing = g.facing === 'left' ? -0.45 : g.facing === 'right' ? 0.45 : 0;
         const acting = mapReactionToActing(g.reaction, rec.memberIndex, globalSec);
 

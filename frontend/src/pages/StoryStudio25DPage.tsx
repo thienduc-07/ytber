@@ -971,7 +971,7 @@ export const StoryStudio25DPage: React.FC = () => {
               <Clapperboard className="w-4 h-4 text-amber-400" />
               <span className="text-sm font-extrabold text-white">2.5D Story Studio</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
-                Engine V4.6
+                Engine V5
               </span>
             </div>
 
@@ -1143,7 +1143,7 @@ export const StoryStudio25DPage: React.FC = () => {
                   className="py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] border border-[#4e3f7d] text-white font-bold text-xs flex items-center gap-2 transition"
                 >
                   {copiedPrompt ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4 text-amber-300" />}
-                  {copiedPrompt ? 'Đã Copy Prompt V4.6!' : 'Copy Prompt Đạo diễn AI V4.6 (0đ)'}
+                  {copiedPrompt ? 'Đã Copy Prompt V5!' : 'Copy Prompt Đạo diễn AI V5 (0đ)'}
                 </button>
                 <button
                   type="button"

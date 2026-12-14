@@ -42,6 +42,8 @@ export interface FrameKineticSubtitleState {
   words: KineticSubtitleWord[];
   isDialogue: boolean;
   speakerName: string | null;
+  isFirstChunk?: boolean;
+  isLastChunk?: boolean;
 }
 
 export interface FrameAudioSyncSnapshot {
@@ -247,10 +249,13 @@ export class AudioSyncManager {
     const chunks = splitCaptionsIntoSemanticChunksV45(caps);
     let chunkStart = 0;
     let chunkEnd = caps.length;
-    for (const range of chunks) {
+    let chunkIndex = 0;
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const range = chunks[ci];
       if (activeIdx >= range.start && activeIdx < range.end) {
         chunkStart = range.start;
         chunkEnd = range.end;
+        chunkIndex = ci;
         break;
       }
     }
@@ -270,6 +275,8 @@ export class AudioSyncManager {
       })),
       isDialogue,
       speakerName,
+      isFirstChunk: chunkIndex === 0,
+      isLastChunk: chunkIndex === Math.max(0, chunks.length - 1),
     };
   }
 }
@@ -405,11 +412,18 @@ export function drawKineticSubtitlesV2(
   const buildMeasured = (fsBase: number, fsAct: number) => {
     const fBase = `800 ${fsBase}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
     const fAct = `800 ${fsAct}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
+    // V5 Clean Dialogue Quotes: ONLY open `“` on the very first word of chunk 0 and close `”`
+    // on the very last word of the final chunk (NEVER repeating `“...”` on every 3-word chunk!)
+    const showOpenQ = Boolean(subtitle.isDialogue && subtitle.isFirstChunk !== false);
+    const showCloseQ = Boolean(subtitle.isDialogue && subtitle.isLastChunk !== false);
     const list = subtitle.words.map((w, idx) => {
-      const raw = formatSentenceWord(w.word);
+      const stripped = subtitle.isDialogue
+        ? w.word.replace(/^["“”«»]+|["“”«»]+$/g, '')
+        : w.word;
+      const raw = formatSentenceWord(stripped);
       const display =
         subtitle.isDialogue
-          ? `${idx === 0 ? '“' : ''}${raw}${idx === subtitle.words.length - 1 ? '”' : ''}`
+          ? `${showOpenQ && idx === 0 ? '“' : ''}${raw}${showCloseQ && idx === subtitle.words.length - 1 ? '”' : ''}`
           : raw;
       ctx.font = w.isActive ? fAct : fBase;
       return { ...w, display, width: ctx.measureText(display).width, font: w.isActive ? fAct : fBase };

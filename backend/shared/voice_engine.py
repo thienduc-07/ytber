@@ -398,6 +398,61 @@ async def synthesize_unified_preview(
     }
 
 
+def resolve_dialogue_character_voice(
+    char_spec: Optional[Dict[str, Any]],
+    unified_cfg: Optional[UnifiedVoiceConfig] = None,
+) -> Dict[str, Any]:
+    """
+    V5 Strict Male/Female Character Dialogue Voice Resolver:
+      - Dashboard default voice ONLY governs `mode == "narrator"`.
+      - For `mode == "dialogue"`, strictly obeys `cast[].voiceId` / gender so a character
+        assigned `vi-VN-HoaiMyNeural` ALWAYS speaks with a genuine female voice (or female
+        voice from `unified_cfg.femaleVoiceId` / `femaleVoiceIds` pool when using ElevenLabs!),
+        NEVER forced back onto the channel's male narrator voice!
+    """
+    from backend.providers.audio_mastering import _select_dialogue_voice_and_shift
+
+    cfg = unified_cfg or load_unified_voice_config()
+    edge_voice, shift, eq_prof = _select_dialogue_voice_and_shift(
+        char_spec,
+        narrator_voice=cfg.defaultVoiceId or "vi-VN-NamMinhNeural",
+        explicit_pitch_shift=(char_spec or {}).get("voicePitchShift"),
+    )
+    is_female = "hoaimy" in edge_voice.lower()
+    gender = "female" if is_female else "male"
+
+    effective_voice_id = edge_voice
+    provider_used = cfg.provider
+    if cfg.provider == "elevenlabs_v3" and (cfg.elevenApiKey or os.getenv("ELEVENLABS_API_KEY")):
+        if is_female:
+            pool_f = [v for v in (cfg.femaleVoiceIds or []) if v]
+            if cfg.femaleVoiceId:
+                effective_voice_id = cfg.femaleVoiceId
+            elif pool_f:
+                effective_voice_id = pool_f[0]
+            else:
+                # Safe built-in female ElevenLabs fallback (Rachel / Bella) or Edge female
+                effective_voice_id = "EXAVITQu4vr4xnSDxMaL"
+        else:
+            pool_m = [v for v in (cfg.maleVoiceIds or []) if v]
+            if cfg.maleVoiceId:
+                effective_voice_id = cfg.maleVoiceId
+            elif pool_m:
+                effective_voice_id = pool_m[0]
+    else:
+        provider_used = "edge_tts_expressive"
+        effective_voice_id = "vi-VN-HoaiMyNeural" if is_female else "vi-VN-NamMinhNeural"
+
+    return {
+        "gender": gender,
+        "voiceId": effective_voice_id,
+        "edgeVoiceId": edge_voice,
+        "pitchShift": shift,
+        "eqProfile": eq_prof,
+        "provider": provider_used,
+    }
+
+
 __all__ = [
     "ADAM_ELEVEN_VOICE_ID",
     "BUILTIN_PROPER_NOUN_PHONETICS",
@@ -410,6 +465,7 @@ __all__ = [
     "get_unified_personas",
     "load_unified_voice_config",
     "normalize_vietnamese_for_unified_tts",
+    "resolve_dialogue_character_voice",
     "resolve_persona_for_voice",
     "save_unified_voice_config",
     "synthesize_unified_preview",

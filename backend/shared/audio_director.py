@@ -428,6 +428,32 @@ def split_vietnamese_semantic_chunks(
     return chunks
 
 
+def format_dialogue_subtitle_chunks(
+    words: Sequence[str],
+    is_dialogue: bool = True,
+    include_outer_quotes: bool = True,
+) -> List[List[str]]:
+    """
+    V5 Clean Dialogue Subtitle Formatter:
+      Splits dialogue into 3–5 word semantic chunks, strips stray inner quotes, and ONLY places
+      opening `“` on the very first word of chunk 0 and closing `”` on the very last word of
+      the final chunk — NEVER repeating `“...”` around every 3-word chunk!
+    """
+    cleaned_words = [
+        re.sub(r'^["“”«»]+|["“”«»]+$', "", str(w or "").strip())
+        for w in words
+        if str(w or "").strip()
+    ]
+    cleaned_words = [w for w in cleaned_words if w]
+    chunks = split_vietnamese_semantic_chunks(cleaned_words, min_words=3, max_words=5)
+    if not chunks or not is_dialogue or not include_outer_quotes:
+        return chunks
+    out = [list(c) for c in chunks]
+    out[0][0] = f"“{out[0][0]}"
+    out[-1][-1] = f"{out[-1][-1]}”"
+    return out
+
+
 def resolve_beat_tts_rate(pacing_mode: str, energy: Optional[str] = None) -> str:
     """Computes clean Edge-TTS rate string incorporating beat `energy` (`excited` +6%, `reflective` -6%)."""
     base = -8 if pacing_mode == "slow_dread" else (6 if pacing_mode == "fast_viral" else 2)

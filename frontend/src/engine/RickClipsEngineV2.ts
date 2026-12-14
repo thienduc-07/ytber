@@ -69,6 +69,8 @@ export class RickClipsEngineV2 {
   private readonly cameraDirector: CameraDirector;
   public readonly audioSync: AudioSyncManager;
   private readonly rigs = new Map<string, CharacterRig25D>();
+  private readonly fxMaskCanvas: HTMLCanvasElement;
+  private readonly fxMaskCtx: CanvasRenderingContext2D;
   private loadedScenerySignature = '';
 
   private loadedStoryId: string | null = null;
@@ -89,6 +91,11 @@ export class RickClipsEngineV2 {
     this.webglCanvas = document.createElement('canvas');
     this.webglCanvas.width = width;
     this.webglCanvas.height = height;
+
+    this.fxMaskCanvas = document.createElement('canvas');
+    this.fxMaskCanvas.width = width;
+    this.fxMaskCanvas.height = height;
+    this.fxMaskCtx = this.fxMaskCanvas.getContext('2d')!;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.webglCanvas,
@@ -351,7 +358,7 @@ export class RickClipsEngineV2 {
       activeHeadTopsWorld.push(rig.getHeadTopWorldPosition());
     }
 
-    // V4.2 Update Crowd Groups (`beat.crowdGroups[]`) with seeded variation & 2.5D rear-row dimming
+    // V4.2 / V5 Update Crowd Groups (`beat.crowdGroups[]`) with non-overlap spacing (`min_dx >= 0.42m`) & diverse expressions!
     const activeZoneOffset = this.worldBuilder.getZoneWorldOffset(beat.zoneId);
     this.crowdManager.updateForBeat(
       beat,
@@ -359,7 +366,8 @@ export class RickClipsEngineV2 {
       beatProgress,
       globalSec,
       camEval.pose.position,
-      ambientHex
+      ambientHex,
+      Array.from(stagedWorldPos.values())
     );
 
     const resolveTargetWorldPos = (targetId: string | null | undefined): THREE.Vector3 | null => {
@@ -396,50 +404,129 @@ export class RickClipsEngineV2 {
       this.sceneryCompositor.hasPreparedScenery(beat.zoneId);
 
     this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
+    const activeShotStyle = camEval.activeShotStyle || beat.camera.shotStyle || 'standard';
 
-    if (useMultiLayerScenery) {
-      // Tier 1 / Tier 2 Infinite Multi-Layer Scenery:
-      // Draw `far_bg (0.15x) -> mid_bg (0.48x) -> floor_stage (1.0x)` with DoF blur behind transparent WebGL!
-      this.sceneryCompositor.drawBackdropBehindCharacters(
-        this.outCtx,
-        beat.zoneId,
-        this.width,
-        this.height,
-        camEval.panOffsetPx,
-        camEval.zoomFactor,
-        camEval.dofStrength
+    const renderBasePassToOutput = () => {
+      if (useMultiLayerScenery) {
+        this.sceneryCompositor.drawBackdropBehindCharacters(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          camEval.panOffsetPx,
+          camEval.zoomFactor,
+          camEval.dofStrength
+        );
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear(true, true, true);
+        this.renderer.render(this.scene, this.camera);
+        this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+        this.sceneryCompositor.drawForegroundFrame(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          camEval.panOffsetPx,
+          camEval.zoomFactor
+        );
+      } else {
+        this.renderer.setClearColor(0x16223c, 1);
+        this.postProcessor.render({
+          timeSec: globalSec,
+          bloomStrength: isHorror ? 0.14 : 0.09,
+          bloomThreshold: 0.96,
+          vignetteStrength: isHorror ? 0.34 : isDay ? 0.12 : 0.22,
+          chromaticAberration: camEval.whipBlurAmount * 0.0085,
+          shadowTintHex: isHorror ? '#0D1528' : isDay ? '#2B3554' : '#181E38',
+          highlightTintHex: isHorror ? '#FFB464' : isDay ? '#FFF1D2' : '#FFD49B',
+          splitToneMix: isHorror ? 0.18 : 0.12,
+          contrast: isHorror ? 1.10 : 1.04,
+        });
+        this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+      }
+    };
+
+    // V5 REAL EXECUTION OF ALL 5 CINEMATIC SHOT STYLES (`split_screen_vs`, `freeze_intro`, `spotlight_dramatic`, `crash_zoom`)!
+    if (activeShotStyle === 'split_screen_vs') {
+      this.renderSplitScreenVsShot(
+        beat,
+        stagedWorldPos,
+        resolveTargetWorldPos,
+        useMultiLayerScenery,
+        camEval,
+        isHorror,
+        isDay,
+        globalSec
       );
+    } else if (activeShotStyle === 'freeze_intro') {
+      // 1. Render blurred + 50% desaturated backdrop behind slanted color ribbon + popped foreground hero!
+      renderBasePassToOutput();
+      this.fxMaskCtx.clearRect(0, 0, this.width, this.height);
+      this.fxMaskCtx.save();
+      this.fxMaskCtx.filter = 'blur(4px) saturate(0.5)';
+      this.fxMaskCtx.drawImage(this.outputCanvas, 0, 0, this.width, this.height);
+      this.fxMaskCtx.restore();
+      this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+
+      // Slanted energetic color ribbon behind hero
+      const ribbonCol = activeZoneSpec?.palette?.accent || '#F59E0B';
+      this.outCtx.save();
+      const y0 = this.height * 0.33;
+      const y1 = this.height * 0.61;
+      this.outCtx.fillStyle = ribbonCol;
+      this.outCtx.beginPath();
+      this.outCtx.moveTo(0, y0 + 70);
+      this.outCtx.lineTo(this.width, y0 - 70);
+      this.outCtx.lineTo(this.width, y1 - 70);
+      this.outCtx.lineTo(0, y1 + 70);
+      this.outCtx.closePath();
+      this.outCtx.fill();
+      this.outCtx.strokeStyle = '#1A1614';
+      this.outCtx.lineWidth = 10;
+      this.outCtx.stroke();
+      this.outCtx.restore();
+
+      // Re-render hero character alone onto transparent WebGL buffer & pop-scale onto foreground!
+      const bounce = beatProgress < 0.25 ? 1.0 + Math.sin((beatProgress / 0.25) * Math.PI * 0.65) * 0.12 : 1.08;
+      this.worldBuilder.setAllZonesVisibleForOverlayPass(false);
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.clear(true, true, true);
       this.renderer.render(this.scene, this.camera);
-      this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
-      // Optional `fg_frame` (1.45x foreground parallax) composited IN FRONT of characters!
-      this.sceneryCompositor.drawForegroundFrame(
-        this.outCtx,
-        beat.zoneId,
-        this.width,
-        this.height,
-        camEval.panOffsetPx,
-        camEval.zoomFactor
-      );
-    } else {
-      this.renderer.setClearColor(0x16223c, 1);
-      this.postProcessor.render({
-        timeSec: globalSec,
-        bloomStrength: isHorror ? 0.14 : 0.09,
-        bloomThreshold: 0.96,
-        vignetteStrength: isHorror ? 0.34 : isDay ? 0.12 : 0.22,
-        chromaticAberration: camEval.whipBlurAmount * 0.0085,
-        shadowTintHex: isHorror ? '#0D1528' : isDay ? '#2B3554' : '#181E38',
-        highlightTintHex: isHorror ? '#FFB464' : isDay ? '#FFF1D2' : '#FFD49B',
-        splitToneMix: isHorror ? 0.18 : 0.12,
-        contrast: isHorror ? 1.10 : 1.04,
+      this.outCtx.save();
+      const dw = this.width * bounce;
+      const dh = this.height * bounce;
+      this.outCtx.drawImage(this.webglCanvas, (this.width - dw) * 0.5, (this.height - dh) * 0.5, dw, dh);
+      this.outCtx.restore();
+      this.worldBuilder.updateForFrame(beat, beatProgress, globalSec, {
+        storyboard,
+        beatLocalSec,
+        cameraWorldPos: camEval.pose.position,
+        resolveTargetWorldPos,
       });
-      this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+    } else {
+      renderBasePassToOutput();
     }
 
-    // 6. V4.5 Cinematography Pass (Soft 10–14% Vignette + Mood Color Grade synced to `beat.bgmMood`)
+    // 6. V4.5 Cinematography Pass + V5 Spotlight Dramatic & Crash Zoom Speed Lines!
     this.drawMoodColorGradeAndVignette(beat.bgmMood || (isHorror ? 'horror_ambient' : 'explainer_bright'));
+
+    if (activeShotStyle === 'spotlight_dramatic') {
+      const focusW =
+        resolveTargetWorldPos(beat.camera.focusTargetId) ||
+        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+      let fx = this.width * 0.5;
+      let fy = this.height * 0.46;
+      if (focusW) {
+        const ndc = focusW.clone().project(this.camera);
+        fx = Math.max(this.width * 0.14, Math.min(this.width * 0.86, (ndc.x * 0.5 + 0.5) * this.width));
+        fy = Math.max(this.height * 0.16, Math.min(this.height * 0.78, (-ndc.y * 0.5 + 0.5) * this.height));
+      }
+      this.drawSpotlightDramaticOverlay(fx, fy);
+    }
+
+    if (activeShotStyle === 'crash_zoom' || beat.camera.moveType === 'crash_zoom') {
+      this.drawCrashZoomSpeedLines(beatLocalSec);
+    }
 
     if (camEval.whipBlurAmount > 0.15) {
       this.outCtx.save();
@@ -450,7 +537,7 @@ export class RickClipsEngineV2 {
       this.outCtx.restore();
     }
 
-    // Engine V3/V4.1 Kinetic Action Overlays (`comic_text` + `callout_bubble` pushed strictly ABOVE character hats!)
+    // Engine V3/V4.1/V5 Kinetic Action Overlays (`comic_text` + `callout_bubble` pushed strictly ABOVE character hats!)
     drawActionOverlaysV3(
       this.outCtx,
       beat.actionOverlays,
@@ -468,6 +555,232 @@ export class RickClipsEngineV2 {
     if (this.showCaptions && storyboard.showCaptions !== false) {
       drawKineticSubtitlesV2(this.outCtx, subtitle, this.width, this.height);
     }
+
+    // V5 Iris Wipe / Fade-to-Black Ending Transition (explicit `beat.transitionType` OR automatic clean ending on final beat!)
+    const isFinalBeat = beat.beatIndex === storyboard.beats.length - 1;
+    const transType = beat.transitionType || (isFinalBeat ? 'fade_black' : 'none');
+    const timeRemaining = Math.max(0, beat.durationSec - beatLocalSec);
+    if (transType === 'iris_wipe' && timeRemaining <= 0.55) {
+      const wipeP = Math.max(0, Math.min(1, 1 - timeRemaining / 0.55));
+      const focusW =
+        resolveTargetWorldPos(beat.camera.focusTargetId) ||
+        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+      let cx = this.width * 0.5;
+      let cy = this.height * 0.48;
+      if (focusW) {
+        const ndc = focusW.clone().project(this.camera);
+        cx = Math.max(this.width * 0.18, Math.min(this.width * 0.82, (ndc.x * 0.5 + 0.5) * this.width));
+        cy = Math.max(this.height * 0.2, Math.min(this.height * 0.78, (-ndc.y * 0.5 + 0.5) * this.height));
+      }
+      this.drawIrisWipeOverlay(wipeP, cx, cy);
+    } else if (transType === 'fade_black' && timeRemaining <= 0.45) {
+      const fadeP = Math.max(0, Math.min(1, 1 - timeRemaining / 0.45));
+      this.outCtx.save();
+      this.outCtx.fillStyle = `rgba(0, 0, 0, ${(fadeP * fadeP).toFixed(3)})`;
+      this.outCtx.fillRect(0, 0, this.width, this.height);
+      this.outCtx.restore();
+    }
+  }
+
+  private drawSpotlightDramaticOverlay(fx: number, fy: number): void {
+    const mctx = this.fxMaskCtx;
+    mctx.clearRect(0, 0, this.width, this.height);
+    mctx.fillStyle = 'rgba(8, 10, 18, 0.58)';
+    mctx.fillRect(0, 0, this.width, this.height);
+
+    // Cut soft radial spotlight + overhead theatrical light cone directly onto `focusTargetId`!
+    mctx.save();
+    mctx.globalCompositeOperation = 'destination-out';
+    const rg = mctx.createRadialGradient(fx, fy, this.width * 0.11, fx, fy, this.width * 0.36);
+    rg.addColorStop(0.0, 'rgba(0, 0, 0, 1.0)');
+    rg.addColorStop(0.6, 'rgba(0, 0, 0, 0.78)');
+    rg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    mctx.fillStyle = rg;
+    mctx.beginPath();
+    mctx.arc(fx, fy, this.width * 0.36, 0, Math.PI * 2);
+    mctx.fill();
+
+    const cg = mctx.createLinearGradient(fx, 0, fx, fy + 260);
+    cg.addColorStop(0.0, 'rgba(0, 0, 0, 0.65)');
+    cg.addColorStop(0.85, 'rgba(0, 0, 0, 0.55)');
+    cg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    mctx.fillStyle = cg;
+    mctx.beginPath();
+    mctx.moveTo(fx - 80, 0);
+    mctx.lineTo(fx + 80, 0);
+    mctx.lineTo(fx + this.width * 0.28, fy + 240);
+    mctx.lineTo(fx - this.width * 0.28, fy + 240);
+    mctx.closePath();
+    mctx.fill();
+    mctx.restore();
+
+    this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+  }
+
+  private drawCrashZoomSpeedLines(beatLocalSec: number): void {
+    const ctx = this.outCtx;
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.48;
+    const diag = Math.hypot(this.width, this.height) * 0.62;
+    const pulse = Math.max(0.45, Math.min(1.0, 1.0 - beatLocalSec * 0.18));
+
+    ctx.save();
+    ctx.globalAlpha = 0.78 * pulse;
+    const lines = 44;
+    for (let i = 0; i < lines; i++) {
+      const ang = (i / lines) * Math.PI * 2 + (i % 3) * 0.018;
+      const rIn = diag * (0.58 + (i % 4) * 0.045);
+      const rOut = diag * 1.06;
+      const x1 = cx + Math.cos(ang) * rIn;
+      const y1 = cy + Math.sin(ang) * rIn;
+      const x2 = cx + Math.cos(ang) * rOut;
+      const y2 = cy + Math.sin(ang) * rOut;
+
+      ctx.strokeStyle = 'rgba(18, 16, 22, 0.65)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x1 + 2, y1 + 2);
+      ctx.lineTo(x2 + 2, y2 + 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawIrisWipeOverlay(wipeP: number, cx: number, cy: number): void {
+    const mctx = this.fxMaskCtx;
+    mctx.clearRect(0, 0, this.width, this.height);
+    mctx.fillStyle = '#000000';
+    mctx.fillRect(0, 0, this.width, this.height);
+
+    const maxR = Math.hypot(Math.max(cx, this.width - cx), Math.max(cy, this.height - cy)) * 1.05;
+    const eased = wipeP * wipeP * (3 - 2 * wipeP);
+    const curR = Math.max(0, maxR * (1 - eased));
+    if (curR > 1) {
+      mctx.save();
+      mctx.globalCompositeOperation = 'destination-out';
+      mctx.beginPath();
+      mctx.arc(cx, cy, curR, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.restore();
+    }
+    this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+  }
+
+  private renderSplitScreenVsShot(
+    beat: StoryboardV2['beats'][number],
+    stagedWorldPos: Map<string, THREE.Vector3>,
+    resolveTargetWorldPos: (id: string | null | undefined) => THREE.Vector3 | null,
+    useMultiLayerScenery: boolean,
+    camEval: { panOffsetPx: { x: number; y: number }; zoomFactor: number; dofStrength: number; whipBlurAmount: number },
+    isHorror: boolean,
+    isDay: boolean,
+    globalSec: number
+  ): void {
+    const savedPos = this.camera.position.clone();
+    const savedQuat = this.camera.quaternion.clone();
+    const savedFov = this.camera.fov;
+
+    const charKeys = Array.from(stagedWorldPos.keys());
+    const topTarget =
+      (charKeys[0] ? stagedWorldPos.get(charKeys[0]) : null) ||
+      resolveTargetWorldPos(beat.camera.focusTargetId) ||
+      new THREE.Vector3(0, 1.45, 0);
+    const botTarget =
+      (charKeys[1] ? stagedWorldPos.get(charKeys[1]) : null) ||
+      resolveTargetWorldPos(beat.camera.focusTargetId) ||
+      topTarget.clone().add(new THREE.Vector3(0.8, -0.1, -0.4));
+
+    const yLeft = this.height * 0.5 + 58;
+    const yRight = this.height * 0.5 - 58;
+
+    const renderPanel = (targetPt: THREE.Vector3, isTop: boolean) => {
+      this.camera.position.set(targetPt.x + (isTop ? -0.18 : 0.18), targetPt.y + 0.08, targetPt.z + 2.55);
+      this.camera.fov = 34;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(targetPt.x, targetPt.y - 0.06, targetPt.z);
+
+      this.outCtx.save();
+      this.outCtx.beginPath();
+      if (isTop) {
+        this.outCtx.moveTo(0, 0);
+        this.outCtx.lineTo(this.width, 0);
+        this.outCtx.lineTo(this.width, yRight);
+        this.outCtx.lineTo(0, yLeft);
+      } else {
+        this.outCtx.moveTo(0, yLeft);
+        this.outCtx.lineTo(this.width, yRight);
+        this.outCtx.lineTo(this.width, this.height);
+        this.outCtx.lineTo(0, this.height);
+      }
+      this.outCtx.closePath();
+      this.outCtx.clip();
+
+      const shiftY = isTop ? -this.height * 0.22 : this.height * 0.22;
+      if (useMultiLayerScenery) {
+        this.sceneryCompositor.drawBackdropBehindCharacters(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          { x: camEval.panOffsetPx.x + (isTop ? -60 : 60), y: camEval.panOffsetPx.y },
+          1.12,
+          0.6
+        );
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear(true, true, true);
+        this.renderer.render(this.scene, this.camera);
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+      } else {
+        this.renderer.setClearColor(0x16223c, 1);
+        this.postProcessor.render({
+          timeSec: globalSec,
+          bloomStrength: isHorror ? 0.14 : 0.09,
+          bloomThreshold: 0.96,
+          vignetteStrength: isDay ? 0.12 : 0.2,
+          chromaticAberration: 0,
+          shadowTintHex: isHorror ? '#0D1528' : '#181E38',
+          highlightTintHex: isDay ? '#FFF1D2' : '#FFD49B',
+          splitToneMix: 0.12,
+          contrast: 1.06,
+        });
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+      }
+      this.outCtx.restore();
+    };
+
+    renderPanel(topTarget, true);
+    renderPanel(botTarget, false);
+
+    // Bold 10px black-and-white diagonal slash divider separating the two panels!
+    this.outCtx.save();
+    this.outCtx.lineCap = 'butt';
+    this.outCtx.strokeStyle = '#121014';
+    this.outCtx.lineWidth = 18;
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(0, yLeft);
+    this.outCtx.lineTo(this.width, yRight);
+    this.outCtx.stroke();
+
+    this.outCtx.strokeStyle = '#FFFFFF';
+    this.outCtx.lineWidth = 8;
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(0, yLeft);
+    this.outCtx.lineTo(this.width, yRight);
+    this.outCtx.stroke();
+    this.outCtx.restore();
+
+    // Restore original beat camera state
+    this.camera.position.copy(savedPos);
+    this.camera.quaternion.copy(savedQuat);
+    this.camera.fov = savedFov;
+    this.camera.updateProjectionMatrix();
   }
 
   private drawMoodColorGradeAndVignette(bgmMood: string): void {

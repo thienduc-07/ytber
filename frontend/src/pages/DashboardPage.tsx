@@ -1,25 +1,33 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Header } from '../components/layout/Header';
+import { UnifiedVoicePanel } from '../components/voice/UnifiedVoicePanel';
 import {
   ArrowRight,
+  CheckCircle2,
   Clock,
   Download,
   Film,
   HardDrive,
-  Image as ImageIcon,
   Link2,
   Loader2,
   MessageSquare,
   Play,
   RefreshCw,
-  Server,
-  Sparkles,
-  Sticker,
+  Save,
+  Tag,
   Trash2,
   Video,
+  Volume2,
   X,
 } from 'lucide-react';
+import {
+  DEFAULT_WATERMARK,
+  safeReadJson,
+  type WatermarkConfig,
+  type WatermarkPosition,
+  type WatermarkStyle,
+} from '../utils/safeFetch';
 
 interface VideoItem {
   id: string;
@@ -82,14 +90,20 @@ export const DashboardPage: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<VideoItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // V5 Channel Watermark Config synced with `/api/v1/threads/watermark`
+  const [watermark, setWatermark] = useState<WatermarkConfig>(DEFAULT_WATERMARK);
+  const [savingWatermark, setSavingWatermark] = useState(false);
+  const [watermarkSavedMsg, setWatermarkSavedMsg] = useState<string | null>(null);
+  const [watermarkErr, setWatermarkErr] = useState<string | null>(null);
+
   const loadSummary = async () => {
     setLoading(true);
     try {
       const resp = await fetch('/api/v1/dashboard/summary');
-      if (!resp.ok) throw new Error('Dashboard API unavailable');
-      const data = await resp.json();
-      setStats(data.stats);
-      setVideos(data.videos || []);
+      const res = await safeReadJson(resp);
+      if (!res.ok || !res.data) throw new Error(res.errorMessage || 'Dashboard API unavailable');
+      setStats(res.data.stats);
+      setVideos(res.data.videos || []);
       setBackendOffline(false);
     } catch {
       setBackendOffline(true);
@@ -98,8 +112,48 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  const loadWatermark = async () => {
+    try {
+      const resp = await fetch('/api/v1/threads/watermark');
+      const res = await safeReadJson<WatermarkConfig>(resp);
+      if (res.ok && res.data) {
+        setWatermark(res.data);
+      }
+    } catch {
+      // Keep default
+    }
+  };
+
+  const handleSaveWatermark = async () => {
+    setSavingWatermark(true);
+    setWatermarkErr(null);
+    setWatermarkSavedMsg(null);
+    try {
+      const resp = await fetch('/api/v1/threads/watermark', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(watermark),
+      });
+      const res = await safeReadJson<WatermarkConfig>(resp);
+      if (!res.ok || !res.data) throw new Error(res.errorMessage || 'Lưu Watermark thất bại');
+      setWatermark(res.data);
+      try {
+        localStorage.setItem('ytber_channel_watermark', JSON.stringify(res.data));
+      } catch {
+        // Ignore storage quota errors
+      }
+      setWatermarkSavedMsg('Đã lưu! Tự động đồng bộ lên 2.5D Studio & Threads Studio.');
+      window.setTimeout(() => setWatermarkSavedMsg(null), 2600);
+    } catch (err: any) {
+      setWatermarkErr(err?.message || 'Không thể lưu cấu hình Watermark.');
+    } finally {
+      setSavingWatermark(false);
+    }
+  };
+
   useEffect(() => {
     loadSummary();
+    loadWatermark();
   }, []);
 
   const handleQuickThreadsLaunch = (e: React.FormEvent) => {
@@ -147,197 +201,290 @@ export const DashboardPage: React.FC = () => {
 
       <Header />
 
-      <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 flex-1">
-        {/* Khối 1 — Studio Launcher (2 Equal Hero Cards 50/50) */}
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-            <div>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-indigo-300 bg-indigo-500/10 border border-indigo-400/25 px-3 py-1 rounded-full mb-2">
-                <Sparkles className="w-3.5 h-3.5" />
-                Creator Hub • Zero-Cost Local Engine
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                Chọn Studio để sản xuất Video 9:16
-              </h1>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Card A — 2.5D Story Studio (Engine V2) */}
-            <div className="group relative rounded-3xl bg-white/[0.03] backdrop-blur-xl border border-white/10 hover:border-[#ffae4a]/50 p-6 sm:p-7 transition-all duration-300 shadow-2xl flex flex-col justify-between">
-              <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-[#ffae4a]/50 to-transparent opacity-60" />
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#ffd08a] bg-[#ffae4a]/15 border border-[#ffae4a]/35 px-3 py-1 rounded-full">
-                    <Film className="w-3.5 h-3.5" />
-                    Hoạt hình 2.5D • 9:16
-                  </span>
-                  <span className="text-[11px] font-mono text-gray-400">Engine V2</span>
-                </div>
-
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight group-hover:text-[#ffd08a] transition">
+      <main className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-1">
+        {/* Khối 1 — 2 Thẻ Studio Chính */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-5" aria-label="Studio chính">
+          {/* Card 1: 2.5D Story Studio */}
+          <div className="group rounded-2xl bg-white/[0.03] border border-white/10 hover:border-amber-400/45 p-5 sm:p-6 transition flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+                    <Film className="w-4 h-4" />
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-white group-hover:text-amber-200 transition">
                     2.5D Story Studio
                   </h2>
-                  <p className="text-sm text-gray-300/90 mt-2 leading-relaxed">
-                    Dựng phim hoạt hình 2.5D Diorama chuẩn Rick Clips từ kịch bản 4 thẻ / JSON V2, đa bối cảnh 3D &amp; khóa lip-sync tự động.
-                  </p>
                 </div>
+                <p className="text-xs sm:text-sm text-gray-400">
+                  Dựng phim hoạt hình 2.5D từ kịch bản hoặc JSON V3/V2 với đạo cụ SVG tự do và lip-sync chuẩn.
+                </p>
               </div>
-
-              <div className="pt-6 mt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-gray-400">Three.js WebGL • WebCodecs MP4</span>
-                <Link
-                  to="/studio-25d"
-                  className="inline-flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950 text-sm font-extrabold px-5 py-2.5 rounded-xl shadow-lg shadow-amber-500/20 transition"
-                >
-                  Mở 2.5D Studio
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
+              <span className="shrink-0 text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-400/25 px-2 py-0.5 rounded-full">
+                Engine V3
+              </span>
             </div>
 
-            {/* Card B — Threads Reader Studio */}
-            <div className="group relative rounded-3xl bg-white/[0.03] backdrop-blur-xl border border-white/10 hover:border-fuchsia-400/50 p-6 sm:p-7 transition-all duration-300 shadow-2xl flex flex-col justify-between">
-              <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-fuchsia-400/55 to-transparent opacity-60" />
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-fuchsia-200 bg-fuchsia-500/15 border border-fuchsia-400/35 px-3 py-1 rounded-full">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    Threads 1-Click • 9:16
-                  </span>
-                  <span className="text-[11px] font-mono text-gray-400">Stickers + Multi-Voice</span>
-                </div>
+            <div className="flex items-center justify-between pt-3 border-t border-white/10">
+              <span className="text-xs text-gray-500">{stats.story25dCount} video đã xuất</span>
+              <Link
+                to="/studio-25d"
+                className="inline-flex items-center gap-1.5 bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 text-xs sm:text-sm font-extrabold px-4 py-2 rounded-xl shadow transition"
+              >
+                Mở 2.5D Studio
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
 
-                <div>
-                  <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight group-hover:text-fuchsia-200 transition">
-                    Threads Reader Studio
-                  </h2>
-                  <p className="text-sm text-gray-300/90 mt-2 leading-relaxed">
-                    Dán link bài Threads, tự lấy bình luận, đọc giọng cảm xúc kèm sticker lắc lắc &amp; nền gameplay Minecraft.
-                  </p>
-                </div>
-
-                {/* Quick Threads URL Input */}
-                <form onSubmit={handleQuickThreadsLaunch} className="flex flex-col sm:flex-row gap-2 pt-1">
-                  <div className="relative flex-1">
-                    <Link2 className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={quickThreadsUrl}
-                      onChange={(e) => setQuickThreadsUrl(e.target.value)}
-                      placeholder="Dán nhanh link Threads (threads.net / threads.com)..."
-                      className="w-full bg-[#0b0c12]/80 border border-white/15 focus:border-fuchsia-400 rounded-xl pl-10 pr-3 py-2.5 text-xs text-white placeholder-gray-500 outline-none transition"
-                    />
+          {/* Card 2: Threads Reader Studio */}
+          <div className="group rounded-2xl bg-white/[0.03] border border-white/10 hover:border-fuchsia-400/45 p-5 sm:p-6 transition flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <div className="w-9 h-9 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/35 flex items-center justify-center text-fuchsia-300">
+                      <MessageSquare className="w-4 h-4" />
+                    </div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white group-hover:text-fuchsia-200 transition">
+                      Threads Reader Studio
+                    </h2>
                   </div>
-                  <button
-                    type="submit"
-                    className="shrink-0 inline-flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-500 via-purple-500 to-fuchsia-500 hover:brightness-110 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-fuchsia-500/20 transition"
-                  >
-                    Tạo nhanh
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </form>
-              </div>
-
-              <div className="pt-5 mt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-gray-400">Edge-TTS Đa Giọng • Safe Zone 9:16</span>
-                <Link
-                  to="/threads-studio"
-                  className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-bold px-4 py-2 rounded-xl transition"
-                >
-                  Mở Threads Studio
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Khối 2 — Thanh Thống Kê Nhanh (4 Compact Status Cells) */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Thống kê nhanh">
-          <div className="rounded-2xl bg-white/[0.03] backdrop-blur-lg border border-white/10 px-4 py-3.5 flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-300 shrink-0">
-              <Video className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Tổng Video Đã Xuất</p>
-              <p className="text-lg font-extrabold text-white leading-tight">{stats.totalVideos}</p>
-              <p className="text-[11px] text-gray-400 truncate">
-                {stats.story25dCount} 2.5D • {stats.threadsCount} Threads
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white/[0.03] backdrop-blur-lg border border-white/10 px-4 py-3.5 flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/25 flex items-center justify-center text-fuchsia-300 shrink-0">
-              <Sticker className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Sticker Lắc Lắc</p>
-              <p className="text-lg font-extrabold text-white leading-tight">{stats.stickerCount}</p>
-              <p className="text-[11px] text-gray-400 truncate">Viền trắng 8px • 8 cảm xúc</p>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white/[0.03] backdrop-blur-lg border border-white/10 px-4 py-3.5 flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 shrink-0">
-              <ImageIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Video Background</p>
-              <p className="text-lg font-extrabold text-white leading-tight">{stats.backgroundCount}</p>
-              <p className="text-[11px] text-gray-400 truncate">
-                {stats.bgmCount} nhạc nền trong kho
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white/[0.03] backdrop-blur-lg border border-white/10 px-4 py-3.5 flex items-center gap-3.5">
-            <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
-                backendOffline
-                  ? 'bg-red-500/15 border-red-400/30 text-red-300'
-                  : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
-              }`}
-            >
-              <Server className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Backend &amp; TTS</p>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-block w-2 h-2 rounded-full ${
-                    backendOffline ? 'bg-red-400' : 'bg-emerald-400 animate-pulse'
-                  }`}
-                />
-                <span className={`text-sm font-extrabold ${backendOffline ? 'text-red-300' : 'text-emerald-300'}`}>
-                  {backendOffline ? 'Offline' : 'Online'}
+                  <p className="text-xs sm:text-sm text-gray-400">
+                    Dán link Threads, tự cào đúng bài gốc, ghép nền Minecraft Parkour, ảnh đính kèm &amp; Meme Pairs.
+                  </p>
+                </div>
+                <span className="shrink-0 text-[10px] font-mono text-fuchsia-300 bg-fuchsia-500/10 border border-fuchsia-400/25 px-2 py-0.5 rounded-full">
+                  9:16 Shorts
                 </span>
               </div>
-              <p className="text-[11px] text-gray-400 truncate">{stats.ttsEngine}</p>
+
+              <form onSubmit={handleQuickThreadsLaunch} className="flex gap-2">
+                <div className="relative flex-1">
+                  <Link2 className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={quickThreadsUrl}
+                    onChange={(e) => setQuickThreadsUrl(e.target.value)}
+                    placeholder="Dán nhanh link Threads..."
+                    className="w-full bg-[#0b0c12]/80 border border-white/15 focus:border-fuchsia-400 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-gray-500 outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="shrink-0 inline-flex items-center gap-1.5 bg-gradient-to-r from-indigo-500 to-fuchsia-500 hover:brightness-110 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition"
+                >
+                  Mở ngay
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-white/10">
+              <span className="text-xs text-gray-500">{stats.threadsCount} video đã xuất</span>
+              <Link
+                to="/threads-studio"
+                className="text-xs font-bold text-fuchsia-300 hover:text-fuchsia-200 transition"
+              >
+                Vào Threads Studio →
+              </Link>
             </div>
           </div>
         </section>
 
-        {/* Khối 3 — Thư Viện Video Gần Đây (Unified 9:16 Video Library) */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-white/[0.03] backdrop-blur-lg border border-white/10 rounded-2xl px-4 py-3">
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-indigo-400" />
-                Thư Viện Video Gần Đây
+        {/* Khối 2 — Cài Đặt Kênh Dùng Chung (Watermark Kênh + Giọng Đọc Chung) */}
+        <section
+          className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
+          aria-label="Cài đặt kênh dùng chung"
+        >
+          {/* Cột Trái: Watermark Kênh */}
+          <div className="lg:col-span-6 rounded-2xl bg-white/[0.03] border border-white/10 p-5 flex flex-col justify-between gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                <Tag className="w-4 h-4 text-cyan-400" />
+                Watermark Kênh
               </h2>
-              <p className="text-xs text-gray-400">
-                Tổng hợp video 9:16 đã xuất từ 2.5D Story Studio và Threads Reader Studio
-              </p>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={watermark.enabled}
+                  onChange={(e) => setWatermark({ ...watermark, enabled: e.target.checked })}
+                  className="accent-cyan-400 w-4 h-4"
+                />
+                {watermark.enabled ? 'Đang bật' : 'Đang tắt'}
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-4 items-stretch flex-1">
+              <div className="flex-1 space-y-3">
+                <label className="space-y-1 block">
+                  <span className="text-[11px] text-gray-400 font-semibold">Nội dung Watermark</span>
+                  <input
+                    type="text"
+                    value={watermark.text}
+                    onChange={(e) => setWatermark({ ...watermark, text: e.target.value })}
+                    placeholder="@tenkenh..."
+                    className="w-full bg-[#0b0c12]/80 border border-white/15 focus:border-cyan-400 rounded-xl px-3 py-2 text-xs text-white font-semibold outline-none"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: 'top_left', label: '↖ Trên-Trái' },
+                      { id: 'top_right', label: '↗ Trên-Phải' },
+                      { id: 'bottom_left', label: '↙ Dưới-Trái' },
+                      { id: 'bottom_right', label: '↘ Dưới-Phải' },
+                    ] as Array<{ id: WatermarkPosition; label: string }>
+                  ).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => setWatermark({ ...watermark, position: pos.id })}
+                      className={`text-[11px] font-bold py-1.5 px-2 rounded-lg border transition ${
+                        watermark.position === pos.id
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
+                          : 'bg-[#0b0c12]/70 border-white/10 text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-gray-400">Kiểu</span>
+                    <select
+                      value={watermark.style}
+                      onChange={(e) => setWatermark({ ...watermark, style: e.target.value as WatermarkStyle })}
+                      className="w-full bg-[#0b0c12]/80 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white"
+                    >
+                      <option value="clean_shadow">Chữ bóng mờ</option>
+                      <option value="glass_pill">Thẻ kính mờ</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-gray-400">Độ mờ ({Math.round(watermark.opacity * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={1.0}
+                      step={0.02}
+                      value={watermark.opacity}
+                      onChange={(e) => setWatermark({ ...watermark, opacity: Number(e.target.value) })}
+                      className="w-full accent-cyan-400 mt-1.5"
+                    />
+                  </label>
+                </div>
+
+                <label className="space-y-1 block">
+                  <span className="text-[11px] text-gray-400">Cỡ chữ ({watermark.fontSize}px)</span>
+                  <input
+                    type="range"
+                    min={22}
+                    max={44}
+                    step={1}
+                    value={watermark.fontSize}
+                    onChange={(e) => setWatermark({ ...watermark, fontSize: Number(e.target.value) })}
+                    className="w-full accent-cyan-400"
+                  />
+                </label>
+              </div>
+
+              {/* Compact 9:16 Corner Preview */}
+              <div className="w-full sm:w-28 shrink-0 flex flex-col items-center justify-center">
+                <div className="w-24 aspect-[9/16] rounded-xl border border-white/15 bg-gradient-to-br from-slate-800 via-indigo-950 to-slate-900 relative overflow-hidden flex items-center justify-center">
+                  <div className="w-[78%] rounded bg-white/90 text-slate-900 px-1.5 py-1.5 text-[6px] font-bold text-center">
+                    9:16
+                  </div>
+                  {watermark.enabled && watermark.text.trim() && (
+                    <div
+                      style={{
+                        opacity: watermark.opacity,
+                        fontSize: `${Math.max(7, Math.round(watermark.fontSize * 0.28))}px`,
+                      }}
+                      className={`absolute font-extrabold text-white max-w-[85%] truncate pointer-events-none ${
+                        watermark.position === 'top_left'
+                          ? 'top-2 left-1.5'
+                          : watermark.position === 'top_right'
+                          ? 'top-2 right-1.5'
+                          : watermark.position === 'bottom_left'
+                          ? 'bottom-3 left-1.5'
+                          : 'bottom-3 right-2'
+                      } ${
+                        watermark.style === 'glass_pill'
+                          ? 'bg-black/55 border border-white/25 px-1 py-0.5 rounded-full'
+                          : 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]'
+                      }`}
+                    >
+                      {watermark.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div className="min-w-0">
+                {watermarkSavedMsg && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {watermarkSavedMsg}
+                  </span>
+                )}
+                {watermarkErr && <span className="text-[11px] text-rose-300">{watermarkErr}</span>}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveWatermark()}
+                disabled={savingWatermark}
+                className="inline-flex items-center gap-1.5 bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-extrabold px-4 py-2 rounded-xl transition disabled:opacity-50"
+              >
+                {savingWatermark ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                Lưu Watermark
+              </button>
+            </div>
+          </div>
+
+          {/* Cột Phải: Giọng Đọc Chung (Unified Voice Engine) */}
+          <div className="lg:col-span-6 rounded-2xl bg-white/[0.03] border border-white/10 p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                <Volume2 className="w-4 h-4 text-fuchsia-400" />
+                Giọng Đọc Chung (2.5D &amp; Threads)
+              </h2>
+              <span className="text-[11px] text-gray-400">{stats.ttsEngine}</span>
+            </div>
+            <UnifiedVoicePanel compact />
+          </div>
+        </section>
+
+        {/* Khối 3 — Thư Viện Video Gần Đây */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-white/[0.03] border border-white/10 rounded-2xl px-4 py-3">
+            <div className="flex items-center gap-3">
+              <h2 className="text-sm sm:text-base font-extrabold text-white flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-indigo-400" />
+                Video Xuất Gần Đây
+              </h2>
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                  backendOffline
+                    ? 'bg-red-500/10 border-red-400/30 text-red-300'
+                    : 'bg-emerald-500/10 border-emerald-400/30 text-emerald-300'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${backendOffline ? 'bg-red-400' : 'bg-emerald-400'}`} />
+                {backendOffline ? 'Offline' : 'Online'}
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {(
                 [
                   { id: 'all', label: `Tất cả (${videos.length})` },
-                  { id: 'story_25d', label: `2.5D Studio (${stats.story25dCount})` },
-                  { id: 'threads', label: `Threads Studio (${stats.threadsCount})` },
+                  { id: 'story_25d', label: `2.5D (${stats.story25dCount})` },
+                  { id: 'threads', label: `Threads (${stats.threadsCount})` },
                 ] as const
               ).map((tab) => (
                 <button

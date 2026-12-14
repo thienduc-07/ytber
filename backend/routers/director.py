@@ -236,6 +236,8 @@ class DirectorV2ImportRequest(BaseModel):
 class DirectorV2AudioRequest(BaseModel):
     storyboard: Dict[str, Any]
     narrator_voice: str = Field(default="vi-VN-NamMinhNeural")
+    persona_id: Optional[str] = Field(default=None, description="Unified Voice Persona ID (synced with Threads Studio)")
+    bgm_pack: Optional[str] = Field(default=None, description="V4 Multi-Mood BGM pack (auto_story, explainer_bright, horror_ambient, none)")
     target_lufs: float = Field(default=-14.0, ge=-20.0, le=-10.0)
 
 
@@ -332,9 +334,11 @@ async def synthesize_v2_audio_sse(req: DirectorV2AudioRequest):
                 storyboard=req.storyboard,
                 output_m4a_path=out_path,
                 narrator_voice=req.narrator_voice,
+                persona_id=req.persona_id,
+                bgm_pack=req.bgm_pack,
                 target_lufs=req.target_lufs,
             ):
-                if item.get("event") == "done" and isinstance(item.get("storyboard"), dict):
+                if item.get("event") in ("done", "complete") and isinstance(item.get("storyboard"), dict):
                     item["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
                 yield f"data: {_json.dumps(item, ensure_ascii=False)}\n\n"
         except Exception as exc:
@@ -363,9 +367,11 @@ async def synthesize_v2_audio_json(req: DirectorV2AudioRequest):
         storyboard=req.storyboard,
         output_m4a_path=out_path,
         narrator_voice=req.narrator_voice,
+        persona_id=req.persona_id,
+        bgm_pack=req.bgm_pack,
         target_lufs=req.target_lufs,
     ):
-        if item.get("event") == "done":
+        if item.get("event") in ("done", "complete"):
             final_payload = item
 
     if not final_payload:

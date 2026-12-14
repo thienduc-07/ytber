@@ -1,0 +1,682 @@
+"""
+Universal Infinite SVG Prop & Backdrop Renderer (`backend/providers/svg_prop_renderer.py`).
+
+Data-driven Engine V3 module allowing ANY story topic (everyday life, comedy, horror,
+medical, culinary, school, office, history, sci-fi...) to render arbitrary custom SVG props,
+multi-state props (`svgStates`), sticky character appearance overrides (`appearanceOverride`),
+and fallback vector illustrations with zero hardcoded per-story templates.
+
+Features:
+  1. `sanitize_svg_markup(svg)`:
+     - Strips `<script>`, `<foreignObject>`, `<iframe>`, `<object>`, `<embed>`,
+       event handlers (`on*`), `javascript:`, and external `http(s)://` links.
+     - Normalizes `xmlns="http://www.w3.org/2000/svg"` and `viewBox="0 0 128 128"` if absent.
+  2. `generate_fallback_prop_svg(kind, label, accent_hex, bg_hex)`:
+     - Generates a crisp `#1A1614` ink-outlined vector illustration card whenever a prop uses
+       a novel `kind` without `svgMarkup` so NO prop is ever invisible.
+  3. `rasterize_svg_to_rgba(svg_markup, size=512)`:
+     - Pure-Python Pillow SVG rasterizer (`512x512` crisp RGBA) with SHA-256 content-hash cache
+       supporting `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polygon>`, `<polyline>`,
+       `<path>` (M/L/H/V/Q/C/Z), and `<text>` with Vietnamese UTF-8 support.
+  4. `resolve_zone_shell_type(zone)` & `resolve_sticky_character_appearances(cast, beats)`:
+     - Enforces the `enclosed_room` hard law whenever `skyStyle == "interior_enclosed"` or
+       `shellType == "enclosed_room"`.
+     - Computes continuous sticky `appearanceOverride` inheritance across beats.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import math
+import re
+import xml.etree.ElementTree as ET
+from functools import lru_cache
+from typing import Any, Dict, List, Optional, Tuple
+
+from PIL import Image, ImageColor, ImageDraw, ImageFont
+
+# ---------------------------------------------------------------------------
+# Constants & Validation Sets
+# ---------------------------------------------------------------------------
+
+VALID_SHELL_TYPES = (
+    "enclosed_room",
+    "outdoor_urban",
+    "outdoor_nature",
+    "vehicle_interior",
+    "open_water",
+    "stage_minimal",
+)
+
+VALID_FACE_EFFECTS = (
+    "none",
+    "sweat_drop",
+    "tear_drop",
+    "pale_shock",
+    "angry_vein",
+    "blush",
+    "dizzy_stars",
+    "smudge_dirt",
+)
+
+VALID_CUSTOM_PARTICLE_KINDS = (
+    "strand",
+    "shard",
+    "droplet",
+    "smoke_puff",
+    "spark",
+    "paper_note",
+    "leaf",
+    "heart",
+    "star",
+    "custom_svg",
+)
+
+VALID_CUSTOM_PARTICLE_MOTIONS = (
+    "fall_gravity",
+    "burst_out",
+    "float_up",
+    "swirl",
+)
+
+VALID_COMIC_TEXT_STYLES = (
+    "impact_burst",
+    "tremble",
+    "slide_pop",
+    "whisper_float",
+)
+
+VALID_CALLOUT_POSITIONS = (
+    "top_right",
+    "top_left",
+    "center_top",
+)
+
+VALID_CALLOUT_MOTIONS = (
+    "pop_zoom",
+    "shake_impact",
+)
+
+VALID_LAYER_DEPTHS = ("back", "mid", "front")
+
+# ---------------------------------------------------------------------------
+# 1. Strict SVG Sanitizer + viewBox Normalization
+# ---------------------------------------------------------------------------
+
+_DANGEROUS_TAG_RE = re.compile(
+    r"<\s*(script|foreignObject|iframe|object|embed|applet|link|meta|style)\b[^>]*>[\s\S]*?<\s*/\s*\1\s*>",
+    flags=re.IGNORECASE,
+)
+_DANGEROUS_SELF_CLOSING_RE = re.compile(
+    r"<\s*(script|foreignObject|iframe|object|embed|applet|link|meta|image)\b[^>]*/?\s*>",
+    flags=re.IGNORECASE,
+)
+_EVENT_ATTR_RE = re.compile(r"\s+on[a-zA-Z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", flags=re.IGNORECASE)
+_EXTERNAL_URL_ATTR_RE = re.compile(
+    r"\s+(?:xlink:)?(?:href|src)\s*=\s*(?:\"(?:https?:|javascript:|data:text/html|//)[^\"]*\"|'(?:https?:|javascript:|data:text/html|//)[^']*')",
+    flags=re.IGNORECASE,
+)
+_CSS_EXTERNAL_URL_RE = re.compile(r"url\(\s*['\"]?(?:https?:|javascript:|//)[^)]*\)", flags=re.IGNORECASE)
+
+
+def sanitize_svg_markup(raw_svg: Optional[str], max_len: int = 24000) -> Optional[str]:
+    """
+    Strictly sanitize inline `<svg>...</svg>` markup and normalize `xmlns` + `viewBox`.
+    Returns `None` if empty or not a valid SVG root element.
+    """
+    if not raw_svg or not isinstance(raw_svg, str):
+        return None
+    s = raw_svg.strip()
+    if not s or "<svg" not in s.lower():
+        return None
+    if len(s) > max_len:
+        s = s[:max_len]
+
+    # Extract `<svg ...>...</svg>` envelope if wrapped in extra prose
+    m_env = re.search(r"<svg\b[\s\S]*?</svg\s*>", s, flags=re.IGNORECASE)
+    if not m_env:
+        return None
+    s = m_env.group(0)
+
+    # Strip dangerous elements, JS event handlers, and external URLs
+    s = _DANGEROUS_TAG_RE.sub("", s)
+    s = _DANGEROUS_SELF_CLOSING_RE.sub("", s)
+    s = _EVENT_ATTR_RE.sub("", s)
+    s = _EXTERNAL_URL_ATTR_RE.sub("", s)
+    s = _CSS_EXTERNAL_URL_RE.sub("none", s)
+    s = re.sub(r"javascript\s*:", "", s, flags=re.IGNORECASE)
+
+    # Normalize opening `<svg ...>` tag to always include `xmlns` and `viewBox`
+    m_open = re.match(r"<svg\b([^>]*)>", s, flags=re.IGNORECASE)
+    if not m_open:
+        return None
+    attrs = m_open.group(1)
+    if "xmlns=" not in attrs.lower():
+        attrs = f' xmlns="http://www.w3.org/2000/svg"{attrs}'
+    if "viewbox=" not in attrs.lower():
+        w_m = re.search(r'\bwidth\s*=\s*["\'](\d+(?:\.\d+)?)', attrs, flags=re.IGNORECASE)
+        h_m = re.search(r'\bheight\s*=\s*["\'](\d+(?:\.\d+)?)', attrs, flags=re.IGNORECASE)
+        vb_w = int(float(w_m.group(1))) if w_m else 128
+        vb_h = int(float(h_m.group(1))) if h_m else 128
+        attrs = f' viewBox="0 0 {max(16, vb_w)} {max(16, vb_h)}"{attrs}'
+    s = f"<svg{attrs}>" + s[m_open.end() :]
+    return s
+
+
+# ---------------------------------------------------------------------------
+# 2. Automatic Fallback Vector Prop SVG Generator (Zero Invisible Props!)
+# ---------------------------------------------------------------------------
+
+
+def generate_fallback_prop_svg(
+    kind: str,
+    label: str = "",
+    accent_hex: str = "#FFB84D",
+    bg_hex: str = "#243044",
+) -> str:
+    """
+    Generate a clean `#1A1614` ink-outlined 128x128 SVG prop badge/emblem
+    matched to the prop's `label` + scene palette whenever a novel `kind` lacks `svgMarkup`.
+    """
+    clean_label = re.sub(r"\s+", " ", (label or kind or "Đạo cụ").strip())
+    short_label = html.escape(clean_label[:16], quote=True)
+    initial = html.escape((clean_label[:1] or "★").upper(), quote=True)
+    acc = accent_hex if re.match(r"^#[0-9a-fA-F]{6}$", accent_hex or "") else "#FFB84D"
+    bg = bg_hex if re.match(r"^#[0-9a-fA-F]{6}$", bg_hex or "") else "#243044"
+
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+        f'<rect x="10" y="12" width="108" height="104" rx="20" fill="{bg}" stroke="#1A1614" stroke-width="6"/>'
+        f'<rect x="18" y="20" width="92" height="58" rx="12" fill="{acc}" stroke="#1A1614" stroke-width="4"/>'
+        f'<circle cx="64" cy="49" r="20" fill="#FFF8EC" stroke="#1A1614" stroke-width="4"/>'
+        f'<text x="64" y="57" text-anchor="middle" fill="#1A1614" font-family="Arial,sans-serif" font-weight="900" font-size="24">{initial}</text>'
+        f'<text x="64" y="102" text-anchor="middle" fill="#F8FAFC" font-family="Arial,sans-serif" font-weight="800" font-size="13">{short_label}</text>'
+        "</svg>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. Hash-Cached Crisp 512x512 RGBA Rasterizer (Pure Pillow, Zero Cairo Dep)
+# ---------------------------------------------------------------------------
+
+
+def _parse_color(val: Optional[str], opacity: float = 1.0) -> Optional[Tuple[int, int, int, int]]:
+    if not val:
+        return None
+    s = val.strip()
+    if not s or s.lower() in ("none", "transparent") or s.lower().startswith("url("):
+        return None
+    try:
+        rgba = ImageColor.getrgb(s)
+        if len(rgba) == 4:
+            r, g, b, a = rgba
+        else:
+            r, g, b = rgba
+            a = 255
+        a_out = max(0, min(255, int(round(a * max(0.0, min(1.0, opacity))))))
+        return (r, g, b, a_out)
+    except Exception:
+        return None
+
+
+def _float_attr(el: ET.Element, name: str, default: float = 0.0) -> float:
+    raw = el.attrib.get(name)
+    if raw is None:
+        return default
+    m = re.match(r"^\s*([+-]?\d+(?:\.\d+)?)", str(raw))
+    return float(m.group(1)) if m else default
+
+
+def _parse_style_dict(el: ET.Element) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    st = el.attrib.get("style") or ""
+    for part in st.split(";"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            out[k.strip().lower()] = v.strip()
+    return out
+
+
+def _get_paint(el: ET.Element, style: Dict[str, str], key: str, default: Optional[str] = None) -> Optional[str]:
+    return style.get(key) or el.attrib.get(key) or default
+
+
+def _parse_path_to_polylines(d: str) -> List[Tuple[List[Tuple[float, float]], bool]]:
+    """Lightweight SVG path tokenizer supporting M/m/L/l/H/h/V/v/Q/q/C/c/Z/z."""
+    tokens = re.findall(r"[MmLlHhVvQqCcZz]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", d or "")
+    polylines: List[Tuple[List[Tuple[float, float]], bool]] = []
+    cur: List[Tuple[float, float]] = []
+    cx, cy = 0.0, 0.0
+    sx, sy = 0.0, 0.0
+    cmd = ""
+    i = 0
+
+    def _num() -> float:
+        nonlocal i
+        if i >= len(tokens):
+            return 0.0
+        v = float(tokens[i])
+        i += 1
+        return v
+
+    while i < len(tokens):
+        tk = tokens[i]
+        if re.match(r"^[A-Za-z]$", tk):
+            cmd = tk
+            i += 1
+            if cmd in ("Z", "z"):
+                if cur:
+                    polylines.append((cur, True))
+                    cur = []
+                cx, cy = sx, sy
+            continue
+        if not cmd:
+            i += 1
+            continue
+        if cmd in ("M", "m"):
+            x, y = _num(), _num()
+            if cmd == "m":
+                x += cx
+                y += cy
+            if cur:
+                polylines.append((cur, False))
+            cur = [(x, y)]
+            cx, cy = x, y
+            sx, sy = x, y
+            cmd = "L" if cmd == "M" else "l"
+        elif cmd in ("L", "l"):
+            x, y = _num(), _num()
+            if cmd == "l":
+                x += cx
+                y += cy
+            cur.append((x, y))
+            cx, cy = x, y
+        elif cmd in ("H", "h"):
+            x = _num() + (cx if cmd == "h" else 0.0)
+            cur.append((x, cy))
+            cx = x
+        elif cmd in ("V", "v"):
+            y = _num() + (cy if cmd == "v" else 0.0)
+            cur.append((cx, y))
+            cy = y
+        elif cmd in ("Q", "q"):
+            qx, qy, x, y = _num(), _num(), _num(), _num()
+            if cmd == "q":
+                qx += cx
+                qy += cy
+                x += cx
+                y += cy
+            p0x, p0y = cx, cy
+            for step in range(1, 9):
+                t = step / 8.0
+                mt = 1.0 - t
+                px = mt * mt * p0x + 2 * mt * t * qx + t * t * x
+                py = mt * mt * p0y + 2 * mt * t * qy + t * t * y
+                cur.append((px, py))
+            cx, cy = x, y
+        elif cmd in ("C", "c"):
+            c1x, c1y, c2x, c2y, x, y = _num(), _num(), _num(), _num(), _num(), _num()
+            if cmd == "c":
+                c1x += cx
+                c1y += cy
+                c2x += cx
+                c2y += cy
+                x += cx
+                y += cy
+            p0x, p0y = cx, cy
+            for step in range(1, 11):
+                t = step / 10.0
+                mt = 1.0 - t
+                px = mt**3 * p0x + 3 * mt**2 * t * c1x + 3 * mt * t**2 * c2x + t**3 * x
+                py = mt**3 * p0y + 3 * mt**2 * t * c1y + 3 * mt * t**2 * c2y + t**3 * y
+                cur.append((px, py))
+            cx, cy = x, y
+        else:
+            i += 1
+    if cur:
+        polylines.append((cur, False))
+    return polylines
+
+
+def _load_vn_font(size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = [
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, max(10, size_px))
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+@lru_cache(maxsize=256)
+def _rasterize_svg_cached_bytes(svg_hash: str, clean_svg: str, size: int) -> Tuple[int, int, bytes]:
+    del svg_hash  # cache key includes hash + clean_svg + size
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas, "RGBA")
+
+    try:
+        root = ET.fromstring(clean_svg)
+    except Exception:
+        return size, size, canvas.tobytes()
+
+    vb_raw = root.attrib.get("viewBox") or root.attrib.get("viewbox") or "0 0 128 128"
+    vb_parts = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", vb_raw)]
+    if len(vb_parts) == 4 and vb_parts[2] > 0 and vb_parts[3] > 0:
+        vx, vy, vw, vh = vb_parts
+    else:
+        vx, vy, vw, vh = 0.0, 0.0, 128.0, 128.0
+
+    scale = min(size / vw, size / vh)
+    ox = (size - vw * scale) * 0.5 - vx * scale
+    oy = (size - vh * scale) * 0.5 - vy * scale
+
+    def sx(x: float) -> float:
+        return x * scale + ox
+
+    def sy(y: float) -> float:
+        return y * scale + oy
+
+    def _walk(node: ET.Element, inherited: Dict[str, str]) -> None:
+        tag = node.tag.split("}")[-1].lower()
+        st = _parse_style_dict(node)
+        cur_props = {**inherited}
+        for k in ("fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity"):
+            v = _get_paint(node, st, k)
+            if v is not None:
+                cur_props[k] = v
+
+        base_op = float(re.match(r"[\d.]+", cur_props.get("opacity", "1")).group(0)) if re.match(r"[\d.]+", cur_props.get("opacity", "1")) else 1.0
+        fill_op = base_op * (float(cur_props["fill-opacity"]) if "fill-opacity" in cur_props else 1.0)
+        stroke_op = base_op * (float(cur_props["stroke-opacity"]) if "stroke-opacity" in cur_props else 1.0)
+
+        fill_col = _parse_color(cur_props.get("fill", "#1A1614"), fill_op)
+        stroke_col = _parse_color(cur_props.get("stroke"), stroke_op)
+        sw_raw = float(re.match(r"[\d.]+", cur_props.get("stroke-width", "2")).group(0)) if re.match(r"[\d.]+", cur_props.get("stroke-width", "2")) else 2.0
+        sw = max(1, int(round(sw_raw * scale)))
+
+        if tag == "rect":
+            x, y = _float_attr(node, "x"), _float_attr(node, "y")
+            w, h = _float_attr(node, "width"), _float_attr(node, "height")
+            rx = _float_attr(node, "rx", 0.0) * scale
+            box = [sx(x), sy(y), sx(x + w), sy(y + h)]
+            if rx > 1:
+                draw.rounded_rectangle(box, radius=rx, fill=fill_col, outline=stroke_col, width=sw if stroke_col else 0)
+            else:
+                draw.rectangle(box, fill=fill_col, outline=stroke_col, width=sw if stroke_col else 0)
+        elif tag == "circle":
+            cx_v, cy_v, r = _float_attr(node, "cx"), _float_attr(node, "cy"), _float_attr(node, "r")
+            box = [sx(cx_v - r), sy(cy_v - r), sx(cx_v + r), sy(cy_v + r)]
+            draw.ellipse(box, fill=fill_col, outline=stroke_col, width=sw if stroke_col else 0)
+        elif tag == "ellipse":
+            cx_v, cy_v = _float_attr(node, "cx"), _float_attr(node, "cy")
+            rx, ry = _float_attr(node, "rx"), _float_attr(node, "ry")
+            box = [sx(cx_v - rx), sy(cy_v - ry), sx(cx_v + rx), sy(cy_v + ry)]
+            draw.ellipse(box, fill=fill_col, outline=stroke_col, width=sw if stroke_col else 0)
+        elif tag == "line":
+            x1, y1, x2, y2 = _float_attr(node, "x1"), _float_attr(node, "y1"), _float_attr(node, "x2"), _float_attr(node, "y2")
+            if stroke_col:
+                draw.line([(sx(x1), sy(y1)), (sx(x2), sy(y2))], fill=stroke_col, width=sw)
+        elif tag in ("polygon", "polyline"):
+            nums = [float(n) for n in re.findall(r"[+-]?\d+(?:\.\d+)?", node.attrib.get("points", ""))]
+            pts = [(sx(nums[j]), sy(nums[j + 1])) for j in range(0, len(nums) - 1, 2)]
+            if len(pts) >= 2:
+                if tag == "polygon" and fill_col:
+                    draw.polygon(pts, fill=fill_col)
+                if stroke_col:
+                    loop_pts = pts + ([pts[0]] if tag == "polygon" else [])
+                    draw.line(loop_pts, fill=stroke_col, width=sw, joint="curve")
+        elif tag == "path":
+            polys = _parse_path_to_polylines(node.attrib.get("d", ""))
+            for raw_pts, closed in polys:
+                pts = [(sx(px), sy(py)) for px, py in raw_pts]
+                if len(pts) >= 3 and fill_col and (closed or len(pts) >= 3):
+                    draw.polygon(pts, fill=fill_col)
+                if len(pts) >= 2 and stroke_col:
+                    loop_pts = pts + ([pts[0]] if closed else [])
+                    draw.line(loop_pts, fill=stroke_col, width=sw, joint="curve")
+        elif tag == "text":
+            txt = "".join(node.itertext()).strip()
+            if txt and fill_col:
+                tx, ty = _float_attr(node, "x"), _float_attr(node, "y")
+                fsz = _float_attr(node, "font-size", 16.0)
+                font = _load_vn_font(int(round(fsz * scale)))
+                anchor = (node.attrib.get("text-anchor") or "start").lower()
+                bb = draw.textbbox((0, 0), txt, font=font)
+                tw = bb[2] - bb[0]
+                th = bb[3] - bb[1]
+                px = sx(tx) - (tw * 0.5 if anchor == "middle" else tw if anchor == "end" else 0.0)
+                py = sy(ty) - th * 0.85
+                draw.text((px, py), txt, fill=fill_col, font=font)
+
+        for child in node:
+            _walk(child, cur_props)
+
+    _walk(root, {})
+    return size, size, canvas.tobytes()
+
+
+def rasterize_svg_to_rgba(
+    svg_markup: Optional[str],
+    size: int = 512,
+    fallback_kind: str = "custom_svg_prop",
+    fallback_label: str = "",
+    accent_hex: str = "#FFB84D",
+    bg_hex: str = "#243044",
+) -> Image.Image:
+    """
+    Sanitize and rasterize `svg_markup` into a crisp RGBA `PIL.Image` (`size x size`, default `512x512`)
+    backed by an internal SHA-256 content-hash cache. Falls back to an ink-outlined vector badge if missing.
+    """
+    clean = sanitize_svg_markup(svg_markup)
+    if not clean:
+        clean = generate_fallback_prop_svg(
+            kind=fallback_kind,
+            label=fallback_label,
+            accent_hex=accent_hex,
+            bg_hex=bg_hex,
+        )
+    digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    w, h, raw = _rasterize_svg_cached_bytes(digest, clean, int(max(64, min(1024, size))))
+    return Image.frombytes("RGBA", (w, h), raw)
+
+
+def get_svg_cache_info() -> Dict[str, int]:
+    info = _rasterize_svg_cached_bytes.cache_info()
+    return {"hits": info.hits, "misses": info.misses, "currsize": info.currsize, "maxsize": info.maxsize or 0}
+
+
+# ---------------------------------------------------------------------------
+# 4. Universal Shell Resolution & Sticky Appearance Inheritance Helpers
+# ---------------------------------------------------------------------------
+
+
+def resolve_zone_shell_type(zone: Dict[str, Any]) -> str:
+    """
+    Infer canonical V3 `shellType` while enforcing the HARD ENCLOSED-ROOM LAW:
+      - Whenever `skyStyle == "interior_enclosed"` or `shellType == "enclosed_room"`,
+        ALWAYS return `"enclosed_room"` so indoor scenes NEVER expose starry night skies!
+    """
+    explicit = str(zone.get("shellType") or "").strip()
+    sky = str(zone.get("skyStyle") or "").strip()
+    if explicit == "enclosed_room" or sky == "interior_enclosed":
+        return "enclosed_room"
+    if explicit in VALID_SHELL_TYPES:
+        return explicit
+
+    stage_shell = str((zone.get("universalStage") or {}).get("shell") or "").strip()
+    if stage_shell == "indoor_room":
+        return "enclosed_room"
+    if stage_shell == "street_exterior":
+        return "outdoor_urban"
+    if stage_shell == "open_nature":
+        return "outdoor_nature"
+    if stage_shell == "vehicle_cabin":
+        return "vehicle_interior"
+    if stage_shell == "water_vessel":
+        return "open_water"
+
+    theme = str(zone.get("theme") or "").strip()
+    if theme in ("ancestral_altar", "courtroom", "historical_hall", "science_lab"):
+        return "enclosed_room"
+    if theme == "car_interior":
+        return "vehicle_interior"
+    if theme == "ocean_ship":
+        return "open_water"
+    if theme in ("city_street", "highway_traffic", "office_balcony"):
+        return "outdoor_urban"
+    if theme in ("village_wooden_house", "dark_forest", "canyon_rail"):
+        return "outdoor_nature"
+    return "enclosed_room"
+
+
+def resolve_sticky_character_appearances(
+    cast: List[Dict[str, Any]],
+    beats: List[Dict[str, Any]],
+) -> List[Dict[str, Dict[str, Any]]]:
+    """
+    Computes V4 physical vs transient `appearanceOverride` state per character across beats `0..N-1`:
+      - STICKY (persists into all subsequent beats until explicitly overridden):
+          `hairStyle`, `customHairSvg`, `headgear`, `customAccessorySvg`, `outfitStyle`, `outfitTint`
+      - NON-STICKY (resets to `'none'` / character baseline on the next beat unless explicitly declared):
+          `faceEffect` (`sweat_drop`, `tear_drop`, `pale_shock`, `angry_vein`, ...),
+          `heldPropSvg`, `heldPropLabel`
+    """
+    sticky_state: Dict[str, Dict[str, Any]] = {}
+    base_props: Dict[str, Tuple[Optional[str], Optional[str]]] = {}
+    for c in cast:
+        cid = str(c.get("id") or "")
+        sticky_state[cid] = {
+            "hairStyle": c.get("hairStyle") or "short",
+            "customHairSvg": None,
+            "headgear": c.get("headgear") or "none",
+            "customAccessorySvg": None,
+            "outfitStyle": c.get("outfitStyle") or "casual_street",
+            "outfitTint": c.get("primaryColor") or "#364958",
+        }
+        base_props[cid] = (c.get("heldPropSvg") or c.get("customPropSvg"), c.get("heldPropLabel"))
+
+    timeline: List[Dict[str, Dict[str, Any]]] = []
+    for beat in beats:
+        # Transient per-beat values ALWAYS reset cleanly to baseline / "none" on each new beat!
+        beat_snap: Dict[str, Dict[str, Any]] = {}
+        for cid, st_phys in sticky_state.items():
+            base_svg, base_lbl = base_props[cid]
+            beat_snap[cid] = {
+                **st_phys,
+                "heldPropSvg": base_svg,
+                "heldPropLabel": base_lbl,
+                "faceEffect": "none",
+            }
+
+        for st in beat.get("staging") or []:
+            cid = str(st.get("characterId") or "")
+            if cid not in sticky_state:
+                continue
+            phys = sticky_state[cid]
+            cur = beat_snap[cid]
+
+            if st.get("heldPropSvg") is not None:
+                cur["heldPropSvg"] = st["heldPropSvg"]
+            elif st.get("customPropSvg") is not None:
+                cur["heldPropSvg"] = st["customPropSvg"]
+            if st.get("heldPropLabel") is not None:
+                cur["heldPropLabel"] = st["heldPropLabel"]
+
+            ov = st.get("appearanceOverride")
+            if isinstance(ov, dict):
+                # 1. Long-term physical changes persist (sticky)
+                for key in (
+                    "hairStyle",
+                    "customHairSvg",
+                    "headgear",
+                    "customAccessorySvg",
+                    "outfitStyle",
+                    "outfitTint",
+                ):
+                    if key in ov and ov[key] is not None:
+                        phys[key] = ov[key]
+                        cur[key] = ov[key]
+                # 2. Transient effects apply ONLY to this beat (non-sticky!)
+                if "faceEffect" in ov and ov["faceEffect"] is not None:
+                    cur["faceEffect"] = ov["faceEffect"]
+                if "heldPropSvg" in ov:
+                    cur["heldPropSvg"] = ov["heldPropSvg"]
+                if "heldPropLabel" in ov:
+                    cur["heldPropLabel"] = ov["heldPropLabel"]
+
+        timeline.append(beat_snap)
+    return timeline
+
+
+def resolve_visible_zone_ids_for_beat(
+    beats: List[Dict[str, Any]],
+    beat_index: int,
+    beat_local_sec: float = 0.5,
+) -> List[str]:
+    """
+    V4 Active Zone Isolation Law:
+      - Renders ONLY the active `beat.zoneId` so props/walls from other zones NEVER bleed through!
+      - Temporarily includes the immediately preceding beat's `zoneId` ONLY during
+        `beat_local_sec <= transitionDurationSec` when `moveType` is `dolly_through` or `smooth_fly_pan`.
+    """
+    if not beats or beat_index < 0 or beat_index >= len(beats):
+        return []
+    cur = beats[beat_index]
+    active_zone = str(cur.get("zoneId") or "")
+    visible = [active_zone] if active_zone else []
+
+    if beat_index > 0:
+        prev = beats[beat_index - 1]
+        prev_zone = str(prev.get("zoneId") or "")
+        cam = cur.get("camera") or {}
+        move_type = str(cam.get("moveType") or "smooth_fly_pan")
+        trans_sec = float(cam.get("transitionDurationSec") or 0.45)
+        if (
+            prev_zone
+            and prev_zone != active_zone
+            and move_type in ("dolly_through", "smooth_fly_pan")
+            and 0.0 <= beat_local_sec <= trans_sec
+        ):
+            visible.append(prev_zone)
+    return visible
+
+
+def _normalize_label_cmp(s: str) -> str:
+    """Fold whitespace, punctuation, and case for duplicate SVG `<text>` vs `title` comparison."""
+    cleaned = re.sub(r"[^0-9a-zA-ZÀ-ỹĐđ]+", " ", (s or "").strip().lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def should_render_callout_title(svg_markup: Optional[str], title: Optional[str]) -> bool:
+    """
+    V4 Callout Bubble Dedupe Rule:
+      If `svgMarkup` already contains a `<text>` element matching `title` (case/punctuation-insensitive),
+      returns `False` so the renderer does NOT draw a redundant duplicate caption pill underneath!
+    """
+    clean_title = _normalize_label_cmp(title or "")
+    if not clean_title:
+        return False
+    if not svg_markup:
+        return True
+    text_blocks = re.findall(r"<text\b[^>]*>(.*?)</text>", svg_markup, flags=re.IGNORECASE | re.DOTALL)
+    if not text_blocks:
+        return True
+    combined_svg_txt = _normalize_label_cmp(
+        " ".join(re.sub(r"<[^>]+>", " ", html.unescape(tb)) for tb in text_blocks)
+    )
+    if not combined_svg_txt:
+        return True
+    # Match if title is contained in SVG text or individual SVG text line matches title
+    if clean_title in combined_svg_txt or combined_svg_txt in clean_title:
+        return False
+    for tb in text_blocks:
+        norm_tb = _normalize_label_cmp(re.sub(r"<[^>]+>", " ", html.unescape(tb)))
+        if norm_tb and (norm_tb == clean_title or clean_title in norm_tb or norm_tb in clean_title):
+            return False
+    return True

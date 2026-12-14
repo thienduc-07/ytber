@@ -244,7 +244,7 @@ export class AudioSyncManager {
       }
     }
 
-    const chunkSize = 3;
+    const chunkSize = 4;
     const chunkStart = Math.floor(activeIdx / chunkSize) * chunkSize;
     const chunk = caps.slice(chunkStart, chunkStart + chunkSize);
     const activeCap = caps[activeIdx];
@@ -267,8 +267,8 @@ export class AudioSyncManager {
 }
 
 /**
- * Renders crisp viral Word-by-Word Kinetic Subtitles onto a 1080×1920 2D canvas
- * safely in the lower 9:16 safe zone (`y ≈ 1545`) without covering faces or props.
+ * Renders clean Shorts Word-by-Word Kinetic Subtitles onto a 1080×1920 2D canvas
+ * strictly in Sentence/Title Case at Safe Zone `y ≈ 77%`, completely separated from Watermark!
  */
 export function drawKineticSubtitlesV2(
   ctx: CanvasRenderingContext2D,
@@ -279,24 +279,25 @@ export function drawKineticSubtitlesV2(
   if (!subtitle.visible || subtitle.words.length === 0) return;
 
   ctx.save();
-  const baseY = Math.round(height * 0.805);
+  // Safe Zone lock at y ≈ 77% (well clear of both faces above and watermark corners!)
+  const baseY = Math.round(height * 0.77);
   const cx = width * 0.5;
 
-  // Optional clean speaker pill ONLY for direct character dialogue
+  // Optional clean speaker pill ONLY for direct character dialogue (Title Case, not loud ALL CAPS)
   if (subtitle.isDialogue && subtitle.speakerName) {
-    const label = subtitle.speakerName.toUpperCase();
-    ctx.font = '800 30px "Montserrat", "Inter", Arial, sans-serif';
+    const label = subtitle.speakerName.trim();
+    ctx.font = '800 28px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif';
     const tw = ctx.measureText(label).width;
-    const pw = tw + 38;
-    const ph = 44;
+    const pw = tw + 36;
+    const ph = 42;
     const px = cx - pw * 0.5;
-    const py = baseY - 122;
+    const py = baseY - 102;
 
-    ctx.fillStyle = 'rgba(14, 24, 42, 0.88)';
+    ctx.fillStyle = 'rgba(14, 24, 42, 0.85)';
     ctx.strokeStyle = '#6CE6FF';
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 22);
+    ctx.roundRect(px, py, pw, ph, 21);
     ctx.fill();
     ctx.stroke();
 
@@ -306,43 +307,70 @@ export function drawKineticSubtitlesV2(
     ctx.fillText(label, cx, py + ph * 0.5 + 1);
   }
 
-  // Measure each word for exact horizontal centering + active word pop highlight
-  const fontBase = '900 72px "Montserrat", "Arial Black", sans-serif';
-  const fontActive = '900 78px "Montserrat", "Arial Black", sans-serif';
-  const gap = 22;
+  // Natural Sentence/Title Case (NO harsh ALL CAPS!), 3–4 words per beat, 1-line fit with soft shadow + crisp 5px stroke
+  const maxLineWidth = width * 0.86;
+  let fontSizeBase = 58;
+  let fontSizeActive = 62;
+  const gap = 18;
 
-  const items = subtitle.words.map((w, idx) => {
-    const raw = w.word.toUpperCase();
-    const display =
-      subtitle.isDialogue
-        ? `${idx === 0 ? '"' : ''}${raw}${idx === subtitle.words.length - 1 ? '"' : ''}`
-        : raw;
-    ctx.font = w.isActive ? fontActive : fontBase;
-    return { ...w, display, width: ctx.measureText(display).width };
-  });
+  const formatSentenceWord = (rawWord: string, isFirstInChunk: boolean): string => {
+    const clean = (rawWord || '').trim();
+    if (!clean) return '';
+    // Keep proper acronyms (2-4 uppercase like AI, VN, HCM) intact; otherwise normalize ALL-CAPS words to natural case
+    const isShoutingAllCaps = clean.length > 3 && clean === clean.toUpperCase() && clean !== clean.toLowerCase();
+    const base = isShoutingAllCaps ? clean.toLowerCase() : clean;
+    if (isFirstInChunk && base.length > 0) {
+      return base.charAt(0).toUpperCase() + base.slice(1);
+    }
+    return base;
+  };
 
-  const totalW = items.reduce((acc, it) => acc + it.width, 0) + gap * Math.max(0, items.length - 1);
-  let cursorX = cx - totalW * 0.5;
+  const buildMeasured = (fsBase: number, fsAct: number) => {
+    const fBase = `800 ${fsBase}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
+    const fAct = `800 ${fsAct}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
+    const list = subtitle.words.map((w, idx) => {
+      const raw = formatSentenceWord(w.word, idx === 0);
+      const display =
+        subtitle.isDialogue
+          ? `${idx === 0 ? '“' : ''}${raw}${idx === subtitle.words.length - 1 ? '”' : ''}`
+          : raw;
+      ctx.font = w.isActive ? fAct : fBase;
+      return { ...w, display, width: ctx.measureText(display).width, font: w.isActive ? fAct : fBase };
+    });
+    const totalW = list.reduce((acc, it) => acc + it.width, 0) + gap * Math.max(0, list.length - 1);
+    return { list, totalW };
+  };
 
+  let measured = buildMeasured(fontSizeBase, fontSizeActive);
+  if (measured.totalW > maxLineWidth) {
+    const shrink = Math.max(0.68, maxLineWidth / measured.totalW);
+    fontSizeBase = Math.round(fontSizeBase * shrink);
+    fontSizeActive = Math.round(fontSizeActive * shrink);
+    measured = buildMeasured(fontSizeBase, fontSizeActive);
+  }
+
+  let cursorX = cx - measured.totalW * 0.5;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  for (const it of items) {
-    ctx.font = it.isActive ? fontActive : fontBase;
-    const yOff = it.isActive ? -6 : 0;
+  for (const it of measured.list) {
+    ctx.font = it.font;
+    const yOff = it.isActive ? -4 : 0;
 
-    // Thick dark ink stroke (#1A1614) + drop shadow for instant readability at phone size
-    ctx.lineWidth = it.isActive ? 18 : 16;
-    ctx.strokeStyle = '#1A1614';
+    // Soft drop shadow + crisp 5px-equivalent dark outline (11px on 1080p)
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 5;
+    ctx.lineWidth = 11;
+    ctx.strokeStyle = '#111111';
     ctx.strokeText(it.display, cursorX, baseY + yOff);
+    ctx.restore();
 
-    // Highlight active spoken word in vibrant golden-amber (narrator) or electric-cyan (dialogue)!
-    if (it.isActive) {
-      ctx.fillStyle = subtitle.isDialogue ? '#7EF4FF' : '#FFD452';
-    } else {
-      ctx.fillStyle = subtitle.isDialogue ? '#DDF8FF' : '#FFFFFF';
-    }
+    // Warm yellow #FACC15 active spoken highlight, crisp white non-active text!
+    ctx.fillStyle = it.isActive ? (subtitle.isDialogue ? '#7EF4FF' : '#FACC15') : '#FFFFFF';
     ctx.fillText(it.display, cursorX, baseY + yOff);
     cursorX += it.width + gap;
   }

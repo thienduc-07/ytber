@@ -112,8 +112,35 @@ export const CharacterPoseV2Schema = z.enum([
   'thinking',
   'celebrating',
   'terrified_pale',
+  'angry',
+  'happy',
+  'proud',
 ]);
 export type CharacterPoseV2 = z.infer<typeof CharacterPoseV2Schema>;
+
+export const BgmMoodV4Schema = z.enum([
+  'explainer_bright',
+  'reflective_piano',
+  'comedy_playful',
+  'drama_tension',
+  'horror_ambient',
+  'none',
+]);
+export type BgmMoodV4 = z.infer<typeof BgmMoodV4Schema>;
+
+export const BgmPackV4Schema = z.enum([
+  'auto_story',
+  'explainer_bright',
+  'comedy_playful',
+  'reflective_piano',
+  'drama_tension',
+  'horror_ambient',
+  'none',
+]);
+export type BgmPackV4 = z.infer<typeof BgmPackV4Schema>;
+
+export const BeatEnergyV4Schema = z.enum(['normal', 'excited', 'reflective']);
+export type BeatEnergyV4 = z.infer<typeof BeatEnergyV4Schema>;
 
 export const CharacterActionV2Schema = z.enum([
   'idle',
@@ -164,6 +191,91 @@ export const FramingPresetV2Schema = z.enum([
 ]);
 export type FramingPresetV2 = z.infer<typeof FramingPresetV2Schema>;
 
+export const ShellTypeV3Schema = z.enum([
+  'enclosed_room',
+  'outdoor_urban',
+  'outdoor_nature',
+  'vehicle_interior',
+  'open_water',
+  'stage_minimal',
+]);
+export type ShellTypeV3 = z.infer<typeof ShellTypeV3Schema>;
+
+export const ZonePaletteV3Schema = z.object({
+  wall: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  floor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  trim: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+export type ZonePaletteV3 = z.infer<typeof ZonePaletteV3Schema>;
+
+export const FaceEffectV3Schema = z.enum([
+  'none',
+  'sweat_drop',
+  'tear_drop',
+  'pale_shock',
+  'angry_vein',
+  'blush',
+  'dizzy_stars',
+  'smudge_dirt',
+]);
+export type FaceEffectV3 = z.infer<typeof FaceEffectV3Schema>;
+
+export const AppearanceOverrideV3Schema = z.object({
+  hairStyle: z.string().optional(),
+  customHairSvg: z.string().nullable().optional(),
+  headgear: z.string().optional(),
+  customAccessorySvg: z.string().nullable().optional(),
+  outfitStyle: z.string().optional(),
+  outfitTint: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  heldPropSvg: z.string().nullable().optional(),
+  heldPropLabel: z.string().nullable().optional(),
+  faceEffect: FaceEffectV3Schema.optional(),
+});
+export type AppearanceOverrideV3 = z.infer<typeof AppearanceOverrideV3Schema>;
+
+export const CustomParticleV3Schema = z.object({
+  kind: z
+    .enum(['strand', 'shard', 'droplet', 'smoke_puff', 'spark', 'paper_note', 'leaf', 'heart', 'star', 'custom_svg'])
+    .default('spark'),
+  svgMarkup: z.string().nullable().optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#1E1A1D'),
+  motion: z.enum(['fall_gravity', 'burst_out', 'float_up', 'swirl']).default('fall_gravity'),
+  originTargetId: z.string().nullable().optional(),
+  count: z.number().int().min(1).max(64).default(16),
+  intensity: z.number().min(0.1).max(2.0).default(0.8),
+});
+export type CustomParticleV3 = z.infer<typeof CustomParticleV3Schema>;
+
+export const ComicTextOverlayV3Schema = z.object({
+  kind: z.literal('comic_text'),
+  text: z.string().min(1),
+  style: z.enum(['impact_burst', 'tremble', 'slide_pop', 'whisper_float']).default('impact_burst'),
+  color: z.string().default('#FFD166'),
+  strokeColor: z.string().default('#111111'),
+  anchorTargetId: z.string().nullable().optional(),
+  offsetNorm: z.tuple([z.number(), z.number()]).optional(),
+  triggerNorm: z.number().min(0).max(1).default(0.18),
+  durationNorm: z.number().min(0.1).max(1).default(0.6),
+});
+
+export const CalloutBubbleOverlayV3Schema = z.object({
+  kind: z.literal('callout_bubble'),
+  title: z.string().optional(),
+  svgMarkup: z.string().nullable().optional(),
+  anchorTargetId: z.string().nullable().optional(),
+  position: z.enum(['top_right', 'top_left', 'center_top']).default('top_right'),
+  motion: z.enum(['pop_zoom', 'shake_impact']).default('pop_zoom'),
+  triggerNorm: z.number().min(0).max(1).default(0.15),
+  durationNorm: z.number().min(0.1).max(1).default(0.75),
+});
+
+export const ActionOverlayV3Schema = z.discriminatedUnion('kind', [
+  ComicTextOverlayV3Schema,
+  CalloutBubbleOverlayV3Schema,
+]);
+export type ActionOverlayV3 = z.infer<typeof ActionOverlayV3Schema>;
+
 export const PropAnimationTypeSchema = z.enum([
   'hinge_door',
   'flip_counter',
@@ -176,6 +288,15 @@ export const PropAnimationTypeSchema = z.enum([
   'scale_pop',
   'ship_pitch',
   'needle_sweep',
+  // Engine V3 universal physical actions (work on ANY prop / SVG state!)
+  'swap_state',
+  'swing_use',
+  'shake_vibrate',
+  'pop_in',
+  'fade_out',
+  'detach_fall',
+  'move_to',
+  'scale_pulse',
 ]);
 export type PropAnimationType = z.infer<typeof PropAnimationTypeSchema>;
 
@@ -213,23 +334,8 @@ export const CustomSvgLayerV2Schema = z.object({
 
 export const ZoneInteractivePropSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum([
-    'wooden_door',
-    'ancestral_altar_table',
-    'oil_lamp',
-    'framed_altar_portrait',
-    'flip_counter_board',
-    'speedometer',
-    'highway_sign',
-    'sedan_car',
-    'office_chair',
-    'grandfather_clock',
-    'ocean_liner_hull',
-    'iceberg',
-    'judge_bench',
-    'balcony_railing',
-    'custom_svg_prop',
-  ]),
+  // Engine V3: accepts ANY free-form string kind (default `custom_svg_prop`) alongside all V2 built-ins!
+  kind: z.string().min(1).default('custom_svg_prop'),
   label: z.string().optional(),
   localPos: Vec3Schema.default([0, 0, 0]),
   rotationY: z.number().default(0),
@@ -237,13 +343,23 @@ export const ZoneInteractivePropSchema = z.object({
   initialValue: z.string().optional(),
   targetValue: z.string().optional(),
   customSvg: z.string().nullable().optional(),
+  svgMarkup: z.string().nullable().optional(),
+  svgStates: z.record(z.string(), z.string()).optional(),
+  currentState: z.string().optional(),
+  layerDepth: z.enum(['back', 'mid', 'front']).optional(),
+  billboard: z.boolean().optional(),
+  width: z.number().min(0.15).max(8).optional(),
+  height: z.number().min(0.15).max(8).optional(),
+  visible: z.boolean().optional(),
 });
 export type ZoneInteractiveProp = z.infer<typeof ZoneInteractivePropSchema>;
 
 export const WorldZoneSpecV2Schema = z.object({
   id: z.string().min(1).max(40),
   name: z.string().min(1).max(80),
-  theme: WorldZoneThemeSchema,
+  theme: WorldZoneThemeSchema.catch('universal_diorama'),
+  shellType: ShellTypeV3Schema.optional(),
+  palette: ZonePaletteV3Schema.optional(),
   worldOffset: Vec3Schema.default([0, 0, 0]),
   lightingMood: LightingMoodSchema.default('warm_interior'),
   skyStyle: SkyStyleSchema.default('interior_enclosed'),
@@ -271,33 +387,33 @@ export const CastMemberV2Schema = z.object({
   entityType: z.enum(['human', 'shadow_entity', 'ghost_apparition']).default('human'),
   bodyBuild: z.enum(['slim', 'average', 'stocky', 'tall']).default('average'),
   skinTone: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#EBC09A'),
-  hairStyle: z.enum(['short', 'long', 'bun', 'bald', 'messy', 'braid']).default('short'),
+  hairStyle: z.enum(['short', 'long', 'bun', 'bald', 'messy', 'braid', 'custom_svg']).catch('short').default('short'),
   hairColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#231B1E'),
   facialHair: z.enum(['none', 'mustache', 'beard', 'stubble']).default('none'),
   headgear: z
-    .enum(['none', 'pith_helmet', 'bowler_hat', 'crown_turban', 'astronaut_visor', 'hood', 'cap', 'glasses'])
+    .enum([
+      'none',
+      'pith_helmet',
+      'bowler_hat',
+      'crown_turban',
+      'astronaut_visor',
+      'hood',
+      'cap',
+      'glasses',
+      'conical_soldier_hat',
+      'mandarin_hat',
+      'conical_leaf_hat',
+      'royal_crown',
+    ])
+    .catch('none')
     .default('none'),
-  outfitStyle: OutfitStyleV2Schema.default('casual_street'),
+  outfitStyle: OutfitStyleV2Schema.catch('casual_street').default('casual_street'),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#364958'),
   secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#E5DCCB'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#D98A3C'),
-  heldProp: z
-    .enum([
-      'none',
-      'scroll',
-      'blueprint',
-      'tablet',
-      'lantern',
-      'sword_hilt',
-      'newspaper',
-      'flask',
-      'briefcase',
-      'bolt',
-      'flashlight',
-      'stethoscope',
-      'key',
-    ])
-    .default('none'),
+  heldProp: z.string().default('none'),
+  heldPropSvg: z.string().nullable().optional(),
+  heldPropLabel: z.string().nullable().optional(),
   customPropSvg: z.string().nullable().optional(),
   customPropAnchor: z.enum(['hand', 'head']).optional(),
   voiceId: z.string().default('vi-VN-NamMinhNeural'),
@@ -357,12 +473,17 @@ export const CharacterStagingV2Schema = z.object({
   endLocalPos: Vec3Schema.optional(),
   facingYaw: z.number().default(0),
   lookAtTarget: LookAtTargetSchema.default('camera'),
-  attachedTo: z.string().nullable().optional(), // propId (e.g. 'sedan_car_1', 'altar_table_1', 'balcony_1')
-  attachSlot: z.enum(['driver_seat', 'passenger_seat', 'behind_desk', 'on_balcony', 'standing']).optional(),
+  attachedTo: z.string().nullable().optional(), // propId (e.g. 'sedan_car_1', 'altar_table_1', 'balcony_1', 'barber_chair_1')
+  attachSlot: z
+    .enum(['driver_seat', 'passenger_seat', 'behind_desk', 'on_balcony', 'sitting_chair', 'standing'])
+    .optional(),
   expressionTriggerNorm: z.number().min(0).max(1).optional(),
   secondaryPose: CharacterPoseV2Schema.optional(),
+  heldPropSvg: z.string().nullable().optional(),
+  heldPropLabel: z.string().nullable().optional(),
   customPropSvg: z.string().nullable().optional(),
   customPropAnchor: z.enum(['hand', 'head']).optional(),
+  appearanceOverride: AppearanceOverrideV3Schema.optional(),
 });
 export type CharacterStagingV2 = z.infer<typeof CharacterStagingV2Schema>;
 
@@ -373,6 +494,8 @@ export const PropAnimationV2Schema = z.object({
   durationNorm: z.number().min(0.05).max(1.0).default(0.6),
   fromValue: z.union([z.number(), z.string()]).optional(),
   toValue: z.union([z.number(), z.string()]).optional(),
+  targetState: z.string().optional(),
+  targetPos: Vec3Schema.optional(),
   intensity: z.number().min(0.1).max(3.0).default(1.0),
 });
 export type PropAnimationV2 = z.infer<typeof PropAnimationV2Schema>;
@@ -425,7 +548,11 @@ export const VisualBeatV2Schema = z.object({
   staging: z.array(CharacterStagingV2Schema).default([]),
   propAnimations: z.array(PropAnimationV2Schema).default([]),
   vfx: z.array(VfxCueV2Schema).default([]),
+  customParticles: z.array(CustomParticleV3Schema).default([]),
+  actionOverlays: z.array(ActionOverlayV3Schema).default([]),
   sfx: z.array(SfxCueV2Schema).default([]),
+  bgmMood: BgmMoodV4Schema.optional(),
+  energy: BeatEnergyV4Schema.optional(),
   captions: z.array(CaptionWordV2Schema).default([]),
   /** Real 30fps normalized [0..1] audio RMS amplitude envelope per frame of this beat (0 for narrator!). */
   rmsEnvelope: z.array(z.number().min(0).max(1)).optional(),
@@ -460,12 +587,13 @@ function stripNullOptionals(input: unknown): unknown {
 }
 
 const StoryboardV2ObjectSchema = z.object({
-  version: z.literal('2.0').default('2.0'),
+  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0')]).default('2.0'),
   storyId: z.string().min(1),
   title: z.string().min(1),
   genre: z.string().default('explainer_general'),
   eraLabel: z.string().default(''),
   pacingMode: z.enum(['fast_viral', 'slow_dread', 'balanced']).default('fast_viral'),
+  bgmPack: BgmPackV4Schema.optional(),
   sourceEngine: z.string().default('director_v2_two_stage'),
   ttsEngineUsed: z.string().default('none'),
   lockedNarratorVoice: z.string().default('vi-VN-NamMinhNeural'),
@@ -474,6 +602,7 @@ const StoryboardV2ObjectSchema = z.object({
   height: z.number().int().default(1920),
   totalDurationSec: z.number().min(0).default(0),
   totalFrames: z.number().int().min(0).default(0),
+  expectedVoiceEndSec: z.number().min(0).optional(),
   audioUrl: z.string().nullable().optional(),
   showCaptions: z.boolean().optional(),
   world: z.object({
@@ -534,6 +663,11 @@ export function validateStoryboardSemantics(input: StoryboardV2): SemanticValida
       warnings.push(`Semantic Repair: Zone "${z.name}" đổi theme '${z.theme}' -> 'historical_hall' để khớp bối cảnh cổ trang.`);
       z.theme = 'historical_hall';
       repairsApplied++;
+    }
+    // Engine V3 Enclosed-Room Hard Law: skyStyle === 'interior_enclosed' <-> shellType === 'enclosed_room'
+    if (z.skyStyle === 'interior_enclosed' || z.shellType === 'enclosed_room') {
+      z.shellType = 'enclosed_room';
+      z.skyStyle = 'interior_enclosed';
     }
   }
 
@@ -799,6 +933,8 @@ export function convertV1ToStoryboardV2(v1: Story25DManifest): StoryboardV2 {
       staging,
       propAnimations: [],
       vfx: [],
+      customParticles: [],
+      actionOverlays: [],
       sfx: (sc.sfxCues || (sc.sfxCue ? [sc.sfxCue] : [])).map((c) => ({
         type: c.type,
         triggerWord: c.triggerWord ?? null,

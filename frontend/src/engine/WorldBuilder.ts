@@ -3,9 +3,17 @@ import { PainterlyTextureLibrary } from '../engine25d/painterlyTextures';
 import { addInkContourEdges } from '../engine25d/architecturalSets';
 import { createVolumetricLightShaft, evaluateHorrorLightFlicker } from '../engine25d/lightingRig';
 import { sanitizeSvgString } from '../engine25d/propBuilder';
+import {
+  buildFallbackPropSvgV3,
+  createCachedSvgTexture,
+  resolveVisibleZoneIdsForBeat,
+  resolveZoneShellTypeV3,
+} from './svgPropRenderer';
 import type {
+  CustomParticleV3,
   DioramaLayerV2,
   PropAnimationV2,
+  ShellTypeV3,
   StoryboardV2,
   VfxCueV2,
   VisualBeatV2,
@@ -66,6 +74,13 @@ interface InteractivePropHandle {
   };
   customSvgMat?: THREE.MeshStandardMaterial;
   customSvgRaw?: string;
+  svgStates?: Record<string, string>;
+  stateTextures?: Map<string, THREE.CanvasTexture>;
+  defaultStateKey?: string;
+  activeStateKey?: string;
+  billboard?: boolean;
+  defaultVisible: boolean;
+  baseScale: number;
   basePos: THREE.Vector3;
   baseRotY: number;
   slots: Record<string, THREE.Object3D>;
@@ -73,6 +88,7 @@ interface InteractivePropHandle {
 
 interface ZoneRuntimeHandle {
   spec: WorldZoneSpecV2;
+  shellType: ShellTypeV3;
   group: THREE.Group;
   worldOffset: THREE.Vector3;
   accentLight: THREE.PointLight;
@@ -557,6 +573,151 @@ function createSoftHaloTexture(innerRgba: string, outerRgba: string): THREE.Canv
   return tex;
 }
 
+/**
+ * Bright hand-painted daytime urban storefront facade texture (NEVER black night boxes!).
+ */
+function createDaytimeShopfrontFacadeCanvas(wallHex: string, awningHex: string, seed: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Warm sunlit pastel plaster wall
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, wallHex);
+  g.addColorStop(1, '#EADEC8');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle horizontal stucco bands & pilasters
+  ctx.fillStyle = 'rgba(26, 22, 20, 0.08)';
+  ctx.fillRect(0, 210, 512, 12);
+  ctx.fillRect(0, 488, 512, 24);
+
+  // Upper floor daylight windows (sky reflection blue-cream — NEVER glowing night yellow!)
+  for (const wx of [54, 198, 342]) {
+    ctx.fillStyle = '#B8DCF2';
+    ctx.strokeStyle = '#1A1614';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(wx, 48, 114, 128, 10);
+    ctx.fill();
+    ctx.stroke();
+    // Crisp white window mullions + diagonal sunlight glint
+    ctx.strokeStyle = '#FFFDF8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(wx + 57, 52);
+    ctx.lineTo(wx + 57, 172);
+    ctx.moveTo(wx + 4, 112);
+    ctx.lineTo(wx + 110, 112);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(wx + 14, 58);
+    ctx.lineTo(wx + 48, 58);
+    ctx.lineTo(wx + 14, 104);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Ground-floor shopfront signboard fascia (mounted neatly above awning!)
+  ctx.fillStyle = '#FFF9EC';
+  ctx.strokeStyle = '#1A1614';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(36, 232, 440, 56, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Striped colorful shop awning
+  const stripeW = 44;
+  for (let x = 28, si = 0; x < 480; x += stripeW, si++) {
+    ctx.fillStyle = si % 2 === 0 ? awningHex : '#FFF9F0';
+    ctx.fillRect(x, 294, Math.min(stripeW, 484 - x), 42);
+  }
+  ctx.strokeStyle = '#1A1614';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(28, 294, 456, 42);
+
+  // Ground-floor bright glass display window + wooden shop door
+  ctx.fillStyle = '#D6EEF8';
+  ctx.fillRect(46, 352, 260, 132);
+  ctx.strokeRect(46, 352, 260, 132);
+
+  ctx.fillStyle = seed % 2 === 0 ? '#A46A44' : '#7C5840';
+  ctx.fillRect(334, 344, 128, 162);
+  ctx.strokeRect(334, 344, 128, 162);
+  ctx.fillStyle = '#E8B84A';
+  ctx.beginPath();
+  ctx.arc(356, 428, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Hand-painted warm traditional screen / mural wall for bright enclosed historical halls.
+ */
+function createTraditionalScreenWallCanvas(wallHex: string, trimHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = wallHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Soft ink-wash mountain painting panel in upper half
+  const skyG = ctx.createLinearGradient(0, 40, 0, 310);
+  skyG.addColorStop(0, '#F7ECD5');
+  skyG.addColorStop(1, '#E8D5B0');
+  ctx.fillStyle = skyG;
+  ctx.fillRect(28, 36, 456, 290);
+
+  ctx.fillStyle = 'rgba(122, 138, 122, 0.35)';
+  ctx.beginPath();
+  ctx.moveTo(28, 326);
+  ctx.quadraticCurveTo(140, 150, 260, 260);
+  ctx.quadraticCurveTo(370, 130, 484, 326);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(92, 108, 96, 0.32)';
+  ctx.beginPath();
+  ctx.moveTo(28, 326);
+  ctx.quadraticCurveTo(210, 210, 355, 285);
+  ctx.quadraticCurveTo(435, 220, 484, 326);
+  ctx.closePath();
+  ctx.fill();
+
+  // Warm wooden wainscot & lattice grid
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 355, 512, 157);
+  ctx.strokeStyle = '#1A1614';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(28, 36, 456, 290);
+  for (const x of [142, 256, 370]) {
+    ctx.beginPath();
+    ctx.moveTo(x, 36);
+    ctx.lineTo(x, 326);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#D9A443';
+  ctx.fillRect(0, 344, 512, 14);
+  ctx.strokeRect(0, 344, 512, 14);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class WorldBuilder {
   public readonly rootGroup = new THREE.Group();
   public readonly texLib = new PainterlyTextureLibrary();
@@ -568,10 +729,25 @@ export class WorldBuilder {
   private readonly zones = new Map<string, ZoneRuntimeHandle>();
   private readonly props = new Map<string, InteractivePropHandle>();
   private readonly vfxGroup = new THREE.Group();
-  private pendingSvgMounts: Array<{ svg: string; mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; size: number }> = [];
+  private readonly customParticlesGroup = new THREE.Group();
+  private pendingSvgMounts: Array<{
+    svg: string;
+    mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
+    size: number;
+  }> = [];
+  private pendingStateMounts: Array<{
+    handle: InteractivePropHandle;
+    stateKey: string;
+    svg: string;
+    size: number;
+  }> = [];
+  private pendingParticleSvgs: string[] = [];
+  private customParticleSprites: THREE.Sprite[] = [];
+  private particleTexCache = new Map<string, THREE.CanvasTexture>();
 
   // Global sky & atmospheric lighting handles
   private skyMat: THREE.ShaderMaterial | null = null;
+  private skyDomeMesh: THREE.Mesh | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
   private dirLight: THREE.DirectionalLight | null = null;
   private rimLight: THREE.DirectionalLight | null = null;
@@ -586,7 +762,8 @@ export class WorldBuilder {
   constructor(private readonly scene: THREE.Scene) {
     this.rootGroup.name = 'PersistentSharedWorldV2';
     this.vfxGroup.name = 'AtmosphericVfxV2';
-    this.rootGroup.add(this.vfxGroup);
+    this.customParticlesGroup.name = 'CustomParticlesV3';
+    this.rootGroup.add(this.vfxGroup, this.customParticlesGroup);
     this.scene.add(this.rootGroup);
   }
 
@@ -605,25 +782,65 @@ export class WorldBuilder {
       this.buildZone(zSpec, i);
     }
 
+    // Queue any custom_svg particles used across beats so they rasterize before frame 0
+    for (const beat of storyboard.beats || []) {
+      for (const pt of beat.customParticles || []) {
+        if (pt.kind === 'custom_svg' && pt.svgMarkup) {
+          this.pendingParticleSvgs.push(pt.svgMarkup);
+        }
+      }
+    }
+
     this.buildAtmosphericVfxPools();
+    this.buildCustomParticlePool();
   }
 
   /**
-   * Asynchronously rasterizes ALL sanitized SVG diorama layers (`dioramaLayers[]`) and
-   * bespoke `custom_svg_prop` meshes at crisp 1024px resolution BEFORE frame 0 renders!
+   * Asynchronously rasterizes ALL sanitized SVG diorama layers (`dioramaLayers[]`),
+   * infinite V3 `svgMarkup` / `svgStates` props, and `custom_svg` particles at crisp `512px–1024px`!
    */
   public async prepareSvgAssets(): Promise<void> {
     const queue = this.pendingSvgMounts.splice(0, this.pendingSvgMounts.length);
-    await Promise.all(
-      queue.map(async (item) => {
-        const tex = await rasterizeHighResSvgTexture(item.svg, item.size);
+    const stateQueue = this.pendingStateMounts.splice(0, this.pendingStateMounts.length);
+    const ptSvgs = this.pendingParticleSvgs.splice(0, this.pendingParticleSvgs.length);
+
+    await Promise.all([
+      ...queue.map(async (item) => {
+        const tex =
+          item.size <= 512
+            ? await createCachedSvgTexture(item.svg, item.size)
+            : await rasterizeHighResSvgTexture(item.svg, item.size);
         if (tex) {
           this.textures.push(tex);
           item.mat.map = tex;
           item.mat.needsUpdate = true;
         }
-      })
-    );
+      }),
+      ...stateQueue.map(async (st) => {
+        const tex = await createCachedSvgTexture(st.svg, st.size);
+        if (tex) {
+          this.textures.push(tex);
+          if (!st.handle.stateTextures) st.handle.stateTextures = new Map();
+          st.handle.stateTextures.set(st.stateKey, tex);
+          if (
+            st.handle.customSvgMat &&
+            st.handle.activeStateKey === st.stateKey
+          ) {
+            st.handle.customSvgMat.map = tex;
+            st.handle.customSvgMat.needsUpdate = true;
+          }
+        }
+      }),
+      ...ptSvgs.map(async (svg) => {
+        const key = `custom_svg|${svg.slice(0, 64)}|${svg.length}`;
+        if (this.particleTexCache.has(key)) return;
+        const tex = await createCachedSvgTexture(svg, 256);
+        if (tex) {
+          this.textures.push(tex);
+          this.particleTexCache.set(key, tex);
+        }
+      }),
+    ]);
   }
 
   public getZoneWorldOffset(zoneId: string): THREE.Vector3 {
@@ -693,23 +910,26 @@ export class WorldBuilder {
     const skyMid = isDay ? '#76B4EA' : isHorror ? '#1C2E52' : isSciFi ? '#1E355B' : '#263B60';
     const skyHor = isDay ? '#FDE4BA' : isHorror ? '#2F466C' : isSciFi ? '#2E6282' : '#6A84A8';
     const skyGeo = new THREE.SphereGeometry(185, 36, 24);
-    this.skyMat = createSmoothGradientSkyMaterial(skyTop, skyMid, skyHor, !isDay, isDay);
+    const firstShell = resolveZoneShellTypeV3(primaryZone);
+    const hideStars = isDay || firstShell === 'enclosed_room' || primaryZone.skyStyle === 'interior_enclosed';
+    this.skyMat = createSmoothGradientSkyMaterial(skyTop, skyMid, skyHor, !hideStars, isDay && !hideStars);
     this.geometries.push(skyGeo);
     this.materials.push(this.skyMat);
     const skyDome = new THREE.Mesh(skyGeo, this.skyMat);
+    this.skyDomeMesh = skyDome;
     this.rootGroup.add(skyDome);
 
-    // Motivated colored lighting (ZERO #000000 crushed night shadows! Cool moonlight rim keeps night wood legible!)
+    // Motivated colored lighting calibrated so light skin/white shirts NEVER blow out with bloom!
     this.hemiLight = new THREE.HemisphereLight(
-      isDay ? 0xfff2dc : isHorror ? 0x82b2e6 : 0xa6d0fa,
+      isDay ? 0xfff0d8 : isHorror ? 0x7eaad8 : 0x9ec6ee,
       isDay ? 0x3b486b : 0x243050,
-      isDay ? 1.48 : isHorror ? 1.25 : 1.28
+      isDay ? 1.18 : isHorror ? 1.05 : 1.08
     );
     this.rootGroup.add(this.hemiLight);
 
     this.dirLight = new THREE.DirectionalLight(
-      isDay ? 0xfff0cc : isHorror ? 0xffbe70 : 0xd8ecff,
-      isDay ? 2.45 : isHorror ? 1.85 : 2.15
+      isDay ? 0xffecd0 : isHorror ? 0xffba6c : 0xd4e8fa,
+      isDay ? 1.72 : isHorror ? 1.48 : 1.58
     );
     this.dirLight.position.set(-14, 18, 16);
     this.dirLight.castShadow = true;
@@ -718,8 +938,8 @@ export class WorldBuilder {
     this.rootGroup.add(this.dirLight);
 
     this.rimLight = new THREE.DirectionalLight(
-      isHorror ? 0x8acbff : isSciFi ? 0x5ce1ff : 0xffbe74,
-      isHorror ? 1.65 : 1.35
+      isHorror ? 0x82c2f5 : isSciFi ? 0x5ce1ff : 0xffb86c,
+      isHorror ? 1.15 : 0.92
     );
     this.rimLight.position.set(12, 11, -18);
     this.rootGroup.add(this.rimLight);
@@ -732,25 +952,41 @@ export class WorldBuilder {
     group.position.copy(offset);
 
     const seed = 1000 + idx * 173;
+    const shellType = resolveZoneShellTypeV3(spec);
     const roadStripeMeshes: THREE.Mesh[] = [];
     let oceanMesh: THREE.Mesh | undefined;
     let oceanBaseY: Float32Array | undefined;
 
-    // Zone-motivated local fill light
-    const accentHex = spec.accentHex ? new THREE.Color(spec.accentHex).getHex() : 0xffbe6b;
+    // Zone-motivated local fill light (calibrated so pale faces/clothes never overexpose)
+    const accentHex = spec.palette?.accent || spec.accentHex || '#FFBE6B';
     const accentLight = new THREE.PointLight(
-      accentHex,
-      spec.lightingMood === 'oil_lamp_flicker' ? 5.2 : 3.8,
+      new THREE.Color(accentHex).getHex(),
+      spec.lightingMood === 'oil_lamp_flicker' ? 3.8 : 2.6,
       15.0,
       1.5
     );
     accentLight.position.set(-1.6, 2.8, 1.8);
     group.add(accentLight);
 
-    // Theme-specific detailed architectural geometry (NEVER empty single-color boxes!)
+    // Theme-specific detailed architectural geometry (NEVER dark/empty boxes or outdoor window traps!)
+    const isDayZone =
+      spec.lightingMood === 'golden_daylight' ||
+      spec.skyStyle === 'day_gradient' ||
+      spec.skyStyle === 'sunset_warm';
+    const isHorrorNightZone =
+      spec.lightingMood === 'oil_lamp_flicker' ||
+      spec.skyStyle === 'horror_indigo' ||
+      spec.skyStyle === 'night_stars';
+
     switch (spec.theme) {
       case 'village_wooden_house':
-        this.buildVillageWoodenHouseZone(group, seed);
+        // V4 Hard Rule: `outdoor_nature` daytime countryside / market MUST be wide open sky & hills
+        // (NEVER trap open countryside scenes behind a dark wooden wall & square window frame!).
+        if (!isHorrorNightZone && (shellType === 'outdoor_nature' || isDayZone)) {
+          this.buildOpenCountrysideNatureZone(group, spec, seed);
+        } else {
+          this.buildVillageWoodenHouseZone(group, seed);
+        }
         break;
       case 'ancestral_altar':
         this.buildAncestralAltarRoomZone(group, seed);
@@ -762,7 +998,7 @@ export class WorldBuilder {
         this.buildCarInteriorZone(group, seed, roadStripeMeshes);
         break;
       case 'city_street':
-        this.buildCityStreetZone(group, seed);
+        this.buildCityStreetZone(group, seed, spec);
         break;
       case 'office_balcony':
         this.buildOfficeBalconyZone(group, seed);
@@ -777,7 +1013,7 @@ export class WorldBuilder {
         this.buildCourtroomZone(group, seed);
         break;
       case 'historical_hall':
-        this.buildHistoricalHallZone(group, seed);
+        this.buildHistoricalHallZone(group, seed, spec);
         break;
       case 'science_lab':
         this.buildScienceLabZone(group, seed);
@@ -787,12 +1023,32 @@ export class WorldBuilder {
         break;
       case 'universal_diorama':
       case 'custom_procedural':
-        this.buildUniversalDioramaZone(group, spec, seed);
+        this.buildUniversalDioramaZone(group, spec, seed, shellType);
         break;
       case 'dark_forest':
       default:
-        this.buildDarkForestZone(group, seed);
+        if (shellType === 'enclosed_room') {
+          this.buildUniversalDioramaZone(group, spec, seed, 'enclosed_room');
+        } else if (shellType === 'outdoor_nature' && isDayZone) {
+          this.buildOpenCountrysideNatureZone(group, spec, seed);
+        } else {
+          this.buildDarkForestZone(group, seed);
+        }
         break;
+    }
+
+    // HARD ENCLOSED-ROOM LAW (Engine V3):
+    // When `shellType === 'enclosed_room'` or `skyStyle === 'interior_enclosed'` on ANY theme
+    // (courtroom, historical_hall, science_lab, etc.), ensure complete sealed 4-wall + ceiling + lamp enclosure
+    // so starry night skies or black voids NEVER leak behind indoor rooms!
+    if (
+      (shellType === 'enclosed_room' || spec.skyStyle === 'interior_enclosed') &&
+      spec.theme !== 'ancestral_altar' &&
+      spec.theme !== 'historical_hall' &&
+      spec.theme !== 'universal_diorama' &&
+      spec.theme !== 'custom_procedural'
+    ) {
+      this.ensureEnclosedRoomEnvelope(group, spec, seed);
     }
 
     // Mount any layered 2.5D SVG diorama parallax planes (supports ANY zone or Universal Stage!)
@@ -800,9 +1056,9 @@ export class WorldBuilder {
       this.mountDioramaSvgLayers(group, spec.dioramaLayers);
     }
 
-    // Mount all declared interactive props inside this zone
+    // Mount all declared interactive props inside this zone (built-in 3D + infinite V3 SVG props!)
     for (const pSpec of spec.props || []) {
-      const handle = this.buildInteractiveProp(spec.id, pSpec, seed);
+      const handle = this.buildInteractiveProp(spec.id, pSpec, seed, spec, shellType);
       group.add(handle.root);
       this.props.set(pSpec.id, handle);
     }
@@ -854,7 +1110,109 @@ export class WorldBuilder {
     }
 
     this.rootGroup.add(group);
-    this.zones.set(spec.id, { spec, group, worldOffset: offset, accentLight, roadStripeMeshes, oceanMesh, oceanBaseY });
+    this.zones.set(spec.id, { spec, shellType, group, worldOffset: offset, accentLight, roadStripeMeshes, oceanMesh, oceanBaseY });
+  }
+
+  // --- V4 BRIGHT OPEN COUNTRYSIDE / NATURE ZONE (ZERO WOODEN WALL OR WINDOW BOX BLOCKING SKY!) ---
+  private buildOpenCountrysideNatureZone(group: THREE.Group, spec: WorldZoneSpecV2, seed: number): void {
+    const grassTex = this.texLib.createGrassTexturePair(6, 6, seed + 411);
+    const groundTex = this.texLib.createGroundTexturePair(4, 5, seed + 412);
+    const floorHex = spec.palette?.floor || '#8FC46A';
+    const pathHex = spec.palette?.trim || '#D9B98A';
+
+    const meadowMat = new THREE.MeshStandardMaterial({
+      map: grassTex.map,
+      color: new THREE.Color(floorHex),
+      roughness: 0.9,
+    });
+    const pathMat = new THREE.MeshStandardMaterial({
+      map: groundTex.map,
+      color: new THREE.Color(pathHex),
+      roughness: 0.88,
+    });
+    const farHillMat = new THREE.MeshStandardMaterial({ color: 0x6ea87c, roughness: 0.92 });
+    const midHillMat = new THREE.MeshStandardMaterial({ color: 0x5d9d62, roughness: 0.9 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6c4830, roughness: 0.88 });
+    const foliageLightMat = new THREE.MeshStandardMaterial({ color: 0x55a852, roughness: 0.86 });
+    const foliageDeepMat = new THREE.MeshStandardMaterial({ color: 0x3b8443, roughness: 0.88 });
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xfffdf8, transparent: true, opacity: 0.82, fog: false });
+    this.materials.push(
+      meadowMat,
+      pathMat,
+      farHillMat,
+      midHillMat,
+      trunkMat,
+      foliageLightMat,
+      foliageDeepMat,
+      cloudMat
+    );
+
+    const meadowGeo = new THREE.PlaneGeometry(34, 30);
+    meadowGeo.rotateX(-Math.PI / 2);
+    const pathGeo = new THREE.PlaneGeometry(4.6, 18);
+    pathGeo.rotateX(-Math.PI / 2);
+    const hillGeo = new THREE.SphereGeometry(5.8, 22, 14);
+    const trunkGeo = new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8);
+    const crownGeo = new THREE.SphereGeometry(1.25, 12, 10);
+    const cloudGeo = new THREE.SphereGeometry(1.4, 12, 10);
+    this.geometries.push(meadowGeo, pathGeo, hillGeo, trunkGeo, crownGeo, cloudGeo);
+
+    const meadow = new THREE.Mesh(meadowGeo, meadowMat);
+    meadow.receiveShadow = true;
+    const path = new THREE.Mesh(pathGeo, pathMat);
+    path.position.set(0, 0.015, 0.5);
+    path.receiveShadow = true;
+    group.add(meadow, path);
+
+    // Layered rolling sunlit hills in parallax distance (completely open sky above!)
+    for (const [hx, hy, hz, sx, sy, mat] of [
+      [-9.5, -2.1, -14.5, 1.85, 0.88, farHillMat],
+      [8.8, -1.9, -15.5, 2.0, 0.95, farHillMat],
+      [-5.6, -2.4, -10.8, 1.5, 0.72, midHillMat],
+      [6.2, -2.5, -10.2, 1.55, 0.7, midHillMat],
+    ] as const) {
+      const hill = new THREE.Mesh(hillGeo, mat);
+      hill.position.set(hx, hy, hz);
+      hill.scale.set(sx, sy, 0.75);
+      group.add(hill);
+    }
+
+    // Soft puffy cartoon clouds floating high in the sky
+    for (const [cx, cy, cz, sc] of [
+      [-5.2, 7.6, -15.0, 1.1],
+      [3.8, 8.4, -16.5, 1.3],
+      [-1.0, 6.8, -17.5, 0.9],
+    ]) {
+      const cg = new THREE.Group();
+      cg.position.set(cx, cy, cz);
+      cg.scale.set(sc * 1.4, sc * 0.65, sc * 0.6);
+      const c1 = new THREE.Mesh(cloudGeo, cloudMat);
+      const c2 = new THREE.Mesh(cloudGeo, cloudMat);
+      c2.position.set(-1.0, -0.15, 0.1);
+      c2.scale.setScalar(0.75);
+      const c3 = new THREE.Mesh(cloudGeo, cloudMat);
+      c3.position.set(1.05, -0.1, 0.1);
+      c3.scale.setScalar(0.8);
+      cg.add(c1, c2, c3);
+      group.add(cg);
+    }
+
+    // Sunlit framing trees / village foliage strictly along outer edges (never blocking central characters!)
+    for (const [tx, tz, sc, useLight] of [
+      [-5.6, -4.2, 1.0, true],
+      [5.8, -4.6, 1.08, false],
+      [-6.8, -0.5, 0.92, false],
+      [6.6, -0.8, 0.95, true],
+    ] as const) {
+      const tr = new THREE.Mesh(trunkGeo, trunkMat);
+      tr.position.set(tx, 1.8 * sc, tz);
+      tr.scale.setScalar(sc);
+      const cr = new THREE.Mesh(crownGeo, useLight ? foliageLightMat : foliageDeepMat);
+      cr.position.set(tx, 3.8 * sc, tz);
+      cr.scale.set(sc * 1.15, sc * 0.95, sc);
+      addInkContourEdges(cr, this.geometries, this.materials, 38, 0.36);
+      group.add(tr, cr);
+    }
   }
 
   // --- THEME 1: VIETNAMESE VILLAGE WOODEN HOUSE EXTERIOR ---
@@ -1172,37 +1530,78 @@ export class WorldBuilder {
     void seed;
   }
 
-  // --- THEME 5: CITY STREET ---
-  private buildCityStreetZone(group: THREE.Group, seed: number): void {
-    const roadTex = createHighwayAsphaltTexture();
-    const cityTex = this.texLib.createArchitecturalFacadeTexture('city', seed + 31);
-    this.textures.push(roadTex);
+  // --- THEME 5: CITY STREET (BRIGHT DAYTIME SHOPFRONTS WHEN DAYLIGHT/SUNSET!) ---
+  private buildCityStreetZone(group: THREE.Group, seed: number, spec?: WorldZoneSpecV2): void {
+    const isDay =
+      !spec ||
+      spec.lightingMood === 'golden_daylight' ||
+      spec.skyStyle === 'day_gradient' ||
+      spec.skyStyle === 'sunset_warm' ||
+      spec.lightingMood === 'warm_interior';
 
-    const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.74 });
-    const walkMat = new THREE.MeshStandardMaterial({ color: 0x7a8090, roughness: 0.88 });
-    const bldgMat = new THREE.MeshStandardMaterial({ map: cityTex, roughness: 0.72 });
-    this.materials.push(roadMat, walkMat, bldgMat);
+    const roadTex = isDay
+      ? this.texLib.createCobblestoneTexturePair(4, 5, seed + 30).map
+      : createHighwayAsphaltTexture();
+    if (!isDay) this.textures.push(roadTex);
 
-    const roadGeo = new THREE.PlaneGeometry(14, 18);
+    const wallHex = spec?.palette?.wall || '#F5E7CE';
+    const accentHex = spec?.palette?.accent || '#D65A38';
+    const facadeTexA = isDay
+      ? createDaytimeShopfrontFacadeCanvas(wallHex, accentHex, seed + 31)
+      : this.texLib.createArchitecturalFacadeTexture('city', seed + 31);
+    const facadeTexB = isDay
+      ? createDaytimeShopfrontFacadeCanvas('#E8EFE6', '#3A82B5', seed + 32)
+      : facadeTexA;
+    if (isDay) this.textures.push(facadeTexA, facadeTexB);
+
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: roadTex,
+      color: isDay ? 0xc8c0b4 : 0xffffff,
+      roughness: 0.78,
+    });
+    const walkMat = new THREE.MeshStandardMaterial({
+      color: isDay ? 0xe4d9c6 : 0x7a8090,
+      roughness: 0.85,
+    });
+    const bldgMatA = new THREE.MeshStandardMaterial({ map: facadeTexA, roughness: 0.74 });
+    const bldgMatB = new THREE.MeshStandardMaterial({ map: facadeTexB, roughness: 0.74 });
+    this.materials.push(roadMat, walkMat, bldgMatA, bldgMatB);
+
+    const roadGeo = new THREE.PlaneGeometry(16, 20);
     roadGeo.rotateX(-Math.PI / 2);
-    const walkGeo = new THREE.BoxGeometry(3.2, 0.22, 18);
+    const walkGeo = new THREE.BoxGeometry(3.6, 0.2, 20);
     this.geometries.push(roadGeo, walkGeo);
     const road = new THREE.Mesh(roadGeo, roadMat);
     road.receiveShadow = true;
     group.add(road);
     for (const sx of [-5.2, 5.2]) {
       const sw = new THREE.Mesh(walkGeo, walkMat);
-      sw.position.set(sx, 0.11, 0);
-      addInkContourEdges(sw, this.geometries, this.materials, 34, 0.5);
+      sw.position.set(sx, 0.1, 0);
+      sw.receiveShadow = true;
+      addInkContourEdges(sw, this.geometries, this.materials, 34, 0.45);
       group.add(sw);
     }
 
-    for (const [bx, bh, bz, bw] of [[-5.6, 8.4, -3.5, 3.4], [5.8, 9.2, -3.2, 3.4], [-3.2, 10.5, -9.2, 4.0], [3.6, 9.8, -9.4, 4.0]]) {
-      const geo = new THREE.BoxGeometry(bw, bh, 3.4);
+    const bldgs: Array<[number, number, number, number, boolean]> = isDay
+      ? [
+          [-5.6, 5.4, -3.4, 3.6, true],
+          [5.6, 5.8, -3.2, 3.6, false],
+          [-2.8, 6.2, -8.8, 4.4, false],
+          [2.8, 5.9, -8.8, 4.4, true],
+        ]
+      : [
+          [-5.6, 8.4, -3.5, 3.4, true],
+          [5.8, 9.2, -3.2, 3.4, false],
+          [-3.2, 10.5, -9.2, 4.0, false],
+          [3.6, 9.8, -9.4, 4.0, true],
+        ];
+    for (const [bx, bh, bz, bw, useA] of bldgs) {
+      const geo = new THREE.BoxGeometry(bw, bh, 3.2);
       this.geometries.push(geo);
-      const m = new THREE.Mesh(geo, bldgMat);
+      const m = new THREE.Mesh(geo, useA ? bldgMatA : bldgMatB);
       m.position.set(bx, bh * 0.5, bz);
-      addInkContourEdges(m, this.geometries, this.materials, 34, 0.52);
+      m.receiveShadow = true;
+      addInkContourEdges(m, this.geometries, this.materials, 34, 0.48);
       group.add(m);
     }
   }
@@ -1324,30 +1723,64 @@ export class WorldBuilder {
     group.add(fl, bw);
   }
 
-  // --- THEME 9: HISTORICAL HALL ---
-  private buildHistoricalHallZone(group: THREE.Group, seed: number): void {
-    const floorTex = this.texLib.createMarbleTexturePair(4, 4, seed + 71);
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex.map, roughness: 0.45 });
-    const colMat = new THREE.MeshStandardMaterial({ color: 0x8f2422, roughness: 0.56 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xe2b24a, roughness: 0.36, metalness: 0.68 });
-    this.materials.push(floorMat, colMat, goldMat);
+  // --- THEME 9: HISTORICAL HALL (WARM BRIGHT PALACE / COURT INTERIOR — ZERO NIGHT VOID!) ---
+  private buildHistoricalHallZone(group: THREE.Group, seed: number, spec?: WorldZoneSpecV2): void {
+    const floorTex = this.texLib.createTimberTexturePair(4, 4, seed + 71);
+    const wallHex = spec?.palette?.wall || '#F2E5C9';
+    const trimHex = spec?.palette?.trim || '#6E3B26';
+    const screenTex = createTraditionalScreenWallCanvas(wallHex, trimHex);
+    this.textures.push(screenTex);
 
-    const floorGeo = new THREE.PlaneGeometry(12, 12);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex.map,
+      color: new THREE.Color(spec?.palette?.floor || '#B88454'),
+      roughness: 0.52,
+    });
+    const screenWallMat = new THREE.MeshStandardMaterial({ map: screenTex, roughness: 0.78 });
+    const sideWallMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(wallHex), roughness: 0.82 });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: 0x5e3422, roughness: 0.85 });
+    const colMat = new THREE.MeshStandardMaterial({ color: 0xa42824, roughness: 0.5 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xe6b84c, roughness: 0.34, metalness: 0.62 });
+    this.materials.push(floorMat, screenWallMat, sideWallMat, ceilMat, colMat, goldMat);
+
+    const floorGeo = new THREE.PlaneGeometry(12, 14);
     floorGeo.rotateX(-Math.PI / 2);
-    const colGeo = new THREE.CylinderGeometry(0.24, 0.28, 4.6, 12);
-    const beamGeo = new THREE.BoxGeometry(9.4, 0.4, 0.48);
-    this.geometries.push(floorGeo, colGeo, beamGeo);
-    group.add(new THREE.Mesh(floorGeo, floorMat));
-    for (const cx of [-3.4, -1.5, 1.5, 3.4]) {
+    const backWallGeo = new THREE.BoxGeometry(11.6, 5.2, 0.28);
+    const sideWallGeo = new THREE.BoxGeometry(0.28, 5.2, 14.0);
+    const ceilGeo = new THREE.PlaneGeometry(11.6, 14.0);
+    ceilGeo.rotateX(Math.PI / 2);
+    const colGeo = new THREE.CylinderGeometry(0.24, 0.28, 4.8, 12);
+    const beamGeo = new THREE.BoxGeometry(10.6, 0.42, 0.48);
+    this.geometries.push(floorGeo, backWallGeo, sideWallGeo, ceilGeo, colGeo, beamGeo);
+
+    const fl = new THREE.Mesh(floorGeo, floorMat);
+    fl.receiveShadow = true;
+    const bw = new THREE.Mesh(backWallGeo, screenWallMat);
+    bw.position.set(0, 2.6, -5.2);
+    bw.receiveShadow = true;
+    const lw = new THREE.Mesh(sideWallGeo, sideWallMat);
+    lw.position.set(-5.6, 2.6, -0.5);
+    const rw = new THREE.Mesh(sideWallGeo, sideWallMat);
+    rw.position.set(5.6, 2.6, -0.5);
+    const cl = new THREE.Mesh(ceilGeo, ceilMat);
+    cl.position.set(0, 5.15, -0.5);
+    group.add(fl, bw, lw, rw, cl);
+
+    for (const cx of [-3.6, -1.7, 1.7, 3.6]) {
       const c = new THREE.Mesh(colGeo, colMat);
-      c.position.set(cx, 2.3, -3.5);
-      addInkContourEdges(c, this.geometries, this.materials, 36, 0.5);
+      c.position.set(cx, 2.4, -3.9);
+      addInkContourEdges(c, this.geometries, this.materials, 36, 0.45);
       group.add(c);
     }
     const bm = new THREE.Mesh(beamGeo, goldMat);
-    bm.position.set(0, 4.5, -3.5);
-    addInkContourEdges(bm, this.geometries, this.materials, 34, 0.55);
+    bm.position.set(0, 4.65, -3.9);
+    addInkContourEdges(bm, this.geometries, this.materials, 34, 0.5);
     group.add(bm);
+
+    // Warm golden palace ceiling fill light
+    const hallLight = new THREE.PointLight(0xffe1a8, 2.6, 16, 1.35);
+    hallLight.position.set(0, 4.2, -1.0);
+    group.add(hallLight);
   }
 
   // --- THEME 10: SCIENCE LAB ---
@@ -1387,41 +1820,124 @@ export class WorldBuilder {
     }
   }
 
+  // --- HARD ENCLOSED-ROOM ENVELOPE (WARM BRIGHT WALLS, ZERO NIGHT SKY / ZERO BLACK VOID INDOORS!) ---
+  private ensureEnclosedRoomEnvelope(group: THREE.Group, spec: WorldZoneSpecV2, seed: number): void {
+    const isHorror = spec.lightingMood === 'oil_lamp_flicker' || spec.skyStyle === 'horror_indigo';
+    const wallHex = spec.palette?.wall || spec.universalStage?.wallColor || (isHorror ? '#382C26' : '#EFE3CE');
+    const trimHex = spec.palette?.trim || '#6E4C36';
+    const accHex = spec.palette?.accent || spec.accentHex || '#FFD48C';
+    const wallTex = this.texLib.createCustomMaterialTexturePair('plaster', wallHex, seed + 501);
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex.map, color: new THREE.Color(wallHex), roughness: 0.86 });
+    const ceilMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(wallHex).multiplyScalar(0.84), roughness: 0.9 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(trimHex), roughness: 0.75 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(accHex) });
+    this.materials.push(wallMat, ceilMat, trimMat, lampMat);
+
+    const sideGeo = new THREE.BoxGeometry(0.28, 5.4, 15.6);
+    const backGeo = new THREE.BoxGeometry(11.4, 5.4, 0.28);
+    const ceilGeo = new THREE.PlaneGeometry(11.4, 15.6);
+    ceilGeo.rotateX(Math.PI / 2);
+    const lampGeo = new THREE.CylinderGeometry(0.32, 0.44, 0.14, 14);
+    const baseGeo = new THREE.BoxGeometry(11.0, 0.22, 0.12);
+    this.geometries.push(sideGeo, backGeo, ceilGeo, lampGeo, baseGeo);
+
+    for (const sx of [-5.55, 5.55]) {
+      const sw = new THREE.Mesh(sideGeo, wallMat);
+      sw.position.set(sx, 2.7, -1.8);
+      group.add(sw);
+    }
+    const bw = new THREE.Mesh(backGeo, wallMat);
+    bw.position.set(0, 2.7, -9.4);
+    const ceil = new THREE.Mesh(ceilGeo, ceilMat);
+    ceil.position.set(0, 5.35, -1.8);
+    const lamp = new THREE.Mesh(lampGeo, lampMat);
+    lamp.position.set(0, 5.2, -1.5);
+    const baseboard = new THREE.Mesh(baseGeo, trimMat);
+    baseboard.position.set(0, 0.11, -9.2);
+    group.add(bw, ceil, lamp, baseboard);
+  }
+
   // --- UNIVERSAL PARAMETRIC STAGE + LAYERED 2.5D SVG DIORAMA (ANY NOVEL TOPIC, ZERO AI IMAGES!) ---
-  private buildUniversalDioramaZone(group: THREE.Group, spec: WorldZoneSpecV2, seed: number): void {
+  private buildUniversalDioramaZone(
+    group: THREE.Group,
+    spec: WorldZoneSpecV2,
+    seed: number,
+    shellType: ShellTypeV3
+  ): void {
+    const pal = spec.palette || {};
     const stage = spec.universalStage || {
-      shell: 'indoor_room' as const,
-      floorColor: '#2B3848',
-      wallColor: '#1B2838',
-      accentColor: '#5CE1FF',
+      shell:
+        shellType === 'outdoor_urban'
+          ? ('street_exterior' as const)
+          : shellType === 'outdoor_nature'
+            ? ('open_nature' as const)
+            : shellType === 'open_water'
+              ? ('water_vessel' as const)
+              : shellType === 'vehicle_interior'
+                ? ('vehicle_cabin' as const)
+                : ('indoor_room' as const),
+      floorColor: pal.floor || '#333C4A',
+      wallColor: pal.wall || '#222B3B',
+      accentColor: pal.accent || spec.accentHex || '#FFB84D',
       weather: 'none' as const,
     };
 
+    const isHorror = spec.lightingMood === 'oil_lamp_flicker' || spec.skyStyle === 'horror_indigo';
+    const floorHex =
+      pal.floor ||
+      stage.floorColor ||
+      (shellType === 'outdoor_nature' ? '#8EC468' : isHorror ? '#3A2E28' : '#C49A6C');
+    const wallHex =
+      pal.wall ||
+      stage.wallColor ||
+      (isHorror ? '#342A26' : '#F3E7D2');
+    const trimHex = pal.trim || '#6B4832';
+    const accentHex = pal.accent || stage.accentColor || spec.accentHex || '#FFB84D';
+
+    if (shellType === 'outdoor_nature' && !isHorror) {
+      this.buildOpenCountrysideNatureZone(group, spec, seed);
+      return;
+    }
+
     const floorTex =
-      stage.shell === 'open_nature'
+      shellType === 'outdoor_nature'
         ? this.texLib.createGroundTexturePair(4, 4, seed + 201)
-        : stage.shell === 'water_vessel'
+        : shellType === 'open_water'
           ? this.texLib.createWaterTexturePair(5, 6, seed + 202)
-          : stage.shell === 'street_exterior'
+          : shellType === 'outdoor_urban'
             ? this.texLib.createCobblestoneTexturePair(4, 4, seed + 203)
             : this.texLib.createMarbleTexturePair(4, 4, seed + 204);
+    const wallTex = this.texLib.createCustomMaterialTexturePair('plaster', wallHex, seed + 209);
 
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex.map,
-      color: new THREE.Color(stage.floorColor),
-      roughness: stage.shell === 'indoor_room' ? 0.55 : 0.85,
+      color: new THREE.Color(floorHex),
+      roughness: shellType === 'enclosed_room' ? 0.62 : 0.85,
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(stage.wallColor),
-      roughness: 0.78,
+      map: wallTex.map,
+      color: new THREE.Color(wallHex),
+      roughness: 0.82,
+    });
+    const ceilMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(wallHex).multiplyScalar(0.86),
+      roughness: 0.88,
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(stage.accentColor),
-      emissive: new THREE.Color(stage.accentColor),
-      emissiveIntensity: 0.35,
+      color: new THREE.Color(trimHex),
+      roughness: 0.72,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentHex),
+      emissive: new THREE.Color(accentHex),
+      emissiveIntensity: 0.18,
       roughness: 0.45,
     });
-    this.materials.push(floorMat, wallMat, trimMat);
+    const frameArtMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentHex).lerp(new THREE.Color('#283244'), 0.55),
+      roughness: 0.7,
+    });
+    this.materials.push(floorMat, wallMat, ceilMat, trimMat, accentMat, frameArtMat);
 
     const floorGeo = new THREE.PlaneGeometry(18, 22);
     floorGeo.rotateX(-Math.PI / 2);
@@ -1430,32 +1946,102 @@ export class WorldBuilder {
     floor.receiveShadow = true;
     group.add(floor);
 
-    if (stage.shell === 'indoor_room' || stage.shell === 'vehicle_cabin') {
-      // Enclosed 3D side walls + ceiling + subtle accent strip (keeps camera completely framed inside room!)
-      const sideWallGeo = new THREE.BoxGeometry(0.28, 5.2, 16);
-      const backWallGeo = new THREE.BoxGeometry(11.6, 5.2, 0.3);
-      const ceilGeo = new THREE.PlaneGeometry(11.6, 16);
+    if (shellType === 'enclosed_room' || shellType === 'vehicle_interior' || spec.skyStyle === 'interior_enclosed') {
+      // Complete sealed 3D room shell (back, left, right, ceiling, baseboard trim, ceiling lamp & framed wall art!)
+      // Guarantees ZERO starry night skies or black voids EVER leak through indoor walls!
+      const sideWallGeo = new THREE.BoxGeometry(0.28, 5.4, 16.4);
+      const backWallGeo = new THREE.BoxGeometry(11.6, 5.4, 0.3);
+      const ceilGeo = new THREE.PlaneGeometry(11.6, 16.4);
       ceilGeo.rotateX(Math.PI / 2);
-      const trimGeo = new THREE.BoxGeometry(11.2, 0.08, 0.08);
-      this.geometries.push(sideWallGeo, backWallGeo, ceilGeo, trimGeo);
+      const trimGeo = new THREE.BoxGeometry(11.2, 0.22, 0.1);
+      const crownGeo = new THREE.BoxGeometry(11.2, 0.14, 0.14);
+      const lampShadeGeo = new THREE.CylinderGeometry(0.28, 0.42, 0.18, 14);
+      const lampBulbGeo = new THREE.SphereGeometry(0.11, 10, 8);
+      const artFrameGeo = new THREE.BoxGeometry(1.5, 1.1, 0.08);
+      const artInnerGeo = new THREE.PlaneGeometry(1.32, 0.92);
+      this.geometries.push(
+        sideWallGeo,
+        backWallGeo,
+        ceilGeo,
+        trimGeo,
+        crownGeo,
+        lampShadeGeo,
+        lampBulbGeo,
+        artFrameGeo,
+        artInnerGeo
+      );
 
       for (const sx of [-5.6, 5.6]) {
         const sw = new THREE.Mesh(sideWallGeo, wallMat);
-        sw.position.set(sx, 2.6, -2.5);
+        sw.position.set(sx, 2.7, -2.2);
+        sw.receiveShadow = true;
         group.add(sw);
       }
       const bw = new THREE.Mesh(backWallGeo, wallMat);
-      bw.position.set(0, 2.6, -10.4);
-      const ceil = new THREE.Mesh(ceilGeo, wallMat);
-      ceil.position.set(0, 5.15, -2.5);
-      const strip = new THREE.Mesh(trimGeo, trimMat);
-      strip.position.set(0, 4.75, -9.2);
-      group.add(bw, ceil, strip);
+      bw.position.set(0, 2.7, -10.2);
+      bw.receiveShadow = true;
+      const ceil = new THREE.Mesh(ceilGeo, ceilMat);
+      ceil.position.set(0, 5.35, -2.2);
+      const baseboard = new THREE.Mesh(trimGeo, trimMat);
+      baseboard.position.set(0, 0.11, -10.0);
+      const crown = new THREE.Mesh(crownGeo, trimMat);
+      crown.position.set(0, 5.18, -10.0);
+      group.add(bw, ceil, baseboard, crown);
 
-      // Motivated practical overhead light for indoor room clarity
-      const roomLight = new THREE.PointLight(new THREE.Color(stage.accentColor), 3.6, 14, 1.4);
-      roomLight.position.set(0, 4.1, -1.2);
+      // Practical overhead ceiling pendant fixture
+      const shadeM = new THREE.Mesh(lampShadeGeo, trimMat);
+      shadeM.position.set(0, 5.05, -2.0);
+      const bulbM = new THREE.Mesh(lampBulbGeo, accentMat);
+      bulbM.position.set(0, 4.92, -2.0);
+      group.add(shadeM, bulbM);
+
+      // Subtle framed wall window / artwork accents on back wall when no custom dioramaLayers already occupy the wall
+      if (!spec.dioramaLayers || spec.dioramaLayers.length === 0) {
+        for (const ax of [-2.8, 2.8]) {
+          const fr = new THREE.Mesh(artFrameGeo, trimMat);
+          fr.position.set(ax, 2.65, -9.98);
+          addInkContourEdges(fr, this.geometries, this.materials, 34, 0.5);
+          const inner = new THREE.Mesh(artInnerGeo, frameArtMat);
+          inner.position.set(ax, 2.65, -9.92);
+          group.add(fr, inner);
+        }
+      }
+
+      // Soft warm indoor practical fill light (calibrated to avoid bloom burnout on light skin/shirts!)
+      const roomLight = new THREE.PointLight(new THREE.Color(accentHex), 2.4, 15, 1.4);
+      roomLight.position.set(0, 4.2, -1.2);
       group.add(roomLight);
+    } else if (shellType === 'outdoor_urban') {
+      // Bright daytime shopfronts when daylight/sunset; nocturnal skyline only for night scenes!
+      const isDayUrban =
+        spec.lightingMood === 'golden_daylight' ||
+        spec.skyStyle === 'day_gradient' ||
+        spec.skyStyle === 'sunset_warm' ||
+        spec.lightingMood === 'warm_interior';
+      const cityTex = isDayUrban
+        ? createDaytimeShopfrontFacadeCanvas(wallHex, accentHex, seed + 215)
+        : this.texLib.createArchitecturalFacadeTexture('city', seed + 215);
+      if (isDayUrban) this.textures.push(cityTex);
+      const bldgMat = new THREE.MeshStandardMaterial({ map: cityTex, roughness: 0.74 });
+      this.materials.push(bldgMat);
+      for (const [bx, bh, bz, bw] of isDayUrban
+        ? [
+            [-5.6, 5.4, -4.8, 3.6],
+            [5.6, 5.6, -4.8, 3.6],
+            [0.0, 5.8, -9.8, 8.8],
+          ]
+        : [
+            [-5.8, 8.2, -5.5, 3.6],
+            [5.8, 8.8, -5.5, 3.6],
+            [0.0, 7.6, -10.2, 8.4],
+          ]) {
+        const bg = new THREE.BoxGeometry(bw, bh, 3.2);
+        this.geometries.push(bg);
+        const bm = new THREE.Mesh(bg, bldgMat);
+        bm.position.set(bx, bh * 0.5, bz);
+        addInkContourEdges(bm, this.geometries, this.materials, 36, 0.45);
+        group.add(bm);
+      }
     }
   }
 
@@ -1561,13 +2147,23 @@ export class WorldBuilder {
     }
   }
 
-  // --- INTERACTIVE 3D PROPS WITH REAL PIVOTS, ATTACH SLOTS & Z-DEPTH OCCLUDERS ---
-  private buildInteractiveProp(zoneId: string, spec: ZoneInteractiveProp, seed: number): InteractivePropHandle {
+  // --- INTERACTIVE 3D PROPS WITH REAL PIVOTS, ATTACH SLOTS & INFINITE V3 SVG PROPS ---
+  private buildInteractiveProp(
+    zoneId: string,
+    spec: ZoneInteractiveProp,
+    seed: number,
+    zoneSpec?: WorldZoneSpecV2,
+    shellType?: ShellTypeV3
+  ): InteractivePropHandle {
     const root = new THREE.Group();
     root.name = `Prop_${spec.id}_${spec.kind}`;
-    root.position.set(spec.localPos[0], spec.localPos[1], spec.localPos[2]);
+    const depthBiasZ = spec.layerDepth === 'back' ? -0.65 : spec.layerDepth === 'front' ? 0.55 : 0;
+    root.position.set(spec.localPos[0], spec.localPos[1], spec.localPos[2] + depthBiasZ);
     root.rotation.y = spec.rotationY || 0;
-    root.scale.setScalar(spec.scale || 1.0);
+    const baseScale = spec.scale || 1.0;
+    root.scale.setScalar(baseScale);
+    const defaultVisible = spec.visible !== false;
+    root.visible = defaultVisible;
 
     const handle: InteractivePropHandle = {
       id: spec.id,
@@ -1576,6 +2172,8 @@ export class WorldBuilder {
       root,
       basePos: root.position.clone(),
       baseRotY: root.rotation.y,
+      baseScale,
+      defaultVisible,
       slots: {},
     };
 
@@ -1614,6 +2212,38 @@ export class WorldBuilder {
       pivot.add(panel, knob);
       root.add(pivot);
       handle.doorPivot = pivot;
+
+      // Engine V3 Urban Integration: in `outdoor_urban` / `city_street`, ALWAYS anchor doors into
+      // a complete shopfront/building facade + awning + sign so NO door ever floats naked on asphalt!
+      if (shellType === 'outdoor_urban' || zoneSpec?.theme === 'city_street') {
+        const facadeWallMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(zoneSpec?.palette?.wall || '#5A4A42'),
+          roughness: 0.8,
+        });
+        const awningMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(zoneSpec?.palette?.accent || '#C84B31'),
+          roughness: 0.72,
+        });
+        this.materials.push(facadeWallMat, awningMat);
+        const sideFacadeGeo = new THREE.BoxGeometry(1.55, 3.9, 0.42);
+        const topFacadeGeo = new THREE.BoxGeometry(4.9, 1.25, 0.42);
+        const awningGeo = new THREE.BoxGeometry(3.2, 0.22, 0.95);
+        this.geometries.push(sideFacadeGeo, topFacadeGeo, awningGeo);
+        for (const sx of [-1.68, 1.68]) {
+          const sf = new THREE.Mesh(sideFacadeGeo, facadeWallMat);
+          sf.position.set(sx, 1.95, -0.14);
+          addInkContourEdges(sf, this.geometries, this.materials, 34, 0.55);
+          root.add(sf);
+        }
+        const tf = new THREE.Mesh(topFacadeGeo, facadeWallMat);
+        tf.position.set(0, 3.35, -0.14);
+        addInkContourEdges(tf, this.geometries, this.materials, 34, 0.55);
+        const awn = new THREE.Mesh(awningGeo, awningMat);
+        awn.position.set(0, 2.95, 0.42);
+        awn.rotation.x = 0.24;
+        addInkContourEdges(awn, this.geometries, this.materials, 32, 0.6);
+        root.add(tf, awn);
+      }
     } else if (spec.kind === 'ancestral_altar_table') {
       // Carved Vietnamese wooden altar table + brass incense bowl + red candles
       const topGeo = new THREE.BoxGeometry(2.85, 0.16, 1.15);
@@ -1652,11 +2282,26 @@ export class WorldBuilder {
       handle.slots['behind_desk'] = behindSlot;
       handle.slots['standing'] = standSlot;
     } else if (spec.kind === 'framed_altar_portrait') {
-      const pTex = createAltarPortraitTexture();
-      this.textures.push(pTex);
-      const frameGeo = new THREE.BoxGeometry(0.92, 1.14, 0.1);
-      const artGeo = new THREE.PlaneGeometry(0.78, 0.98);
-      const artMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.62 });
+      // V4 SVG Priority: when `framed_altar_portrait` provides `svgMarkup` / `customSvg` / `svgStates`,
+      // ALWAYS render that exact custom SVG artwork instead of overwriting it with the default spooky face!
+      const portraitSvg =
+        (spec.svgStates && Object.values(spec.svgStates)[0]) || spec.svgMarkup || spec.customSvg || null;
+      const frameGeo = new THREE.BoxGeometry(0.96, 1.18, 0.1);
+      const artGeo = new THREE.PlaneGeometry(0.82, 1.02);
+      const artMat = new THREE.MeshStandardMaterial({
+        roughness: 0.62,
+        transparent: Boolean(portraitSvg),
+        alphaTest: portraitSvg ? 0.1 : 0,
+      });
+      if (portraitSvg) {
+        handle.customSvgMat = artMat;
+        handle.customSvgRaw = portraitSvg;
+        this.pendingSvgMounts.push({ svg: portraitSvg, mat: artMat, size: 512 });
+      } else {
+        const pTex = createAltarPortraitTexture();
+        this.textures.push(pTex);
+        artMat.map = pTex;
+      }
       this.geometries.push(frameGeo, artGeo);
       this.materials.push(artMat);
       const frame = new THREE.Mesh(frameGeo, darkWoodMat);
@@ -1895,6 +2540,13 @@ export class WorldBuilder {
       stem.position.y = 0.26;
       addInkContourEdges(back, this.geometries, this.materials, 34, 0.55);
       root.add(seat, back, stem);
+      // `sitting_chair` slot sits strictly IN FRONT of chair backrest (`z = +0.16` vs back at `z = -0.28`)
+      // so the backrest ALWAYS renders behind a seated character's back (ZERO Z-order slicing!)
+      const sitSlot = new THREE.Object3D();
+      sitSlot.position.set(0, 0.02, 0.16);
+      root.add(sitSlot);
+      handle.slots['sitting_chair'] = sitSlot;
+      handle.slots['default'] = sitSlot;
     } else if (spec.kind === 'grandfather_clock') {
       const bodyGeo = new THREE.BoxGeometry(0.76, 2.5, 0.48);
       const dialGeo = new THREE.CircleGeometry(0.28, 20);
@@ -2018,21 +2670,6 @@ export class WorldBuilder {
         label: spec.label || 'KM/H',
         lastVal: initStr,
       };
-    } else if (spec.kind === 'custom_svg_prop' && spec.customSvg) {
-      const geo = new THREE.PlaneGeometry(1.75, 1.35);
-      const mat = new THREE.MeshStandardMaterial({
-        transparent: true,
-        alphaTest: 0.14,
-        roughness: 0.58,
-        side: THREE.DoubleSide,
-      });
-      this.geometries.push(geo);
-      this.materials.push(mat);
-      const mesh = new THREE.Mesh(geo, mat);
-      root.add(mesh);
-      handle.customSvgMat = mat;
-      handle.customSvgRaw = spec.customSvg;
-      this.pendingSvgMounts.push({ svg: spec.customSvg, mat, size: 768 });
     } else if (spec.kind === 'iceberg') {
       const iceMat = new THREE.MeshStandardMaterial({ color: 0x9cd4ee, roughness: 0.34, flatShading: true });
       this.materials.push(iceMat);
@@ -2043,6 +2680,73 @@ export class WorldBuilder {
         m.position.set(px, py, pz);
         addInkContourEdges(m, this.geometries, this.materials, 28, 0.48);
         root.add(m);
+      }
+    } else {
+      // ENGINE V3 INFINITE UNIVERSAL SVG PROP (accepts ANY free-form `kind`, `svgMarkup`, `svgStates`,
+      // legacy `customSvg`, and auto-generates crisp vector fallback if SVG is omitted — ZERO invisible props!)
+      const zAccent = zoneSpec?.palette?.accent || zoneSpec?.accentHex || '#FFB84D';
+      const zWall = zoneSpec?.palette?.wall || '#243044';
+      const statesMap = spec.svgStates && Object.keys(spec.svgStates).length > 0 ? spec.svgStates : undefined;
+      const initStateKey =
+        (spec.currentState && statesMap?.[spec.currentState] ? spec.currentState : undefined) ||
+        (statesMap ? Object.keys(statesMap)[0] : undefined);
+      const primarySvg =
+        (initStateKey && statesMap?.[initStateKey]) ||
+        spec.svgMarkup ||
+        spec.customSvg ||
+        buildFallbackPropSvgV3(spec.kind, spec.label, zAccent, zWall);
+
+      const pw = spec.width ?? (spec.kind === 'custom_svg_prop' ? 1.75 : 1.35);
+      const ph = spec.height ?? (spec.kind === 'custom_svg_prop' ? 1.35 : 1.35);
+      const geo = new THREE.PlaneGeometry(pw, ph);
+      const mat = new THREE.MeshStandardMaterial({
+        transparent: true,
+        alphaTest: 0.14,
+        roughness: 0.65,
+        side: THREE.DoubleSide,
+      });
+      this.geometries.push(geo);
+      this.materials.push(mat);
+      const mesh = new THREE.Mesh(geo, mat);
+      // V4 Grounding & Sign Clearance:
+      //  - Anchor architectural/standing props cleanly onto `ground_y = 0` so gates/thrones/arches never sink.
+      //  - Keep elevated signboards/banners above character head height (`y >= 2.45m`).
+      const kindLow = `${spec.kind} ${spec.label || ''}`.toLowerCase();
+      const isSignBanner = /sign|banner|biển|bảng hiệu|hoành phi/.test(kindLow);
+      const isArchitecturalGround =
+        ph >= 2.0 || /gate|arch|cổng|throne|ngai|pavilion|shop|stall|quầy|bàn|table|chair|ghế/.test(kindLow);
+      if (isSignBanner && root.position.y < 2.45) {
+        root.position.y = 2.65;
+        handle.basePos.y = 2.65;
+      } else if (Math.abs(spec.localPos[1]) < 0.16 || isArchitecturalGround) {
+        mesh.position.y = ph * 0.5;
+        if (root.position.y < 0) {
+          root.position.y = 0;
+          handle.basePos.y = 0;
+        }
+      }
+      root.add(mesh);
+
+      handle.customSvgMat = mat;
+      handle.customSvgRaw = primarySvg;
+      handle.svgStates = statesMap;
+      handle.defaultStateKey = initStateKey;
+      handle.activeStateKey = initStateKey;
+      handle.stateTextures = new Map();
+      handle.billboard = spec.billboard !== false;
+
+      // Also expose a generic `sitting_chair` slot on chair-like custom props so characters sit in front!
+      const sitSlot = new THREE.Object3D();
+      sitSlot.position.set(0, 0.02, 0.22);
+      root.add(sitSlot);
+      handle.slots['sitting_chair'] = sitSlot;
+      handle.slots['default'] = sitSlot;
+
+      this.pendingSvgMounts.push({ svg: primarySvg, mat, size: 512 });
+      if (statesMap) {
+        for (const [sk, sSvg] of Object.entries(statesMap)) {
+          this.pendingStateMounts.push({ handle, stateKey: sk, svg: sSvg, size: 512 });
+        }
       }
     }
 
@@ -2103,15 +2807,16 @@ export class WorldBuilder {
     this.textures.push(moteTex);
     const dMat = new THREE.PointsMaterial({
       map: moteTex,
-      size: 0.11,
+      size: 0.085,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.22, // V4: subtle dust glow (<= 0.28), NEVER harsh star-like white dots indoors!
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.geometries.push(dGeo);
     this.materials.push(dMat);
     this.dustPoints = new THREE.Points(dGeo, dMat);
+    this.dustPoints.visible = false; // Hidden unless beat.vfx explicitly requests `light_dust_motes`!
     this.vfxGroup.add(this.dustPoints);
 
     // 3. Delicate rising smoke/incense sprite pool (12 soft wisps — NEVER giant blobs!)
@@ -2127,18 +2832,259 @@ export class WorldBuilder {
     }
   }
 
+  private buildCustomParticlePool(): void {
+    this.customParticleSprites = [];
+    for (let i = 0; i < 64; i++) {
+      const mat = new THREE.SpriteMaterial({ transparent: true, opacity: 0.9, depthWrite: false });
+      this.materials.push(mat);
+      const sp = new THREE.Sprite(mat);
+      sp.visible = false;
+      this.customParticlesGroup.add(sp);
+      this.customParticleSprites.push(sp);
+    }
+  }
+
+  private getOrCreateParticleTexture(
+    kind: CustomParticleV3['kind'],
+    colorHex: string,
+    svgMarkup?: string | null
+  ): THREE.CanvasTexture {
+    if (kind === 'custom_svg' && svgMarkup) {
+      const svgKey = `custom_svg|${svgMarkup.slice(0, 64)}|${svgMarkup.length}`;
+      const hitSvg = this.particleTexCache.get(svgKey);
+      if (hitSvg) return hitSvg;
+    }
+    const key = `${kind}|${colorHex}`;
+    const hit = this.particleTexCache.get(key);
+    if (hit) return hit;
+
+    const c = document.createElement('canvas');
+    c.width = 96;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 96, 96);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const col = /^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#1E1A1D';
+
+    if (kind === 'strand') {
+      // Curved hair / fiber tuft with crisp ink outline
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(20, 74);
+      ctx.quadraticCurveTo(46, 20, 78, 36);
+      ctx.stroke();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 9;
+      ctx.stroke();
+    } else if (kind === 'shard') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(48, 12);
+      ctx.lineTo(82, 58);
+      ctx.lineTo(42, 84);
+      ctx.lineTo(18, 44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'droplet') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(48, 12);
+      ctx.quadraticCurveTo(78, 52, 48, 84);
+      ctx.quadraticCurveTo(18, 52, 48, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'paper_note') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(14, 24, 68, 46, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.arc(48, 47, 11, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'leaf') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(16, 74);
+      ctx.quadraticCurveTo(28, 18, 80, 20);
+      ctx.quadraticCurveTo(72, 72, 16, 74);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'heart') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(48, 80);
+      ctx.bezierCurveTo(14, 56, 12, 24, 34, 20);
+      ctx.bezierCurveTo(44, 18, 48, 28, 48, 32);
+      ctx.bezierCurveTo(48, 28, 52, 18, 62, 20);
+      ctx.bezierCurveTo(84, 24, 82, 56, 48, 80);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'star') {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const r = k % 2 === 0 ? 36 : 16;
+        const a = (k * Math.PI) / 5 - Math.PI / 2;
+        const px = 48 + Math.cos(a) * r;
+        const py = 48 + Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'smoke_puff') {
+      const g = ctx.createRadialGradient(48, 48, 8, 48, 48, 42);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(48, 48, 42, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // `spark` (crisp diamond glint)
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#1A1614';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(48, 10);
+      ctx.lineTo(62, 48);
+      ctx.lineTo(48, 86);
+      ctx.lineTo(34, 48);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.textures.push(tex);
+    this.particleTexCache.set(key, tex);
+    return tex;
+  }
+
+  private setPropSvgState(p: InteractivePropHandle, stateKey: string): void {
+    if (!p.customSvgMat || !p.stateTextures || !stateKey) return;
+    const tex = p.stateTextures.get(stateKey);
+    if (tex) {
+      p.customSvgMat.map = tex;
+      p.customSvgMat.needsUpdate = true;
+      p.activeStateKey = stateKey;
+    }
+  }
+
   /**
-   * Evaluates ALL deterministic prop animations, lighting flickers, ocean waves, highway
-   * motion, and atmospheric VFX cleanly for `(activeBeat, beatProgress, globalSec)`.
+   * Evaluates ALL deterministic prop animations (including V3 sticky `swap_state` and 8 universal
+   * physical motions), enclosed-room sky locking, custom SVG billboards, and `customParticles[]`.
    */
-  public updateForFrame(beat: VisualBeatV2, beatProgress: number, globalSec: number): void {
+  public updateForFrame(
+    beat: VisualBeatV2,
+    beatProgress: number,
+    globalSec: number,
+    opts?: {
+      storyboard?: StoryboardV2;
+      beatLocalSec?: number;
+      cameraWorldPos?: THREE.Vector3;
+      resolveTargetWorldPos?: (targetId: string | null | undefined) => THREE.Vector3 | null;
+    }
+  ): void {
     const activeZone = this.zones.get(beat.zoneId);
     const zoneOffset = activeZone ? activeZone.worldOffset : new THREE.Vector3();
 
-    // Update ambient zone motion (highway lane scroll, ocean wave heave, lamp flicker)
+    // V4 P0 ACTIVE ZONE ISOLATION (ZERO bleed-through between zones!):
+    // Only render the active `beat.zoneId` (plus previous zone strictly during smooth fly/dolly transition).
+    const beatLocalSec = opts?.beatLocalSec ?? beatProgress * Math.max(0.1, beat.durationSec || 2.0);
+    const visibleZoneIds = opts?.storyboard
+      ? resolveVisibleZoneIdsForBeat(opts.storyboard.beats, beat.beatIndex, beatLocalSec)
+      : new Set<string>([beat.zoneId]);
+    for (const [zId, zHandle] of this.zones.entries()) {
+      zHandle.group.visible = visibleZoneIds.has(zId);
+    }
+
+    // Dynamically match sky gradient, fog & directional light brightness to the ACTIVE zone!
+    if (this.skyMat && activeZone) {
+      const zSpec = activeZone.spec;
+      const isEnclosed =
+        activeZone.shellType === 'enclosed_room' || zSpec.skyStyle === 'interior_enclosed';
+      const isDay =
+        zSpec.lightingMood === 'golden_daylight' ||
+        zSpec.skyStyle === 'day_gradient' ||
+        (activeZone.shellType === 'outdoor_nature' && zSpec.lightingMood !== 'oil_lamp_flicker' && zSpec.skyStyle !== 'horror_indigo' && zSpec.skyStyle !== 'night_stars');
+      const isSunset = zSpec.skyStyle === 'sunset_warm';
+      const isHorror = zSpec.lightingMood === 'oil_lamp_flicker' || zSpec.skyStyle === 'horror_indigo';
+
+      const skyTop = isDay ? '#3588E0' : isSunset ? '#4C5B9E' : isHorror ? '#0D1730' : '#182A4D';
+      const skyMid = isDay ? '#88C8F6' : isSunset ? '#E69B72' : isHorror ? '#1D2F54' : '#2C436B';
+      const skyHor = isDay ? '#FFF0C8' : isSunset ? '#FFE0A6' : isHorror ? '#2F466C' : '#6A84A8';
+
+      (this.skyMat.uniforms.uTopColor.value as THREE.Color).set(skyTop);
+      (this.skyMat.uniforms.uMidColor.value as THREE.Color).set(skyMid);
+      (this.skyMat.uniforms.uHorColor.value as THREE.Color).set(skyHor);
+      this.skyMat.uniforms.uShowStars.value =
+        isEnclosed || isDay || isSunset || zSpec.skyStyle === 'storm_overcast' ? 0.0 : 1.0;
+      this.skyMat.uniforms.uShowSun.value = !isEnclosed && (isDay || isSunset) ? 1.0 : 0.0;
+
+      if (this.skyDomeMesh) {
+        this.skyDomeMesh.visible = !isEnclosed;
+      }
+      if (isEnclosed) {
+        const wallCol =
+          zSpec.palette?.wall || zSpec.universalStage?.wallColor || (isHorror ? '#2B221E' : '#EFE3CE');
+        this.scene.background = new THREE.Color(wallCol);
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.set(wallCol);
+          this.scene.fog.density = isHorror ? 0.011 : 0.003;
+        }
+      } else {
+        const fogHex = isDay ? '#B8D9F2' : isSunset ? '#E8C49E' : isHorror ? '#16223C' : '#233552';
+        this.scene.background = new THREE.Color(fogHex);
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.set(fogHex);
+          this.scene.fog.density = isHorror ? 0.013 : isDay ? 0.0045 : 0.007;
+        }
+      }
+
+      if (this.hemiLight && this.dirLight) {
+        if (isDay || (!isHorror && isEnclosed)) {
+          this.hemiLight.color.setHex(0xfff5e4);
+          this.hemiLight.groundColor.setHex(0x6d6258);
+          this.hemiLight.intensity = isDay ? 1.28 : 1.15;
+          this.dirLight.color.setHex(0xfff0d4);
+          this.dirLight.intensity = isDay ? 1.82 : 1.55;
+        } else {
+          this.hemiLight.color.setHex(0x7eaad8);
+          this.hemiLight.groundColor.setHex(0x243050);
+          this.hemiLight.intensity = 1.05;
+          this.dirLight.color.setHex(0xffba6c);
+          this.dirLight.intensity = 1.45;
+        }
+      }
+    }
+
+    // Update ambient zone motion (highway lane scroll, ocean wave heave)
     for (const z of this.zones.values()) {
       if (z.roadStripeMeshes.length > 0) {
-        // Purely deterministic position from globalSec (ZERO stateful drift!)
         z.roadStripeMeshes.forEach((st, si) => {
           const baseZ = ((si * 3.1 + globalSec * 9.5) % 22) - 11;
           st.position.z = baseZ;
@@ -2153,13 +3099,42 @@ export class WorldBuilder {
       }
     }
 
-    // Reset animated props gently to baseline, then apply active beat's `propAnimations[]`
+    // Compute sticky `swap_state` inheritance across beats `0 .. beat.beatIndex - 1`
+    const stickyStates = new Map<string, string>();
+    if (opts?.storyboard) {
+      for (let bi = 0; bi < beat.beatIndex && bi < opts.storyboard.beats.length; bi++) {
+        for (const pa of opts.storyboard.beats[bi].propAnimations || []) {
+          if (pa.type === 'swap_state') {
+            const stKey = pa.targetState || (pa.toValue != null ? String(pa.toValue) : '');
+            if (stKey) stickyStates.set(pa.propId, stKey);
+          }
+        }
+      }
+    }
+
+    // Reset animated props deterministically to baseline + sticky SVG state
+    const camPos = opts?.cameraWorldPos;
     for (const p of this.props.values()) {
+      p.root.position.copy(p.basePos);
+      p.root.rotation.set(0, p.baseRotY, 0);
+      p.root.scale.setScalar(p.baseScale);
+      p.root.visible = p.defaultVisible;
+      if (p.customSvgMat) {
+        p.customSvgMat.opacity = 1.0;
+        const desiredState = stickyStates.get(p.id) || p.defaultStateKey;
+        if (desiredState && desiredState !== p.activeStateKey) {
+          this.setPropSvgState(p, desiredState);
+        }
+      }
+      if (p.billboard && camPos) {
+        const worldPos = new THREE.Vector3();
+        p.root.getWorldPosition(worldPos);
+        p.root.rotation.y = Math.atan2(camPos.x - worldPos.x, camPos.z - worldPos.z);
+      }
       if (p.doorPivot) p.doorPivot.rotation.y = 0;
-      if (p.kind === 'office_chair') p.root.position.copy(p.basePos);
       if (p.lampLight) {
         const flick = evaluateHorrorLightFlicker(globalSec);
-        p.lampLight.intensity = 4.6 * flick.intensityFactor;
+        p.lampLight.intensity = 3.8 * flick.intensityFactor;
         if (p.lampFlame) {
           const sc = 0.88 + 0.24 * flick.intensityFactor;
           p.lampFlame.scale.set(1, sc, 1);
@@ -2183,9 +3158,16 @@ export class WorldBuilder {
       this.applyPropAnimation(anim, beatProgress, globalSec);
     }
 
-    // Position & update pooled Atmospheric VFX centered on the active zone!
+    // Position & update pooled Atmospheric VFX + Engine V3 Custom Particles!
     this.vfxGroup.position.copy(zoneOffset);
     this.updateVfx(beat.vfx || [], globalSec);
+    this.updateCustomParticles(
+      beat.customParticles || [],
+      beatProgress,
+      globalSec,
+      zoneOffset,
+      opts?.resolveTargetWorldPos
+    );
   }
 
   private applyPropAnimation(anim: PropAnimationV2, beatProgress: number, globalSec: number): void {
@@ -2210,7 +3192,6 @@ export class WorldBuilder {
         p.flipBoard.texture.needsUpdate = true;
         p.flipBoard.lastRenderedText = displayStr;
       }
-      // Subtle physical flap tilt while numbers tick!
       const isFlipping = localU > 0.02 && localU < 0.96;
       (p.flipBoard.flapMesh.material as THREE.MeshStandardMaterial).opacity = isFlipping ? 0.55 : 0.0;
       p.flipBoard.flapMesh.rotation.x = -flipPhase * Math.PI;
@@ -2222,7 +3203,7 @@ export class WorldBuilder {
       p.root.rotation.y = p.baseRotY + eased * 0.45;
     } else if (anim.type === 'oil_lamp_flicker' && p.lampLight) {
       const flick = evaluateHorrorLightFlicker(globalSec * 1.45);
-      p.lampLight.intensity = 5.6 * flick.intensityFactor * anim.intensity;
+      p.lampLight.intensity = 4.4 * flick.intensityFactor * anim.intensity;
     } else if (anim.type === 'clock_hands' && p.clockHands) {
       const mult = 1 + eased * 4.5 * anim.intensity;
       p.clockHands.sec.rotation.z = -globalSec * 2.2 * mult;
@@ -2234,7 +3215,6 @@ export class WorldBuilder {
       const v0 = parseFloat(String(anim.fromValue ?? '80').replace(/[^0-9.]/g, '')) || 80;
       const v1 = parseFloat(String(anim.toValue ?? '0').replace(/[^0-9.]/g, '')) || 0;
       const curKmh = Math.max(0, Math.min(120, v0 + (v1 - v0) * eased));
-      // 0 km/h => +135deg, 120 km/h => -135deg clockwise rotation!
       const deg = 135 - (curKmh / 120) * 270;
       p.speedometer.needlePivot.rotation.z = THREE.MathUtils.degToRad(deg);
       const disp = String(Math.round(curKmh)).padStart(2, '0');
@@ -2243,9 +3223,145 @@ export class WorldBuilder {
         p.speedometer.readoutTex.needsUpdate = true;
         p.speedometer.lastVal = disp;
       }
-    } else if (anim.type === 'scale_pop') {
-      const pop = 1 + Math.sin(eased * Math.PI) * 0.18 * anim.intensity;
-      p.root.scale.setScalar(pop);
+    } else if (anim.type === 'scale_pop' || anim.type === 'scale_pulse') {
+      const amp = anim.type === 'scale_pulse' ? 0.24 : 0.18;
+      const cycles = anim.type === 'scale_pulse' ? 2 : 1;
+      const pop = 1 + Math.abs(Math.sin(eased * Math.PI * cycles)) * amp * anim.intensity;
+      p.root.scale.setScalar(p.baseScale * pop);
+    } else if (anim.type === 'swap_state') {
+      const targetKey = anim.targetState || (anim.toValue != null ? String(anim.toValue) : '');
+      if (beatProgress >= anim.triggerNorm && targetKey) {
+        this.setPropSvgState(p, targetKey);
+        // Subtle 0.15s pop accent right on state transition
+        const dt = beatProgress - anim.triggerNorm;
+        if (dt < 0.15) {
+          const bump = 1 + Math.sin((dt / 0.15) * Math.PI) * 0.14 * anim.intensity;
+          p.root.scale.setScalar(p.baseScale * bump);
+        }
+      }
+    } else if (anim.type === 'swing_use') {
+      const swing = Math.sin(localU * Math.PI * 4) * 0.38 * anim.intensity;
+      p.root.rotation.z += swing;
+      p.root.position.x = p.basePos.x + Math.sin(localU * Math.PI * 4) * 0.14 * anim.intensity;
+      p.root.position.y = p.basePos.y + Math.abs(Math.cos(localU * Math.PI * 4)) * 0.08 * anim.intensity;
+    } else if (anim.type === 'shake_vibrate') {
+      if (beatProgress >= anim.triggerNorm && localU < 1.0) {
+        const amp = 0.055 * anim.intensity * (1 - localU * 0.25);
+        p.root.position.x = p.basePos.x + Math.sin(globalSec * 74) * amp;
+        p.root.position.y = p.basePos.y + Math.cos(globalSec * 82) * amp * 0.7;
+        p.root.rotation.z += Math.sin(globalSec * 66) * 0.09 * anim.intensity;
+      }
+    } else if (anim.type === 'pop_in') {
+      if (beatProgress < anim.triggerNorm) {
+        p.root.visible = false;
+      } else {
+        p.root.visible = true;
+        const sc =
+          localU < 0.65
+            ? (localU / 0.65) * 1.14
+            : 1.14 - ((localU - 0.65) / 0.35) * 0.14;
+        p.root.scale.setScalar(p.baseScale * Math.max(0.01, sc));
+      }
+    } else if (anim.type === 'fade_out') {
+      if (localU >= 0.99) {
+        p.root.visible = false;
+      } else {
+        const rem = 1 - eased;
+        if (p.customSvgMat) p.customSvgMat.opacity = rem;
+        p.root.scale.setScalar(p.baseScale * (0.65 + 0.35 * rem));
+      }
+    } else if (anim.type === 'detach_fall') {
+      if (beatProgress >= anim.triggerNorm) {
+        const drop = 0.5 * 4.8 * localU * localU * anim.intensity;
+        p.root.position.y = Math.max(0.08, p.basePos.y - drop);
+        p.root.position.x = p.basePos.x + Math.sin(localU * 5.0) * 0.16 * anim.intensity;
+        p.root.rotation.z += localU * 2.9 * anim.intensity;
+      }
+    } else if (anim.type === 'move_to' && anim.targetPos) {
+      p.root.position.set(
+        THREE.MathUtils.lerp(p.basePos.x, anim.targetPos[0], eased),
+        THREE.MathUtils.lerp(p.basePos.y, anim.targetPos[1], eased),
+        THREE.MathUtils.lerp(p.basePos.z, anim.targetPos[2], eased)
+      );
+    }
+  }
+
+  private updateCustomParticles(
+    specs: CustomParticleV3[],
+    beatProgress: number,
+    globalSec: number,
+    zoneOffset: THREE.Vector3,
+    resolveTargetWorldPos?: (targetId: string | null | undefined) => THREE.Vector3 | null
+  ): void {
+    for (const sp of this.customParticleSprites) {
+      sp.visible = false;
+    }
+    if (!specs || specs.length === 0 || this.customParticleSprites.length === 0) return;
+
+    let poolIdx = 0;
+    for (let sIdx = 0; sIdx < specs.length; sIdx++) {
+      const spec = specs[sIdx];
+      const tex = this.getOrCreateParticleTexture(spec.kind, spec.color || '#1E1A1D', spec.svgMarkup);
+      const origin =
+        resolveTargetWorldPos?.(spec.originTargetId) ||
+        (spec.originTargetId ? this.getPropWorldPosition(spec.originTargetId) : null) ||
+        new THREE.Vector3(zoneOffset.x, zoneOffset.y + 1.5, zoneOffset.z + 0.6);
+
+      const count = Math.min(spec.count ?? 16, this.customParticleSprites.length - poolIdx);
+      const inten = spec.intensity ?? 0.8;
+
+      for (let i = 0; i < count; i++) {
+        const sp = this.customParticleSprites[poolIdx++];
+        if (!sp) break;
+        const mat = sp.material as THREE.SpriteMaterial;
+        if (mat.map !== tex) {
+          mat.map = tex;
+          mat.needsUpdate = true;
+        }
+        sp.visible = true;
+
+        // Deterministic per-particle hash seeds (ZERO Math.random()!)
+        const h1 = Math.sin((i + 1) * 12.9898 + sIdx * 78.233) * 43758.5453;
+        const r1 = h1 - Math.floor(h1);
+        const h2 = Math.sin((i + 1) * 39.346 + sIdx * 11.135) * 24634.6345;
+        const r2 = h2 - Math.floor(h2);
+        const h3 = Math.sin((i + 1) * 73.156 + sIdx * 52.911) * 19532.1234;
+        const r3 = h3 - Math.floor(h3);
+
+        // Staggered looping life in [0..1]
+        const life = (beatProgress * 1.15 + r1 * 0.85) % 1.0;
+        let px = origin.x;
+        let py = origin.y;
+        let pz = origin.z + (r3 - 0.5) * 0.45;
+
+        if (spec.motion === 'fall_gravity') {
+          px += (r2 - 0.5) * 0.95 * inten + Math.sin(globalSec * 3.5 + i * 1.7) * 0.14 * life;
+          py += 0.25 - 0.5 * 3.4 * life * life * inten;
+          py = Math.max(zoneOffset.y + 0.04, py);
+        } else if (spec.motion === 'burst_out') {
+          const ang = r2 * Math.PI * 2;
+          const spd = (0.65 + r3 * 1.15) * inten;
+          px += Math.cos(ang) * spd * life;
+          py += Math.sin(ang) * spd * life - 0.8 * life * life;
+        } else if (spec.motion === 'float_up') {
+          px += (r2 - 0.5) * 0.85 + Math.sin(globalSec * 2.4 + i) * 0.16;
+          py += life * 1.75 * inten;
+        } else {
+          // `swirl`
+          const ang = globalSec * 3.4 + i * 0.9 + life * Math.PI * 2;
+          const rad = (0.35 + 0.55 * life) * inten;
+          px += Math.cos(ang) * rad;
+          py += (r2 - 0.4) * 0.8 + Math.sin(life * Math.PI) * 0.45;
+          pz += Math.sin(ang) * rad * 0.35;
+        }
+
+        sp.position.set(px, py, pz);
+        const baseSz = spec.kind === 'strand' ? 0.18 : spec.kind === 'smoke_puff' ? 0.42 : 0.22;
+        const sz = baseSz * (0.75 + 0.55 * r3) * (spec.kind === 'smoke_puff' ? 1 + life : 1);
+        sp.scale.set(sz, sz, 1);
+        mat.rotation = (r2 - 0.5) * 3.2 + life * 2.6;
+        mat.opacity = Math.sin(Math.min(1, life) * Math.PI) * 0.92;
+      }
     }
   }
 
@@ -2271,18 +3387,22 @@ export class WorldBuilder {
       }
     }
 
+    const hasDust = vfxList.some((v) => v.kind === 'light_dust_motes');
     if (this.dustPoints && this.dustBasePos) {
-      const attr = this.dustPoints.geometry.attributes.position as THREE.BufferAttribute;
-      const count = this.dustBasePos.length / 3;
-      for (let i = 0; i < count; i++) {
-        attr.setXYZ(
-          i,
-          this.dustBasePos[i * 3] + Math.sin(globalSec * 0.55 + i) * 0.22,
-          this.dustBasePos[i * 3 + 1] + Math.cos(globalSec * 0.42 + i * 0.7) * 0.14,
-          this.dustBasePos[i * 3 + 2]
-        );
+      this.dustPoints.visible = hasDust;
+      if (hasDust) {
+        const attr = this.dustPoints.geometry.attributes.position as THREE.BufferAttribute;
+        const count = this.dustBasePos.length / 3;
+        for (let i = 0; i < count; i++) {
+          attr.setXYZ(
+            i,
+            this.dustBasePos[i * 3] + Math.sin(globalSec * 0.55 + i) * 0.22,
+            this.dustBasePos[i * 3 + 1] + Math.cos(globalSec * 0.42 + i * 0.7) * 0.14,
+            this.dustBasePos[i * 3 + 2]
+          );
+        }
+        attr.needsUpdate = true;
       }
-      attr.needsUpdate = true;
     }
 
     for (let i = 0; i < this.smokeSprites.length; i++) {
@@ -2308,19 +3428,18 @@ export class WorldBuilder {
     this.zones.clear();
     this.props.clear();
     this.smokeSprites = [];
+    this.customParticleSprites = [];
+    this.particleTexCache.clear();
+    this.pendingSvgMounts = [];
+    this.pendingStateMounts = [];
+    this.pendingParticleSvgs = [];
     this.rainLines = null;
     this.dustPoints = null;
-    while (this.rootGroup.children.length > 0) {
-      const ch = this.rootGroup.children[0];
-      if (ch !== this.vfxGroup) {
-        this.rootGroup.remove(ch);
-      } else {
-        break;
-      }
-    }
+    this.skyDomeMesh = null;
     this.rootGroup.clear();
     this.vfxGroup.clear();
-    this.rootGroup.add(this.vfxGroup);
+    this.customParticlesGroup.clear();
+    this.rootGroup.add(this.vfxGroup, this.customParticlesGroup);
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     for (const t of this.textures) t.dispose();

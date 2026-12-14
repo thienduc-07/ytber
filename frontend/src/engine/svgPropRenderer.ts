@@ -52,7 +52,7 @@ export function sanitizeSvgMarkupV3(rawSvg: string | null | undefined): string |
 
   const envMatch = trimmed.match(/<svg\b[\s\S]*?<\/svg\s*>/i);
   if (!envMatch) return null;
-  let s = envMatch[0].slice(0, 24000);
+  let s = envMatch[0].slice(0, 64000);
 
   // Strip dangerous elements & event handlers & external URLs
   s = s.replace(/<\s*(script|foreignObject|iframe|object|embed|applet|link|meta|style)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
@@ -76,7 +76,164 @@ export function sanitizeSvgMarkupV3(rawSvg: string | null | undefined): string |
     attrs = ` viewBox="0 0 ${w} ${h}"${attrs}`;
   }
 
-  return `<svg${attrs}>${s.slice(openMatch[0].length)}`;
+  return autofitSvgTextElementsV45(`<svg${attrs}>${s.slice(openMatch[0].length)}`);
+}
+
+/**
+ * V4.5 No-Clipped-SVG-Text Guard:
+ * Automatically shrinks oversized `<text>` inside `svgMarkup` and clamps `x` within safe viewBox padding
+ * so labels like `"BÁN SẮT VỤN"` NEVER clip off the edge!
+ */
+export function autofitSvgTextElementsV45(cleanSvg: string): string {
+  if (!/<text\b/i.test(cleanSvg)) return cleanSvg;
+  const vbMatch = cleanSvg.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  const vbNums = vbMatch ? (vbMatch[1].match(/[+-]?\d+(?:\.\d+)?/g) || []).map(Number) : [0, 0, 128, 128];
+  const vx = vbNums.length === 4 && vbNums[2] > 0 ? vbNums[0] : 0;
+  const vw = vbNums.length === 4 && vbNums[2] > 0 ? vbNums[2] : 128;
+  const safeMargin = vw * 0.07;
+  const maxTextW = vw * 0.86;
+
+  return cleanSvg.replace(/<text\b([^>]*)>([\s\S]*?)<\/text>/gi, (full, rawAttrs: string, body: string) => {
+    const plain = body.replace(/<[^>]+>/g, '').trim();
+    if (!plain) return full;
+    let tAttrs = rawAttrs;
+    const fsMatch = tAttrs.match(/\bfont-size\s*=\s*["']?(\d+(?:\.\d+)?)/i);
+    let fs = fsMatch ? parseFloat(fsMatch[1]) : 16;
+    let estW = Math.max(1, plain.length * fs * 0.64);
+    if (estW > maxTextW) {
+      const nextFs = Math.max(5, Math.round(fs * (maxTextW / estW) * 100) / 100);
+      if (fsMatch) {
+        tAttrs = tAttrs.replace(/(\bfont-size\s*=\s*["']?)\d+(?:\.\d+)?/i, `$1${nextFs}`);
+      } else {
+        tAttrs = `${tAttrs} font-size="${nextFs}"`;
+      }
+      fs = nextFs;
+      estW = plain.length * fs * 0.64;
+    }
+
+    const anchorM = tAttrs.match(/\btext-anchor\s*=\s*["'](\w+)["']/i);
+    const anchor = (anchorM ? anchorM[1] : 'start').toLowerCase();
+    const xM = tAttrs.match(/\bx\s*=\s*["']([+-]?\d+(?:\.\d+)?)["']/i);
+    if (xM) {
+      const xVal = parseFloat(xM[1]);
+      let clamped = xVal;
+      if (anchor === 'middle') {
+        const minX = vx + safeMargin + estW * 0.5;
+        const maxX = vx + vw - safeMargin - estW * 0.5;
+        clamped = minX > maxX ? vx + vw * 0.5 : Math.max(minX, Math.min(maxX, xVal));
+      } else if (anchor === 'end') {
+        clamped = Math.max(vx + safeMargin + estW, Math.min(vx + vw - safeMargin, xVal));
+      } else {
+        clamped = Math.max(vx + safeMargin, Math.min(vx + vw - safeMargin - estW, xVal));
+      }
+      if (Math.abs(clamped - xVal) > 0.5) {
+        tAttrs = tAttrs.replace(/(\bx\s*=\s*["'])[+-]?\d+(?:\.\d+)?(["'])/i, `$1${Math.round(clamped * 10) / 10}$2`);
+      }
+    }
+    return `<text${tAttrs}>${body}</text>`;
+  });
+}
+
+export interface SafePropDimensionsV41 {
+  width: number;
+  height: number;
+  clampedLocalX: number;
+  bottomAnchored: boolean;
+  isReadableDocument: boolean;
+  isLargeEntity: boolean;
+  isLowFurniture: boolean;
+  isTabletopSmall: boolean;
+  isSignBanner: boolean;
+}
+
+/** V5 Safe Rotation Clamp: strictly bounds `swing_use` / `shake_vibrate` inside ±12° (±0.2094 rad)! */
+export function clampPropAnimRotationRadV5(animType: string, rawRad: number): number {
+  const maxRad = (12 * Math.PI) / 180;
+  if (animType === 'swing_use' || animType === 'shake_vibrate') {
+    return Math.max(-maxRad, Math.min(maxRad, rawRad));
+  }
+  return rawRad;
+}
+
+/**
+ * V4.1 / V5 Role-Based Prop Scale, Bottom-Anchor, Waist-Clearance & Frame Bounds Guard:
+ *  - Readable documents / newspapers / decrees (`newspaper`, `tờ báo`, `decree`, `mật lệnh`, `contract`,
+ *    `hợp đồng`, `document`, `tài liệu`, `notice`, `thông báo`, `letter`, `bức thư`, `map`, `bản đồ`):
+ *    kept clearly legible at `34%–56%` of 9:16 screen width (`0.97m–1.46m`, NEVER shrunk to a 60px stamp!).
+ *  - Large entities / animals / vehicles (`emu`, `đà điểu`, `bird`, `chim`, `truck`, `xe`, `elephant`,
+ *    `horse`, `tower`, `cannon`, `ship`): strictly bounded inside `x ∈ [8%, 92%]` so heads/tails never clip!
+ *  - Low furniture (`desk`, `table`, `counter`, `bàn`, `quầy`, `bench`): capped height `<= 0.95m` bottom-anchored.
+ *  - Tiny tabletop items (`cup`, `mug`, `suitcase`, `vali`, `phone`, `lamp`, `bell`, `bowl`): capped `<= 0.62m`.
+ */
+export function computeSafePropDimensionsV41(
+  kind: string,
+  label?: string,
+  localPosY = 0,
+  width?: number,
+  height?: number,
+  layerDepth?: string,
+  localPosX = 0
+): SafePropDimensionsV41 {
+  const low = `${kind || ''} ${label || ''}`.toLowerCase();
+  const isBack = (layerDepth || 'mid').toLowerCase() === 'back';
+  const isSignBanner = /sign|banner|biển hiệu|hoành phi/.test(low);
+  const isReadableDocument =
+    !isBack &&
+    /(newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|document|tài liệu|hồ sơ|notice|thông báo|letter|bức thư|poster|áp phích|map|bản đồ|biển nhỏ)/.test(
+      low
+    );
+  const isLargeEntity =
+    /(emu|đà điểu|bird|chim|truck|xe tải|car|ô tô|elephant|voi|horse|ngựa|tower|tháp|cannon|pháo|tank|ship|tàu|boat|thuyền|train|đoàn tàu)/.test(
+      low
+    );
+  const isLowFurniture =
+    !isBack &&
+    !isReadableDocument &&
+    /(\b(desk|table|counter|bench|stool|bàn|quầy|bục)\b|ban_lam_viec|ban_cafe|quay_bar)/.test(low);
+  const isTabletopSmall =
+    !isBack &&
+    !isLowFurniture &&
+    !isReadableDocument &&
+    !isLargeEntity &&
+    /(cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|book|ledger|sổ|phone|điện thoại|bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền)/.test(
+      low
+    );
+
+  const frameWorldW = 2.7;
+  let w = width ?? (kind === 'custom_svg_prop' ? 1.55 : 1.35);
+  let h = height ?? 1.35;
+  if (isReadableDocument) {
+    w = Math.max(frameWorldW * 0.36, Math.min(frameWorldW * 0.54, w));
+    h = Math.max(0.72, Math.min(1.25, h >= 0.72 ? h : w * 0.78));
+  } else if (isLowFurniture) {
+    h = Math.min(h, 0.95);
+    w = Math.min(w, 1.95);
+  } else if (isTabletopSmall) {
+    w = Math.min(w, 0.62);
+    h = Math.min(h, 0.62);
+  } else if (isLargeEntity && !isBack) {
+    w = Math.min(w, frameWorldW * 0.78);
+    h = Math.min(h, 2.35);
+  }
+
+  const maxHalfNorm = 0.42;
+  const halfWNorm = Math.min(maxHalfNorm, (w / frameWorldW) * 0.5);
+  const maxCenterX = Math.max(0, (maxHalfNorm - halfWNorm) * frameWorldW);
+  const clampedLocalX = isBack ? localPosX : Math.max(-maxCenterX, Math.min(maxCenterX, localPosX));
+
+  const bottomAnchored =
+    !isSignBanner && (localPosY <= 0.82 || isLowFurniture || isTabletopSmall || isLargeEntity || h >= 2.0);
+  return {
+    width: w,
+    height: h,
+    clampedLocalX,
+    bottomAnchored,
+    isReadableDocument,
+    isLargeEntity,
+    isLowFurniture,
+    isTabletopSmall,
+    isSignBanner,
+  };
 }
 
 /**

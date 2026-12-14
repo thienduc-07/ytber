@@ -14,6 +14,8 @@ import { getCachedSvgImageSync, shouldRenderCalloutTitle } from './svgPropRender
 
 export interface OverlayAnchorResolver {
   getTargetWorldPos: (targetId: string | null | undefined) => THREE.Vector3 | null;
+  /** Optional V4.1 highest character head+hat screen Y coordinate so overlays sit strictly ABOVE hats! */
+  getMinHeadTopScreenY?: () => number | null;
 }
 
 function projectToScreen(
@@ -54,18 +56,20 @@ export function drawActionOverlaysV3(
     if (beatProgress < startNorm || beatProgress > endNorm) continue;
 
     const u = Math.max(0, Math.min(1, (beatProgress - startNorm) / Math.max(0.05, endNorm - startNorm)));
-    const popIn = u < 0.18 ? u / 0.18 : 1.0;
-    const fadeOut = u > 0.86 ? (1.0 - u) / 0.14 : 1.0;
+    // V5 Snappy Overlay Pop: fade-in <= 0.12s (u < 0.08), solid opacity = 1.0 throughout active display!
+    const popIn = u < 0.08 ? u / 0.08 : 1.0;
+    const fadeOut = u > 0.90 ? (1.0 - u) / 0.10 : 1.0;
     const alpha = Math.max(0, Math.min(1, popIn * fadeOut));
     if (alpha < 0.02) continue;
 
     const anchorWorld = anchorResolver.getTargetWorldPos(ov.anchorTargetId);
     const screenAnchor = projectToScreen(anchorWorld, camera, width, height);
+    const headTopY = anchorResolver.getMinHeadTopScreenY?.() ?? null;
 
     if (ov.kind === 'comic_text') {
-      drawComicTextOverlay(ctx, ov, screenAnchor, u, popIn, alpha, globalSec, width, height, i);
+      drawComicTextOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height, i);
     } else if (ov.kind === 'callout_bubble') {
-      drawCalloutBubbleOverlay(ctx, ov, screenAnchor, u, popIn, alpha, globalSec, width, height);
+      drawCalloutBubbleOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height);
     }
   }
 }
@@ -74,6 +78,7 @@ function drawComicTextOverlay(
   ctx: CanvasRenderingContext2D,
   ov: Extract<ActionOverlayV3, { kind: 'comic_text' }>,
   screenAnchor: { x: number; y: number },
+  headTopY: number | null,
   u: number,
   popIn: number,
   alpha: number,
@@ -115,9 +120,12 @@ function drawComicTextOverlay(
     scale *= 0.86;
   }
 
-  // Clamp cleanly inside 9:16 safe bounds
-  x = Math.max(150, Math.min(width - 150, x));
-  y = Math.max(190, Math.min(height - 390, y));
+  // V4.1 Anti-Overlap Head/Hat Guard + Strict Safe Zone x ∈ [10%, 90%], y ∈ [12%, 70%]!
+  if (headTopY !== null && y > headTopY - 72) {
+    y = headTopY - 82;
+  }
+  x = Math.max(width * 0.14, Math.min(width * 0.86, x));
+  y = Math.max(height * 0.12, Math.min(height * 0.70, y));
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -153,13 +161,21 @@ function drawComicTextOverlay(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Bold cartoon offset drop shadow
-  ctx.fillStyle = 'rgba(12, 10, 14, 0.72)';
+  // V5 High-Contrast Backing Ribbon + Bold Cartoon Drop Shadow (crystal clear even over bright yellow/orange sky!)
+  const measuredW = ctx.measureText(text).width;
+  ctx.save();
+  ctx.fillStyle = 'rgba(14, 14, 22, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(-measuredW * 0.5 - 24, -fontSize * 0.58, measuredW + 48, fontSize * 1.16, 18);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(10, 10, 14, 0.88)';
   ctx.fillText(text, 7, 9);
 
-  // Thick ink outline + vibrant fill + crisp top highlight
+  // Thick ink outline (>= 14px on 1080p) + vibrant fill!
   ctx.strokeStyle = strokeCol;
-  ctx.lineWidth = Math.max(12, Math.round(fontSize * 0.2));
+  ctx.lineWidth = Math.max(14, Math.round(fontSize * 0.22));
   ctx.strokeText(text, 0, 0);
 
   ctx.fillStyle = fillCol;
@@ -171,6 +187,7 @@ function drawCalloutBubbleOverlay(
   ctx: CanvasRenderingContext2D,
   ov: Extract<ActionOverlayV3, { kind: 'callout_bubble' }>,
   screenAnchor: { x: number; y: number },
+  headTopY: number | null,
   u: number,
   popIn: number,
   alpha: number,
@@ -186,11 +203,17 @@ function drawCalloutBubbleOverlay(
 
   let cx =
     pos === 'top_left'
-      ? 215
+      ? Math.max(width * 0.10 + bubbleW * 0.5, 225)
       : pos === 'center_top'
         ? width * 0.5
-        : width - 215;
-  let cy = Math.min(height - bubbleH * 0.65, Math.max(bubbleH * 0.65, pos === 'center_top' ? 355 : 375));
+        : Math.min(width * 0.90 - bubbleW * 0.5, width - 225);
+  let cy = pos === 'center_top' ? 355 : 375;
+  // V4.1 Anti-Overlap Head/Hat Guard + Strict Safe Zone x ∈ [10%, 90%], y ∈ [12%, 70%]!
+  if (headTopY !== null && cy + bubbleH * 0.5 > headTopY - 24) {
+    cy = headTopY - bubbleH * 0.5 - 28;
+  }
+  cx = Math.max(width * 0.10 + bubbleW * 0.42, Math.min(width * 0.90 - bubbleW * 0.42, cx));
+  cy = Math.max(height * 0.12 + bubbleH * 0.35, Math.min(height * 0.70 - bubbleH * 0.35, cy));
 
   let scale =
     popIn < 1
@@ -281,16 +304,28 @@ function drawCalloutBubbleOverlay(
     ctx.stroke();
   }
 
-  // Vietnamese caption title pill at bottom of callout bubble (skipped when SVG already contains matching `<text>`!)
+  // V5 Callout Title Auto-Fit Pill: dynamically measures text width + enforces >= 16px horizontal padding
+  // on BOTH sides so ZERO leading/trailing Vietnamese characters EVER clip!
   if (showTitlePill && ov.title) {
-    const titleStr = ov.title.trim().slice(0, 22);
+    const titleStr = ov.title.trim().slice(0, 32);
+    const pillPadX = 16;
+    const pillW = bubbleW - 24;
+    const maxTextW = pillW - pillPadX * 2;
+    let tFontSz = 24;
+    ctx.font = `800 ${tFontSz}px "Montserrat", "Be Vietnam Pro", Arial, sans-serif`;
+    let tw = ctx.measureText(titleStr).width;
+    while (tw > maxTextW && tFontSz > 12) {
+      tFontSz -= 1;
+      ctx.font = `800 ${tFontSz}px "Montserrat", "Be Vietnam Pro", Arial, sans-serif`;
+      tw = ctx.measureText(titleStr).width;
+    }
+    const effPillW = Math.max(pillW, Math.ceil(tw + pillPadX * 2));
     ctx.fillStyle = '#1A1614';
     ctx.beginPath();
-    ctx.roundRect(bx + 18, by + bubbleH - 64, bubbleW - 36, 48, 16);
+    ctx.roundRect(-effPillW * 0.5, by + bubbleH - 64, effPillW, 48, 16);
     ctx.fill();
 
     ctx.fillStyle = '#FFD166';
-    ctx.font = '800 24px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(titleStr, 0, by + bubbleH - 40);

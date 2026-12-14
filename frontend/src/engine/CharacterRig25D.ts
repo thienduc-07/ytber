@@ -364,27 +364,6 @@ function drawLimbSegmentCanvas(
   return c;
 }
 
-function drawPelvisBlockCanvas(trouserCol: string): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 160;
-  const ctx = c.getContext('2d')!;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  const g = ctx.createLinearGradient(36, 20, 220, 130);
-  g.addColorStop(0, shade(trouserCol, 1.06));
-  g.addColorStop(0.65, trouserCol);
-  g.addColorStop(1, shade(trouserCol, 0.82));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.roundRect(42, 18, 172, 114, 42);
-  ctx.fill();
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 8.5;
-  ctx.stroke();
-  return c;
-}
-
 export class CharacterRig25D {
   public readonly dna: CastMemberV2;
   public readonly rootGroup = new THREE.Group();
@@ -399,12 +378,14 @@ export class CharacterRig25D {
   private readonly leftElbowPivot = new THREE.Group();
   private readonly rightShoulderPivot = new THREE.Group();
   private readonly rightElbowPivot = new THREE.Group();
-  private pelvisMesh: THREE.Mesh | null = null;
+  private contactShadowMesh: THREE.Mesh | null = null;
   private hangingPropPivot: THREE.Group | null = null;
   private customPropMesh: THREE.Mesh | null = null;
   private customPropMat: THREE.MeshStandardMaterial | null = null;
   private heldPropTextureMap = new Map<string, THREE.CanvasTexture>();
   private lastHeldPropSvg: string | null = null;
+  private bodyPartMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly charPhaseHash: number;
 
   private readonly torsoCanvas: HTMLCanvasElement;
   private readonly torsoTexture: THREE.CanvasTexture;
@@ -422,15 +403,51 @@ export class CharacterRig25D {
   constructor(dna: CastMemberV2) {
     this.dna = dna;
     this.rootGroup.name = `CharRig25D_${dna.id}`;
+    // Deterministic per-character phase hash for natural out-of-phase blink & breathing (V4.5)
+    let h = 17;
+    for (let i = 0; i < dna.id.length; i++) {
+      h = (h * 31 + dna.id.charCodeAt(i)) % 997;
+    }
+    this.charPhaseHash = h / 997;
 
     // Scale height subtly by bodyBuild
     const hScale = dna.bodyBuild === 'tall' ? 1.07 : dna.bodyBuild === 'slim' ? 0.96 : 1.0;
     this.rootGroup.scale.setScalar(hScale);
 
+    // V5 Soft Oval Contact Shadow (`rgba(0, 0, 0, 0.22)`) grounded directly under character soles!
+    {
+      const sc = document.createElement('canvas');
+      sc.width = 128;
+      sc.height = 64;
+      const sctx = sc.getContext('2d')!;
+      const sg = sctx.createRadialGradient(64, 32, 8, 64, 32, 56);
+      sg.addColorStop(0.0, 'rgba(0, 0, 0, 0.26)');
+      sg.addColorStop(0.58, 'rgba(0, 0, 0, 0.16)');
+      sg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+      sctx.fillStyle = sg;
+      sctx.fillRect(0, 0, 128, 64);
+      const sTex = new THREE.CanvasTexture(sc);
+      const sGeo = new THREE.PlaneGeometry(0.86, 0.34);
+      sGeo.rotateX(-Math.PI / 2);
+      const sMat = new THREE.MeshBasicMaterial({
+        map: sTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 1.0,
+      });
+      this.geometries.push(sGeo);
+      this.materials.push(sMat);
+      this.textures.push(sTex);
+      const shadowMesh = new THREE.Mesh(sGeo, sMat);
+      shadowMesh.position.set(0, 0.015, 0);
+      this.rootGroup.add(shadowMesh);
+      this.contactShadowMesh = shadowMesh;
+    }
+
     this.pelvisGroup.position.set(0, 0.72, 0);
     this.rootGroup.add(this.pelvisGroup);
 
-    // 1. Overlapping Pelvis/Hip Block + Articulated Legs (ZERO detached floating leg gap in ANY pose!)
+    // 1. V5 Clean Seamless Hip-to-Leg Silhouette (NO bulky dark-grey pelvis lump poking out at thighs!)
     const trouserCol =
       dna.outfitStyle === 'traditional_ao_ba_ba'
         ? '#26232C'
@@ -440,29 +457,24 @@ export class CharacterRig25D {
             ? shade(dna.secondaryColor, 0.72)
             : '#3D4250';
 
-    const pelvisCanvas = drawPelvisBlockCanvas(trouserCol);
-    const pelvisBuilt = createBodyPartMesh(pelvisCanvas, 0.48, 0.28, 0, -0.02, -0.008, this.geometries, this.materials, this.textures);
-    this.pelvisMesh = pelvisBuilt.mesh;
-    this.pelvisGroup.add(this.pelvisMesh);
-
     const leftLegCanvas = drawLimbSegmentCanvas(trouserCol, '#2E2324', true, false, dna.skinTone);
     const rightLegCanvas = drawLimbSegmentCanvas(shade(trouserCol, 0.92), '#2E2324', true, false, dna.skinTone);
 
-    this.leftHipPivot.position.set(-0.125, -0.02, -0.015);
-    this.rightHipPivot.position.set(0.125, -0.02, -0.015);
+    // Legs sit cleanly tucked behind the extended shirt/coat hem (z = -0.02) so zero thigh lump or gap appears!
+    this.leftHipPivot.position.set(-0.115, 0.02, -0.02);
+    this.rightHipPivot.position.set(0.115, 0.02, -0.02);
     this.pelvisGroup.add(this.leftHipPivot, this.rightHipPivot);
 
-    // Leg top overlaps cleanly INTO the pelvis block (+0.07 above hip pivot!) so 0px gap ever opens!
-    const lLeg = createBodyPartMesh(leftLegCanvas, 0.34, 0.76, 0, -0.27, 0, this.geometries, this.materials, this.textures);
-    const rLeg = createBodyPartMesh(rightLegCanvas, 0.34, 0.76, 0, -0.27, 0, this.geometries, this.materials, this.textures);
+    const lLeg = createBodyPartMesh(leftLegCanvas, 0.31, 0.76, 0, -0.30, 0, this.geometries, this.materials, this.textures);
+    const rLeg = createBodyPartMesh(rightLegCanvas, 0.31, 0.76, 0, -0.30, 0, this.geometries, this.materials, this.textures);
     this.leftHipPivot.add(lLeg.mesh);
     this.rightHipPivot.add(rLeg.mesh);
 
-    // 2. Organic Torso (pivoted at waist y = 0, dynamically redrawable for V3 `appearanceOverride`!)
+    // 2. Seamless Torso Coat/Shirt draping cleanly over the upper hips (covers leg join cleanly!)
     this.torsoGroup.position.set(0, 0.0, 0);
     this.pelvisGroup.add(this.torsoGroup);
     this.torsoCanvas = drawTorsoCanvas(dna);
-    const torsoBuilt = createBodyPartMesh(this.torsoCanvas, 0.68, 0.76, 0, 0.32, 0, this.geometries, this.materials, this.textures);
+    const torsoBuilt = createBodyPartMesh(this.torsoCanvas, 0.70, 0.86, 0, 0.29, 0.004, this.geometries, this.materials, this.textures);
     this.torsoTexture = torsoBuilt.texture;
     this.lastTorsoSignature = `${dna.outfitStyle}|${dna.primaryColor}`;
     this.torsoGroup.add(torsoBuilt.mesh);
@@ -552,7 +564,8 @@ export class CharacterRig25D {
         pMesh.position.set(0, 0.42, 0.032);
         this.torsoGroup.add(pMesh);
       } else {
-        pMesh.position.set(0.02, -0.26, 0.045);
+        // V4.5: Anchored tightly at the center of the right mitten hand!
+        pMesh.position.set(0.0, -0.25, 0.048);
         this.rightElbowPivot.add(pMesh);
       }
       pMesh.visible = Boolean(dna.heldPropSvg || dna.customPropSvg);
@@ -571,8 +584,38 @@ export class CharacterRig25D {
     this.headTexture = headBuilt.texture;
     this.neckPivot.add(headBuilt.mesh);
 
+    // Track standard body materials for V4.2 rear-row crowd depth dimming & V4.6 ambient lighting tint
+    for (const m of this.materials) {
+      if (m instanceof THREE.MeshStandardMaterial) {
+        this.bodyPartMaterials.push(m);
+      }
+    }
+
     // Initial neutral closed-mouth draw
     this.redrawHead('neutral', 'camera', false, 'closed', 0);
+  }
+
+  /**
+   * V4.2 / V4.6 Depth Dimming & Subtle Ambient Tint (e.g. `0.88` for back-row crowd extras
+   * plus subtle `6–10%` scene lighting color blend so 2D characters sit naturally in any backdrop!).
+   */
+  public setVisualTint(dimmingFactor = 1.0, ambientHex?: string, ambientMix = 0.08): void {
+    const dim = clamp(dimmingFactor, 0.65, 1.05);
+    const baseCol = new THREE.Color(dim, dim, dim);
+    if (ambientHex && /^#[0-9a-fA-F]{6}$/.test(ambientHex)) {
+      baseCol.lerp(new THREE.Color(ambientHex).multiplyScalar(dim), clamp(ambientMix, 0, 0.14));
+    }
+    for (const mat of this.bodyPartMaterials) {
+      mat.color.copy(baseCol);
+    }
+  }
+
+  public getHeadTopWorldPosition(): THREE.Vector3 {
+    const effHeadgear = this.dna.headgear || 'none';
+    const extraHatH = effHeadgear !== 'none' ? 0.22 : 0.06;
+    const out = new THREE.Vector3(0, 0.56 + extraHatH, 0);
+    this.neckPivot.updateMatrixWorld(true);
+    return this.neckPivot.localToWorld(out);
   }
 
   public async prepareCustomProp(extraHeldSvgs: Array<string | null | undefined> = []): Promise<void> {
@@ -678,27 +721,88 @@ export class CharacterRig25D {
       }
     }
 
-    // Hide legs cleanly below hip when physically seated inside a vehicle cabin!
+    // Hide legs & ground shadow cleanly when physically seated inside a vehicle cabin!
     const isSittingChair = Boolean(isChairSeated || action === 'sit');
     const hideLegs = Boolean(isSeatedAttached);
     this.leftHipPivot.visible = !hideLegs;
     this.rightHipPivot.visible = !hideLegs;
-    if (this.pelvisMesh) this.pelvisMesh.visible = !hideLegs;
+    if (this.contactShadowMesh) this.contactShadowMesh.visible = !hideLegs;
 
-    // Reset all joint pivots deterministically (ZERO Math.random(), ZERO robotic whole-body sine wobble!)
+    // Reset all joint pivots deterministically (ZERO Math.random()!)
     this.pelvisGroup.position.set(0, isSeatedAttached ? 0.36 : isSittingChair ? 0.56 : 0.72, isSittingChair ? 0.06 : 0);
     this.torsoGroup.rotation.set(0, 0, 0);
     this.neckPivot.rotation.set(0, 0, 0);
     this.leftHipPivot.rotation.set(0, 0, 0);
     this.rightHipPivot.rotation.set(0, 0, 0);
-    this.leftShoulderPivot.rotation.set(0, 0, 0.12);
-    this.leftElbowPivot.rotation.set(0, 0, -0.14);
-    this.rightShoulderPivot.rotation.set(0, 0, -0.12);
-    this.rightElbowPivot.rotation.set(0, 0, 0.14);
 
-    // Subtle organic breathing chest lift
-    const breath = Math.sin(globalSec * 2.1) * 0.008;
+    // V5 Natural Relaxed Resting Arms (ZERO stiff T-pose / A-pose outstretched arms!)
+    // Idle/listening characters hang arms softly curved along hips, hands behind back, or akimbo;
+    // ONLY raise ONE arm for `point`/`explaining`/`work_tool` with bounded `arm_reach <= 0.38 * shoulder_width`!
+    if (pose === 'smug' || pose === 'proud') {
+      // Confident hands-on-hips / compact crossed arms
+      this.leftShoulderPivot.rotation.set(0, 0, -0.22);
+      this.leftElbowPivot.rotation.set(0, 0, 0.68);
+      this.rightShoulderPivot.rotation.set(0, 0, 0.22);
+      this.rightElbowPivot.rotation.set(0, 0, -0.68);
+    } else if (pose === 'explaining' || pose === 'pointing') {
+      // Single expressive right hand gesturing while left arm rests softly by hip!
+      this.leftShoulderPivot.rotation.set(0, 0, -0.08);
+      this.leftElbowPivot.rotation.set(0, 0, 0.28);
+      this.rightShoulderPivot.rotation.set(0, 0, 0.42 + Math.sin(globalSec * 3.8 + this.charPhaseHash * 6.0) * 0.07);
+      this.rightElbowPivot.rotation.set(0, 0, 0.38);
+    } else if (pose === 'shocked_sweat' || pose === 'terrified_pale') {
+      // Compact alarmed hands drawn near chest/cheeks (NEVER piercing adjacent characters!)
+      this.leftShoulderPivot.rotation.set(0, 0, -0.32);
+      this.leftElbowPivot.rotation.set(0, 0, -0.82);
+      this.rightShoulderPivot.rotation.set(0, 0, 0.32);
+      this.rightElbowPivot.rotation.set(0, 0, 0.82);
+    } else if (pose === 'thinking' || pose === 'worried') {
+      // One hand resting thoughtfully near chin, other relaxed softly down by hip
+      this.leftShoulderPivot.rotation.set(0, 0, -0.08);
+      this.leftElbowPivot.rotation.set(0, 0, 0.22);
+      this.rightShoulderPivot.rotation.set(0, 0, 0.34);
+      this.rightElbowPivot.rotation.set(0, 0, 0.92);
+    } else if (pose === 'happy' || pose === 'celebrating') {
+      const cheer = Math.sin(globalSec * 5.2 + this.charPhaseHash * 5.0) * 0.10;
+      this.leftShoulderPivot.rotation.set(0, 0, -0.46 + cheer);
+      this.leftElbowPivot.rotation.set(0, 0, -0.32);
+      this.rightShoulderPivot.rotation.set(0, 0, 0.46 - cheer);
+      this.rightElbowPivot.rotation.set(0, 0, 0.32);
+    } else {
+      // Natural curved idle: arms gently tucked along hips / hands loosely clasped behind waist (zero wide A/T flare!)
+      const variant = Math.floor(this.charPhaseHash * 3);
+      if (variant === 0) {
+        // Soft natural hang curved inward along hips
+        this.leftShoulderPivot.rotation.set(0, 0, -0.06);
+        this.leftElbowPivot.rotation.set(0, 0, 0.24);
+        this.rightShoulderPivot.rotation.set(0, 0, 0.06);
+        this.rightElbowPivot.rotation.set(0, 0, -0.24);
+      } else if (variant === 1) {
+        // One hand resting casually on hip, other hanging relaxed
+        this.leftShoulderPivot.rotation.set(0, 0, -0.18);
+        this.leftElbowPivot.rotation.set(0, 0, 0.56);
+        this.rightShoulderPivot.rotation.set(0, 0, 0.05);
+        this.rightElbowPivot.rotation.set(0, 0, -0.20);
+      } else {
+        // Hands tucked neatly behind back / waist
+        this.leftShoulderPivot.rotation.set(0, 0, -0.12);
+        this.leftElbowPivot.rotation.set(0, 0, 0.44);
+        this.rightShoulderPivot.rotation.set(0, 0, 0.12);
+        this.rightElbowPivot.rotation.set(0, 0, -0.44);
+      }
+    }
+
+    // V4.5 Natural Organic Breathing (±1.5% vertical chest bob) + Expressive Subtle Head Nod/Tilt!
+    const breathPhase = globalSec * (2.05 + this.charPhaseHash * 0.45) + this.charPhaseHash * Math.PI * 2;
+    const breath = Math.sin(breathPhase) * 0.011;
     this.torsoGroup.position.y = breath;
+    const breathScaleY = 1.0 + Math.sin(breathPhase) * 0.015;
+    const isSpeakingHere = lipSync.mode === 'dialogue' && lipSync.activeLipSyncTargetId === this.dna.id;
+    const emphasisNod = isSpeakingHere
+      ? Math.sin(globalSec * 6.4) * (0.045 * Math.max(0.25, lipSync.mouthOpenness))
+      : Math.sin(beatProgress * Math.PI * 2 + this.charPhaseHash * 4.0) * 0.025;
+    this.neckPivot.rotation.z = emphasisNod;
+    this.neckPivot.position.y = 0.615 + Math.abs(emphasisNod) * 0.08;
 
     // Articulated limb kinematics per `action`!
     if (action === 'walk') {
@@ -764,9 +868,9 @@ export class CharacterRig25D {
       this.rightElbowPivot.rotation.z = 1.05; // Hand thoughtfully near chin
     }
 
-    // Hard arm angle safety clamp so limbs NEVER stretch wildly into adjacent characters
-    this.leftShoulderPivot.rotation.z = clamp(this.leftShoulderPivot.rotation.z, -0.95, 0.95);
-    this.rightShoulderPivot.rotation.z = clamp(this.rightShoulderPivot.rotation.z, -0.95, 0.95);
+    // V5 Strict Arm Reach Clamp (`arm_reach <= 0.38 * shoulder_width`, max ±0.66 rad) so hands NEVER pierce neighbors!
+    this.leftShoulderPivot.rotation.z = clamp(this.leftShoulderPivot.rotation.z, -0.66, 0.66);
+    this.rightShoulderPivot.rotation.z = clamp(this.rightShoulderPivot.rotation.z, -0.66, 0.66);
 
     // Counter-rotate hanging lantern so it ALWAYS hangs straight down with gravity (NEVER sticking sideways!)
     if (this.hangingPropPivot) {
@@ -775,13 +879,14 @@ export class CharacterRig25D {
         -(this.leftShoulderPivot.rotation.z + this.leftElbowPivot.rotation.z + this.torsoGroup.rotation.z) + sway;
     }
 
-    // Subtle snappy 2-frame pop at beat start
+    // Subtle snappy 2-frame pop at beat start combined with natural ±1.5% breathing scale
     const popEnv = beatProgress < 0.08 ? Math.sin((beatProgress / 0.08) * Math.PI) * 0.045 : 0;
-    this.torsoGroup.scale.set(1 + popEnv, 1 - popEnv * 0.6, 1);
+    this.torsoGroup.scale.set(1 + popEnv, breathScaleY - popEnv * 0.4, 1);
 
-    // Deterministic natural eye blink every ~3.4 seconds (120ms duration)
-    const blinkCycle = (globalSec + this.dna.id.length * 0.73) % 3.4;
-    const blinkClosed = blinkCycle > 3.26;
+    // V4.5 Deterministic Natural Phase-Offset Eye Blink (2.6s–4.2s per character, 120ms close)
+    const blinkPeriod = 2.6 + this.charPhaseHash * 1.6;
+    const blinkCycle = (globalSec + this.charPhaseHash * 3.1) % blinkPeriod;
+    const blinkClosed = blinkCycle > blinkPeriod - 0.125;
 
     // HARD RENDER-LEVEL LIP-SYNC GATE:
     // ONLY this character (`lipSync.activeLipSyncTargetId === this.dna.id` AND `mode === 'dialogue'`)
@@ -1058,8 +1163,63 @@ export class CharacterRig25D {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
-    } else if (effHeadgear === 'cap' || effHeadgear === 'pith_helmet' || effHeadgear === 'bowler_hat') {
-      ctx.fillStyle = this.dna.accentColor;
+    } else if (effHeadgear === 'bowler_hat') {
+      // V4.1 TRUE CLASSIC BOWLER HAT (Mũ quả dưa cổ điển — charcoal/black dome, narrow curled upturned side brims, thin satin ribbon!)
+      ctx.save();
+      // Subtle rim contrast halo so classic dark bowler hat pops even against dark interiors
+      ctx.strokeStyle = 'rgba(255, 244, 214, 0.48)';
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 118, rx * 0.84, 72, 0, Math.PI, 0);
+      ctx.stroke();
+
+      // Rounded classic charcoal/black bowler dome
+      const domeGrad = ctx.createLinearGradient(cx - rx * 0.8, cy - 190, cx + rx * 0.8, cy - 72);
+      domeGrad.addColorStop(0.0, '#3C404C');
+      domeGrad.addColorStop(0.45, '#22242C');
+      domeGrad.addColorStop(1.0, '#14151B');
+      ctx.fillStyle = domeGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.86, cy - 78);
+      ctx.bezierCurveTo(cx - rx * 0.90, cy - 196, cx + rx * 0.90, cy - 196, cx + rx * 0.86, cy - 78);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle glossy top-left highlight curve on bowler crown
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(cx - 18, cy - 122, rx * 0.56, Math.PI * 1.15, Math.PI * 1.58);
+      ctx.stroke();
+
+      // Sleek thin ribbon band at base of crown
+      ctx.fillStyle = '#525866';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(cx - rx * 0.85, cy - 96, rx * 1.70, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Classic narrow bowler brim curling softly upward at both left & right sides
+      ctx.fillStyle = '#1D1F26';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 1.16, cy - 88);
+      ctx.quadraticCurveTo(cx - rx * 1.02, cy - 58, cx, cy - 60);
+      ctx.quadraticCurveTo(cx + rx * 1.02, cy - 58, cx + rx * 1.16, cy - 88);
+      ctx.quadraticCurveTo(cx + rx * 0.92, cy - 72, cx, cy - 74);
+      ctx.quadraticCurveTo(cx - rx * 0.92, cy - 72, cx - rx * 1.16, cy - 88);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (effHeadgear === 'cap' || effHeadgear === 'pith_helmet') {
+      ctx.fillStyle = effHeadgear === 'pith_helmet' ? '#D9C89E' : this.dna.accentColor;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 9;
       ctx.beginPath();
@@ -1068,7 +1228,7 @@ export class CharacterRig25D {
       ctx.fill();
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(cx + (effHeadgear === 'cap' ? 24 : 0), cy - 68, rx * 1.06, 20, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + (effHeadgear === 'cap' ? 28 : 0), cy - 68, rx * 1.08, 19, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else if (effHeadgear === 'crown_turban') {

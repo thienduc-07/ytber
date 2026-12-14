@@ -669,27 +669,50 @@ def _select_dialogue_voice_and_shift(
     hair_low = str((char_spec or {}).get("hairStyle") or "").lower()
     facial_low = str((char_spec or {}).get("facialHair") or "none").lower()
 
+    explicit_voice = str((char_spec or {}).get("voiceId") or "").strip()
+    explicit_gender = str((char_spec or {}).get("gender") or "").strip().lower()
+    explicit_is_female = (
+        "hoaimy" in explicit_voice.lower()
+        or "female" in explicit_voice.lower()
+        or explicit_gender in ("female", "nu", "nữ", "f")
+    )
+    explicit_is_male = (
+        "namminh" in explicit_voice.lower()
+        or ("male" in explicit_voice.lower() and "female" not in explicit_voice.lower())
+        or explicit_gender in ("male", "nam", "m")
+    )
+
     is_female_or_elder_woman = (
-        ent_low == "ghost_apparition"
-        or any(
-            kw in name_low
-            for kw in (
-                "bà", "cụ bà", "mẹ", "cô", "chị", "lan", "linh", "hương", "mai",
-                "tiểu thư", "nữ", "ngọc", "hoa", "trang", "thảo", "vy",
+        explicit_is_female
+        or (
+            not explicit_is_male
+            and (
+                ent_low == "ghost_apparition"
+                or any(
+                    kw in name_low
+                    for kw in (
+                        "bà", "cụ bà", "mẹ", "cô", "chị", "lan", "linh", "hương", "mai",
+                        "tiểu thư", "nữ", "ngọc", "hoa", "trang", "thảo", "vy",
+                    )
+                )
+                or (
+                    hair_low in ("long", "braid")
+                    and facial_low == "none"
+                    and not any(k in name_low for k in ("ông", "tướng", "vua"))
+                )
             )
         )
-        or (hair_low in ("long", "braid") and facial_low == "none" and not any(k in name_low for k in ("ông", "tướng", "vua")))
     )
     is_elder = any(kw in name_low for kw in ("bà lão", "cụ", "ông lão", "già"))
     is_villain = role_low == "antagonist" or ent_low == "shadow_entity"
 
     if is_female_or_elder_woman:
-        dlg_voice = "vi-VN-HoaiMyNeural"
+        # V5 Strict Gender Role Lock: ALWAYS honor female `cast[].voiceId` even when Dashboard default is male!
+        dlg_voice = explicit_voice if (explicit_voice.endswith("Neural") and explicit_is_female) else "vi-VN-HoaiMyNeural"
         default_shift = -1.6 if is_elder else (0.6 if ent_low == "ghost_apparition" else 0.0)
         eq_prof = "elder_warm" if is_elder else ("ethereal" if ent_low == "ghost_apparition" else "dialogue_presence")
     else:
-        # Male character: if narrator is female use NamMinh directly; if narrator is NamMinh apply subtle vocal distinction!
-        dlg_voice = "vi-VN-NamMinhNeural"
+        dlg_voice = explicit_voice if (explicit_voice.endswith("Neural") and explicit_is_male) else "vi-VN-NamMinhNeural"
         if narrator_voice == "vi-VN-NamMinhNeural":
             default_shift = -2.0 if (is_elder or is_villain) else 1.8
         else:

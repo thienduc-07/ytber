@@ -4,8 +4,10 @@ import { CinemaPostProcessor } from '../engine25d/postProcessing';
 import type { StoryboardV2 } from '../schema/storyboardV2';
 import { WorldBuilder } from './WorldBuilder';
 import { CharacterRig25D } from './CharacterRig25D';
+import { CrowdManager } from './CrowdManager';
 import { CameraDirector } from './CameraDirector';
 import { AudioSyncManager, drawKineticSubtitlesV2 } from './AudioSyncManager';
+import { SceneryLayerCompositor, getZoneAmbientHex } from './SceneryLayerCompositor';
 import {
   computeStickyAppearancesV3,
   rasterizeSvgToImageCached,
@@ -62,9 +64,14 @@ export class RickClipsEngineV2 {
   private readonly postProcessor: CinemaPostProcessor;
 
   private readonly worldBuilder: WorldBuilder;
+  private readonly crowdManager: CrowdManager;
+  private readonly sceneryCompositor: SceneryLayerCompositor;
   private readonly cameraDirector: CameraDirector;
   public readonly audioSync: AudioSyncManager;
   private readonly rigs = new Map<string, CharacterRig25D>();
+  private readonly fxMaskCanvas: HTMLCanvasElement;
+  private readonly fxMaskCtx: CanvasRenderingContext2D;
+  private loadedScenerySignature = '';
 
   private loadedStoryId: string | null = null;
   private stickyAppearances: Array<Map<string, StickyCharacterAppearance>> = [];
@@ -85,10 +92,15 @@ export class RickClipsEngineV2 {
     this.webglCanvas.width = width;
     this.webglCanvas.height = height;
 
+    this.fxMaskCanvas = document.createElement('canvas');
+    this.fxMaskCanvas.width = width;
+    this.fxMaskCanvas.height = height;
+    this.fxMaskCtx = this.fxMaskCanvas.getContext('2d')!;
+
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.webglCanvas,
       antialias: true,
-      alpha: false,
+      alpha: true,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
@@ -106,6 +118,8 @@ export class RickClipsEngineV2 {
 
     this.postProcessor = new CinemaPostProcessor(this.renderer, this.scene, this.camera, width, height);
     this.worldBuilder = new WorldBuilder(this.scene);
+    this.crowdManager = new CrowdManager(this.scene);
+    this.sceneryCompositor = new SceneryLayerCompositor();
     this.cameraDirector = new CameraDirector();
     this.audioSync = new AudioSyncManager();
   }
@@ -181,22 +195,37 @@ export class RickClipsEngineV2 {
    * Builds the Persistent Multi-Zone 3D World + articulated character rigs ONCE for the entire
    * Storyboard V2 (ZERO scene teardown between beats!).
    */
+  private computeScenerySignature(storyboard: StoryboardV2): string {
+    return (storyboard.world.zones || [])
+      .map((z) => `${z.id}:${z.backdropImagePath || ''}:${z.backdropLayers?.far_bg?.length || 0}:${z.backdropLayers?.mid_bg?.length || 0}`)
+      .join('|');
+  }
+
   public async loadStoryboard(storyboard: StoryboardV2): Promise<void> {
     if (this.disposed) throw new Error('RickClipsEngineV2 has been disposed');
-    if (this.loadedStoryId === storyboard.storyId && this.rigs.size > 0) {
+    const scenerySig = this.computeScenerySignature(storyboard);
+    if (
+      this.loadedStoryId === storyboard.storyId &&
+      this.loadedScenerySignature === scenerySig &&
+      this.rigs.size > 0
+    ) {
       return;
     }
 
-    // Dispose old rigs cleanly
+    // Dispose old rigs & pooled crowd cleanly
     for (const r of this.rigs.values()) {
       this.scene.remove(r.rootGroup);
       r.dispose();
     }
     this.rigs.clear();
+    this.crowdManager.clear();
 
-    // Build unified multi-zone persistent 3D world + rasterize ALL SVG props, states, diorama layers & particles!
+    // Build unified multi-zone persistent 3D world + rasterize ALL SVG props, states, diorama layers, scenery layers & particles!
     this.worldBuilder.buildWorld(storyboard);
-    await this.worldBuilder.prepareSvgAssets();
+    await Promise.all([
+      this.worldBuilder.prepareSvgAssets(),
+      this.sceneryCompositor.prepareZones(storyboard.world.zones || []),
+    ]);
 
     // Compute sticky `appearanceOverride` inheritance once across all beats
     this.stickyAppearances = computeStickyAppearancesV3(storyboard.cast, storyboard.beats);
@@ -235,6 +264,7 @@ export class RickClipsEngineV2 {
       await this.audioSync.loadAudioForRmsAnalysis(storyboard.audioUrl);
     }
     this.loadedStoryId = storyboard.storyId;
+    this.loadedScenerySignature = scenerySig;
   }
 
   public renderGlobalFrame(storyboard: StoryboardV2, frameIndex: number): void {
@@ -275,8 +305,11 @@ export class RickClipsEngineV2 {
       this.camera
     );
 
-    // 3. Position & animate ONLY staged characters in the active beat (sticky V3 `appearanceOverride` + chair Z-order!)
+    // 3. Position & animate ONLY staged characters in the active beat + V4.2 Crowd Groups + V4.6 ambient tint!
+    const activeZoneSpec = storyboard.world.zones.find((z) => z.id === beat.zoneId);
+    const ambientHex = getZoneAmbientHex(activeZoneSpec);
     const stagedWorldPos = new Map<string, THREE.Vector3>();
+    const activeHeadTopsWorld: THREE.Vector3[] = [];
     for (const rig of this.rigs.values()) {
       rig.rootGroup.visible = false;
     }
@@ -285,6 +318,7 @@ export class RickClipsEngineV2 {
       const rig = this.rigs.get(st.characterId);
       if (!rig) continue;
       rig.rootGroup.visible = true;
+      rig.setVisualTint(1.0, ambientHex, 0.08);
 
       let localPos = st.localPos;
       if (st.endLocalPos) {
@@ -321,7 +355,20 @@ export class RickClipsEngineV2 {
         appearance: beatAppearances?.get(st.characterId),
       });
       stagedWorldPos.set(st.characterId, new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.52, tr.worldPos.z));
+      activeHeadTopsWorld.push(rig.getHeadTopWorldPosition());
     }
+
+    // V4.2 / V5 Update Crowd Groups (`beat.crowdGroups[]`) with non-overlap spacing (`min_dx >= 0.42m`) & diverse expressions!
+    const activeZoneOffset = this.worldBuilder.getZoneWorldOffset(beat.zoneId);
+    this.crowdManager.updateForBeat(
+      beat,
+      activeZoneOffset,
+      beatProgress,
+      globalSec,
+      camEval.pose.position,
+      ambientHex,
+      Array.from(stagedWorldPos.values())
+    );
 
     const resolveTargetWorldPos = (targetId: string | null | undefined): THREE.Vector3 | null => {
       if (!targetId) return null;
@@ -330,7 +377,18 @@ export class RickClipsEngineV2 {
       return this.worldBuilder.getPropWorldPosition(targetId);
     };
 
-    // 4. Update persistent 3D World props (Active Zone Isolation, sticky `swap_state`, billboard facing) & `customParticles`
+    const getMinHeadTopScreenY = (): number | null => {
+      if (activeHeadTopsWorld.length === 0) return null;
+      let minY = Infinity;
+      for (const wp of activeHeadTopsWorld) {
+        const ndc = wp.clone().project(this.camera);
+        const sy = (-ndc.y * 0.5 + 0.5) * this.height;
+        if (sy < minY) minY = sy;
+      }
+      return Number.isFinite(minY) ? minY : null;
+    };
+
+    // 4. Update persistent 3D World props (Hard Active Zone Isolation, Closeup Anti-Occlusion, particles)
     this.worldBuilder.updateForFrame(beat, beatProgress, globalSec, {
       storyboard,
       beatLocalSec,
@@ -338,26 +396,138 @@ export class RickClipsEngineV2 {
       resolveTargetWorldPos,
     });
 
-    // 5. Render through CinemaPostProcessor (calibrated Bloom so skin & white clothes NEVER blow out!)
+    // 5. Render Scene (V4.6 Multi-Layer Scenery Mode OR Full 3D CinemaPostProcessor Mode!)
     const isHorror = storyboard.pacingMode === 'slow_dread' || storyboard.genre === 'horror_folklore';
-    const isDay =
-      Boolean(beat.zoneId) &&
-      storyboard.world.zones.find((z) => z.id === beat.zoneId)?.lightingMood === 'golden_daylight';
-    this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
-    this.postProcessor.render({
-      timeSec: globalSec,
-      bloomStrength: isHorror ? 0.14 : 0.09,
-      bloomThreshold: 0.96,
-      vignetteStrength: isHorror ? 0.42 : isDay ? 0.16 : 0.26,
-      chromaticAberration: camEval.whipBlurAmount * 0.0085,
-      shadowTintHex: isHorror ? '#0D1528' : isDay ? '#2B3554' : '#181E38',
-      highlightTintHex: isHorror ? '#FFB464' : isDay ? '#FFF1D2' : '#FFD49B',
-      splitToneMix: isHorror ? 0.18 : 0.12,
-      contrast: isHorror ? 1.10 : 1.04,
-    });
+    const isDay = activeZoneSpec?.lightingMood === 'golden_daylight';
+    const useMultiLayerScenery =
+      this.worldBuilder.zoneHasCustomScenery(beat.zoneId) &&
+      this.sceneryCompositor.hasPreparedScenery(beat.zoneId);
 
-    // 6. Composite WebGL frame + subtle whip-pan smear + V3 Kinetic Action Overlays + Watermark + Subtitles
-    this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+    this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
+    const activeShotStyle = camEval.activeShotStyle || beat.camera.shotStyle || 'standard';
+
+    const renderBasePassToOutput = () => {
+      if (useMultiLayerScenery) {
+        this.sceneryCompositor.drawBackdropBehindCharacters(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          camEval.panOffsetPx,
+          camEval.zoomFactor,
+          camEval.dofStrength
+        );
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear(true, true, true);
+        this.renderer.render(this.scene, this.camera);
+        this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+        this.sceneryCompositor.drawForegroundFrame(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          camEval.panOffsetPx,
+          camEval.zoomFactor
+        );
+      } else {
+        this.renderer.setClearColor(0x16223c, 1);
+        this.postProcessor.render({
+          timeSec: globalSec,
+          bloomStrength: isHorror ? 0.14 : 0.09,
+          bloomThreshold: 0.96,
+          vignetteStrength: isHorror ? 0.34 : isDay ? 0.12 : 0.22,
+          chromaticAberration: camEval.whipBlurAmount * 0.0085,
+          shadowTintHex: isHorror ? '#0D1528' : isDay ? '#2B3554' : '#181E38',
+          highlightTintHex: isHorror ? '#FFB464' : isDay ? '#FFF1D2' : '#FFD49B',
+          splitToneMix: isHorror ? 0.18 : 0.12,
+          contrast: isHorror ? 1.10 : 1.04,
+        });
+        this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
+      }
+    };
+
+    // V5 REAL EXECUTION OF ALL 5 CINEMATIC SHOT STYLES (`split_screen_vs`, `freeze_intro`, `spotlight_dramatic`, `crash_zoom`)!
+    if (activeShotStyle === 'split_screen_vs') {
+      this.renderSplitScreenVsShot(
+        beat,
+        stagedWorldPos,
+        resolveTargetWorldPos,
+        useMultiLayerScenery,
+        camEval,
+        isHorror,
+        isDay,
+        globalSec
+      );
+    } else if (activeShotStyle === 'freeze_intro') {
+      // 1. Render blurred + 50% desaturated backdrop behind slanted color ribbon + popped foreground hero!
+      renderBasePassToOutput();
+      this.fxMaskCtx.clearRect(0, 0, this.width, this.height);
+      this.fxMaskCtx.save();
+      this.fxMaskCtx.filter = 'blur(4px) saturate(0.5)';
+      this.fxMaskCtx.drawImage(this.outputCanvas, 0, 0, this.width, this.height);
+      this.fxMaskCtx.restore();
+      this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+
+      // Slanted energetic color ribbon behind hero
+      const ribbonCol = activeZoneSpec?.palette?.accent || '#F59E0B';
+      this.outCtx.save();
+      const y0 = this.height * 0.33;
+      const y1 = this.height * 0.61;
+      this.outCtx.fillStyle = ribbonCol;
+      this.outCtx.beginPath();
+      this.outCtx.moveTo(0, y0 + 70);
+      this.outCtx.lineTo(this.width, y0 - 70);
+      this.outCtx.lineTo(this.width, y1 - 70);
+      this.outCtx.lineTo(0, y1 + 70);
+      this.outCtx.closePath();
+      this.outCtx.fill();
+      this.outCtx.strokeStyle = '#1A1614';
+      this.outCtx.lineWidth = 10;
+      this.outCtx.stroke();
+      this.outCtx.restore();
+
+      // Re-render hero character alone onto transparent WebGL buffer & pop-scale onto foreground!
+      const bounce = beatProgress < 0.25 ? 1.0 + Math.sin((beatProgress / 0.25) * Math.PI * 0.65) * 0.12 : 1.08;
+      this.worldBuilder.setAllZonesVisibleForOverlayPass(false);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear(true, true, true);
+      this.renderer.render(this.scene, this.camera);
+      this.outCtx.save();
+      const dw = this.width * bounce;
+      const dh = this.height * bounce;
+      this.outCtx.drawImage(this.webglCanvas, (this.width - dw) * 0.5, (this.height - dh) * 0.5, dw, dh);
+      this.outCtx.restore();
+      this.worldBuilder.updateForFrame(beat, beatProgress, globalSec, {
+        storyboard,
+        beatLocalSec,
+        cameraWorldPos: camEval.pose.position,
+        resolveTargetWorldPos,
+      });
+    } else {
+      renderBasePassToOutput();
+    }
+
+    // 6. V4.5 Cinematography Pass + V5 Spotlight Dramatic & Crash Zoom Speed Lines!
+    this.drawMoodColorGradeAndVignette(beat.bgmMood || (isHorror ? 'horror_ambient' : 'explainer_bright'));
+
+    if (activeShotStyle === 'spotlight_dramatic') {
+      const focusW =
+        resolveTargetWorldPos(beat.camera.focusTargetId) ||
+        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+      let fx = this.width * 0.5;
+      let fy = this.height * 0.46;
+      if (focusW) {
+        const ndc = focusW.clone().project(this.camera);
+        fx = Math.max(this.width * 0.14, Math.min(this.width * 0.86, (ndc.x * 0.5 + 0.5) * this.width));
+        fy = Math.max(this.height * 0.16, Math.min(this.height * 0.78, (-ndc.y * 0.5 + 0.5) * this.height));
+      }
+      this.drawSpotlightDramaticOverlay(fx, fy);
+    }
+
+    if (activeShotStyle === 'crash_zoom' || beat.camera.moveType === 'crash_zoom') {
+      this.drawCrashZoomSpeedLines(beatLocalSec);
+    }
+
     if (camEval.whipBlurAmount > 0.15) {
       this.outCtx.save();
       this.outCtx.globalAlpha = Math.min(0.32, camEval.whipBlurAmount * 0.36);
@@ -367,14 +537,14 @@ export class RickClipsEngineV2 {
       this.outCtx.restore();
     }
 
-    // Engine V3 Kinetic Action Overlays (`comic_text` + `callout_bubble`!)
+    // Engine V3/V4.1/V5 Kinetic Action Overlays (`comic_text` + `callout_bubble` pushed strictly ABOVE character hats!)
     drawActionOverlaysV3(
       this.outCtx,
       beat.actionOverlays,
       beatProgress,
       globalSec,
       this.camera,
-      { getTargetWorldPos: resolveTargetWorldPos },
+      { getTargetWorldPos: resolveTargetWorldPos, getMinHeadTopScreenY },
       this.width,
       this.height
     );
@@ -385,6 +555,262 @@ export class RickClipsEngineV2 {
     if (this.showCaptions && storyboard.showCaptions !== false) {
       drawKineticSubtitlesV2(this.outCtx, subtitle, this.width, this.height);
     }
+
+    // V5 Iris Wipe / Fade-to-Black Ending Transition (explicit `beat.transitionType` OR automatic clean ending on final beat!)
+    const isFinalBeat = beat.beatIndex === storyboard.beats.length - 1;
+    const transType = beat.transitionType || (isFinalBeat ? 'fade_black' : 'none');
+    const timeRemaining = Math.max(0, beat.durationSec - beatLocalSec);
+    if (transType === 'iris_wipe' && timeRemaining <= 0.55) {
+      const wipeP = Math.max(0, Math.min(1, 1 - timeRemaining / 0.55));
+      const focusW =
+        resolveTargetWorldPos(beat.camera.focusTargetId) ||
+        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+      let cx = this.width * 0.5;
+      let cy = this.height * 0.48;
+      if (focusW) {
+        const ndc = focusW.clone().project(this.camera);
+        cx = Math.max(this.width * 0.18, Math.min(this.width * 0.82, (ndc.x * 0.5 + 0.5) * this.width));
+        cy = Math.max(this.height * 0.2, Math.min(this.height * 0.78, (-ndc.y * 0.5 + 0.5) * this.height));
+      }
+      this.drawIrisWipeOverlay(wipeP, cx, cy);
+    } else if (transType === 'fade_black' && timeRemaining <= 0.45) {
+      const fadeP = Math.max(0, Math.min(1, 1 - timeRemaining / 0.45));
+      this.outCtx.save();
+      this.outCtx.fillStyle = `rgba(0, 0, 0, ${(fadeP * fadeP).toFixed(3)})`;
+      this.outCtx.fillRect(0, 0, this.width, this.height);
+      this.outCtx.restore();
+    }
+  }
+
+  private drawSpotlightDramaticOverlay(fx: number, fy: number): void {
+    const mctx = this.fxMaskCtx;
+    mctx.clearRect(0, 0, this.width, this.height);
+    mctx.fillStyle = 'rgba(8, 10, 18, 0.58)';
+    mctx.fillRect(0, 0, this.width, this.height);
+
+    // Cut soft radial spotlight + overhead theatrical light cone directly onto `focusTargetId`!
+    mctx.save();
+    mctx.globalCompositeOperation = 'destination-out';
+    const rg = mctx.createRadialGradient(fx, fy, this.width * 0.11, fx, fy, this.width * 0.36);
+    rg.addColorStop(0.0, 'rgba(0, 0, 0, 1.0)');
+    rg.addColorStop(0.6, 'rgba(0, 0, 0, 0.78)');
+    rg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    mctx.fillStyle = rg;
+    mctx.beginPath();
+    mctx.arc(fx, fy, this.width * 0.36, 0, Math.PI * 2);
+    mctx.fill();
+
+    const cg = mctx.createLinearGradient(fx, 0, fx, fy + 260);
+    cg.addColorStop(0.0, 'rgba(0, 0, 0, 0.65)');
+    cg.addColorStop(0.85, 'rgba(0, 0, 0, 0.55)');
+    cg.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    mctx.fillStyle = cg;
+    mctx.beginPath();
+    mctx.moveTo(fx - 80, 0);
+    mctx.lineTo(fx + 80, 0);
+    mctx.lineTo(fx + this.width * 0.28, fy + 240);
+    mctx.lineTo(fx - this.width * 0.28, fy + 240);
+    mctx.closePath();
+    mctx.fill();
+    mctx.restore();
+
+    this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+  }
+
+  private drawCrashZoomSpeedLines(beatLocalSec: number): void {
+    const ctx = this.outCtx;
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.48;
+    const diag = Math.hypot(this.width, this.height) * 0.62;
+    const pulse = Math.max(0.45, Math.min(1.0, 1.0 - beatLocalSec * 0.18));
+
+    ctx.save();
+    ctx.globalAlpha = 0.78 * pulse;
+    const lines = 44;
+    for (let i = 0; i < lines; i++) {
+      const ang = (i / lines) * Math.PI * 2 + (i % 3) * 0.018;
+      const rIn = diag * (0.58 + (i % 4) * 0.045);
+      const rOut = diag * 1.06;
+      const x1 = cx + Math.cos(ang) * rIn;
+      const y1 = cy + Math.sin(ang) * rIn;
+      const x2 = cx + Math.cos(ang) * rOut;
+      const y2 = cy + Math.sin(ang) * rOut;
+
+      ctx.strokeStyle = 'rgba(18, 16, 22, 0.65)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x1 + 2, y1 + 2);
+      ctx.lineTo(x2 + 2, y2 + 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawIrisWipeOverlay(wipeP: number, cx: number, cy: number): void {
+    const mctx = this.fxMaskCtx;
+    mctx.clearRect(0, 0, this.width, this.height);
+    mctx.fillStyle = '#000000';
+    mctx.fillRect(0, 0, this.width, this.height);
+
+    const maxR = Math.hypot(Math.max(cx, this.width - cx), Math.max(cy, this.height - cy)) * 1.05;
+    const eased = wipeP * wipeP * (3 - 2 * wipeP);
+    const curR = Math.max(0, maxR * (1 - eased));
+    if (curR > 1) {
+      mctx.save();
+      mctx.globalCompositeOperation = 'destination-out';
+      mctx.beginPath();
+      mctx.arc(cx, cy, curR, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.restore();
+    }
+    this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
+  }
+
+  private renderSplitScreenVsShot(
+    beat: StoryboardV2['beats'][number],
+    stagedWorldPos: Map<string, THREE.Vector3>,
+    resolveTargetWorldPos: (id: string | null | undefined) => THREE.Vector3 | null,
+    useMultiLayerScenery: boolean,
+    camEval: { panOffsetPx: { x: number; y: number }; zoomFactor: number; dofStrength: number; whipBlurAmount: number },
+    isHorror: boolean,
+    isDay: boolean,
+    globalSec: number
+  ): void {
+    const savedPos = this.camera.position.clone();
+    const savedQuat = this.camera.quaternion.clone();
+    const savedFov = this.camera.fov;
+
+    const charKeys = Array.from(stagedWorldPos.keys());
+    const topTarget =
+      (charKeys[0] ? stagedWorldPos.get(charKeys[0]) : null) ||
+      resolveTargetWorldPos(beat.camera.focusTargetId) ||
+      new THREE.Vector3(0, 1.45, 0);
+    const botTarget =
+      (charKeys[1] ? stagedWorldPos.get(charKeys[1]) : null) ||
+      resolveTargetWorldPos(beat.camera.focusTargetId) ||
+      topTarget.clone().add(new THREE.Vector3(0.8, -0.1, -0.4));
+
+    const yLeft = this.height * 0.5 + 58;
+    const yRight = this.height * 0.5 - 58;
+
+    const renderPanel = (targetPt: THREE.Vector3, isTop: boolean) => {
+      this.camera.position.set(targetPt.x + (isTop ? -0.18 : 0.18), targetPt.y + 0.08, targetPt.z + 2.55);
+      this.camera.fov = 34;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(targetPt.x, targetPt.y - 0.06, targetPt.z);
+
+      this.outCtx.save();
+      this.outCtx.beginPath();
+      if (isTop) {
+        this.outCtx.moveTo(0, 0);
+        this.outCtx.lineTo(this.width, 0);
+        this.outCtx.lineTo(this.width, yRight);
+        this.outCtx.lineTo(0, yLeft);
+      } else {
+        this.outCtx.moveTo(0, yLeft);
+        this.outCtx.lineTo(this.width, yRight);
+        this.outCtx.lineTo(this.width, this.height);
+        this.outCtx.lineTo(0, this.height);
+      }
+      this.outCtx.closePath();
+      this.outCtx.clip();
+
+      const shiftY = isTop ? -this.height * 0.22 : this.height * 0.22;
+      if (useMultiLayerScenery) {
+        this.sceneryCompositor.drawBackdropBehindCharacters(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          { x: camEval.panOffsetPx.x + (isTop ? -60 : 60), y: camEval.panOffsetPx.y },
+          1.12,
+          0.6
+        );
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear(true, true, true);
+        this.renderer.render(this.scene, this.camera);
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+      } else {
+        this.renderer.setClearColor(0x16223c, 1);
+        this.postProcessor.render({
+          timeSec: globalSec,
+          bloomStrength: isHorror ? 0.14 : 0.09,
+          bloomThreshold: 0.96,
+          vignetteStrength: isDay ? 0.12 : 0.2,
+          chromaticAberration: 0,
+          shadowTintHex: isHorror ? '#0D1528' : '#181E38',
+          highlightTintHex: isDay ? '#FFF1D2' : '#FFD49B',
+          splitToneMix: 0.12,
+          contrast: 1.06,
+        });
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+      }
+      this.outCtx.restore();
+    };
+
+    renderPanel(topTarget, true);
+    renderPanel(botTarget, false);
+
+    // Bold 10px black-and-white diagonal slash divider separating the two panels!
+    this.outCtx.save();
+    this.outCtx.lineCap = 'butt';
+    this.outCtx.strokeStyle = '#121014';
+    this.outCtx.lineWidth = 18;
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(0, yLeft);
+    this.outCtx.lineTo(this.width, yRight);
+    this.outCtx.stroke();
+
+    this.outCtx.strokeStyle = '#FFFFFF';
+    this.outCtx.lineWidth = 8;
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(0, yLeft);
+    this.outCtx.lineTo(this.width, yRight);
+    this.outCtx.stroke();
+    this.outCtx.restore();
+
+    // Restore original beat camera state
+    this.camera.position.copy(savedPos);
+    this.camera.quaternion.copy(savedQuat);
+    this.camera.fov = savedFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private drawMoodColorGradeAndVignette(bgmMood: string): void {
+    const ctx = this.outCtx;
+    ctx.save();
+    // Subtle mood-matched atmospheric color glaze (never washes out bright scenes!)
+    if (bgmMood === 'reflective_piano') {
+      ctx.fillStyle = 'rgba(255, 198, 132, 0.055)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else if (bgmMood === 'drama_tension') {
+      ctx.fillStyle = 'rgba(38, 62, 108, 0.05)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    } else if (bgmMood === 'horror_ambient') {
+      ctx.fillStyle = 'rgba(18, 34, 62, 0.08)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
+
+    // Soft 10–14% radial edge vignette focusing viewer eye on central 9:16 subject
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.48;
+    const rInner = this.width * 0.42;
+    const rOuter = Math.hypot(this.width * 0.62, this.height * 0.58);
+    const vigAlpha = bgmMood === 'horror_ambient' ? 0.16 : bgmMood === 'drama_tension' ? 0.14 : 0.11;
+    const vg = ctx.createRadialGradient(cx, cy, rInner, cx, cy, rOuter);
+    vg.addColorStop(0.0, 'rgba(8, 10, 18, 0.0)');
+    vg.addColorStop(0.68, 'rgba(8, 10, 18, 0.03)');
+    vg.addColorStop(1.0, `rgba(8, 10, 18, ${vigAlpha})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.restore();
   }
 
   public renderBeatThumbnail(storyboard: StoryboardV2, beatIndex: number): string {
@@ -616,6 +1042,8 @@ export class RickClipsEngineV2 {
       r.dispose();
     }
     this.rigs.clear();
+    this.crowdManager.dispose();
+    this.sceneryCompositor.dispose();
     this.worldBuilder.dispose();
     this.audioSync.dispose();
     this.postProcessor.dispose();

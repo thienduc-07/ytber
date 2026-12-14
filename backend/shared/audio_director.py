@@ -53,14 +53,405 @@ _HARSH_HORROR_SFX_PREFIXES = (
 )
 
 _CLEAN_SFX_ALIASES: Dict[str, str] = {
-    "pop_soft": "pop_bright",
-    "whoosh_clean": "whoosh_soft_air",
-    "wood_impact": "wood_slide_floor",
-    "stamp_thud": "reveal_sub_hit",
-    "chime_bright": "clock_chime_midnight",
+    "pop_soft": "pop_soft",
+    "whoosh_clean": "whoosh_clean",
+    "paper_flip": "paper_flip",
+    "wood_impact": "wood_tap",
+    "wood_tap": "wood_tap",
+    "stamp_thud": "stamp_thud",
+    "cash_chime": "cash_chime",
+    "crowd_gasp_soft": "crowd_gasp_soft",
+    "chime_bright": "chime_bright",
     "crowd_murmur": "city_traffic_distant",
     "drama_boom_soft": "reveal_sub_hit",
 }
+
+_BELL_FAMILY_SFX = frozenset({
+    "brass_bell_triple",
+    "chime_bright",
+    "bell",
+    "clock_chime_midnight",
+})
+
+_SOFT_ROTATION_SFX = ("pop_soft", "whoosh_clean", "paper_flip", "wood_tap")
+
+EVERYDAY_NEUTRAL_SFX = (
+    "pop_soft",
+    "whoosh_clean",
+    "paper_flip",
+    "stamp_thud",
+    "cash_chime",
+    "wood_tap",
+    "crowd_gasp_soft",
+)
+
+
+def is_bell_family_sfx(cue_type: str) -> bool:
+    low = str(cue_type or "").strip().lower()
+    if low in _BELL_FAMILY_SFX:
+        return True
+    if "brass_bell" in low or low == "bell" or low.endswith("_bell") or "chime_bright" in low:
+        return True
+    return False
+
+
+def synthesize_everyday_sfx_stereo(name: str, sample_rate: int = 48000) -> Optional[np.ndarray]:
+    """
+    V4.1 Clean Everyday Neutral SFX & Softened Bell Synthesizer (48kHz stereo float32):
+      - `pop_soft`: gentle warm wooden/bubble pop (0.14s)
+      - `whoosh_clean`: silky filtered air swoosh (0.28s)
+      - `paper_flip`: crisp light page turn flutter (0.22s)
+      - `stamp_thud`: muted rubber stamp thud (0.19s)
+      - `cash_chime`: quick bright coin/register ping (0.34s)
+      - `wood_tap`: crisp subtle woodblock tap (0.12s)
+      - `crowd_gasp_soft`: airy soft chorus intake breath (0.38s)
+      - `brass_bell_triple` / `chime_bright` / `bell`: crisp, bright, SHORT non-piercing chime (<=0.62s)
+    """
+    key = str(name or "").strip().lower()
+    sr = float(sample_rate)
+    rng = np.random.default_rng(abs(hash(key)) % (2**32 - 1) or 1337)
+
+    if key == "pop_soft":
+        n = int(0.14 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        f = 240.0 + 380.0 * np.exp(-t * 42.0)
+        phase = 2.0 * math.pi * np.cumsum(f) / sr
+        env = np.minimum(1.0, t / 0.006) * np.exp(-t * 32.0)
+        sig = (0.55 * np.sin(phase) * env).astype(np.float32)
+        return np.stack([sig, sig * 0.96], axis=-1)
+
+    if key == "whoosh_clean":
+        n = int(0.28 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        noise = rng.standard_normal(n).astype(np.float32)
+        # Smooth low-pass moving average for airy silk whoosh (zero harsh hiss)
+        k = max(5, int(0.0012 * sr))
+        filt = np.convolve(noise, np.ones(k, dtype=np.float32) / k, mode="same")
+        env = np.sin(math.pi * (t / 0.28)) ** 1.6
+        pan_l = np.linspace(0.85, 0.45, n, dtype=np.float32)
+        pan_r = np.linspace(0.45, 0.85, n, dtype=np.float32)
+        return np.stack([(filt * env * pan_l * 0.42), (filt * env * pan_r * 0.42)], axis=-1).astype(np.float32)
+
+    if key == "paper_flip":
+        n = int(0.22 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        noise = rng.standard_normal(n).astype(np.float32)
+        # Band-shaping: diff minus smoothed gives crisp light paper rustle
+        k1 = max(3, int(0.0005 * sr))
+        k2 = max(9, int(0.0025 * sr))
+        bp = np.convolve(noise, np.ones(k1) / k1, mode="same") - np.convolve(noise, np.ones(k2) / k2, mode="same")
+        env = (np.exp(-((t - 0.045) / 0.025) ** 2) + 0.65 * np.exp(-((t - 0.125) / 0.032) ** 2)).astype(np.float32)
+        sig = (bp * env * 0.48).astype(np.float32)
+        return np.stack([sig, sig * 0.92], axis=-1)
+
+    if key == "stamp_thud":
+        n = int(0.19 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        f = 135.0 * np.exp(-t * 14.0) + 52.0
+        phase = 2.0 * math.pi * np.cumsum(f) / sr
+        thump = np.sin(phase) * np.exp(-t * 24.0)
+        tap = rng.standard_normal(n).astype(np.float32) * np.exp(-t * 65.0) * 0.15
+        sig = ((0.62 * thump + tap) * np.minimum(1.0, t / 0.004)).astype(np.float32)
+        return np.stack([sig, sig], axis=-1)
+
+    if key == "wood_tap":
+        n = int(0.12 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        env = np.minimum(1.0, t / 0.002) * np.exp(-t * 48.0)
+        sig = ((0.65 * np.sin(2.0 * math.pi * 620.0 * t) + 0.25 * np.sin(2.0 * math.pi * 1245.0 * t)) * env * 0.55).astype(np.float32)
+        return np.stack([sig, sig * 0.95], axis=-1)
+
+    if key == "cash_chime":
+        n = int(0.34 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        env1 = np.minimum(1.0, t / 0.004) * np.exp(-t * 11.5)
+        t2 = np.maximum(0.0, t - 0.065)
+        env2 = (t >= 0.065).astype(np.float32) * np.minimum(1.0, t2 / 0.004) * np.exp(-t2 * 10.5)
+        c1 = (0.55 * np.sin(2.0 * math.pi * 1318.5 * t) + 0.22 * np.sin(2.0 * math.pi * 2637.0 * t)) * env1
+        c2 = (0.55 * np.sin(2.0 * math.pi * 1760.0 * t2) + 0.22 * np.sin(2.0 * math.pi * 3520.0 * t2)) * env2
+        sig = ((c1 + c2) * 0.42).astype(np.float32)
+        return np.stack([sig, sig * 0.94], axis=-1)
+
+    if key == "crowd_gasp_soft":
+        n = int(0.38 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        noise = rng.standard_normal(n).astype(np.float32)
+        k = max(5, int(0.0014 * sr))
+        airy = np.convolve(noise, np.ones(k, dtype=np.float32) / k, mode="same")
+        formant = (0.35 * np.sin(2.0 * math.pi * 520.0 * t) + 0.25 * np.sin(2.0 * math.pi * 880.0 * t)) * 0.22
+        env = np.minimum(1.0, t / 0.05) * np.exp(-np.maximum(0.0, t - 0.08) * 9.5)
+        sig = ((airy * 0.45 + formant) * env * 0.46).astype(np.float32)
+        return np.stack([sig * 0.95, sig], axis=-1)
+
+    if key in ("brass_bell_triple", "chime_bright", "bell"):
+        # V4.1 Softened crisp short bell (<= 0.62s decay, pleasant warm harmonic roll-off — NEVER shrill!)
+        n = int(0.62 * sr)
+        t = np.arange(n, dtype=np.float32) / sr
+        env = np.minimum(1.0, t / 0.005) * np.exp(-t * 7.8)
+        f0 = 1046.5 if key == "chime_bright" else 880.0
+        sig = (
+            0.66 * np.sin(2.0 * math.pi * f0 * t)
+            + 0.22 * np.sin(2.0 * math.pi * (f0 * 2.0) * t) * np.exp(-t * 4.5)
+            + 0.08 * np.sin(2.0 * math.pi * (f0 * 3.0) * t) * np.exp(-t * 10.0)
+        ) * env * 0.44
+        sig_f = sig.astype(np.float32)
+        return np.stack([sig_f, sig_f * 0.96], axis=-1)
+
+    return None
+
+
+def apply_sfx_cooldown_and_density_guard(
+    beat_sfx_schedule: Sequence[Dict[str, Any]],
+    genre: str = "explainer_general",
+    bell_cooldown_sec: float = 18.0,
+    max_bells_per_video: int = 2,
+    min_global_gap_sec: float = 5.0,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """
+    V4.1 Engine-Level SFX Cooldown & Variety Guard:
+      1. Bell-family cues (`brass_bell_triple`, `chime_bright`, `bell`):
+           - Enforce >= 18.0s cooldown between bell plays AND max 2 bells per entire video.
+           - Always soften bell volume <= 0.35 relative to -14 LUFS voice.
+           - Excess bells rotate cleanly into soft neutral SFX (`pop_soft`, `whoosh_clean`,
+             `paper_flip`, `wood_tap`) at 0.30–0.40 volume, OR are dropped if the preceding beat
+             already played an SFX!
+      2. Global SFX Density Cap:
+           - Normal beats fire at most 1 SFX per beat (never stacking speech + overlay SFX).
+           - Enforce >= 5.0s minimum spacing between consecutive SFX events across the video so
+             narration & Multi-Mood BGM can breathe naturally.
+    Input items: `{"beatIndex": int, "timeSec": float, "type": str, "volume": float, "pan": float, "source": "speech"|"overlay"}`.
+    """
+    ordered = sorted(
+        beat_sfx_schedule,
+        key=lambda ev: (int(ev.get("beatIndex", 0)), float(ev.get("timeSec", 0.0)), 0 if ev.get("source") != "overlay" else 1),
+    )
+
+    accepted: List[Dict[str, Any]] = []
+    bell_count = 0
+    last_bell_sec = -1e9
+    last_sfx_sec = -1e9
+    last_sfx_beat_idx = -999
+    beats_with_sfx: set[int] = set()
+    soft_rot_idx = 0
+    replaced_count = 0
+    dropped_count = 0
+
+    for ev in ordered:
+        b_idx = int(ev.get("beatIndex", 0))
+        t_sec = max(0.0, float(ev.get("timeSec", 0.0)))
+        raw_type = str(ev.get("type") or "").strip()
+        if not raw_type:
+            continue
+
+        # Never layer overlay SFX onto a beat that already has a primary SFX!
+        if b_idx in beats_with_sfx:
+            dropped_count += 1
+            continue
+
+        safe_type, safe_vol = sanitize_sfx_cue_for_genre(raw_type, genre, float(ev.get("volume", 0.52)))
+        pan = max(-1.0, min(1.0, float(ev.get("pan", 0.0))))
+
+        if is_bell_family_sfx(safe_type):
+            bell_allowed = (bell_count < max_bells_per_video) and ((t_sec - last_bell_sec) >= bell_cooldown_sec)
+            if bell_allowed and (t_sec - last_sfx_sec) >= min_global_gap_sec:
+                bell_count += 1
+                last_bell_sec = t_sec
+                last_sfx_sec = t_sec
+                last_sfx_beat_idx = b_idx
+                beats_with_sfx.add(b_idx)
+                accepted.append(
+                    {
+                        **ev,
+                        "beatIndex": b_idx,
+                        "timeSec": round(t_sec, 3),
+                        "type": safe_type,
+                        "volume": round(min(safe_vol, 0.35), 3),
+                        "pan": pan,
+                        "replacedFromBell": False,
+                    }
+                )
+            else:
+                # Bell blocked by cooldown or 2-bell cap!
+                # Drop if previous beat already had an SFX OR if within global 5s density window!
+                if (b_idx == last_sfx_beat_idx + 1) or ((t_sec - last_sfx_sec) < min_global_gap_sec):
+                    dropped_count += 1
+                    continue
+                rep = _SOFT_ROTATION_SFX[soft_rot_idx % len(_SOFT_ROTATION_SFX)]
+                soft_rot_idx += 1
+                replaced_count += 1
+                last_sfx_sec = t_sec
+                last_sfx_beat_idx = b_idx
+                beats_with_sfx.add(b_idx)
+                accepted.append(
+                    {
+                        **ev,
+                        "beatIndex": b_idx,
+                        "timeSec": round(t_sec, 3),
+                        "type": rep,
+                        "volume": round(min(0.40, max(0.30, safe_vol * 0.65)), 3),
+                        "pan": pan,
+                        "replacedFromBell": True,
+                    }
+                )
+        else:
+            # Global density cap for normal SFX (>= 5.0s spacing)
+            if (t_sec - last_sfx_sec) < min_global_gap_sec:
+                dropped_count += 1
+                continue
+            last_sfx_sec = t_sec
+            last_sfx_beat_idx = b_idx
+            beats_with_sfx.add(b_idx)
+            accepted.append(
+                {
+                    **ev,
+                    "beatIndex": b_idx,
+                    "timeSec": round(t_sec, 3),
+                    "type": safe_type,
+                    "volume": round(min(safe_vol, 0.56), 3),
+                    "pan": pan,
+                    "replacedFromBell": False,
+                }
+            )
+
+    stats = {
+        "inputCount": len(ordered),
+        "acceptedCount": len(accepted),
+        "bellCount": bell_count,
+        "replacedCount": replaced_count,
+        "droppedCount": dropped_count,
+    }
+    return accepted, stats
+
+
+# V4.5 Semantic Vietnamese Subtitle Chunker (NEVER splits compound phrases & NEVER forces mid-sentence Capitalization!)
+_VN_LOCKED_COMPOUND_PAIRS = frozenset({
+    "thu mua", "siêu lừa", "tiền cọc", "tháp eiffel", "sắt vụn", "đồng nát",
+    "nhà nước", "công an", "bác sĩ", "khách hàng", "ông trùm", "cảnh sát",
+    "phóng viên", "bàn thờ", "đèn dầu", "giao thông", "cao tốc", "học sinh",
+    "nhân viên", "chính phủ", "đất nước", "con người", "thành phố", "triều đình",
+    "chiến thắng", "lịch sử", "vũ trụ", "đại dương", "bệnh viện", "sân ga",
+    "quảng trường", "cà phê", "tiền mặt", "hợp đồng", "chữ ký", "bí mật",
+    "sự thật", "câu chuyện", "bài học", "thế giới", "tài xế", "bà lão",
+    "nạn nhân", "thương gia", "nhà báo", "luật sư", "thẩm phán", "hoàng đế",
+    "quân lính", "người dân", "trung tâm", "tòa nhà", "công ty", "văn phòng",
+    "lỗ đen", "tàu ngầm", "biển báo", "đồng hồ", "trà đá", "vỉa hè",
+})
+
+
+def _strip_punct_lower(word: str) -> str:
+    return re.sub(r"^[^\wÀ-ỹĐđ]+|[^\wÀ-ỹĐđ]+$", "", (word or "").strip()).lower()
+
+
+def format_natural_vietnamese_subtitle_word(raw_word: str) -> str:
+    """
+    V4.1/V4.5 Natural Vietnamese Subtitle Casing:
+      - NEVER calls `.capitalize()` on mid-sentence chunks!
+      - Preserves exact original capitalization (sentence starts, proper nouns like Eiffel / Paris / Minh).
+      - Only calms shouting ALL-CAPS tokens (>3 uppercase chars without digits/acronyms like AI/VN/HCM).
+    """
+    clean = (raw_word or "").strip()
+    if not clean:
+        return ""
+    alpha_only = re.sub(r"[^A-Za-zÀ-ỹĐđ]", "", clean)
+    if len(alpha_only) > 4 and alpha_only == alpha_only.upper() and alpha_only != alpha_only.lower():
+        return clean.lower()
+    return clean
+
+
+def split_vietnamese_semantic_chunks(
+    words: Sequence[str],
+    min_words: int = 3,
+    max_words: int = 5,
+) -> List[List[str]]:
+    """
+    V4.5 Semantic Vietnamese Subtitle Chunker:
+      - Splits strictly along punctuation boundaries (`,` `.` `;` `:` `!` `?`) first.
+      - Targets 3–5 words per chunk while NEVER splitting locked Vietnamese compound phrases
+        (e.g. `thu mua`, `siêu lừa`, `tiền cọc`, `tháp Eiffel`).
+      - Preserves natural Vietnamese casing verbatim (ZERO mid-sentence forced capitalization!).
+    """
+    tokens = [format_natural_vietnamese_subtitle_word(w) for w in words if str(w or "").strip()]
+    if not tokens:
+        return []
+
+    chunks: List[List[str]] = []
+    cur: List[str] = []
+    n = len(tokens)
+    i = 0
+
+    while i < n:
+        w = tokens[i]
+        cur.append(w)
+        ends_clause = bool(re.search(r"[,.;:!?—–]$", w))
+        rem = n - (i + 1)
+
+        if ends_clause and len(cur) >= 2:
+            chunks.append(cur)
+            cur = []
+            i += 1
+            continue
+
+        if len(cur) >= max_words:
+            chunks.append(cur)
+            cur = []
+            i += 1
+            continue
+
+        if len(cur) >= min_words and rem > 0:
+            # Check if breaking right after `w` would split a locked Vietnamese compound phrase!
+            pair = f"{_strip_punct_lower(w)} {_strip_punct_lower(tokens[i + 1])}"
+            if pair in _VN_LOCKED_COMPOUND_PAIRS and len(cur) < max_words:
+                i += 1
+                continue
+            # Avoid leaving a tiny 1-word orphan at the very end if we can absorb it cleanly
+            if rem == 1 and len(cur) + 1 <= max_words:
+                i += 1
+                continue
+            # Prefer 4 words when remaining words split cleanly
+            if len(cur) >= 4:
+                chunks.append(cur)
+                cur = []
+        i += 1
+
+    if cur:
+        # Merge single dangling word back if previous chunk has room and didn't end a sentence
+        if (
+            len(cur) == 1
+            and chunks
+            and len(chunks[-1]) < max_words
+            and not re.search(r"[.!?]$", chunks[-1][-1])
+        ):
+            chunks[-1].extend(cur)
+        else:
+            chunks.append(cur)
+
+    return chunks
+
+
+def format_dialogue_subtitle_chunks(
+    words: Sequence[str],
+    is_dialogue: bool = True,
+    include_outer_quotes: bool = True,
+) -> List[List[str]]:
+    """
+    V5 Clean Dialogue Subtitle Formatter:
+      Splits dialogue into 3–5 word semantic chunks, strips stray inner quotes, and ONLY places
+      opening `“` on the very first word of chunk 0 and closing `”` on the very last word of
+      the final chunk — NEVER repeating `“...”` around every 3-word chunk!
+    """
+    cleaned_words = [
+        re.sub(r'^["“”«»]+|["“”«»]+$', "", str(w or "").strip())
+        for w in words
+        if str(w or "").strip()
+    ]
+    cleaned_words = [w for w in cleaned_words if w]
+    chunks = split_vietnamese_semantic_chunks(cleaned_words, min_words=3, max_words=5)
+    if not chunks or not is_dialogue or not include_outer_quotes:
+        return chunks
+    out = [list(c) for c in chunks]
+    out[0][0] = f"“{out[0][0]}"
+    out[-1][-1] = f"{out[-1][-1]}”"
+    return out
 
 
 def resolve_beat_tts_rate(pacing_mode: str, energy: Optional[str] = None) -> str:
@@ -96,8 +487,14 @@ def sanitize_sfx_cue_for_genre(
     if low in _CLEAN_SFX_ALIASES:
         # Keep gentle clean levels
         mapped = _CLEAN_SFX_ALIASES[low]
-        clean_vol = min(float(volume), 0.48 if low in ("pop_soft", "whoosh_clean", "chime_bright") else 0.56)
+        clean_vol = min(
+            float(volume),
+            0.35 if is_bell_family_sfx(mapped) else (0.44 if low in ("pop_soft", "whoosh_clean", "paper_flip", "wood_tap") else 0.52),
+        )
         return mapped, clean_vol
+
+    if is_bell_family_sfx(low):
+        return raw, min(float(volume), 0.35)
 
     return raw, max(0.05, min(0.92, float(volume)))
 

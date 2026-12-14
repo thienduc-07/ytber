@@ -176,8 +176,99 @@ export const CameraMoveV2Schema = z.enum([
   'orbit',
   'dolly_in',
   'static_drift',
+  'crash_zoom',
+  'rack_focus',
+  'dramatic_reveal',
+  'over_the_shoulder',
 ]);
 export type CameraMoveV2 = z.infer<typeof CameraMoveV2Schema>;
+
+export const CameraShotStyleV42Schema = z.enum([
+  'standard',
+  'crash_zoom',
+  'whip_pan',
+  'rack_focus',
+  'dramatic_reveal',
+  'over_the_shoulder',
+  'dutch_tension',
+  'spotlight_dramatic',
+  'split_screen_vs',
+  'freeze_intro',
+]);
+export type CameraShotStyleV42 = z.infer<typeof CameraShotStyleV42Schema>;
+
+export const TransitionTypeV5Schema = z.enum([
+  'none',
+  'cut',
+  'crossfade',
+  'whip_pan',
+  'iris_wipe',
+  'fade_black',
+]);
+export type TransitionTypeV5 = z.infer<typeof TransitionTypeV5Schema>;
+
+export const CrowdArchetypeV42Schema = z.enum([
+  'business_tycoon',
+  'feudal_soldier',
+  'villager',
+  'office_worker',
+  'modern_crowd',
+  'student',
+  'police',
+  'reporter',
+]);
+export type CrowdArchetypeV42 = z.infer<typeof CrowdArchetypeV42Schema>;
+
+export const CrowdFormationV42Schema = z.enum([
+  'semicircle',
+  'line_row',
+  'two_rows',
+  'cluster_behind',
+  'surrounding',
+]);
+export type CrowdFormationV42 = z.infer<typeof CrowdFormationV42Schema>;
+
+export const CrowdReactionV42Schema = z.enum([
+  'idle',
+  'murmur',
+  'shocked_lean',
+  'pointing',
+  'cheering',
+  'fleeing',
+  'nodding',
+]);
+export type CrowdReactionV42 = z.infer<typeof CrowdReactionV42Schema>;
+
+export const CrowdGroupV42Schema = z.object({
+  count: z.number().int().min(1).max(10).default(3),
+  archetype: CrowdArchetypeV42Schema.catch('modern_crowd').default('modern_crowd'),
+  formation: CrowdFormationV42Schema.catch('semicircle').default('semicircle'),
+  anchorPos: Vec3Schema.default([0.6, 0, -0.4]),
+  facing: z.enum(['left', 'right', 'camera', 'focus']).catch('focus').default('focus'),
+  reaction: CrowdReactionV42Schema.catch('idle').default('idle'),
+  outfitPalette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
+  seed: z.number().int().optional(),
+  resolvedSlots: z
+    .array(
+      z.object({
+        id: z.string(),
+        x: z.number(),
+        z: z.number(),
+        row: z.number().int().optional(),
+        scale: z.number().optional(),
+      })
+    )
+    .optional(),
+});
+export type CrowdGroupV42 = z.infer<typeof CrowdGroupV42Schema>;
+
+export const BackdropLayersV46Schema = z.object({
+  far_bg: z.string().nullable().optional(),
+  mid_bg: z.string().nullable().optional(),
+  floor_stage: z.string().nullable().optional(),
+  fg_frame: z.string().nullable().optional(),
+});
+export type BackdropLayersV46 = z.infer<typeof BackdropLayersV46Schema>;
 
 export const FramingPresetV2Schema = z.enum([
   'wide_establishing',
@@ -377,6 +468,11 @@ export const WorldZoneSpecV2Schema = z.object({
       foregroundUrl: z.string().nullable().optional(),
     })
     .optional(),
+  // V4.6 Universal Infinite Scenery Engine (3-Tier Multi-Layer Parallax Backdrops)
+  visualPrompt: z.string().optional(),
+  horizonYNorm: z.number().min(0.55).max(0.78).optional(),
+  backdropImagePath: z.string().nullable().optional(),
+  backdropLayers: BackdropLayersV46Schema.optional(),
 });
 export type WorldZoneSpecV2 = z.infer<typeof WorldZoneSpecV2Schema>;
 
@@ -452,7 +548,8 @@ export const SpeechSpecV2Schema = z
 export type SpeechSpecV2 = z.infer<typeof SpeechSpecV2Schema>;
 
 export const CameraDirectiveV2Schema = z.object({
-  moveType: CameraMoveV2Schema.default('smooth_fly_pan'),
+  moveType: CameraMoveV2Schema.catch('smooth_fly_pan').default('smooth_fly_pan'),
+  shotStyle: CameraShotStyleV42Schema.optional(),
   framing: FramingPresetV2Schema.default('medium_chest'),
   transitionDurationSec: z.number().min(0.08).max(2.0).default(0.45),
   focusTargetId: z.string().nullable().optional(), // characterId or propId
@@ -546,6 +643,7 @@ export const VisualBeatV2Schema = z.object({
     transitionDurationSec: 0.45,
   }),
   staging: z.array(CharacterStagingV2Schema).default([]),
+  crowdGroups: z.array(CrowdGroupV42Schema).optional(),
   propAnimations: z.array(PropAnimationV2Schema).default([]),
   vfx: z.array(VfxCueV2Schema).default([]),
   customParticles: z.array(CustomParticleV3Schema).default([]),
@@ -553,6 +651,7 @@ export const VisualBeatV2Schema = z.object({
   sfx: z.array(SfxCueV2Schema).default([]),
   bgmMood: BgmMoodV4Schema.optional(),
   energy: BeatEnergyV4Schema.optional(),
+  transitionType: TransitionTypeV5Schema.optional(),
   captions: z.array(CaptionWordV2Schema).default([]),
   /** Real 30fps normalized [0..1] audio RMS amplitude envelope per frame of this beat (0 for narrator!). */
   rmsEnvelope: z.array(z.number().min(0).max(1)).optional(),
@@ -587,7 +686,7 @@ function stripNullOptionals(input: unknown): unknown {
 }
 
 const StoryboardV2ObjectSchema = z.object({
-  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0')]).default('2.0'),
+  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0'), z.literal('4.6'), z.literal('5.0')]).default('2.0'),
   storyId: z.string().min(1),
   title: z.string().min(1),
   genre: z.string().default('explainer_general'),

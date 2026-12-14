@@ -161,7 +161,198 @@ def sanitize_svg_markup(raw_svg: Optional[str], max_len: int = 24000) -> Optiona
         vb_h = int(float(h_m.group(1))) if h_m else 128
         attrs = f' viewBox="0 0 {max(16, vb_w)} {max(16, vb_h)}"{attrs}'
     s = f"<svg{attrs}>" + s[m_open.end() :]
-    return s
+    return autofit_svg_text_elements(s)
+
+
+def autofit_svg_text_elements(clean_svg: str) -> str:
+    """
+    V4.5 No-Clipped-SVG-Text Guard:
+      Inspects every `<text>` element against the SVG `viewBox` width.
+      If estimated text span would exceed safe inner padding (`86%` of viewBox width)
+      or clip past left/right borders (e.g. `"BÁN SẮT VỤN"` getting sliced to `"BÁN SẮT VỤ"`),
+      automatically shrinks `font-size` and clamps `x` safely inside `[vx + 7%vw, vx + 93%vw]`.
+    """
+    if "<text" not in clean_svg.lower():
+        return clean_svg
+    m_vb = re.search(r'viewBox\s*=\s*["\']([^"\']+)["\']', clean_svg, flags=re.IGNORECASE)
+    vb_nums = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", m_vb.group(1))] if m_vb else [0.0, 0.0, 128.0, 128.0]
+    vx, vw = (vb_nums[0], vb_nums[2]) if len(vb_nums) == 4 and vb_nums[2] > 0 else (0.0, 128.0)
+    safe_margin = vw * 0.07
+    max_text_w = vw * 0.86
+
+    def _fit_one(m: re.Match) -> str:
+        t_attrs = m.group(1)
+        body = m.group(2)
+        plain = re.sub(r"<[^>]+>", "", html.unescape(body)).strip()
+        if not plain:
+            return m.group(0)
+        m_fs = re.search(r'\bfont-size\s*=\s*["\']?(\d+(?:\.\d+)?)', t_attrs, flags=re.IGNORECASE)
+        fs = float(m_fs.group(1)) if m_fs else 16.0
+        est_w = max(1.0, len(plain) * fs * 0.64)
+        new_fs = fs
+        if est_w > max_text_w:
+            new_fs = max(5.0, round(fs * (max_text_w / est_w), 2))
+            if m_fs:
+                t_attrs = re.sub(
+                    r'(\bfont-size\s*=\s*["\']?)\d+(?:\.\d+)?',
+                    rf"\g<1>{new_fs}",
+                    t_attrs,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+            else:
+                t_attrs = f'{t_attrs} font-size="{new_fs}"'
+            est_w = len(plain) * new_fs * 0.64
+
+        anchor_m = re.search(r'\btext-anchor\s*=\s*["\'](\w+)["\']', t_attrs, flags=re.IGNORECASE)
+        anchor = (anchor_m.group(1) if anchor_m else "start").lower()
+        x_m = re.search(r'\bx\s*=\s*["\']([+-]?\d+(?:\.\d+)?)["\']', t_attrs, flags=re.IGNORECASE)
+        if x_m:
+            x_val = float(x_m.group(1))
+            if anchor == "middle":
+                min_x = vx + safe_margin + est_w * 0.5
+                max_x = vx + vw - safe_margin - est_w * 0.5
+                clamped_x = (vx + vw * 0.5) if min_x > max_x else max(min_x, min(max_x, x_val))
+            elif anchor == "end":
+                clamped_x = max(vx + safe_margin + est_w, min(vx + vw - safe_margin, x_val))
+            else:
+                clamped_x = max(vx + safe_margin, min(vx + vw - safe_margin - est_w, x_val))
+            if abs(clamped_x - x_val) > 0.5:
+                t_attrs = re.sub(
+                    r'(\bx\s*=\s*["\'])[+-]?\d+(?:\.\d+)?(["\'])',
+                    rf"\g<1>{round(clamped_x, 1)}\g<2>",
+                    t_attrs,
+                    count=1,
+                    flags=re.IGNORECASE,
+                )
+        return f"<text{t_attrs}>{body}</text>"
+
+    return re.sub(r"<text\b([^>]*)>([\s\S]*?)</text>", _fit_one, clean_svg, flags=re.IGNORECASE)
+
+
+def clamp_prop_animation_rotation_deg(anim_type: str, raw_deg: float) -> float:
+    """
+    V5 Safe Prop Rotation Clamp:
+      Clamps `swing_use` and `shake_vibrate` strictly inside `[-12°, +12°]` so animals,
+      vehicles, or standing props NEVER flip 45°–90° upside down!
+    """
+    t = str(anim_type or "").strip().lower()
+    val = float(raw_deg)
+    if t in ("swing_use", "shake_vibrate"):
+        return round(max(-12.0, min(12.0, val)), 3)
+    return round(val, 3)
+
+
+def compute_safe_prop_dimensions(
+    kind: str,
+    label: str = "",
+    local_pos_y: float = 0.0,
+    width: Optional[float] = None,
+    height: Optional[float] = None,
+    layer_depth: str = "mid",
+    local_pos_x: float = 0.0,
+) -> Dict[str, Any]:
+    """
+    V4.1 / V5 Role-Based Prop Scale, Bottom-Anchor, Waist-Clearance & Safe Horizontal Bounds Law:
+      - Readable documents / newspapers / decrees / small signs (`newspaper`, `decree`, `contract`,
+        `document`, `tờ báo`, `mật lệnh`, `hợp đồng`, `thông báo`, `tài liệu`, `bức thư`, `bản đồ`):
+        enforces readable screen width `34%–56%` (`worldWidth ∈ [0.95m, 1.45m]`, NEVER shrunk to a 60px stamp!).
+      - Large props / animals / vehicles (`emu`, `bird`, `chim`, `đà điểu`, `truck`, `xe`, `elephant`,
+        `horse`, `tower`, `cannon`, `ship`): strictly clamped horizontally inside `x ∈ [8%, 92%]`
+        so heads, beaks, or tails NEVER slice off frame edges (>5% overflow forbidden!).
+      - Low furniture (`desk`, `table`, `counter`, `bàn`, `quầy`, `bench`): capped height `<= 0.95m`
+        and bottom-anchored to ground so standing characters' chest/neck/head stay 100% unobstructed!
+      - Small tabletop items (`cup`, `mug`, `suitcase`, `vali`, `phone`, `lamp`, `bell`, `bottle`, `bowl`):
+        capped width/height `<= 0.62m`.
+    """
+    low = f"{kind} {label}".lower()
+    raw_w = float(width) if width is not None else (1.55 if kind == "custom_svg_prop" else 1.35)
+    raw_h = float(height) if height is not None else 1.35
+
+    is_back = str(layer_depth or "mid").lower() == "back"
+    is_sign = bool(re.search(r"sign|banner|biển hiệu|hoành phi", low))
+    is_readable_document = (not is_back) and bool(
+        re.search(
+            r"newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|"
+            r"document|tài liệu|hồ sơ|notice|thông báo|letter|bức thư|poster|áp phích|map|bản đồ|biển nhỏ",
+            low,
+        )
+    )
+    is_large_entity = bool(
+        re.search(
+            r"emu|đà điểu|bird|chim|truck|xe tải|car|ô tô|elephant|voi|horse|ngựa|"
+            r"tower|tháp|cannon|pháo|tank|ship|tàu|boat|thuyền|train|đoàn tàu",
+            low,
+        )
+    )
+    is_low_furniture = (not is_back) and (not is_readable_document) and bool(
+        re.search(r"\b(desk|table|counter|bench|stool|bàn|quầy|bục)\b|ban_lam_viec|ban_cafe|quay_bar", low)
+    )
+    is_tabletop_small = (not is_back) and (not is_low_furniture) and (not is_readable_document) and (not is_large_entity) and bool(
+        re.search(
+            r"cup|mug|glass|\bly\b|\bcốc\b|suitcase|vali|briefcase|cặp|"
+            r"book|ledger|sổ|phone|điện thoại|bottle|chai|bowl|bát|tô|plate|đĩa|lamp|đèn bàn|bell|chuông|stamp|con dấu|money|tiền",
+            low,
+        )
+    )
+
+    # Canonical 9:16 visible horizontal world span at medium_chest (~2.7m usable width)
+    frame_world_w = 2.70
+    out_w, out_h = raw_w, raw_h
+    if is_readable_document:
+        # Enforce readable screen width strictly in [34%, 56%] of 9:16 frame (NEVER tiny 60px stamp!)
+        min_doc_w = frame_world_w * 0.36  # ~0.97m
+        max_doc_w = frame_world_w * 0.54  # ~1.46m
+        out_w = max(min_doc_w, min(max_doc_w, out_w))
+        out_h = max(0.72, min(1.25, out_h if out_h >= 0.72 else out_w * 0.78))
+    elif is_low_furniture:
+        out_h = min(out_h, 0.95)
+        out_w = min(out_w, 1.95)
+    elif is_tabletop_small:
+        out_w = min(out_w, 0.62)
+        out_h = min(out_h, 0.62)
+    elif is_large_entity and not is_back:
+        # Keep large animals/vehicles inside safe 84% width envelope (`x ∈ [8%, 92%]`)!
+        out_w = min(out_w, frame_world_w * 0.78)
+        out_h = min(out_h, 2.35)
+
+    # Compute safe horizontal clamp so projected `[xLeftNorm, xRightNorm]` stays strictly inside `[0.08, 0.92]`!
+    max_half_norm = 0.42  # 0.50 - 0.08
+    half_w_norm = min(max_half_norm, (out_w / frame_world_w) * 0.5)
+    max_center_x = max(0.0, (max_half_norm - half_w_norm) * frame_world_w)
+    clamped_x = float(local_pos_x) if is_back else max(-max_center_x, min(max_center_x, float(local_pos_x)))
+    center_norm = 0.5 + clamped_x / frame_world_w
+    left_norm = round(max(0.05, center_norm - half_w_norm), 3)
+    right_norm = round(min(0.95, center_norm + half_w_norm), 3)
+    screen_width_frac = round(right_norm - left_norm, 3)
+
+    bottom_anchored = (not is_sign) and (local_pos_y <= 0.82 or is_low_furniture or is_tabletop_small or is_large_entity or out_h >= 2.0)
+    base_y = max(0.0, float(local_pos_y))
+    if is_sign:
+        base_y = max(2.65, base_y)
+        center_y = base_y
+    elif bottom_anchored:
+        center_y = base_y + out_h * 0.5
+    else:
+        center_y = base_y
+
+    return {
+        "width": round(out_w, 3),
+        "height": round(out_h, 3),
+        "clampedLocalX": round(clamped_x, 3),
+        "screenLeftNorm": left_norm,
+        "screenRightNorm": right_norm,
+        "screenWidthFrac": screen_width_frac,
+        "bottomAnchored": bottom_anchored,
+        "baseY": round(base_y, 3),
+        "centerY": round(center_y, 3),
+        "topY": round((base_y + out_h) if bottom_anchored else (center_y + out_h * 0.5), 3),
+        "isReadableDocument": is_readable_document,
+        "isLargeEntity": is_large_entity,
+        "isLowFurniture": is_low_furniture,
+        "isTabletopSmall": is_tabletop_small,
+        "isSign": is_sign,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -355,32 +546,38 @@ def _load_vn_font(size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 
 
 @lru_cache(maxsize=256)
-def _rasterize_svg_cached_bytes(svg_hash: str, clean_svg: str, size: int) -> Tuple[int, int, bytes]:
-    del svg_hash  # cache key includes hash + clean_svg + size
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+def _rasterize_svg_cached_wh_bytes(svg_hash: str, clean_svg: str, out_w: int, out_h: int) -> Tuple[int, int, bytes]:
+    del svg_hash  # cache key includes hash + clean_svg + dimensions
+    canvas = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas, "RGBA")
 
     try:
         root = ET.fromstring(clean_svg)
     except Exception:
-        return size, size, canvas.tobytes()
+        return out_w, out_h, canvas.tobytes()
 
-    vb_raw = root.attrib.get("viewBox") or root.attrib.get("viewbox") or "0 0 128 128"
+    vb_raw = root.attrib.get("viewBox") or root.attrib.get("viewbox") or f"0 0 {out_w} {out_h}"
     vb_parts = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", vb_raw)]
     if len(vb_parts) == 4 and vb_parts[2] > 0 and vb_parts[3] > 0:
         vx, vy, vw, vh = vb_parts
     else:
         vx, vy, vw, vh = 0.0, 0.0, 128.0, 128.0
 
-    scale = min(size / vw, size / vh)
-    ox = (size - vw * scale) * 0.5 - vx * scale
-    oy = (size - vh * scale) * 0.5 - vy * scale
-
-    def sx(x: float) -> float:
-        return x * scale + ox
-
-    def sy(y: float) -> float:
-        return y * scale + oy
+    # Support exact non-square full-bleed scenery layers when aspect matches, otherwise preserve aspect
+    scale_x = out_w / vw
+    scale_y = out_h / vh
+    if abs(scale_x - scale_y) / max(scale_x, scale_y) < 0.08:
+        ox = -vx * scale_x
+        oy = -vy * scale_y
+        scale = (scale_x + scale_y) * 0.5
+        sx = lambda x: x * scale_x + ox
+        sy = lambda y: y * scale_y + oy
+    else:
+        scale = min(scale_x, scale_y)
+        ox = (out_w - vw * scale) * 0.5 - vx * scale
+        oy = (out_h - vh * scale) * 0.5 - vy * scale
+        sx = lambda x: x * scale + ox
+        sy = lambda y: y * scale + oy
 
     def _walk(node: ET.Element, inherited: Dict[str, str]) -> None:
         tag = node.tag.split("}")[-1].lower()
@@ -445,20 +642,56 @@ def _rasterize_svg_cached_bytes(svg_hash: str, clean_svg: str, size: int) -> Tup
             if txt and fill_col:
                 tx, ty = _float_attr(node, "x"), _float_attr(node, "y")
                 fsz = _float_attr(node, "font-size", 16.0)
-                font = _load_vn_font(int(round(fsz * scale)))
+                px_font_sz = max(10, int(round(fsz * scale)))
+                font = _load_vn_font(px_font_sz)
                 anchor = (node.attrib.get("text-anchor") or "start").lower()
                 bb = draw.textbbox((0, 0), txt, font=font)
                 tw = bb[2] - bb[0]
                 th = bb[3] - bb[1]
+                # V4.5 Pixel-Exact Auto-Fit: guarantee text NEVER clips outside canvas margins!
+                pad_x = max(10.0, out_w * 0.06)
+                max_allowed_w = max(40.0, out_w - pad_x * 2.0)
+                while tw > max_allowed_w and px_font_sz > 10:
+                    px_font_sz = max(10, int(px_font_sz * (max_allowed_w / max(1.0, tw)) * 0.94))
+                    font = _load_vn_font(px_font_sz)
+                    bb = draw.textbbox((0, 0), txt, font=font)
+                    tw = bb[2] - bb[0]
+                    th = bb[3] - bb[1]
                 px = sx(tx) - (tw * 0.5 if anchor == "middle" else tw if anchor == "end" else 0.0)
-                py = sy(ty) - th * 0.85
+                px = max(pad_x, min(out_w - pad_x - tw, px))
+                py = max(8.0, min(out_h - th - 8.0, sy(ty) - th * 0.85))
                 draw.text((px, py), txt, fill=fill_col, font=font)
 
         for child in node:
             _walk(child, cur_props)
 
     _walk(root, {})
-    return size, size, canvas.tobytes()
+    return out_w, out_h, canvas.tobytes()
+
+
+def rasterize_svg_to_rgba_wh(
+    svg_markup: Optional[str],
+    width: int = 512,
+    height: int = 512,
+    fallback_kind: str = "custom_svg_prop",
+    fallback_label: str = "",
+    accent_hex: str = "#FFB84D",
+    bg_hex: str = "#243044",
+) -> Image.Image:
+    """Sanitize & rasterize inline SVG into exact `(width, height)` RGBA `PIL.Image` with SHA-256 RAM cache."""
+    clean = sanitize_svg_markup(svg_markup, max_len=64000)
+    if not clean:
+        clean = generate_fallback_prop_svg(
+            kind=fallback_kind,
+            label=fallback_label,
+            accent_hex=accent_hex,
+            bg_hex=bg_hex,
+        )
+    digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    cw = int(max(64, min(2560, width)))
+    ch = int(max(64, min(2560, height)))
+    w, h, raw = _rasterize_svg_cached_wh_bytes(digest, clean, cw, ch)
+    return Image.frombytes("RGBA", (w, h), raw)
 
 
 def rasterize_svg_to_rgba(
@@ -473,21 +706,20 @@ def rasterize_svg_to_rgba(
     Sanitize and rasterize `svg_markup` into a crisp RGBA `PIL.Image` (`size x size`, default `512x512`)
     backed by an internal SHA-256 content-hash cache. Falls back to an ink-outlined vector badge if missing.
     """
-    clean = sanitize_svg_markup(svg_markup)
-    if not clean:
-        clean = generate_fallback_prop_svg(
-            kind=fallback_kind,
-            label=fallback_label,
-            accent_hex=accent_hex,
-            bg_hex=bg_hex,
-        )
-    digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
-    w, h, raw = _rasterize_svg_cached_bytes(digest, clean, int(max(64, min(1024, size))))
-    return Image.frombytes("RGBA", (w, h), raw)
+    sz = int(max(64, min(1024, size)))
+    return rasterize_svg_to_rgba_wh(
+        svg_markup=svg_markup,
+        width=sz,
+        height=sz,
+        fallback_kind=fallback_kind,
+        fallback_label=fallback_label,
+        accent_hex=accent_hex,
+        bg_hex=bg_hex,
+    )
 
 
 def get_svg_cache_info() -> Dict[str, int]:
-    info = _rasterize_svg_cached_bytes.cache_info()
+    info = _rasterize_svg_cached_wh_bytes.cache_info()
     return {"hits": info.hits, "misses": info.misses, "currsize": info.currsize, "maxsize": info.maxsize or 0}
 
 

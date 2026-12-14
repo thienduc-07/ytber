@@ -1,11 +1,14 @@
 """AI Director Router for 2.5D Story Studio (Engine V1 /story-25d/* and Engine V2 /v2/*)."""
 
+import base64
+import hashlib
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -383,3 +386,75 @@ async def synthesize_v2_audio_json(req: DirectorV2AudioRequest):
         "audio_meta": final_payload["audio_meta"],
         "tts_engine_used": final_payload["audio_meta"].get("tts_engine_used", "edge_tts_neural"),
     }
+
+
+# ---------------------------------------------------------------------------
+# Engine V4.6: Universal Infinite Scenery — Zone Backdrop Upload & Preview
+# ---------------------------------------------------------------------------
+
+_ALLOWED_BACKDROP_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+@router.post("/v2/zones/upload-backdrop")
+async def upload_zone_backdrop(
+    file: UploadFile = File(...),
+    zone_id: str = Form("zone_1"),
+):
+    """Upload a custom illustrated backdrop image (PNG/JPG/WEBP) for any 2.5D Zone (Tier 2 Scenery)."""
+    from backend.providers.scenery_renderer import ZONE_BACKDROPS_DIR
+
+    ZONE_BACKDROPS_DIR.mkdir(parents=True, exist_ok=True)
+    orig_name = file.filename or "backdrop.png"
+    ext = Path(orig_name).suffix.lower()
+    if ext not in _ALLOWED_BACKDROP_EXTS:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ ảnh nền PNG, JPG, JPEG hoặc WEBP.")
+
+    raw = await file.read()
+    if len(raw) < 128 or len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Kích thước ảnh nền không hợp lệ (128B – 20MB).")
+
+    safe_zone = re.sub(r"[^A-Za-z0-9_-]+", "_", zone_id or "zone").strip("_") or "zone"
+    digest = hashlib.sha256(raw).hexdigest()[:10]
+    fname = f"bg_{safe_zone}_{digest}{ext}"
+    dest = (ZONE_BACKDROPS_DIR / fname).resolve()
+    if not dest.is_relative_to(ZONE_BACKDROPS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="Đường dẫn lưu ảnh nền không hợp lệ.")
+
+    dest.write_bytes(raw)
+    url = f"/api/v1/director/v2/zones/backdrop/{fname}"
+    return {
+        "zoneId": zone_id,
+        "filename": fname,
+        "backdropImagePath": url,
+        "url": url,
+    }
+
+
+@router.get("/v2/zones/backdrop/{filename}")
+async def serve_zone_backdrop(filename: str):
+    """Safely serve an uploaded Tier-2 zone backdrop image."""
+    from backend.providers.scenery_renderer import ZONE_BACKDROPS_DIR
+
+    if not re.match(r"^[A-Za-z0-9._-]+$", filename or "") or ".." in filename:
+        raise HTTPException(status_code=400, detail="Tên tệp ảnh nền không hợp lệ.")
+    base = ZONE_BACKDROPS_DIR.resolve()
+    cand = (base / filename).resolve()
+    if not cand.is_file() or not cand.is_relative_to(base):
+        raise HTTPException(status_code=404, detail="Không tìm thấy ảnh nền Zone.")
+    return FileResponse(path=str(cand))
+
+
+class ZoneSceneryPreviewRequest(BaseModel):
+    zone: Dict[str, Any]
+    width: int = Field(default=216, ge=108, le=540)
+    height: int = Field(default=384, ge=192, le=960)
+
+
+@router.post("/v2/zones/preview-scenery")
+async def preview_zone_scenery(req: ZoneSceneryPreviewRequest):
+    """Render a crisp PNG data URL preview thumbnail for any Zone (Tier 1 SVG / Tier 2 Image / Tier 3 Procedural)."""
+    from backend.providers.scenery_renderer import render_zone_thumbnail_png_bytes
+
+    png_bytes = render_zone_thumbnail_png_bytes(req.zone, thumb_w=req.width, thumb_h=req.height)
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    return {"dataUrl": f"data:image/png;base64,{b64}"}

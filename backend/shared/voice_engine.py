@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -197,12 +198,69 @@ def to_threads_tts_config(
     return merged
 
 
+# V4.5 Built-in International Proper-Noun Phonetics Dictionary (TTS-ONLY! Subtitles keep pristine original spelling!)
+BUILTIN_PROPER_NOUN_PHONETICS: Dict[str, str] = {
+    "Victor Lustig": "Vích-to Lu-stích",
+    "Victor": "Vích-to",
+    "Lustig": "Lu-stích",
+    "Al Capone": "An Ca-pôn",
+    "Sherlock Holmes": "Sơ-lốc Hôm",
+    "New York": "Niu Y-oóc",
+    "Eiffel": "Ép-phen",
+    "Poisson": "Poa-xông",
+    "Paris": "Pa-ri",
+    "Vienna": "Vi-ên",
+    "London": "Luân Đôn",
+    "Titanic": "Ti-ta-ních",
+    "Einstein": "Anh-xtanh",
+    "Newton": "Niu-tơn",
+    "Tesla": "Tét-xla",
+    "Napoleon": "Na-pô-lê-ông",
+    "Mozart": "Mô-da",
+    "Beethoven": "Bét-tô-ven",
+    "Shakespeare": "Sếch-xpia",
+    "Washington": "Oa-sinh-tơn",
+    "Hollywood": "Hô-li-út",
+    "Google": "Gu-gồ",
+    "YouTube": "Diu-túp",
+}
+
+
+def apply_proper_noun_phonetics(
+    text: str,
+    custom_dict: Optional[Dict[str, str]] = None,
+) -> str:
+    """
+    Replaces known foreign proper nouns with natural Vietnamese TTS phonetic spellings
+    (with user `custom_dict` entries taking priority over built-in defaults).
+    Strictly used ONLY for TTS synthesis — original subtitle text remains completely untouched!
+    """
+    out = str(text or "")
+    if not out:
+        return out
+    merged: Dict[str, str] = {**BUILTIN_PROPER_NOUN_PHONETICS}
+    if custom_dict:
+        for k, v in custom_dict.items():
+            if str(k or "").strip() and str(v or "").strip():
+                merged[str(k).strip()] = str(v).strip()
+    # Apply longest keys first so multi-word names ("Victor Lustig") match before single words
+    for src in sorted(merged.keys(), key=len, reverse=True):
+        dst = merged[src]
+        pattern = re.compile(rf"(?<!\w){re.escape(src)}(?!\w)", flags=re.IGNORECASE)
+        out = pattern.sub(dst, out)
+    return out
+
+
 def normalize_vietnamese_for_unified_tts(
     text: str,
     custom_dict: Optional[Dict[str, str]] = None,
 ) -> str:
-    """Normalize Vietnamese slang, addresses, dates, and English phonetics using the shared normalizer."""
-    return normalize_vietnamese_for_tts(text, extra_dict=custom_dict)
+    """Normalize Vietnamese slang, addresses, dates, and international proper-noun phonetics for TTS."""
+    # Run general Vietnamese normalizer first without custom_dict, then apply unified longest-match
+    # proper-noun + custom_dict phonetics so hyphenated Vietnamese syllables ("Vích-to Lu-stích",
+    # "Ép-phen", "Poa-xông", "Pa-ri", "Vi-ên") stay crisp and intact for Neural TTS!
+    base = normalize_vietnamese_for_tts(text, extra_dict=None)
+    return apply_proper_noun_phonetics(base, custom_dict=custom_dict)
 
 
 def _resample_mono_f32(pcm_mono: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
@@ -340,16 +398,74 @@ async def synthesize_unified_preview(
     }
 
 
+def resolve_dialogue_character_voice(
+    char_spec: Optional[Dict[str, Any]],
+    unified_cfg: Optional[UnifiedVoiceConfig] = None,
+) -> Dict[str, Any]:
+    """
+    V5 Strict Male/Female Character Dialogue Voice Resolver:
+      - Dashboard default voice ONLY governs `mode == "narrator"`.
+      - For `mode == "dialogue"`, strictly obeys `cast[].voiceId` / gender so a character
+        assigned `vi-VN-HoaiMyNeural` ALWAYS speaks with a genuine female voice (or female
+        voice from `unified_cfg.femaleVoiceId` / `femaleVoiceIds` pool when using ElevenLabs!),
+        NEVER forced back onto the channel's male narrator voice!
+    """
+    from backend.providers.audio_mastering import _select_dialogue_voice_and_shift
+
+    cfg = unified_cfg or load_unified_voice_config()
+    edge_voice, shift, eq_prof = _select_dialogue_voice_and_shift(
+        char_spec,
+        narrator_voice=cfg.defaultVoiceId or "vi-VN-NamMinhNeural",
+        explicit_pitch_shift=(char_spec or {}).get("voicePitchShift"),
+    )
+    is_female = "hoaimy" in edge_voice.lower()
+    gender = "female" if is_female else "male"
+
+    effective_voice_id = edge_voice
+    provider_used = cfg.provider
+    if cfg.provider == "elevenlabs_v3" and (cfg.elevenApiKey or os.getenv("ELEVENLABS_API_KEY")):
+        if is_female:
+            pool_f = [v for v in (cfg.femaleVoiceIds or []) if v]
+            if cfg.femaleVoiceId:
+                effective_voice_id = cfg.femaleVoiceId
+            elif pool_f:
+                effective_voice_id = pool_f[0]
+            else:
+                # Safe built-in female ElevenLabs fallback (Rachel / Bella) or Edge female
+                effective_voice_id = "EXAVITQu4vr4xnSDxMaL"
+        else:
+            pool_m = [v for v in (cfg.maleVoiceIds or []) if v]
+            if cfg.maleVoiceId:
+                effective_voice_id = cfg.maleVoiceId
+            elif pool_m:
+                effective_voice_id = pool_m[0]
+    else:
+        provider_used = "edge_tts_expressive"
+        effective_voice_id = "vi-VN-HoaiMyNeural" if is_female else "vi-VN-NamMinhNeural"
+
+    return {
+        "gender": gender,
+        "voiceId": effective_voice_id,
+        "edgeVoiceId": edge_voice,
+        "pitchShift": shift,
+        "eqProfile": eq_prof,
+        "provider": provider_used,
+    }
+
+
 __all__ = [
     "ADAM_ELEVEN_VOICE_ID",
+    "BUILTIN_PROPER_NOUN_PHONETICS",
     "VOICE_SETTINGS_FILE",
     "UnifiedVoiceConfig",
+    "apply_proper_noun_phonetics",
     "fetch_elevenlabs_voices",
     "get_persona_by_id",
     "get_unified_emotion_tags",
     "get_unified_personas",
     "load_unified_voice_config",
     "normalize_vietnamese_for_unified_tts",
+    "resolve_dialogue_character_voice",
     "resolve_persona_for_voice",
     "save_unified_voice_config",
     "synthesize_unified_preview",

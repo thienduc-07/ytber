@@ -254,6 +254,16 @@ VALID_PROP_ANIMS_V2 = (
     "detach_fall",
     "move_to",
     "scale_pulse",
+    # Engine V5.1 real spatial prop motions
+    "exit_offscreen",
+    "enter_from_side",
+    "pass_across",
+)
+VALID_ENTRY_MOTIONS_V51 = (
+    "none",
+    "enter_from_side",
+    "exit_offscreen",
+    "pass_across",
 )
 VALID_VFX_V2 = (
     "slanted_rain",
@@ -1440,6 +1450,10 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                 st["heldPropSvg"] = sanitize_svg_markup(st["heldPropSvg"])
             if st.get("customPropSvg"):
                 st["customPropSvg"] = sanitize_svg_markup(st["customPropSvg"])
+            if st.get("entryMotion") is not None:
+                st["entryMotion"] = _clamp(st.get("entryMotion"), VALID_ENTRY_MOTIONS_V51, "none")
+            if st.get("entryDirection") is not None:
+                st["entryDirection"] = _clamp(st.get("entryDirection"), ("left", "right"), "left")
             ov = st.get("appearanceOverride")
             if isinstance(ov, dict):
                 clean_ov = dict(ov)
@@ -1519,14 +1533,68 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         headcount_note = _auto_sync_beat_headcount(b, cast, genre, idx)
         if headcount_note:
             warnings.append(headcount_note)
-        # V5 Non-Overlapping Crowd & Staging Spacing Guard (`min_dx >= 0.42m`)
-        resolve_non_overlapping_crowd_positions(b["staging"], b["crowdGroups"], min_dx=0.42)
+        # V5.1 Strict No-Occlusion Crowd & Staging Spacing Guard (`|x_crowd - x_main| >= 0.58m` across ALL rows!)
+        resolve_non_overlapping_crowd_positions(b["staging"], b["crowdGroups"], min_dx=0.42, hero_clearance_x=0.58)
+
+        # V5.1 Per-Beat Prop Visibility & Transform Overrides (`beats[].propOverrides[]`)
+        clean_prop_overrides: List[Dict[str, Any]] = []
+        for po in b.get("propOverrides") or []:
+            if not isinstance(po, dict) or not po.get("propId"):
+                continue
+            po_rec: Dict[str, Any] = {"propId": str(po["propId"]).strip()}
+            if "visible" in po and po["visible"] is not None:
+                po_rec["visible"] = bool(po["visible"])
+            raw_lp = po.get("localPos")
+            if isinstance(raw_lp, (list, tuple)) and len(raw_lp) == 3:
+                po_rec["localPos"] = [float(raw_lp[0]), float(raw_lp[1]), float(raw_lp[2])]
+            if po.get("scale") is not None:
+                po_rec["scale"] = max(0.15, min(4.0, float(po["scale"])))
+            clean_prop_overrides.append(po_rec)
+        b["propOverrides"] = clean_prop_overrides
 
         b["propAnimations"] = [
             {**pa, "type": _clamp(pa.get("type"), VALID_PROP_ANIMS_V2, "scale_pop")}
             for pa in (b.get("propAnimations") or [])
             if isinstance(pa, dict) and pa.get("propId")
         ]
+
+        # V5.1 Auto-Hide Logic for legacy scripts:
+        # If narration mentions fleeing/disappearing ("chạy mất" / "biến mất" / "rút lui" / "bỏ chạy" / "vụt mất")
+        # and an animal/vehicle prop in this zone is NOT the focusTargetId, inject `exit_offscreen` automatically!
+        sp_low_v51 = str((b.get("speech") or {}).get("text") or "").lower()
+        if re.search(r"chạy mất|chạy thoát|biến mất|rút lui|bỏ chạy|vụt mất|chạy vụt|tẩu thoát", sp_low_v51):
+            cur_zone_obj = next((z for z in zones if z.get("id") == b.get("zoneId")), None)
+            focus_id_v51 = str((b.get("camera") or {}).get("focusTargetId") or "")
+            existing_exit_ids = {
+                str(pa.get("propId") or "")
+                for pa in b["propAnimations"]
+                if pa.get("type") == "exit_offscreen"
+            } | {
+                str(po.get("propId") or "")
+                for po in b["propOverrides"]
+                if po.get("visible") is False
+            }
+            if cur_zone_obj:
+                for zp in cur_zone_obj.get("props") or []:
+                    zpid = str(zp.get("id") or "")
+                    zblob = f"{zp.get('kind', '')} {zp.get('label', '')}".lower()
+                    is_mobile_entity = bool(
+                        re.search(
+                            r"emu|đà điểu|bird|chim|truck|xe tải|xe |car|ô tô|horse|ngựa|ship|tàu|boat|thuyền|dog|chó|wolf|sói|animal",
+                            zblob,
+                        )
+                    )
+                    if zpid and is_mobile_entity and zpid != focus_id_v51 and zpid not in existing_exit_ids:
+                        b["propAnimations"].append(
+                            {
+                                "propId": zpid,
+                                "type": "exit_offscreen",
+                                "triggerNorm": 0.14,
+                                "durationNorm": 0.72,
+                                "intensity": 1.0,
+                            }
+                        )
+                        existing_exit_ids.add(zpid)
         b["vfx"] = [
             {**vf, "kind": _clamp(vf.get("kind"), VALID_VFX_V2, "light_dust_motes")}
             for vf in (b.get("vfx") or [])
@@ -1574,8 +1642,8 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                         "strokeColor": _valid_hex(ov_item.get("strokeColor"), "#111111"),
                         "anchorTargetId": ov_item.get("anchorTargetId"),
                         "offsetNorm": off_norm,
-                        "triggerNorm": max(0.0, min(1.0, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.18))),
-                        "durationNorm": max(0.1, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.6))),
+                        "triggerNorm": max(0.0, min(0.45, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.18))),
+                        "durationNorm": max(0.45, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.72))),
                     }
                 )
             elif ov_kind == "callout_bubble":
@@ -1587,8 +1655,8 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                         "anchorTargetId": ov_item.get("anchorTargetId"),
                         "position": _clamp(ov_item.get("position"), VALID_CALLOUT_POSITIONS, "top_right"),
                         "motion": _clamp(ov_item.get("motion"), VALID_CALLOUT_MOTIONS, "pop_zoom"),
-                        "triggerNorm": max(0.0, min(1.0, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.15))),
-                        "durationNorm": max(0.1, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.75))),
+                        "triggerNorm": max(0.0, min(0.45, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.15))),
+                        "durationNorm": max(0.50, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.78))),
                     }
                 )
         b["actionOverlays"] = clean_overlays
@@ -1622,7 +1690,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
     sb["version"] = (
         str(sb.get("version") or "").strip()
-        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6", "5.0")
+        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6", "5.0", "5.1")
         else "2.0"
     )
     sb["fps"] = fps
@@ -1637,13 +1705,16 @@ def resolve_non_overlapping_crowd_positions(
     staging: List[Dict[str, Any]],
     crowd_groups: List[Dict[str, Any]],
     min_dx: float = 0.42,
+    hero_clearance_x: float = 0.58,
 ) -> List[Dict[str, Any]]:
     """
-    V5 Non-Overlapping Crowd & Staging Layout Solver:
-      Computes exact world `(x, z)` slots for every hero in `staging[]` + every extra in `crowdGroups[]`,
-      guarantees `|dx| >= min_dx` (default `0.42m`) on the same depth row, pushes colliding crowd anchors
-      outward/back onto a clean rear row (`dz <= -0.58m`, `scale * 0.86`), and returns all resolved slots
-      strictly sorted back-to-front by Z for clean 2.5D depth occlusion!
+    V5.1 Strict No-Occlusion Crowd & Staging Layout Solver:
+      - Separates same-row heroes (`|dx| >= min_dx`).
+      - Enforces a STRICT vertical No-Occlusion Column (`|x_crowd - x_hero| >= hero_clearance_x`,
+        default `0.58m`) across ALL depth rows (regardless of Z!) so ZERO crowd heads ever peek out
+        from directly behind a main hero's shoulder or neck.
+      - Pushes colliding crowd extras cleanly onto balanced Left/Right outer flanks while keeping
+        same-row extra-to-extra spacing `>= min_dx` (`0.42m`), then sorts strictly back-to-front by Z.
     """
     slots: List[Dict[str, Any]] = []
     # 1. Separate same-row staged heroes so two heroes never overlap
@@ -1660,24 +1731,48 @@ def resolve_non_overlapping_crowd_positions(
         hero_xs.append((x, z))
         slots.append({"id": str(st.get("characterId") or "hero"), "kind": "hero", "x": x, "z": z, "scale": 1.0})
 
-    # 2. Place crowd group extras ensuring ZERO head overlaps with heroes or sibling extras!
+    def _evict_from_hero_corridors(cand_x: float, preferred_side: int) -> float:
+        """Guarantees `abs(cand_x - hx) >= hero_clearance_x` for EVERY staged hero across ALL Z!"""
+        if not hero_xs:
+            return cand_x
+        safe_x = cand_x
+        min_hx = min(hx for hx, _ in hero_xs)
+        max_hx = max(hx for hx, _ in hero_xs)
+        margin = hero_clearance_x + 0.04
+        for _ in range(10):
+            blocked = [hx for hx, _ in hero_xs if abs(safe_x - hx) < hero_clearance_x]
+            if not blocked:
+                return safe_x
+            # Compute nearest clean left & right escape positions outside ALL hero corridors
+            left_escape = min(min_hx - margin, safe_x - 0.12)
+            right_escape = max(max_hx + margin, safe_x + 0.12)
+            # Pick flank by preferred side (balances crowd naturally on both flanks!)
+            if preferred_side < 0:
+                safe_x = left_escape
+            elif preferred_side > 0:
+                safe_x = right_escape
+            else:
+                safe_x = right_escape if abs(right_escape - cand_x) <= abs(left_escape - cand_x) else left_escape
+        return safe_x
+
+    # 2. Place crowd group extras ensuring ZERO hero-column occlusion AND ZERO sibling overlap!
+    flank_left_count = 0
+    flank_right_count = 0
     for gi, cg in enumerate(crowd_groups or []):
         count = max(1, min(10, int(cg.get("count") or 3)))
-        anchor = list(cg.get("anchorPos") or [0.75, 0.0, -0.55])
+        anchor = list(cg.get("anchorPos") or [0.85, 0.0, -0.55])
         if len(anchor) < 3:
-            anchor = [0.75, 0.0, -0.55]
+            anchor = [0.85, 0.0, -0.55]
         ax, ay, az = float(anchor[0]), float(anchor[1]), float(anchor[2])
 
-        # Keep crowd group anchor cleanly behind heroes or offset to side flank if too close to any hero
+        # Keep crowd group anchor cleanly behind heroes & outside hero column
         for hx, hz in hero_xs:
-            if abs(az - hz) < 0.42 and abs(ax - hx) < (min_dx + 0.25):
+            if abs(az - hz) < 0.42:
                 az = min(az, hz - 0.62)
-                if abs(ax - hx) < min_dx:
-                    ax = hx + (0.78 if ax >= hx else -0.78)
+        ax = _evict_from_hero_corridors(ax, 1 if ax >= 0 else -1)
         cg["anchorPos"] = [round(ax, 3), round(ay, 3), round(az, 3)]
 
-        # Compute deterministic spaced member slots for this crowd group (`min_dx >= 0.46m`)
-        step = max(min_dx + 0.06, 0.54)
+        step = max(min_dx + 0.06, 0.52)
         formation = str(cg.get("formation") or "semicircle")
         member_coords: List[Tuple[float, float, int]] = []
         if formation == "two_rows" or count >= 5:
@@ -1697,22 +1792,40 @@ def resolve_non_overlapping_crowd_positions(
                 row = 1 if mz < az - 0.22 else 0
                 member_coords.append((mx, mz, row))
 
-        # Final collision sweep against ALL already-placed slots (heroes + earlier extras)
         resolved_group_members: List[Dict[str, Any]] = []
         for mi, (mx, mz, row) in enumerate(member_coords):
-            for _attempt in range(8):
-                colliding = [
-                    s for s in slots if abs(s["z"] - mz) < 0.38 and abs(s["x"] - mx) < min_dx
+            # Choose balanced flank whenever extra would sit inside any hero's no-occlusion column
+            pref_side = 1 if (flank_right_count <= flank_left_count) else -1
+            if hero_xs and any(abs(mx - hx) < hero_clearance_x for hx, _ in hero_xs):
+                mx = _evict_from_hero_corridors(mx, pref_side)
+            else:
+                pref_side = 1 if mx >= 0 else -1
+
+            # Sweep against existing crowd extras while STRICTLY preserving hero_clearance_x!
+            for _attempt in range(14):
+                if hero_xs and any(abs(mx - hx) < hero_clearance_x for hx, _ in hero_xs):
+                    mx = _evict_from_hero_corridors(mx, pref_side)
+                colliding_extras = [
+                    s for s in slots
+                    if s["kind"] == "crowd" and abs(s["z"] - mz) < 0.38 and abs(s["x"] - mx) < min_dx
                 ]
-                if not colliding:
+                if not colliding_extras:
                     break
-                # Nudge laterally away from closest collision; if crowded, drop cleanly to rear row!
-                nearest = min(colliding, key=lambda s: abs(s["x"] - mx))
-                if abs(mx) < 1.8:
-                    mx = nearest["x"] + (min_dx + 0.08 if mx >= nearest["x"] else -(min_dx + 0.08))
+                # Step cleanly OUTWARD on current flank (never back toward hero center!)
+                nearest = min(colliding_extras, key=lambda s: abs(s["x"] - mx))
+                dir_out = 1.0 if mx >= 0.0 else -1.0
+                if abs(mx) < 2.25:
+                    mx = nearest["x"] + dir_out * (min_dx + 0.08)
                 else:
-                    mz -= 0.58
+                    mz -= 0.56
                     row = 1
+                    mx = _evict_from_hero_corridors(dir_out * (hero_clearance_x + 0.12), int(dir_out))
+
+            if mx < 0:
+                flank_left_count += 1
+            else:
+                flank_right_count += 1
+
             slot_rec = {
                 "id": f"crowd_{gi}_{mi}",
                 "kind": "crowd",
@@ -2922,16 +3035,16 @@ async def synthesize_v2_storyboard_audio_stream(
             next_mode = str((beats[idx + 1].get("speech") or {}).get("mode") or "narrator") if idx + 1 < len(beats) else cur_mode
             is_dialogue_narrator_handoff = (cur_mode != next_mode) and (not is_slow_dread)
             lead_sec = 0.10 if is_slow_dread else 0.04
-            # V5: Natural 0.22s breath buffer at narrator <-> dialogue handoff (0.18s tail + 0.04s next lead = 0.22s!)
+            # V5.1: Natural 0.22s breath buffer at handoffs + 0.85s outro tail pad (0.65s iris wipe + 0.20s black hold!)
             beat_pause_sec = 0.42 if is_slow_dread else (0.18 if is_dialogue_narrator_handoff else 0.22)
-            tail_extra_sec = 0.75 if is_last_beat else 0.0  # Mandatory 0.75s outro tail pad on final beat!
+            tail_extra_sec = 0.85 if is_last_beat else 0.0  # Mandatory 0.85s outro tail pad (`0.65s` iris + `0.20s` black!)
             tts_audio_dur = max(0.35, len(trimmed) / float(sr))
 
             declared_dur = float(b.get("durationSec") or 1.4)
-            # Audio-First Lock: NEVER let declared beat duration truncate actual TTS speech!
+            # V5.1 Audio-Exact Beat Boundary Lock: NEVER cut beat while TTS speech is still talking!
             min_audio_slot = lead_sec + tts_audio_dur + beat_pause_sec + tail_extra_sec
             if is_dialogue_narrator_handoff:
-                # Prevent an overly long declared duration from creating > 0.16s dead air between dialogue & narrator!
+                # Keep snappy handoff while strictly >= speech_end + pause!
                 actual_beat_dur = min_audio_slot
             else:
                 actual_beat_dur = max(min_audio_slot, declared_dur + (tail_extra_sec if is_last_beat else 0.0))
@@ -2949,12 +3062,22 @@ async def synthesize_v2_storyboard_audio_stream(
             speech_start = start_sec + lead_pad / float(sr)
             speech_dur = max(0.35, copy_len / float(sr))
             speech_end = speech_start + speech_dur
+            # Hard Guarantee: `beat[i].endSec` (and therefore `beat[i+1].startSec`) >= `beat[i].audioEndSec`!
+            if end_sec < speech_end:
+                extra_frames = int(math.ceil((speech_end - end_sec) * fps)) + 1
+                frame_count += extra_frames
+                new_target_samples = int(round(frame_count * sr / float(fps)))
+                if new_target_samples > len(clip):
+                    clip = np.pad(clip, (0, new_target_samples - len(clip)))
+                target_samples = new_target_samples
+                end_sec = round((cursor_frame + frame_count) / float(fps), 3)
             last_voice_end_sec = max(last_voice_end_sec, speech_end)
 
             b["startFrame"] = cursor_frame
             b["endFrame"] = cursor_frame + frame_count
             b["startSec"] = start_sec
             b["endSec"] = end_sec
+            b["audioEndSec"] = round(speech_end, 3)
             b["durationSec"] = round(frame_count / float(fps), 3)
             b["bgmMood"] = beat_moods[idx] if idx < len(beat_moods) else "explainer_bright"
             b["speech"]["startSec"] = round(speech_start, 3)
@@ -3093,7 +3216,7 @@ async def synthesize_v2_storyboard_audio_stream(
             base_db=-21.0,
             sfx_duck_db=-28.0,
             sfx_mix_mono=sfx_mono,
-            tail_fade_sec=0.72,
+            tail_fade_sec=0.85,
         )
         # Voice stays crystal clear on top; ambience & BGM breathe gently underneath
         mix_l = voice_mono * 1.06 + amb_l * duck + bgm_l * (0.72 + 0.28 * duck) + sfx_l * 0.62

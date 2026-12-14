@@ -19,12 +19,12 @@ Implements exact visual execution of all 5 V5 cinematic shot styles & transition
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+from PIL import Image, ImageColor, ImageDraw, ImageEnhance, ImageFilter
 
-from backend.providers.svg_prop_renderer import _load_vn_font
+from backend.providers.svg_prop_renderer import _load_vn_font, rasterize_svg_to_rgba_wh
 
 
 def apply_spotlight_dramatic(
@@ -197,6 +197,31 @@ def apply_crash_zoom_and_speed_lines(
     return Image.alpha_composite(zoomed, overlay)
 
 
+def compute_iris_wipe_progress(
+    beat_local_sec: float,
+    beat_duration_sec: float,
+    close_dur: float = 0.65,
+    black_hold: float = 0.20,
+) -> float:
+    """
+    V5.1 True Iris Wipe Curve:
+      - Animates smoothly from `0.0 -> 1.0` over `close_dur` (`0.65s`) ending `black_hold` (`0.20s`)
+        before the end of the beat.
+      - Holds strictly at `1.0` (100% solid black) during the final `0.20s` black hold!
+    """
+    dur = max(0.05, float(beat_duration_sec))
+    t = max(0.0, float(beat_local_sec))
+    c_dur = max(0.10, float(close_dur))
+    b_hold = max(0.0, float(black_hold))
+    close_start = max(0.0, dur - (c_dur + b_hold))
+    hold_start = max(close_start + 0.05, dur - b_hold)
+    if t <= close_start:
+        return 0.0
+    if t >= hold_start:
+        return 1.0
+    return max(0.0, min(1.0, (t - close_start) / max(0.05, hold_start - close_start)))
+
+
 def apply_iris_wipe(
     frame_rgba: Image.Image,
     wipe_progress: float,
@@ -204,7 +229,7 @@ def apply_iris_wipe(
 ) -> Image.Image:
     """
     `transitionType == "iris_wipe"`:
-    Smoothly closes a crisp circular black iris mask over the final `0.55s` of a beat
+    Smoothly closes a crisp circular black iris mask over `0.65s` followed by a `0.20s` pure black hold
     (`wipe_progress == 0.0` -> fully open, `wipe_progress == 1.0` -> fully closed black!).
     """
     base = frame_rgba.convert("RGBA")
@@ -230,6 +255,158 @@ def apply_iris_wipe(
     matte = np.zeros((h, w, 4), dtype=np.uint8)
     matte[:, :, 3] = black_alpha.astype(np.uint8)
     return Image.alpha_composite(base, Image.fromarray(matte))
+
+
+def render_document_showcase_overlay(
+    frame_rgba: Image.Image,
+    svg_markup: Optional[str],
+    rect: Dict[str, Any],
+    label: str = "",
+) -> Image.Image:
+    """
+    V5.1 Document Presentation Layer Compositor:
+      Draws a text-bearing document/newspaper/decree SVG strictly in the unobstructed foreground
+      with a crisp soft drop shadow so 100% of text stays razor-sharp and NEVER gets occluded by hats/shoulders.
+    """
+    out = frame_rgba.convert("RGBA")
+    x0 = int(rect.get("x0", 540))
+    y0 = int(rect.get("y0", 300))
+    rw = max(80, int(rect.get("width", 420)))
+    rh = max(80, int(rect.get("height", 320)))
+
+    card = rasterize_svg_to_rgba_wh(
+        svg_markup=svg_markup,
+        width=rw,
+        height=rh,
+        fallback_kind="document",
+        fallback_label=label or "Tài liệu",
+    )
+
+    # Soft grounded drop shadow behind foreground document card
+    shadow_layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    sdraw = ImageDraw.Draw(shadow_layer, "RGBA")
+    sdraw.rounded_rectangle(
+        [x0 + 8, y0 + 12, x0 + rw + 8, y0 + rh + 12],
+        radius=18,
+        fill=(12, 16, 28, 128),
+    )
+    shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=9.0))
+    out = Image.alpha_composite(out, shadow_layer)
+
+    fg_layer = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    fg_layer.paste(card, (x0, y0), card)
+    return Image.alpha_composite(out, fg_layer)
+
+
+def _hex_to_rgba(val: Optional[str], default: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
+    if not val:
+        return default
+    try:
+        rgb = ImageColor.getrgb(str(val).strip())
+        if len(rgb) == 4:
+            return (int(rgb[0]), int(rgb[1]), int(rgb[2]), int(rgb[3]))
+        return (int(rgb[0]), int(rgb[1]), int(rgb[2]), 255)
+    except Exception:
+        return default
+
+
+def render_action_overlays_on_frame(
+    frame_rgba: Image.Image,
+    overlays: Optional[List[Dict[str, Any]]],
+    beat_local_sec: float,
+    beat_duration_sec: float,
+    width: Optional[int] = None,
+    height: Optional[int] = None,
+) -> Image.Image:
+    """
+    V5.1 Absolute Top Z-Index Action Overlay Compositor:
+      Always draws `comic_text` & `callout_bubble` STRICTLY ON TOP OF `split_screen_vs`,
+      `spotlight_dramatic`, `freeze_intro`, and `crash_zoom` (immediately below subtitles).
+      Enforces `triggerNorm <= 0.45` and readable visibility `>= 1.1s` (or until beat end).
+    """
+    out = frame_rgba.convert("RGBA")
+    if not overlays:
+        return out
+    w = int(width or out.size[0])
+    h = int(height or out.size[1])
+    dur = max(0.3, float(beat_duration_sec))
+    t = max(0.0, float(beat_local_sec))
+
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer, "RGBA")
+
+    for idx, ov in enumerate(overlays):
+        if not isinstance(ov, dict):
+            continue
+        trig = min(0.45, max(0.0, float(ov.get("triggerNorm") if ov.get("triggerNorm") is not None else 0.15)))
+        start_s = trig * dur
+        raw_dur_s = max(0.15, float(ov.get("durationNorm") if ov.get("durationNorm") is not None else 0.72)) * dur
+        min_vis_s = min(1.10, max(0.15, dur - start_s))
+        end_s = min(dur, start_s + max(raw_dur_s, min_vis_s))
+        if t < start_s or t > end_s:
+            continue
+
+        kind = str(ov.get("kind") or "")
+        if kind == "comic_text":
+            txt = str(ov.get("text") or "").strip()
+            if not txt:
+                continue
+            off = ov.get("offsetNorm") or [0.0, -0.18]
+            cx = int(round(max(0.16, min(0.84, 0.50 + float(off[0]) * 0.5)) * w))
+            cy = int(round(max(0.12, min(0.62, 0.24 + float(off[1]) * 0.35 + idx * 0.08)) * h))
+            font = _load_vn_font(max(34, int(round(w * 0.056))))
+            bb = draw.textbbox((0, 0), txt, font=font)
+            tw, th = bb[2] - bb[0], bb[3] - bb[1]
+            tx = max(int(w * 0.06), min(w - int(w * 0.06) - tw, cx - tw // 2))
+            ty = max(int(h * 0.08), min(int(h * 0.66) - th, cy - th // 2))
+            fill_c = _hex_to_rgba(ov.get("color"), (255, 209, 102, 255))
+            stroke_c = _hex_to_rgba(ov.get("strokeColor"), (18, 16, 20, 255))
+            draw.text((tx, ty), txt, font=font, fill=fill_c, stroke_width=6, stroke_fill=stroke_c)
+
+        elif kind == "callout_bubble":
+            title = str(ov.get("title") or "").strip()
+            pos = str(ov.get("position") or "top_right")
+            fit = fit_callout_bubble_title_layout(title or "CHI TIẾT", bubble_w=max(280, int(w * 0.34)))
+            bw = int(fit["bubbleWidthPx"])
+            bh = int(round(bw * 0.88))
+            bx = (
+                int(w * 0.06)
+                if pos == "top_left"
+                else (w - bw) // 2
+                if pos == "center_top"
+                else w - int(w * 0.06) - bw
+            )
+            by = int(h * 0.10) + idx * 14
+            draw.rounded_rectangle(
+                [bx, by, bx + bw, by + bh],
+                radius=24,
+                fill=(255, 250, 238, 245),
+                outline=(26, 22, 20, 255),
+                width=6,
+            )
+            if ov.get("svgMarkup"):
+                icon_sz = max(64, int(bh * 0.58))
+                ic = rasterize_svg_to_rgba_wh(ov.get("svgMarkup"), width=icon_sz, height=icon_sz)
+                layer.paste(ic, (bx + (bw - icon_sz) // 2, by + 16), ic)
+            if title:
+                font = _load_vn_font(int(fit["fontSizePx"]))
+                pill_x0 = bx + 12
+                pill_y0 = by + bh - 48
+                draw.rounded_rectangle(
+                    [pill_x0, pill_y0, bx + bw - 12, by + bh - 10],
+                    radius=12,
+                    fill=(26, 22, 20, 255),
+                )
+                bb = draw.textbbox((0, 0), title, font=font)
+                tw = bb[2] - bb[0]
+                draw.text(
+                    (bx + (bw - tw) // 2, pill_y0 + 6),
+                    title,
+                    font=font,
+                    fill=(255, 244, 214, 255),
+                )
+
+    return Image.alpha_composite(out, layer)
 
 
 def fit_callout_bubble_title_layout(

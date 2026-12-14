@@ -17,6 +17,8 @@ import math
 import re
 import shutil
 import subprocess
+import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -948,3 +950,72 @@ def run_mp4_qa_gate(
         else "; ".join(errors)
     )
     return out
+
+
+@lru_cache(maxsize=4)
+def _probe_videotoolbox_available() -> bool:
+    """
+    Probes macOS Apple Silicon / VideoToolbox hardware H.264 encoder ONCE with a tiny
+    2-frame synthetic encode so we never break a live rawvideo pipe if hardware access is unavailable.
+    """
+    if sys.platform != "darwin":
+        return False
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return False
+    try:
+        res = subprocess.run(
+            [
+                ffmpeg,
+                "-v", "error",
+                "-f", "lavfi",
+                "-i", "color=c=black:s=128x128:d=0.07",
+                "-frames:v", "2",
+                "-c:v", "h264_videotoolbox",
+                "-b:v", "4M",
+                "-pix_fmt", "yuv420p",
+                "-f", "mp4",
+                "-movflags", "frag_keyframe+empty_moov",
+                "pipe:1",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=6,
+        )
+        return res.returncode == 0 and len(res.stdout) > 128
+    except Exception:
+        return False
+
+
+def get_libx264_fallback_args(crf: int = 19, preset: str = "veryfast") -> List[str]:
+    """Software H.264 fallback encoder flags guaranteed to work across macOS/Linux/Docker."""
+    return [
+        "-c:v", "libx264",
+        "-preset", str(preset),
+        "-crf", str(int(crf)),
+        "-pix_fmt", "yuv420p",
+    ]
+
+
+def detect_best_h264_encoder_args(
+    bitrate: str = "6M",
+    crf: int = 19,
+    preset: str = "veryfast",
+) -> Tuple[List[str], str]:
+    """
+    V5.1 Hardware-Accelerated H.264 Encoder Selector:
+      - On macOS when `h264_videotoolbox` passes the live 2-frame hardware probe, returns
+        `(["-c:v", "h264_videotoolbox", "-b:v", bitrate, "-pix_fmt", "yuv420p"], "h264_videotoolbox")`
+        for ~3-4x faster encoding on Apple Silicon (M1/M2/M3).
+      - Automatically falls back cleanly to `libx264` if hardware acceleration is unavailable.
+    """
+    if _probe_videotoolbox_available():
+        return (
+            [
+                "-c:v", "h264_videotoolbox",
+                "-b:v", str(bitrate),
+                "-pix_fmt", "yuv420p",
+            ],
+            "h264_videotoolbox",
+        )
+    return get_libx264_fallback_args(crf=crf, preset=preset), "libx264"

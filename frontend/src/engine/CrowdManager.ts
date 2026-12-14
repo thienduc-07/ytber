@@ -314,15 +314,35 @@ export class CrowdManager {
     if (!groups || groups.length === 0) return [];
 
     const activeWorldAnchors: THREE.Vector3[] = [];
-    // Track occupied `(wx, wz)` slots starting with staged heroes so crowd extras NEVER overlap heads (`min_dx >= 0.42m`)!
-    const occupied: Array<{ x: number; z: number }> = stagedHeroWorldPositions.map((p) => ({ x: p.x, z: p.z }));
+    // V5.1 Strict No-Occlusion Column (`|x_crowd - x_hero| >= 0.58m`) across ALL depth rows!
+    // Guarantees ZERO crowd heads EVER peek out directly behind a main hero's neck/shoulder!
+    const heroXs = stagedHeroWorldPositions.map((p) => p.x);
+    const minHeroX = heroXs.length > 0 ? Math.min(...heroXs) : 0;
+    const maxHeroX = heroXs.length > 0 ? Math.max(...heroXs) : 0;
+    const HERO_CLEARANCE_X = 0.58;
+    const occupiedExtras: Array<{ x: number; z: number }> = [];
     const MIN_DX = 0.44;
+    let flankLeftCount = 0;
+    let flankRightCount = 0;
+
+    const evictFromHeroColumns = (candX: number, prefSide: number): number => {
+      if (heroXs.length === 0) return candX;
+      let sx = candX;
+      const margin = HERO_CLEARANCE_X + 0.04;
+      for (let k = 0; k < 8; k++) {
+        if (!heroXs.some((hx) => Math.abs(sx - hx) < HERO_CLEARANCE_X)) return sx;
+        const leftEsc = Math.min(minHeroX - margin, sx - 0.12);
+        const rightEsc = Math.max(maxHeroX + margin, sx + 0.12);
+        sx = prefSide < 0 ? leftEsc : rightEsc;
+      }
+      return sx;
+    };
 
     for (let gi = 0; gi < groups.length; gi++) {
       const g = groups[gi];
       const key = `${beat.beatId}_cg_${gi}_${g.archetype}_${g.count}_${g.formation}_${g.seed ?? 42}`;
       const records = this.getOrBuildGroup(key, g);
-      const anchor = g.anchorPos || [0.6, 0, -0.4];
+      const anchor = g.anchorPos || [0.85, 0, -0.55];
 
       for (let ri = 0; ri < records.length; ri++) {
         const rec = records[ri];
@@ -335,19 +355,35 @@ export class CrowdManager {
         const wy = zoneOffset.y + Math.max(0, anchor[1]) + rec.localOffset.y;
         let wz = preSlot ? zoneOffset.z + preSlot.z : zoneOffset.z + anchor[2] + rec.localOffset.z;
 
-        // V5 Live Non-Overlap Guard: guarantee `min_dx >= 0.42m` against heroes & earlier extras!
+        // 1. Evict cleanly outside EVERY hero's ±0.58m no-occlusion column onto balanced left/right flanks!
+        let prefSide = flankRightCount <= flankLeftCount ? 1 : -1;
+        if (heroXs.some((hx) => Math.abs(wx - hx) < HERO_CLEARANCE_X)) {
+          wx = evictFromHeroColumns(wx, prefSide);
+        } else {
+          prefSide = wx >= zoneOffset.x ? 1 : -1;
+        }
+
+        // 2. Keep sibling extras cleanly spaced (`>= 0.44m`) stepping OUTWARD (never back into hero column!)
         let pushedRear = rec.rowIndex >= 1 || (preSlot?.row ?? 0) >= 1;
-        for (let attempt = 0; attempt < 6; attempt++) {
-          const hit = occupied.find((o) => Math.abs(o.z - wz) < 0.36 && Math.abs(o.x - wx) < MIN_DX);
+        for (let attempt = 0; attempt < 10; attempt++) {
+          if (heroXs.some((hx) => Math.abs(wx - hx) < HERO_CLEARANCE_X)) {
+            wx = evictFromHeroColumns(wx, prefSide);
+          }
+          const hit = occupiedExtras.find((o) => Math.abs(o.z - wz) < 0.36 && Math.abs(o.x - wx) < MIN_DX);
           if (!hit) break;
-          if (Math.abs(wx - zoneOffset.x) < 1.85) {
-            wx = hit.x + (wx >= hit.x ? MIN_DX + 0.06 : -(MIN_DX + 0.06));
+          const dirOut = wx >= zoneOffset.x ? 1 : -1;
+          if (Math.abs(wx - zoneOffset.x) < 2.25) {
+            wx = hit.x + dirOut * (MIN_DX + 0.07);
           } else {
-            wz -= 0.58;
+            wz -= 0.56;
             pushedRear = true;
+            wx = evictFromHeroColumns(zoneOffset.x + dirOut * (HERO_CLEARANCE_X + 0.14), dirOut);
           }
         }
-        occupied.push({ x: wx, z: wz });
+        occupiedExtras.push({ x: wx, z: wz });
+        if (wx < zoneOffset.x) flankLeftCount++;
+        else flankRightCount++;
+
         if (pushedRear) {
           rec.rig.rootGroup.scale.setScalar(Math.min(rec.heightScale, 0.86));
           rec.rig.setVisualTint(0.86, ambientHex, 0.08);
@@ -367,6 +403,7 @@ export class CrowdManager {
           worldPos,
           facingYaw: baseFacing + acting.extraYaw,
           cameraWorldPos,
+          hasCloseNeighbor: true,
         });
         activeWorldAnchors.push(new THREE.Vector3(wx, wy + 1.45, wz));
       }

@@ -13,6 +13,7 @@ Features:
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 import shutil
@@ -2678,6 +2679,11 @@ def render_threads_video(
         bg_provider.close()
         raise RuntimeError("FFmpeg không tìm thấy trong PATH hệ thống.")
 
+    from backend.shared.audio_director import detect_best_h264_encoder_args
+
+    v_enc_args, active_v_encoder = detect_best_h264_encoder_args(bitrate="6M", crf=19, preset="veryfast")
+    logging.getLogger(__name__).info("[ThreadsStudio] Video H.264 encoder selected: %s", active_v_encoder)
+
     cmd = [
         ffmpeg,
         "-y",
@@ -2702,14 +2708,7 @@ def render_threads_video(
         "0:v:0",
         "-map",
         "1:a:0",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "19",
-        "-pix_fmt",
-        "yuv420p",
+        *v_enc_args,
         "-c:a",
         "aac",
         "-b:a",

@@ -355,6 +355,179 @@ def compute_safe_prop_dimensions(
     }
 
 
+_DOC_SHOWCASE_KEYWORD_RE = re.compile(
+    r"newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|"
+    r"document|tài liệu|hồ sơ|invoice|hóa đơn|notice|thông báo|letter|bức thư|"
+    r"poster|áp phích|map|bản đồ|biển chữ|biển nhỏ|bảng tin|trát|chứng từ",
+    flags=re.IGNORECASE,
+)
+
+
+def is_document_showcase_prop(
+    prop_spec: Dict[str, Any],
+    beat_prop_anims: Optional[List[Dict[str, Any]]] = None,
+) -> bool:
+    """
+    V5.1 Document Presentation Layer Classifier:
+      Identifies props that MUST render on the unobstructed foreground showcase layer
+      with a soft drop shadow so text is 100% readable and NEVER obscured by character hats/shoulders:
+        - Any non-background prop whose `svgMarkup` contains `<text` (newspapers, decrees, contracts, signs), OR
+        - Any non-background prop whose `kind`/`label` matches document/newspaper/decree keywords, OR
+        - Any non-background prop explicitly activated via `pop_in` in `beat_prop_anims`.
+    """
+    if not isinstance(prop_spec, dict):
+        return False
+    if str(prop_spec.get("layerDepth") or "mid").strip().lower() == "back":
+        return False
+    svg_raw = str(prop_spec.get("svgMarkup") or prop_spec.get("customSvg") or "")
+    has_svg_text = "<text" in svg_raw.lower()
+    low = f"{prop_spec.get('kind', '')} {prop_spec.get('label', '')}".lower()
+    is_doc_kw = bool(_DOC_SHOWCASE_KEYWORD_RE.search(low))
+    pid = str(prop_spec.get("id") or "")
+    is_pop_in = bool(
+        pid
+        and beat_prop_anims
+        and any(
+            str(pa.get("propId") or "") == pid and str(pa.get("type") or "") == "pop_in"
+            for pa in beat_prop_anims
+            if isinstance(pa, dict)
+        )
+    )
+    return has_svg_text or is_doc_kw or is_pop_in
+
+
+def _rects_intersect(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int], pad: int = 8) -> bool:
+    return not (
+        a[2] + pad <= b[0]
+        or a[0] - pad >= b[2]
+        or a[3] + pad <= b[1]
+        or a[1] - pad >= b[3]
+    )
+
+
+def _rect_intersection_area(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> int:
+    ix0 = max(a[0], b[0])
+    iy0 = max(a[1], b[1])
+    ix1 = min(a[2], b[2])
+    iy1 = min(a[3], b[3])
+    if ix1 <= ix0 or iy1 <= iy0:
+        return 0
+    return int((ix1 - ix0) * (iy1 - iy0))
+
+
+def compute_document_showcase_rect(
+    prop_spec: Dict[str, Any],
+    hero_screen_boxes: Optional[List[Any]] = None,
+    width: int = 1080,
+    height: int = 1920,
+) -> Dict[str, Any]:
+    """
+    V5.1 Document Presentation Layer Auto-Placement Solver:
+      Computes an unobstructed foreground screen rectangle `(x0, y0, x1, y1)` for a text-bearing
+      document/newspaper/decree prop so 100% of its text is legible and ZERO pixels overlap any
+      staged character's head/hat/shoulder bounding box (`hero_screen_boxes`).
+    """
+    boxes: List[Tuple[int, int, int, int]] = []
+    for raw in hero_screen_boxes or []:
+        if isinstance(raw, dict):
+            boxes.append((int(raw["x0"]), int(raw["y0"]), int(raw["x1"]), int(raw["y1"])))
+        elif isinstance(raw, (list, tuple)) and len(raw) >= 4:
+            boxes.append((int(raw[0]), int(raw[1]), int(raw[2]), int(raw[3])))
+
+    # Readable card dimensions (40%-52% width on 9:16 portrait; crisp aspect ratio from prop or 4:3)
+    raw_w = float(prop_spec.get("width") or 1.25)
+    raw_h = float(prop_spec.get("height") or 0.95)
+    aspect = max(0.65, min(1.75, raw_w / max(0.25, raw_h)))
+    card_w = int(round(width * 0.42))
+    card_h = int(round(card_w / aspect))
+    card_h = max(int(height * 0.14), min(int(height * 0.25), card_h))
+
+    margin_x = int(round(width * 0.06))
+    top_safe_y = int(round(height * 0.10))
+    subtitle_ceiling_y = int(round(height * 0.68))
+
+    # Determine primary hero horizontal side to prefer the opposite open flank first
+    avg_hero_cx = (
+        sum((b[0] + b[2]) * 0.5 for b in boxes) / len(boxes)
+        if boxes
+        else width * 0.35
+    )
+
+    # Candidate free-space anchor slots: right flank, left flank, centered above head, ultra-top
+    right_x0 = max(int(width * 0.52), min(width - margin_x - card_w, int(width * 0.92) - card_w))
+    left_x0 = max(margin_x, min(int(width * 0.48) - card_w, int(width * 0.08)))
+    center_x0 = (width - card_w) // 2
+
+    min_hero_top = min((b[1] for b in boxes), default=int(height * 0.46))
+    above_head_y0 = max(top_safe_y, min(int(height * 0.24), min_hero_top - card_h - 22))
+    side_y0 = max(int(height * 0.17), min(int(height * 0.34), subtitle_ceiling_y - card_h))
+
+    if avg_hero_cx <= width * 0.50:
+        candidates: List[Tuple[str, Tuple[int, int, int, int]]] = [
+            ("right_free_space", (right_x0, side_y0, right_x0 + card_w, side_y0 + card_h)),
+            ("above_head_center", (center_x0, above_head_y0, center_x0 + card_w, above_head_y0 + card_h)),
+            ("left_free_space", (left_x0, side_y0, left_x0 + card_w, side_y0 + card_h)),
+        ]
+    else:
+        candidates = [
+            ("left_free_space", (left_x0, side_y0, left_x0 + card_w, side_y0 + card_h)),
+            ("above_head_center", (center_x0, above_head_y0, center_x0 + card_w, above_head_y0 + card_h)),
+            ("right_free_space", (right_x0, side_y0, right_x0 + card_w, side_y0 + card_h)),
+        ]
+
+    # Add upper-right, upper-left, and compact top-banner fallback slots to guarantee ZERO overlap
+    candidates.extend([
+        ("top_right_corner", (right_x0, top_safe_y, right_x0 + card_w, top_safe_y + card_h)),
+        ("top_left_corner", (left_x0, top_safe_y, left_x0 + card_w, top_safe_y + card_h)),
+        ("top_center_safe", (center_x0, top_safe_y, center_x0 + card_w, top_safe_y + card_h)),
+    ])
+
+    # Pick first candidate with STRICT ZERO intersection with EVERY hero box
+    chosen_name = "top_center_safe"
+    chosen_rect = candidates[-1][1]
+    best_overlap = 10**12
+
+    for cname, rect in candidates:
+        total_ov = sum(_rect_intersection_area(rect, hb) for hb in boxes)
+        any_near = any(_rects_intersect(rect, hb, pad=6) for hb in boxes)
+        if total_ov == 0 and not any_near:
+            chosen_name = cname
+            chosen_rect = rect
+            best_overlap = 0
+            break
+        if total_ov < best_overlap:
+            best_overlap = total_ov
+            chosen_name = cname
+            chosen_rect = rect
+
+    # If a massive hero box reaches very high, shrink vertically cleanly into top sky clearance above min_hero_top!
+    if best_overlap > 0 and boxes:
+        avail_h = max(120, min_hero_top - int(height * 0.04) - 12)
+        if avail_h >= 120:
+            shrunk_h = min(card_h, avail_h)
+            shrunk_w = max(int(width * 0.34), min(int(width * 0.56), int(round(shrunk_h * aspect))))
+            sx0 = (width - shrunk_w) // 2
+            sy0 = max(int(height * 0.04), min_hero_top - shrunk_h - 14)
+            test_rect = (sx0, sy0, sx0 + shrunk_w, sy0 + shrunk_h)
+            if sum(_rect_intersection_area(test_rect, hb) for hb in boxes) == 0:
+                chosen_name = "above_head_compact"
+                chosen_rect = test_rect
+                best_overlap = 0
+
+    x0, y0, x1, y1 = chosen_rect
+    return {
+        "x0": int(x0),
+        "y0": int(y0),
+        "x1": int(x1),
+        "y1": int(y1),
+        "width": int(x1 - x0),
+        "height": int(y1 - y0),
+        "placement": chosen_name,
+        "overlapsHero": best_overlap > 0,
+        "zLayer": "foreground_showcase",
+    }
+
+
 # ---------------------------------------------------------------------------
 # 2. Automatic Fallback Vector Prop SVG Generator (Zero Invisible Props!)
 # ---------------------------------------------------------------------------

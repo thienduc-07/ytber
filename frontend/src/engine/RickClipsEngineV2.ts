@@ -13,7 +13,11 @@ import {
   rasterizeSvgToImageCached,
   type StickyCharacterAppearance,
 } from './svgPropRenderer';
-import { drawActionOverlaysV3 } from './actionOverlayRenderer';
+import {
+  drawActionOverlaysV3,
+  drawDocumentShowcaseOverlaysV51,
+  type HeroScreenBox,
+} from './actionOverlayRenderer';
 import type { WatermarkConfig } from '../utils/safeFetch';
 
 /**
@@ -230,8 +234,19 @@ export class RickClipsEngineV2 {
     // Compute sticky `appearanceOverride` inheritance once across all beats
     this.stickyAppearances = computeStickyAppearancesV3(storyboard.cast, storyboard.beats);
 
-    // Pre-decode all V3 custom hair/accessory/callout SVGs into hash cache BEFORE frame 0!
+    // Pre-decode all V3/V5.1 custom hair/accessory/callout & zone document SVGs into hash cache BEFORE frame 0!
     const svgImgPreload: Array<Promise<unknown>> = [];
+    for (const z of storyboard.world.zones || []) {
+      for (const p of z.props || []) {
+        if (p.svgMarkup) svgImgPreload.push(rasterizeSvgToImageCached(p.svgMarkup));
+        if (p.customSvg) svgImgPreload.push(rasterizeSvgToImageCached(p.customSvg));
+        if (p.svgStates) {
+          for (const stSvg of Object.values(p.svgStates)) {
+            if (stSvg) svgImgPreload.push(rasterizeSvgToImageCached(stSvg));
+          }
+        }
+      }
+    }
     const heldSvgsByChar = new Map<string, string[]>();
     for (const beat of storyboard.beats || []) {
       for (const st of beat.staging || []) {
@@ -314,13 +329,19 @@ export class RickClipsEngineV2 {
       rig.rootGroup.visible = false;
     }
     const beatAppearances = this.stickyAppearances[beat.beatIndex];
-    for (const st of beat.staging || []) {
+    const stagingList = beat.staging || [];
+    const heroScreenBoxes: HeroScreenBox[] = [];
+
+    // Precompute horizontal local X of every staged hero for V5.1 Anti-Hand-Holding Neighbor Detection (`|dx| < 1.1m`)!
+    const stagedLocalXs: number[] = stagingList.map((st) => st.localPos?.[0] ?? 0);
+
+    for (let si = 0; si < stagingList.length; si++) {
+      const st = stagingList[si];
       const rig = this.rigs.get(st.characterId);
       if (!rig) continue;
-      rig.rootGroup.visible = true;
-      rig.setVisualTint(1.0, ambientHex, 0.08);
 
-      let localPos = st.localPos;
+      let localPos: [number, number, number] = [st.localPos[0], st.localPos[1], st.localPos[2]];
+      let charAction = st.action;
       if (st.endLocalPos) {
         const u = Math.max(0, Math.min(1, beatProgress));
         localPos = [
@@ -329,6 +350,40 @@ export class RickClipsEngineV2 {
           st.localPos[2] + (st.endLocalPos[2] - st.localPos[2]) * u,
         ];
       }
+
+      // V5.1 Character `entryMotion` (`enter_from_side`, `exit_offscreen`, `pass_across`)!
+      let charVisible = true;
+      if (st.entryMotion && st.entryMotion !== 'none') {
+        const u = Math.max(0, Math.min(1, beatProgress));
+        const dirSign = st.entryDirection === 'right' ? 1 : -1;
+        if (st.entryMotion === 'enter_from_side') {
+          const easeOut = 1 - Math.pow(1 - u, 3);
+          const startX = dirSign * 4.2;
+          localPos[0] = THREE.MathUtils.lerp(startX, localPos[0], easeOut);
+          localPos[1] += Math.abs(Math.sin(u * Math.PI * 4)) * 0.08 * (1 - u);
+          if (u < 0.88) charAction = 'walk';
+        } else if (st.entryMotion === 'exit_offscreen') {
+          if (u >= 0.96) {
+            charVisible = false;
+          } else {
+            const exitDir = st.entryDirection === 'left' ? -1 : 1;
+            const accel = u * u;
+            localPos[0] += exitDir * 4.8 * accel;
+            localPos[1] += Math.abs(Math.sin(u * Math.PI * 5)) * 0.1;
+            charAction = 'walk';
+          }
+        } else if (st.entryMotion === 'pass_across') {
+          const fromRight = st.entryDirection === 'right';
+          localPos[0] = THREE.MathUtils.lerp(fromRight ? 4.4 : -4.4, fromRight ? -4.4 : 4.4, u);
+          localPos[1] += Math.abs(Math.sin(u * Math.PI * 6)) * 0.12;
+          charAction = 'walk';
+        }
+      }
+
+      rig.rootGroup.visible = charVisible;
+      if (!charVisible) continue;
+      rig.setVisualTint(1.0, ambientHex, 0.08);
+
       const tr = this.worldBuilder.getAttachmentTransform(
         beat.zoneId,
         st.attachedTo,
@@ -340,8 +395,12 @@ export class RickClipsEngineV2 {
           ? st.secondaryPose
           : st.pose;
 
+      const hasCloseNeighbor = stagedLocalXs.some(
+        (ox, oi) => oi !== si && Math.abs(ox - stagedLocalXs[si]) < 1.1
+      );
+
       rig.updateAnimation({
-        action: st.action,
+        action: charAction,
         pose: activePose,
         lookAtTarget: st.lookAtTarget,
         lipSync,
@@ -353,9 +412,25 @@ export class RickClipsEngineV2 {
         isSeatedAttached: st.attachSlot === 'driver_seat' || st.attachSlot === 'passenger_seat',
         isChairSeated: st.attachSlot === 'sitting_chair' || st.action === 'sit',
         appearance: beatAppearances?.get(st.characterId),
+        hasCloseNeighbor,
       });
       stagedWorldPos.set(st.characterId, new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.52, tr.worldPos.z));
-      activeHeadTopsWorld.push(rig.getHeadTopWorldPosition());
+      const headTopW = rig.getHeadTopWorldPosition();
+      activeHeadTopsWorld.push(headTopW);
+
+      // Project Hero Head + Hat + Upper Shoulder screen bounding box for Document Presentation Layer!
+      const topNdc = headTopW.clone().project(this.camera);
+      const chestNdc = new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 0.92, tr.worldPos.z).project(this.camera);
+      const cxPx = (topNdc.x * 0.5 + 0.5) * this.width;
+      const topPx = (-topNdc.y * 0.5 + 0.5) * this.height;
+      const chestPx = (-chestNdc.y * 0.5 + 0.5) * this.height;
+      const halfW = Math.max(110, Math.min(240, Math.abs(chestPx - topPx) * 0.52));
+      heroScreenBoxes.push({
+        x0: Math.max(0, Math.round(cxPx - halfW)),
+        y0: Math.max(0, Math.round(topPx - 28)),
+        x1: Math.min(this.width, Math.round(cxPx + halfW)),
+        y1: Math.min(this.height, Math.round(chestPx + 60)),
+      });
     }
 
     // V4.2 / V5 Update Crowd Groups (`beat.crowdGroups[]`) with non-overlap spacing (`min_dx >= 0.42m`) & diverse expressions!
@@ -537,7 +612,17 @@ export class RickClipsEngineV2 {
       this.outCtx.restore();
     }
 
-    // Engine V3/V4.1/V5 Kinetic Action Overlays (`comic_text` + `callout_bubble` pushed strictly ABOVE character hats!)
+    // V5.1 Document Presentation Layer (Foreground showcase away from hero head/hat boxes!)
+    drawDocumentShowcaseOverlaysV51(
+      this.outCtx,
+      this.worldBuilder.getActiveDocumentShowcaseProps(),
+      heroScreenBoxes,
+      this.width,
+      this.height
+    );
+
+    // Engine V3/V4.1/V5.1 Absolute Top Z-Index Kinetic Action Overlays (`comic_text` + `callout_bubble`
+    // ALWAYS rendered strictly ON TOP of split_screen_vs, spotlight_dramatic, freeze_intro & crash_zoom!)
     drawActionOverlaysV3(
       this.outCtx,
       beat.actionOverlays,
@@ -546,7 +631,8 @@ export class RickClipsEngineV2 {
       this.camera,
       { getTargetWorldPos: resolveTargetWorldPos, getMinHeadTopScreenY },
       this.width,
-      this.height
+      this.height,
+      beat.durationSec
     );
 
     // Optional synced Channel Watermark from Dashboard
@@ -556,12 +642,12 @@ export class RickClipsEngineV2 {
       drawKineticSubtitlesV2(this.outCtx, subtitle, this.width, this.height);
     }
 
-    // V5 Iris Wipe / Fade-to-Black Ending Transition (explicit `beat.transitionType` OR automatic clean ending on final beat!)
+    // V5.1 True Iris Wipe (`0.65s` smooth close + `0.20s` crisp black hold!) / Fade-to-Black Ending Transition
     const isFinalBeat = beat.beatIndex === storyboard.beats.length - 1;
     const transType = beat.transitionType || (isFinalBeat ? 'fade_black' : 'none');
     const timeRemaining = Math.max(0, beat.durationSec - beatLocalSec);
-    if (transType === 'iris_wipe' && timeRemaining <= 0.55) {
-      const wipeP = Math.max(0, Math.min(1, 1 - timeRemaining / 0.55));
+    if (transType === 'iris_wipe' && timeRemaining <= 0.85) {
+      const wipeP = timeRemaining <= 0.20 ? 1.0 : Math.max(0, Math.min(1, (0.85 - timeRemaining) / 0.65));
       const focusW =
         resolveTargetWorldPos(beat.camera.focusTargetId) ||
         (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);

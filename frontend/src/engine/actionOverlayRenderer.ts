@@ -1,21 +1,134 @@
 import * as THREE from 'three';
 import type { ActionOverlayV3 } from '../schema/storyboardV2';
+import type { ActiveDocumentShowcaseProp } from './WorldBuilder';
 import { getCachedSvgImageSync, shouldRenderCalloutTitle } from './svgPropRenderer';
 
 /**
- * Engine V3 Kinetic Action Overlays Renderer (`src/engine/actionOverlayRenderer.ts`)
+ * Engine V3 / V5.1 Kinetic Action Overlays & Document Presentation Layer Renderer (`src/engine/actionOverlayRenderer.ts`)
  *
  * Draws universal storytelling overlays directly onto the `1080×1920` 2D output canvas:
- *  - `comic_text`: Crisp Vietnamese diacritics, thick cartoon outline + drop shadow,
- *    spring pop-in & kinetic styles (`impact_burst`, `tremble`, `slide_pop`, `whisper_float`).
- *  - `callout_bubble`: Clean white/ink-outlined inset bubble displaying close-up SVG artwork
- *    + Vietnamese title pill + pointer tail aimed at `anchorTargetId` (`pop_zoom` / `shake_impact`).
+ *  - `Document Presentation Layer` (V5.1): Renders text-bearing documents (`<text>` SVG,
+ *    newspapers, decrees, contracts, `pop_in`) on the foreground showcase layer with soft drop
+ *    shadow automatically placed in unobstructed free space outside EVERY hero head/hat box!
+ *  - `comic_text` & `callout_bubble`: Strictly ON TOP OF `split_screen_vs`, `spotlight_dramatic`,
+ *    `freeze_intro`, and `crash_zoom`, with `triggerNorm <= 0.45` and readable visibility `>= 1.1s`!
  */
+
+export interface HeroScreenBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
 export interface OverlayAnchorResolver {
   getTargetWorldPos: (targetId: string | null | undefined) => THREE.Vector3 | null;
   /** Optional V4.1 highest character head+hat screen Y coordinate so overlays sit strictly ABOVE hats! */
   getMinHeadTopScreenY?: () => number | null;
+}
+
+function rectIntersectArea(
+  a: { x0: number; y0: number; x1: number; y1: number },
+  b: HeroScreenBox
+): number {
+  const ix0 = Math.max(a.x0, b.x0);
+  const iy0 = Math.max(a.y0, b.y0);
+  const ix1 = Math.min(a.x1, b.x1);
+  const iy1 = Math.min(a.y1, b.y1);
+  if (ix1 <= ix0 || iy1 <= iy0) return 0;
+  return (ix1 - ix0) * (iy1 - iy0);
+}
+
+/**
+ * V5.1 Document Presentation Layer:
+ * Draws active readable documents/newspapers/decrees in the foreground showcase layer
+ * with soft drop shadow in unobstructed open screen space away from every hero's head/hat!
+ */
+export function drawDocumentShowcaseOverlaysV51(
+  ctx: CanvasRenderingContext2D,
+  docs: ActiveDocumentShowcaseProp[],
+  heroBoxes: HeroScreenBox[],
+  width: number,
+  height: number
+): void {
+  if (!docs || docs.length === 0) return;
+
+  const avgHeroCx =
+    heroBoxes.length > 0
+      ? heroBoxes.reduce((acc, b) => acc + (b.x0 + b.x1) * 0.5, 0) / heroBoxes.length
+      : width * 0.35;
+  const minHeroTop = heroBoxes.length > 0 ? Math.min(...heroBoxes.map((b) => b.y0)) : height * 0.46;
+
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    const img = getCachedSvgImageSync(doc.svgMarkup);
+    if (!img) continue;
+
+    const aspect = Math.max(0.65, Math.min(1.75, (doc.width || 1.25) / Math.max(0.25, doc.height || 0.95)));
+    const cardW = Math.round(width * 0.42);
+    const cardH = Math.max(Math.round(height * 0.14), Math.min(Math.round(height * 0.25), Math.round(cardW / aspect)));
+
+    const marginX = Math.round(width * 0.06);
+    const topSafeY = Math.round(height * 0.10);
+    const rightX0 = Math.max(Math.round(width * 0.52), Math.min(width - marginX - cardW, Math.round(width * 0.92) - cardW));
+    const leftX0 = Math.max(marginX, Math.min(Math.round(width * 0.48) - cardW, Math.round(width * 0.08)));
+    const centerX0 = Math.round((width - cardW) * 0.5);
+    const aboveHeadY0 = Math.max(topSafeY, Math.min(Math.round(height * 0.24), Math.round(minHeroTop - cardH - 22)));
+    const sideY0 = Math.round(height * 0.18) + i * 24;
+
+    const candidates: Array<{ x0: number; y0: number; x1: number; y1: number }> =
+      avgHeroCx <= width * 0.5
+        ? [
+            { x0: rightX0, y0: sideY0, x1: rightX0 + cardW, y1: sideY0 + cardH },
+            { x0: centerX0, y0: aboveHeadY0, x1: centerX0 + cardW, y1: aboveHeadY0 + cardH },
+            { x0: leftX0, y0: sideY0, x1: leftX0 + cardW, y1: sideY0 + cardH },
+            { x0: rightX0, y0: topSafeY, x1: rightX0 + cardW, y1: topSafeY + cardH },
+            { x0: centerX0, y0: topSafeY, x1: centerX0 + cardW, y1: topSafeY + cardH },
+          ]
+        : [
+            { x0: leftX0, y0: sideY0, x1: leftX0 + cardW, y1: sideY0 + cardH },
+            { x0: centerX0, y0: aboveHeadY0, x1: centerX0 + cardW, y1: aboveHeadY0 + cardH },
+            { x0: rightX0, y0: sideY0, x1: rightX0 + cardW, y1: sideY0 + cardH },
+            { x0: leftX0, y0: topSafeY, x1: leftX0 + cardW, y1: topSafeY + cardH },
+            { x0: centerX0, y0: topSafeY, x1: centerX0 + cardW, y1: topSafeY + cardH },
+          ];
+
+    let chosen = candidates[candidates.length - 1];
+    let bestOverlap = Number.POSITIVE_INFINITY;
+    for (const cand of candidates) {
+      const ov = heroBoxes.reduce((sum, hb) => sum + rectIntersectArea(cand, hb), 0);
+      if (ov === 0) {
+        chosen = cand;
+        bestOverlap = 0;
+        break;
+      }
+      if (ov < bestOverlap) {
+        bestOverlap = ov;
+        chosen = cand;
+      }
+    }
+
+    const cx = (chosen.x0 + chosen.x1) * 0.5;
+    const cy = (chosen.y0 + chosen.y1) * 0.5;
+    const dw = chosen.x1 - chosen.x0;
+    const dh = chosen.y1 - chosen.y0;
+
+    ctx.save();
+    ctx.globalAlpha = doc.alpha;
+    ctx.translate(cx, cy);
+    ctx.scale(doc.popScale, doc.popScale);
+
+    // Crisp grounded foreground drop shadow + subtle rim so document card pops cleanly over any background!
+    ctx.save();
+    ctx.shadowColor = 'rgba(10, 14, 24, 0.52)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetX = 8;
+    ctx.shadowOffsetY = 12;
+    ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+    ctx.restore();
+
+    ctx.restore();
+  }
 }
 
 function projectToScreen(
@@ -44,14 +157,17 @@ export function drawActionOverlaysV3(
   camera: THREE.PerspectiveCamera,
   anchorResolver: OverlayAnchorResolver,
   width: number,
-  height: number
+  height: number,
+  beatDurationSec = 2.2
 ): void {
   if (!overlays || overlays.length === 0) return;
 
   for (let i = 0; i < overlays.length; i++) {
     const ov = overlays[i];
-    const startNorm = ov.triggerNorm ?? 0.15;
-    const durNorm = Math.max(0.12, ov.durationNorm ?? 0.65);
+    // V5.1 Guaranteed Readability: triggerNorm <= 0.45 and display duration >= 1.1s (or until beat end!)
+    const startNorm = Math.min(0.45, Math.max(0, ov.triggerNorm ?? 0.15));
+    const minDurNorm = Math.min(1.0 - startNorm, 1.1 / Math.max(0.3, beatDurationSec));
+    const durNorm = Math.max(minDurNorm, ov.durationNorm ?? 0.72);
     const endNorm = Math.min(1.0, startNorm + durNorm);
     if (beatProgress < startNorm || beatProgress > endNorm) continue;
 

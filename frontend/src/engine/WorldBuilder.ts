@@ -47,9 +47,23 @@ export interface AttachmentSlotTransform {
   rotationY: number;
 }
 
+export interface ActiveDocumentShowcaseProp {
+  id: string;
+  label: string;
+  svgMarkup: string;
+  width: number;
+  height: number;
+  popScale: number;
+  alpha: number;
+}
+
+const DOC_SHOWCASE_KEYWORD_RE =
+  /newspaper|tờ báo|\bbáo\b|decree|mật lệnh|chiếu chỉ|contract|hợp đồng|document|tài liệu|hồ sơ|invoice|hóa đơn|notice|thông báo|letter|bức thư|poster|áp phích|map|bản đồ|biển chữ|biển nhỏ|bảng tin|trát|chứng từ/i;
+
 interface InteractivePropHandle {
   id: string;
   kind: ZoneInteractiveProp['kind'];
+  label?: string;
   zoneId: string;
   root: THREE.Group;
   doorPivot?: THREE.Group;
@@ -86,6 +100,7 @@ interface InteractivePropHandle {
   basePos: THREE.Vector3;
   baseRotY: number;
   layerDepth: 'back' | 'mid' | 'front';
+  propWidth: number;
   propHeight: number;
   slots: Record<string, THREE.Object3D>;
 }
@@ -2293,6 +2308,7 @@ export class WorldBuilder {
     const handle: InteractivePropHandle = {
       id: spec.id,
       kind: spec.kind,
+      label: spec.label,
       zoneId,
       root,
       basePos: root.position.clone(),
@@ -2300,6 +2316,7 @@ export class WorldBuilder {
       baseScale,
       defaultVisible,
       layerDepth: spec.layerDepth || 'mid',
+      propWidth: spec.width ?? 1.35,
       propHeight: spec.height ?? 1.35,
       slots: {},
     };
@@ -2835,6 +2852,7 @@ export class WorldBuilder {
       );
       const pw = safeDims.width;
       const ph = safeDims.height;
+      handle.propWidth = pw;
       handle.propHeight = ph;
       const geo = new THREE.PlaneGeometry(pw, ph);
       const mat = new THREE.MeshStandardMaterial({
@@ -3147,6 +3165,12 @@ export class WorldBuilder {
     return tex;
   }
 
+  private activeDocumentShowcaseProps: ActiveDocumentShowcaseProp[] = [];
+
+  public getActiveDocumentShowcaseProps(): ActiveDocumentShowcaseProp[] {
+    return this.activeDocumentShowcaseProps;
+  }
+
   private setPropSvgState(p: InteractivePropHandle, stateKey: string): void {
     if (!p.customSvgMat || !p.stateTextures || !stateKey) return;
     const tex = p.stateTextures.get(stateKey);
@@ -3289,26 +3313,37 @@ export class WorldBuilder {
       }
     }
 
-    // Compute sticky `swap_state` inheritance across beats `0 .. beat.beatIndex - 1`
+    // Compute sticky `swap_state` + V5.1 sticky `visible` inheritance across beats `0 .. beat.beatIndex - 1`
     const stickyStates = new Map<string, string>();
+    const stickyVisibility = new Map<string, boolean>();
     if (opts?.storyboard) {
       for (let bi = 0; bi < beat.beatIndex && bi < opts.storyboard.beats.length; bi++) {
-        for (const pa of opts.storyboard.beats[bi].propAnimations || []) {
+        const prevB = opts.storyboard.beats[bi];
+        for (const po of prevB.propOverrides || []) {
+          if (po.visible !== undefined) {
+            stickyVisibility.set(po.propId, po.visible);
+          }
+        }
+        for (const pa of prevB.propAnimations || []) {
           if (pa.type === 'swap_state') {
             const stKey = pa.targetState || (pa.toValue != null ? String(pa.toValue) : '');
             if (stKey) stickyStates.set(pa.propId, stKey);
+          } else if (pa.type === 'exit_offscreen' || pa.type === 'fade_out') {
+            stickyVisibility.set(pa.propId, false);
+          } else if (pa.type === 'pop_in' || pa.type === 'enter_from_side' || pa.type === 'pass_across') {
+            stickyVisibility.set(pa.propId, true);
           }
         }
       }
     }
 
-    // Reset animated props deterministically to baseline + sticky SVG state
+    // Reset animated props deterministically to baseline + sticky SVG state + sticky visibility
     const camPos = opts?.cameraWorldPos;
     for (const p of this.props.values()) {
       p.root.position.copy(p.basePos);
       p.root.rotation.set(0, p.baseRotY, 0);
       p.root.scale.setScalar(p.baseScale);
-      p.root.visible = p.defaultVisible;
+      p.root.visible = stickyVisibility.has(p.id) ? Boolean(stickyVisibility.get(p.id)) : p.defaultVisible;
       if (p.customSvgMat) {
         p.customSvgMat.opacity = 1.0;
         const desiredState = stickyStates.get(p.id) || p.defaultStateKey;
@@ -3344,8 +3379,67 @@ export class WorldBuilder {
       }
     }
 
+    // V5.1 Apply current beat `propOverrides[]` (`visible`, `localPos`, `scale`) BEFORE animations!
+    for (const po of beat.propOverrides || []) {
+      const p = this.props.get(po.propId);
+      if (!p) continue;
+      if (po.visible !== undefined) p.root.visible = po.visible;
+      if (po.localPos && po.localPos.length === 3) {
+        p.root.position.set(po.localPos[0], po.localPos[1], po.localPos[2]);
+      }
+      if (po.scale !== undefined) {
+        p.root.scale.setScalar(po.scale);
+      }
+    }
+
     for (const anim of beat.propAnimations || []) {
       this.applyPropAnimation(anim, beatProgress, globalSec);
+    }
+
+    // V5.1 Document Presentation Layer Extraction:
+    // Any active visible non-background SVG prop containing `<text>`, matching document keywords
+    // (newspaper/decree/contract/invoice), or triggered by `pop_in` is promoted cleanly to the
+    // Foreground Document Showcase Layer (hidden in-world to prevent double drawing or hat occlusion!).
+    this.activeDocumentShowcaseProps = [];
+    const popInAnimsById = new Map<string, PropAnimationV2>();
+    for (const pa of beat.propAnimations || []) {
+      if (pa.type === 'pop_in') popInAnimsById.set(pa.propId, pa);
+    }
+    for (const p of this.props.values()) {
+      if (p.zoneId !== beat.zoneId || p.layerDepth === 'back' || !p.root.visible) continue;
+      const activeSvg =
+        (p.activeStateKey && p.svgStates?.[p.activeStateKey]) || p.customSvgRaw || null;
+      if (!activeSvg) continue;
+      const hasSvgText = /<text\b/i.test(activeSvg);
+      const isDocKw = DOC_SHOWCASE_KEYWORD_RE.test(`${p.kind} ${p.label || ''}`);
+      const popAnim = popInAnimsById.get(p.id);
+      if (hasSvgText || isDocKw || popAnim) {
+        let popScale = 1.0;
+        let alpha = p.customSvgMat?.opacity ?? 1.0;
+        if (popAnim) {
+          if (beatProgress < popAnim.triggerNorm) {
+            p.root.visible = false;
+            continue;
+          }
+          const lu = Math.max(
+            0,
+            Math.min(1, (beatProgress - popAnim.triggerNorm) / Math.max(0.05, popAnim.durationNorm))
+          );
+          popScale = lu < 0.65 ? (lu / 0.65) * 1.08 : 1.08 - ((lu - 0.65) / 0.35) * 0.08;
+          alpha = Math.min(1.0, lu * 4.0);
+        }
+        this.activeDocumentShowcaseProps.push({
+          id: p.id,
+          label: p.label || p.kind,
+          svgMarkup: activeSvg,
+          width: p.propWidth,
+          height: p.propHeight,
+          popScale: Math.max(0.1, popScale),
+          alpha: Math.max(0, Math.min(1, alpha)),
+        });
+        // Hide 3D plane so the crisp foreground showcase card draws ONCE without hat/shoulder clipping!
+        p.root.visible = false;
+      }
     }
 
     // V4.1 Closeup Face Anti-Occlusion Guard:
@@ -3503,6 +3597,60 @@ export class WorldBuilder {
         THREE.MathUtils.lerp(p.basePos.y, anim.targetPos[1], eased),
         THREE.MathUtils.lerp(p.basePos.z, anim.targetPos[2], eased)
       );
+    } else if (anim.type === 'exit_offscreen') {
+      // V5.1 Real Offscreen Exit: accelerates cleanly past frame edge then hides!
+      const dir =
+        String(anim.toValue || '').toLowerCase() === 'left'
+          ? -1
+          : String(anim.toValue || '').toLowerCase() === 'right'
+            ? 1
+            : p.basePos.x < -0.15
+              ? -1
+              : 1;
+      if (beatProgress >= anim.triggerNorm) {
+        if (localU >= 0.96) {
+          p.root.visible = false;
+        } else {
+          p.root.visible = true;
+          const accel = localU * localU;
+          const travel = (5.4 + Math.abs(p.basePos.x)) * Math.max(0.8, anim.intensity);
+          p.root.position.x = p.basePos.x + dir * travel * accel;
+          p.root.position.y = p.basePos.y + Math.abs(Math.sin(localU * Math.PI * 5.0)) * 0.14 * anim.intensity;
+          p.root.rotation.z = -dir * 0.085 * accel;
+        }
+      }
+    } else if (anim.type === 'enter_from_side') {
+      // V5.1 Real Side Entry: rushes in from outside frame boundary into basePos with bounce!
+      const fromLeft =
+        String(anim.fromValue || '').toLowerCase() === 'left'
+          ? true
+          : String(anim.fromValue || '').toLowerCase() === 'right'
+            ? false
+            : p.basePos.x <= 0;
+      const startX = fromLeft ? -5.6 : 5.6;
+      if (beatProgress < anim.triggerNorm) {
+        p.root.visible = false;
+      } else {
+        p.root.visible = true;
+        const easeOut = 1 - Math.pow(1 - localU, 3);
+        p.root.position.x = THREE.MathUtils.lerp(startX, p.basePos.x, easeOut);
+        p.root.position.y =
+          p.basePos.y + Math.abs(Math.sin(localU * Math.PI * 4.0)) * 0.12 * (1 - localU) * anim.intensity;
+        p.root.rotation.z = (fromLeft ? -1 : 1) * 0.07 * (1 - easeOut);
+      }
+    } else if (anim.type === 'pass_across') {
+      // V5.1 High-Speed Chase Traverse: runs all the way across frame edge-to-edge with lively stride bounce!
+      const rightToLeft = String(anim.fromValue || '').toLowerCase() === 'right';
+      const startX = rightToLeft ? 4.9 : -4.9;
+      const endX = rightToLeft ? -4.9 : 4.9;
+      if (beatProgress < anim.triggerNorm || localU >= 0.99) {
+        p.root.visible = false;
+      } else {
+        p.root.visible = true;
+        p.root.position.x = THREE.MathUtils.lerp(startX, endX, localU);
+        p.root.position.y = p.basePos.y + Math.abs(Math.sin(localU * Math.PI * 7.0)) * 0.16 * anim.intensity;
+        p.root.rotation.z = (rightToLeft ? 1 : -1) * 0.085;
+      }
     }
   }
 

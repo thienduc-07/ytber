@@ -388,8 +388,28 @@ export const PropAnimationTypeSchema = z.enum([
   'detach_fall',
   'move_to',
   'scale_pulse',
+  // Engine V5.1 real spatial prop motions
+  'exit_offscreen',
+  'enter_from_side',
+  'pass_across',
 ]);
 export type PropAnimationType = z.infer<typeof PropAnimationTypeSchema>;
+
+export const EntryMotionV51Schema = z.enum([
+  'none',
+  'enter_from_side',
+  'exit_offscreen',
+  'pass_across',
+]);
+export type EntryMotionV51 = z.infer<typeof EntryMotionV51Schema>;
+
+export const PropOverrideV51Schema = z.object({
+  propId: z.string().min(1),
+  visible: z.boolean().optional(),
+  localPos: Vec3Schema.optional(),
+  scale: z.number().min(0.15).max(4.0).optional(),
+});
+export type PropOverrideV51 = z.infer<typeof PropOverrideV51Schema>;
 
 export const VfxKindV2Schema = z.enum([
   'slanted_rain',
@@ -581,6 +601,8 @@ export const CharacterStagingV2Schema = z.object({
   customPropSvg: z.string().nullable().optional(),
   customPropAnchor: z.enum(['hand', 'head']).optional(),
   appearanceOverride: AppearanceOverrideV3Schema.optional(),
+  entryMotion: EntryMotionV51Schema.optional(),
+  entryDirection: z.enum(['left', 'right']).optional(),
 });
 export type CharacterStagingV2 = z.infer<typeof CharacterStagingV2Schema>;
 
@@ -633,6 +655,7 @@ export const VisualBeatV2Schema = z.object({
   durationSec: z.number().min(0.3).max(12.0).default(2.2),
   startSec: z.number().min(0).default(0),
   endSec: z.number().min(0).default(2.2),
+  audioEndSec: z.number().min(0).optional(),
   startFrame: z.number().int().min(0).default(0),
   endFrame: z.number().int().min(1).default(66),
   speech: SpeechSpecV2Schema,
@@ -644,6 +667,7 @@ export const VisualBeatV2Schema = z.object({
   }),
   staging: z.array(CharacterStagingV2Schema).default([]),
   crowdGroups: z.array(CrowdGroupV42Schema).optional(),
+  propOverrides: z.array(PropOverrideV51Schema).optional(),
   propAnimations: z.array(PropAnimationV2Schema).default([]),
   vfx: z.array(VfxCueV2Schema).default([]),
   customParticles: z.array(CustomParticleV3Schema).default([]),
@@ -686,7 +710,16 @@ function stripNullOptionals(input: unknown): unknown {
 }
 
 const StoryboardV2ObjectSchema = z.object({
-  version: z.union([z.literal('2.0'), z.literal('3.0'), z.literal('4.0'), z.literal('4.6'), z.literal('5.0')]).default('2.0'),
+  version: z
+    .union([
+      z.literal('2.0'),
+      z.literal('3.0'),
+      z.literal('4.0'),
+      z.literal('4.6'),
+      z.literal('5.0'),
+      z.literal('5.1'),
+    ])
+    .default('2.0'),
   storyId: z.string().min(1),
   title: z.string().min(1),
   genre: z.string().default('explainer_general'),

@@ -68,6 +68,10 @@ from backend.providers.diorama_builder import (
     make_custom_prop_svg,
     parse_structured_tagged_script,
 )
+from backend.providers.scenery_renderer import (
+    clamp_horizon_y_norm,
+    sanitize_scenery_layers,
+)
 from backend.providers.svg_prop_renderer import (
     VALID_CALLOUT_MOTIONS,
     VALID_CALLOUT_POSITIONS,
@@ -168,6 +172,45 @@ VALID_CAMERA_MOVES_V2 = (
     "orbit",
     "dolly_in",
     "static_drift",
+    "crash_zoom",
+    "rack_focus",
+    "dramatic_reveal",
+    "over_the_shoulder",
+)
+VALID_SHOT_STYLES_V42 = (
+    "standard",
+    "crash_zoom",
+    "whip_pan",
+    "rack_focus",
+    "dramatic_reveal",
+    "over_the_shoulder",
+    "dutch_tension",
+)
+VALID_CROWD_ARCHETYPES = (
+    "business_tycoon",
+    "feudal_soldier",
+    "villager",
+    "office_worker",
+    "modern_crowd",
+    "student",
+    "police",
+    "reporter",
+)
+VALID_CROWD_FORMATIONS = (
+    "semicircle",
+    "line_row",
+    "two_rows",
+    "cluster_behind",
+    "surrounding",
+)
+VALID_CROWD_REACTIONS = (
+    "idle",
+    "murmur",
+    "shocked_lean",
+    "pointing",
+    "cheering",
+    "fleeing",
+    "nodding",
 )
 VALID_FRAMINGS_V2 = (
     "wide_establishing",
@@ -1290,6 +1333,19 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                     if safe_svg:
                         clean_dl.append({**dl, "svg": safe_svg})
             z["dioramaLayers"] = clean_dl
+        # V4.6 Universal Infinite Scenery fields (`horizonYNorm`, `backdropLayers`, `backdropImagePath`, `visualPrompt`)
+        if z.get("horizonYNorm") is not None:
+            z["horizonYNorm"] = clamp_horizon_y_norm(z.get("horizonYNorm"))
+        if z.get("backdropLayers") is not None:
+            clean_bl = sanitize_scenery_layers(z.get("backdropLayers"))
+            if clean_bl:
+                z["backdropLayers"] = clean_bl
+            else:
+                z.pop("backdropLayers", None)
+        if z.get("backdropImagePath") is not None and not str(z.get("backdropImagePath") or "").strip():
+            z["backdropImagePath"] = None
+        if z.get("visualPrompt") is not None:
+            z["visualPrompt"] = str(z["visualPrompt"]).strip()[:320]
         zone_ids.add(z["id"])
 
     cast = sb.get("cast") or []
@@ -1408,10 +1464,46 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         cam = b.get("camera") or {}
         cam["moveType"] = _clamp(cam.get("moveType"), VALID_CAMERA_MOVES_V2, "smooth_fly_pan")
         cam["framing"] = _clamp(cam.get("framing"), VALID_FRAMINGS_V2, "medium_chest")
+        if cam.get("shotStyle"):
+            cam["shotStyle"] = _clamp(cam.get("shotStyle"), VALID_SHOT_STYLES_V42, "standard")
         if sp["mode"] == "dialogue" and cam["framing"] == "macro_prop":
             cam["framing"] = "closeup_face"
             cam["focusTargetId"] = sp.get("lipSyncTargetId")
         b["camera"] = cam
+
+        # V4.2 Validate explicit `crowdGroups[]` + run Headcount Auto-Sync Guard
+        clean_crowds: List[Dict[str, Any]] = []
+        for cg in b.get("crowdGroups") or []:
+            if not isinstance(cg, dict):
+                continue
+            raw_anchor = cg.get("anchorPos")
+            anchor_pos = (
+                [float(raw_anchor[0]), float(raw_anchor[1]), float(raw_anchor[2])]
+                if isinstance(raw_anchor, (list, tuple)) and len(raw_anchor) == 3
+                else [0.6, 0.0, -0.35]
+            )
+            raw_pal = cg.get("outfitPalette")
+            pal_list = (
+                [str(c) for c in raw_pal if isinstance(c, str) and re.match(r"^#[0-9a-fA-F]{6}$", c.strip())][:8]
+                if isinstance(raw_pal, list)
+                else []
+            )
+            clean_crowds.append(
+                {
+                    "count": max(1, min(10, int(cg.get("count") or 3))),
+                    "archetype": _clamp(cg.get("archetype"), VALID_CROWD_ARCHETYPES, "modern_crowd"),
+                    "formation": _clamp(cg.get("formation"), VALID_CROWD_FORMATIONS, "semicircle"),
+                    "anchorPos": anchor_pos,
+                    "facing": _clamp(cg.get("facing"), ("left", "right", "camera", "focus"), "focus"),
+                    "reaction": _clamp(cg.get("reaction"), VALID_CROWD_REACTIONS, "idle"),
+                    "outfitPalette": pal_list or ["#334155", "#475569", "#7C4A2D", "#1E3A8A"],
+                    "seed": int(cg.get("seed") if cg.get("seed") is not None else (idx * 37 + 19)),
+                }
+            )
+        b["crowdGroups"] = clean_crowds
+        headcount_note = _auto_sync_beat_headcount(b, cast, genre, idx)
+        if headcount_note:
+            warnings.append(headcount_note)
 
         b["propAnimations"] = [
             {**pa, "type": _clamp(pa.get("type"), VALID_PROP_ANIMS_V2, "scale_pop")}
@@ -1513,7 +1605,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
     sb["version"] = (
         str(sb.get("version") or "").strip()
-        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0")
+        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6")
         else "2.0"
     )
     sb["fps"] = fps
@@ -1522,6 +1614,152 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
     sb["totalFrames"] = cursor_frame
     sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
     return sb, warnings
+
+
+_VN_NUMBER_WORDS: Dict[str, int] = {
+    "hai": 2, "ba": 3, "bốn": 4, "tư": 4, "năm": 5,
+    "sáu": 6, "bảy": 7, "tám": 8, "chín": 9, "mười": 10,
+}
+
+_PERSON_NOUN_PAT = (
+    r"(?:người|ông\s+trùm|đại\s+gia|thương\s+gia|lính|quân\s+lính|quan|bạn|khách|"
+    r"học\s+sinh|sinh\s+viên|cảnh\s+sát|công\s+an|phóng\s+viên|nhà\s+báo|nhân\s+viên|"
+    r"nông\s+dân|dân\s+làng|kẻ|tên|anh\s+chàng|cô\s+gái|chuyên\s+gia|bác\s+sĩ)"
+)
+
+_CROWD_PHRASE_PAT = re.compile(
+    r"\b(cả\s+đám|đám\s+đông|từng\s+toán|nhiều\s+người|cả\s+lớp|dân\s+làng|mọi\s+người|đoàn\s+người|hàng\s+chục\s+người|hàng\s+trăm\s+người)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def infer_mentioned_headcount(text: str) -> Tuple[int, str]:
+    """
+    V4.2 Headcount Detector: inspects Vietnamese beat text for explicit headcount or crowd cues.
+    Returns `(desired_headcount, matched_noun_hint)`. Returns `(0, "")` if no group/crowd is mentioned.
+    """
+    low = str(text or "").lower()
+    if not low.strip():
+        return 0, ""
+
+    # 1. Explicit digit + person noun (e.g. "5 ông trùm", "4 người", "6 lính")
+    m_dig = re.search(rf"\b([2-9]|10)\s+(?:vị\s+|tên\s+|anh\s+|chú\s+|cô\s+)?({_PERSON_NOUN_PAT})\b", low)
+    if m_dig:
+        return min(8, int(m_dig.group(1))), m_dig.group(2)
+
+    # 2. Vietnamese number word + person noun (e.g. "năm ông trùm", "ba tên lính", "bốn người")
+    words_pat = "|".join(_VN_NUMBER_WORDS.keys())
+    m_w = re.search(rf"\b({words_pat})\s+(?:vị\s+|tên\s+|anh\s+|chú\s+|cô\s+)?({_PERSON_NOUN_PAT})\b", low)
+    if m_w:
+        n_val = _VN_NUMBER_WORDS.get(m_w.group(1), 0)
+        if n_val >= 2:
+            return min(8, n_val), m_w.group(2)
+
+    # 3. Collective crowd phrases ("cả đám", "đám đông", "dân làng", "cả lớp", ...)
+    m_cr = _CROWD_PHRASE_PAT.search(low)
+    if m_cr:
+        return 5, m_cr.group(1)
+
+    return 0, ""
+
+
+def _infer_crowd_archetype(noun_hint: str, genre: str, cast: List[Dict[str, Any]]) -> Tuple[str, List[str]]:
+    blob = f"{noun_hint} {genre}".lower()
+    if any(k in blob for k in ("ông trùm", "đại gia", "thương gia", "business")):
+        return "business_tycoon", ["#2B3445", "#43382E", "#1F2937", "#5B3A29"]
+    if any(k in blob for k in ("lính", "quan", "historical", "triều đình")):
+        return "feudal_soldier", ["#7F1D1D", "#92400E", "#3F3F46", "#1E3A5F"]
+    if any(k in blob for k in ("dân làng", "nông dân", "làng", "horror_folklore")):
+        return "villager", ["#5C4636", "#6D5D4B", "#4B5563", "#7C5A3B"]
+    if any(k in blob for k in ("học sinh", "sinh viên", "cả lớp", "school")):
+        return "student", ["#2563EB", "#1D4ED8", "#3B82F6", "#475569"]
+    if any(k in blob for k in ("cảnh sát", "công an", "police")):
+        return "police", ["#1E3A5F", "#1E40AF", "#334155", "#1F2937"]
+    if any(k in blob for k in ("phóng viên", "nhà báo", "reporter")):
+        return "reporter", ["#475569", "#785A46", "#334155", "#6B4E3D"]
+    if any(k in blob for k in ("nhân viên", "công ty", "office")):
+        return "office_worker", ["#334155", "#475569", "#1E3A8A", "#52525B"]
+    # Borrow subtle palette cues from supporting cast if available
+    if len(cast) > 1:
+        c2 = cast[1]
+        if c2.get("outfitStyle") == "modern_suit":
+            return "business_tycoon", ["#2B3445", "#475569", "#7C4A2D", "#1E3A8A"]
+        if c2.get("outfitStyle") == "historical_tunic":
+            return "feudal_soldier", ["#7F1D1D", "#854D0E", "#1E3A5F", "#5C4033"]
+    return "modern_crowd", ["#334155", "#475569", "#7C4A2D", "#1E3A8A"]
+
+
+def _auto_sync_beat_headcount(
+    beat: Dict[str, Any],
+    cast: List[Dict[str, Any]],
+    genre: str,
+    beat_idx: int,
+) -> Optional[str]:
+    """
+    V4.2 Headcount Auto-Sync Guard:
+      If `beat.speech.text` explicitly describes N people / a crowd (e.g. "năm ông trùm", "đám đông"),
+      and actual on-screen count (`len(staging) + sum(crowd.count)`) is below N, automatically appends
+      a `crowdGroup` standing cleanly in formation beside/behind the main character (capped total <= 8).
+    """
+    text = str((beat.get("speech") or {}).get("text") or "")
+    desired_total, hint = infer_mentioned_headcount(text)
+    if desired_total < 2:
+        return None
+
+    framing = str((beat.get("camera") or {}).get("framing") or "medium_chest")
+    # Do not clutter extreme_eyes / macro_prop single-detail inserts with crowd bodies
+    if framing in ("extreme_eyes", "macro_prop"):
+        return None
+
+    staged = beat.get("staging") or []
+    existing_crowd = beat.get("crowdGroups") or []
+    current_total = len(staged) + sum(int(c.get("count") or 0) for c in existing_crowd)
+    target_capped = min(8, desired_total)
+    missing = target_capped - current_total
+    if missing <= 0:
+        return None
+
+    archetype, palette = _infer_crowd_archetype(hint, genre, cast)
+    low = text.lower()
+    reaction = (
+        "shocked_lean"
+        if any(k in low for k in ("sốc", "hoảng", "giật mình", "kinh ngạc", "bàng hoàng"))
+        else "pointing"
+        if any(k in low for k in ("chỉ tay", "tranh cãi", "tố cáo"))
+        else "fleeing"
+        if any(k in low for k in ("bỏ chạy", "chạy tán loạn", "tháo chạy"))
+        else "cheering"
+        if any(k in low for k in ("reo hò", "vỗ tay", "ăn mừng"))
+        else "murmur"
+        if any(k in low for k in ("xì xào", "bàn tán", "thì thầm", "tranh nhau"))
+        else "idle"
+    )
+    formation = "two_rows" if missing >= 5 else "semicircle"
+    # Anchor slightly behind/beside main staged character so faces NEVER overlap
+    anchor_x = 0.72
+    anchor_z = -0.55
+    if staged:
+        p0 = staged[0].get("localPos") or [0, 0, 0.4]
+        anchor_x = 0.75 if float(p0[0]) <= 0.1 else -0.75
+        anchor_z = min(-0.35, float(p0[2]) - 0.65)
+
+    existing_crowd.append(
+        {
+            "count": missing,
+            "archetype": archetype,
+            "formation": formation,
+            "anchorPos": [round(anchor_x, 2), 0.0, round(anchor_z, 2)],
+            "facing": "focus",
+            "reaction": reaction,
+            "outfitPalette": palette,
+            "seed": beat_idx * 41 + 17,
+        }
+    )
+    beat["crowdGroups"] = existing_crowd
+    return (
+        f"Headcount Guard: Beat #{beat_idx + 1} nhắc tới '{hint}' ({target_capped} người) nhưng mới có {current_total} — "
+        f"đã tự bù thêm nhóm quần chúng {missing} người ({archetype}, đội hình {formation})."
+    )
 
 
 async def _call_llm_json_compact(
@@ -2327,6 +2565,7 @@ async def synthesize_v2_storyboard_audio_stream(
     """
     from pathlib import Path as _Path
     from backend.shared.audio_director import (
+        apply_sfx_cooldown_and_density_guard,
         build_multi_mood_bgm_track,
         resolve_beat_bgm_moods,
         resolve_beat_tts_rate,
@@ -2485,9 +2724,21 @@ async def synthesize_v2_storyboard_audio_stream(
             }
             dlg_rate = "-4%" if is_slow_dread else "+4%"
             by_voice: Dict[str, List[Tuple[int, str, str, float, str]]] = {}
+            # V4.5: Automatically differentiate distinct male dialogue speakers in pitch & timbre
+            # so two male characters in the same story NEVER sound identical!
+            distinct_male_order: List[str] = []
+            male_shift_palette = [(-1.4, "deep_radio"), (1.6, "crisp_bright"), (-2.3, "vintage_mid"), (0.9, "warm_story")]
             for b_idx, d_txt, spk_id, sp in dialogue_jobs:
                 c_spec = cast_by_id.get(spk_id)
                 dv, shift, eq_p = _select_dialogue_voice_and_shift(c_spec, narrator_voice, sp.get("voicePitchShift"))
+                if "NamMinh" in dv and sp.get("voicePitchShift") is None:
+                    if spk_id not in distinct_male_order:
+                        distinct_male_order.append(spk_id)
+                    m_rank = distinct_male_order.index(spk_id)
+                    if abs(float(shift)) < 0.6 or m_rank > 0:
+                        s_val, eq_val = male_shift_palette[m_rank % len(male_shift_palette)]
+                        shift = s_val
+                        eq_p = eq_val
                 by_voice.setdefault(dv, []).append((b_idx, d_txt, spk_id, shift, eq_p))
 
             for dv, grp in by_voice.items():
@@ -2546,15 +2797,23 @@ async def synthesize_v2_storyboard_audio_stream(
                 raw_pcm = np.interp(x_new, x_old, raw_pcm).astype(np.float32)
 
             trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause)
-            lead_sec = 0.10 if is_slow_dread else 0.05
-            beat_pause_sec = 0.42 if is_slow_dread else 0.24  # Natural 0.18–0.28s breath pause
+            cur_mode = str((b.get("speech") or {}).get("mode") or "narrator")
+            next_mode = str((beats[idx + 1].get("speech") or {}).get("mode") or "narrator") if idx + 1 < len(beats) else cur_mode
+            is_dialogue_narrator_handoff = (cur_mode != next_mode) and (not is_slow_dread)
+            lead_sec = 0.10 if is_slow_dread else (0.03 if cur_mode == "dialogue" else 0.04)
+            # V4.5: Keep dialogue <-> narrator transitions ultra-tight (<= 0.16s, zero awkward dead air!)
+            beat_pause_sec = 0.42 if is_slow_dread else (0.11 if is_dialogue_narrator_handoff else 0.22)
             tail_extra_sec = 0.75 if is_last_beat else 0.0  # Mandatory 0.75s outro tail pad on final beat!
             tts_audio_dur = max(0.35, len(trimmed) / float(sr))
 
             declared_dur = float(b.get("durationSec") or 1.4)
             # Audio-First Lock: NEVER let declared beat duration truncate actual TTS speech!
             min_audio_slot = lead_sec + tts_audio_dur + beat_pause_sec + tail_extra_sec
-            actual_beat_dur = max(min_audio_slot, declared_dur + (tail_extra_sec if is_last_beat else 0.0))
+            if is_dialogue_narrator_handoff:
+                # Prevent an overly long declared duration from creating > 0.16s dead air between dialogue & narrator!
+                actual_beat_dur = min_audio_slot
+            else:
+                actual_beat_dur = max(min_audio_slot, declared_dur + (tail_extra_sec if is_last_beat else 0.0))
 
             frame_count = max(33, int(math.ceil(actual_beat_dur * fps)))
             target_samples = int(round(frame_count * sr / float(fps)))
@@ -2645,14 +2904,14 @@ async def synthesize_v2_storyboard_audio_stream(
         voice_mono = np.concatenate(padded_clips).astype(np.float32)
         total_samples = len(voice_mono)
 
-        # 4. Mix Clean Tone-Safe Foley + Crossfaded Ambience + Multi-Mood BGM (1.2s crossfades at -21dB!)
+        # 4. Mix Clean Tone-Safe Foley with V4.1 SFX Cooldown & Variety Guard + Crossfaded Ambience + Multi-Mood BGM!
         lib = get_sfx_library()
         amb_l, amb_r = lib.build_crossfaded_ambience_bus(ambience_spans, total_samples, crossfade_sec=0.4, base_gain=0.22)
         sfx_l = np.zeros(total_samples, dtype=np.float32)
         sfx_r = np.zeros(total_samples, dtype=np.float32)
-        sfx_events_placed = 0
 
-        for idx, s0_samp, _, captions, b in beat_meta_for_sfx:
+        raw_sfx_schedule: List[Dict[str, Any]] = []
+        for idx, _s0_samp, _, captions, b in beat_meta_for_sfx:
             timed_words = [{"word": c["word"], "start": c["startSec"], "end": c["endSec"]} for c in captions]
             for cue in b.get("sfx") or []:
                 t_sec = find_trigger_word_time_sec(
@@ -2663,20 +2922,36 @@ async def synthesize_v2_storyboard_audio_stream(
                     speech_dur_sec=max(0.4, b["durationSec"]),
                     fallback_offset_sec=cue.get("offsetSec", 0.1),
                 )
-                cue_sample = int(round(t_sec * sr))
-                if cue.get("silenceDropBeforeSec"):
-                    drop_len = int(round(float(cue["silenceDropBeforeSec"]) * sr))
-                    _apply_silence_drop_notch([amb_l, amb_r, sfx_l, sfx_r], cue_sample - drop_len, cue_sample, sr)
-                safe_type, safe_vol = sanitize_sfx_cue_for_genre(
-                    str(cue.get("type") or "whoosh_soft_air"),
-                    genre=sb["genre"],
-                    volume=float(cue.get("volume", 0.56)),
+                raw_sfx_schedule.append(
+                    {
+                        "beatIndex": idx,
+                        "timeSec": t_sec,
+                        "type": str(cue.get("type") or "whoosh_soft_air"),
+                        "volume": float(cue.get("volume", 0.56)),
+                        "pan": float(cue.get("pan", 0.0)),
+                        "silenceDropBeforeSec": cue.get("silenceDropBeforeSec"),
+                        "source": "speech",
+                    }
                 )
-                lib.mix_cue_into_bus(
-                    sfx_l, sfx_r, cue_sample, safe_type,
-                    volume=safe_vol, pan=float(cue.get("pan", 0.0)),
-                )
-                sfx_events_placed += 1
+
+        approved_sfx, sfx_guard_stats = apply_sfx_cooldown_and_density_guard(
+            raw_sfx_schedule,
+            genre=sb["genre"],
+            bell_cooldown_sec=18.0,
+            max_bells_per_video=2,
+            min_global_gap_sec=5.0,
+        )
+        sfx_events_placed = 0
+        for ev in approved_sfx:
+            cue_sample = int(round(float(ev["timeSec"]) * sr))
+            if ev.get("silenceDropBeforeSec"):
+                drop_len = int(round(float(ev["silenceDropBeforeSec"]) * sr))
+                _apply_silence_drop_notch([amb_l, amb_r, sfx_l, sfx_r], cue_sample - drop_len, cue_sample, sr)
+            lib.mix_cue_into_bus(
+                sfx_l, sfx_r, cue_sample, str(ev["type"]),
+                volume=float(ev["volume"]), pan=float(ev["pan"]),
+            )
+            sfx_events_placed += 1
 
         # Smooth voice-priority ducking envelope for ambience + Multi-Mood BGM with SFX transient ducking
         duck = np.ones(total_samples, dtype=np.float32)
@@ -2741,6 +3016,11 @@ async def synthesize_v2_storyboard_audio_stream(
         "dialogue_beats_count": len(dialogue_jobs),
         "dialogue_voices_used": dialogue_voices_used,
         "sfx_events_placed": sfx_events_placed,
+        "sfx_guard_stats": sfx_guard_stats,
+        "sfx_events_approved": [
+            {"beatIndex": e["beatIndex"], "timeSec": e["timeSec"], "type": e["type"], "volume": e["volume"]}
+            for e in approved_sfx
+        ],
         "target_lufs": target_lufs,
         "warnings": warnings,
     }

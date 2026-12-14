@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -197,12 +198,69 @@ def to_threads_tts_config(
     return merged
 
 
+# V4.5 Built-in International Proper-Noun Phonetics Dictionary (TTS-ONLY! Subtitles keep pristine original spelling!)
+BUILTIN_PROPER_NOUN_PHONETICS: Dict[str, str] = {
+    "Victor Lustig": "Vích-to Lu-stích",
+    "Victor": "Vích-to",
+    "Lustig": "Lu-stích",
+    "Al Capone": "An Ca-pôn",
+    "Sherlock Holmes": "Sơ-lốc Hôm",
+    "New York": "Niu Y-oóc",
+    "Eiffel": "Ép-phen",
+    "Poisson": "Poa-xông",
+    "Paris": "Pa-ri",
+    "Vienna": "Vi-ên",
+    "London": "Luân Đôn",
+    "Titanic": "Ti-ta-ních",
+    "Einstein": "Anh-xtanh",
+    "Newton": "Niu-tơn",
+    "Tesla": "Tét-xla",
+    "Napoleon": "Na-pô-lê-ông",
+    "Mozart": "Mô-da",
+    "Beethoven": "Bét-tô-ven",
+    "Shakespeare": "Sếch-xpia",
+    "Washington": "Oa-sinh-tơn",
+    "Hollywood": "Hô-li-út",
+    "Google": "Gu-gồ",
+    "YouTube": "Diu-túp",
+}
+
+
+def apply_proper_noun_phonetics(
+    text: str,
+    custom_dict: Optional[Dict[str, str]] = None,
+) -> str:
+    """
+    Replaces known foreign proper nouns with natural Vietnamese TTS phonetic spellings
+    (with user `custom_dict` entries taking priority over built-in defaults).
+    Strictly used ONLY for TTS synthesis — original subtitle text remains completely untouched!
+    """
+    out = str(text or "")
+    if not out:
+        return out
+    merged: Dict[str, str] = {**BUILTIN_PROPER_NOUN_PHONETICS}
+    if custom_dict:
+        for k, v in custom_dict.items():
+            if str(k or "").strip() and str(v or "").strip():
+                merged[str(k).strip()] = str(v).strip()
+    # Apply longest keys first so multi-word names ("Victor Lustig") match before single words
+    for src in sorted(merged.keys(), key=len, reverse=True):
+        dst = merged[src]
+        pattern = re.compile(rf"(?<!\w){re.escape(src)}(?!\w)", flags=re.IGNORECASE)
+        out = pattern.sub(dst, out)
+    return out
+
+
 def normalize_vietnamese_for_unified_tts(
     text: str,
     custom_dict: Optional[Dict[str, str]] = None,
 ) -> str:
-    """Normalize Vietnamese slang, addresses, dates, and English phonetics using the shared normalizer."""
-    return normalize_vietnamese_for_tts(text, extra_dict=custom_dict)
+    """Normalize Vietnamese slang, addresses, dates, and international proper-noun phonetics for TTS."""
+    # Run general Vietnamese normalizer first without custom_dict, then apply unified longest-match
+    # proper-noun + custom_dict phonetics so hyphenated Vietnamese syllables ("Vích-to Lu-stích",
+    # "Ép-phen", "Poa-xông", "Pa-ri", "Vi-ên") stay crisp and intact for Neural TTS!
+    base = normalize_vietnamese_for_tts(text, extra_dict=None)
+    return apply_proper_noun_phonetics(base, custom_dict=custom_dict)
 
 
 def _resample_mono_f32(pcm_mono: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
@@ -342,8 +400,10 @@ async def synthesize_unified_preview(
 
 __all__ = [
     "ADAM_ELEVEN_VOICE_ID",
+    "BUILTIN_PROPER_NOUN_PHONETICS",
     "VOICE_SETTINGS_FILE",
     "UnifiedVoiceConfig",
+    "apply_proper_noun_phonetics",
     "fetch_elevenlabs_voices",
     "get_persona_by_id",
     "get_unified_emotion_tags",

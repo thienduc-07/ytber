@@ -14,6 +14,8 @@ import { getCachedSvgImageSync, shouldRenderCalloutTitle } from './svgPropRender
 
 export interface OverlayAnchorResolver {
   getTargetWorldPos: (targetId: string | null | undefined) => THREE.Vector3 | null;
+  /** Optional V4.1 highest character head+hat screen Y coordinate so overlays sit strictly ABOVE hats! */
+  getMinHeadTopScreenY?: () => number | null;
 }
 
 function projectToScreen(
@@ -61,11 +63,12 @@ export function drawActionOverlaysV3(
 
     const anchorWorld = anchorResolver.getTargetWorldPos(ov.anchorTargetId);
     const screenAnchor = projectToScreen(anchorWorld, camera, width, height);
+    const headTopY = anchorResolver.getMinHeadTopScreenY?.() ?? null;
 
     if (ov.kind === 'comic_text') {
-      drawComicTextOverlay(ctx, ov, screenAnchor, u, popIn, alpha, globalSec, width, height, i);
+      drawComicTextOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height, i);
     } else if (ov.kind === 'callout_bubble') {
-      drawCalloutBubbleOverlay(ctx, ov, screenAnchor, u, popIn, alpha, globalSec, width, height);
+      drawCalloutBubbleOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height);
     }
   }
 }
@@ -74,6 +77,7 @@ function drawComicTextOverlay(
   ctx: CanvasRenderingContext2D,
   ov: Extract<ActionOverlayV3, { kind: 'comic_text' }>,
   screenAnchor: { x: number; y: number },
+  headTopY: number | null,
   u: number,
   popIn: number,
   alpha: number,
@@ -115,9 +119,12 @@ function drawComicTextOverlay(
     scale *= 0.86;
   }
 
-  // Clamp cleanly inside 9:16 safe bounds
-  x = Math.max(150, Math.min(width - 150, x));
-  y = Math.max(190, Math.min(height - 390, y));
+  // V4.1 Anti-Overlap Head/Hat Guard + Strict Safe Zone x ∈ [10%, 90%], y ∈ [12%, 70%]!
+  if (headTopY !== null && y > headTopY - 72) {
+    y = headTopY - 82;
+  }
+  x = Math.max(width * 0.14, Math.min(width * 0.86, x));
+  y = Math.max(height * 0.12, Math.min(height * 0.70, y));
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -171,6 +178,7 @@ function drawCalloutBubbleOverlay(
   ctx: CanvasRenderingContext2D,
   ov: Extract<ActionOverlayV3, { kind: 'callout_bubble' }>,
   screenAnchor: { x: number; y: number },
+  headTopY: number | null,
   u: number,
   popIn: number,
   alpha: number,
@@ -186,11 +194,17 @@ function drawCalloutBubbleOverlay(
 
   let cx =
     pos === 'top_left'
-      ? 215
+      ? Math.max(width * 0.10 + bubbleW * 0.5, 225)
       : pos === 'center_top'
         ? width * 0.5
-        : width - 215;
-  let cy = Math.min(height - bubbleH * 0.65, Math.max(bubbleH * 0.65, pos === 'center_top' ? 355 : 375));
+        : Math.min(width * 0.90 - bubbleW * 0.5, width - 225);
+  let cy = pos === 'center_top' ? 355 : 375;
+  // V4.1 Anti-Overlap Head/Hat Guard + Strict Safe Zone x ∈ [10%, 90%], y ∈ [12%, 70%]!
+  if (headTopY !== null && cy + bubbleH * 0.5 > headTopY - 24) {
+    cy = headTopY - bubbleH * 0.5 - 28;
+  }
+  cx = Math.max(width * 0.10 + bubbleW * 0.42, Math.min(width * 0.90 - bubbleW * 0.42, cx));
+  cy = Math.max(height * 0.12 + bubbleH * 0.35, Math.min(height * 0.70 - bubbleH * 0.35, cy));
 
   let scale =
     popIn < 1

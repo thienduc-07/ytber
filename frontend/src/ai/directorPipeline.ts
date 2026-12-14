@@ -350,11 +350,11 @@ export function buildFreeAiDirectorPromptV4(
   pacingMode: 'fast_viral' | 'slow_dread' | 'balanced',
   bgmPack: string = 'auto_story'
 ): string {
-  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V4) cho video dọc 9:16 tiếng Việt.
-Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V4/V3/V2, không viết thêm chữ ngoài JSON):
+  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V4.6 — Infinite Scenery + Crowd + Cinema Camera) cho video dọc 9:16 tiếng Việt.
+Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V4.6/V4/V3/V2, không viết thêm chữ ngoài JSON):
 
 {
-  "version": "4.0",
+  "version": "4.6",
   "title": "Tiêu đề ngắn gọn",
   "genre": "everyday_comedy | historical_ancient | explainer_traffic_city | horror_folklore | medical_drama | culinary_life | courtroom_legal | science_space | business_drama | universal_diorama",
   "eraLabel": "Tên bối cảnh / chủ đề tiếng Việt",
@@ -364,7 +364,16 @@ export function buildFreeAiDirectorPromptV4(
     "zones": [
       {
         "id": "zone_1",
-        "name": "Tên khu vực 3D",
+        "name": "Tên khu vực cụ thể (VD: Quảng trường tháp Eiffel / Quán cà phê vỉa hè / Khoang tàu ngầm...)",
+        "visualPrompt": "Mô tả ngắn phong cách hoạt hình 2D sáng rõ cho khu vực này",
+        "horizonYNorm": 0.68,
+        "backdropImagePath": null,
+        "backdropLayers": {
+          "far_bg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1560 1920'>Bầu trời / mây / đường chân trời xa (parallax 0.15x)</svg>",
+          "mid_bg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1560 1920'>Kiến trúc đặc trưng riêng của đúng địa điểm này, thoáng sạch ở vùng giữa y=45%..80% (parallax 0.48x)</svg>",
+          "floor_stage": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1560 1920'>Mặt sàn / gạch lát / cỏ khớp mép chân trời y=horizonYNorm*1920 (parallax 1.0x)</svg>",
+          "fg_frame": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1560 1920'>Tùy chọn: tán lá/mép cột ở rìa màn hình, trong suốt hoàn toàn ở giữa (parallax 1.45x)</svg>"
+        },
         "theme": "universal_diorama | village_wooden_house | ancestral_altar | city_street | highway_traffic | car_interior | office_balcony | ocean_ship | courtroom | historical_hall | science_lab | canyon_rail | dark_forest",
         "shellType": "enclosed_room | outdoor_urban | outdoor_nature | vehicle_interior | open_water | stage_minimal",
         "palette": { "wall": "#F2E5CE", "floor": "#B88A5C", "trim": "#6A432B", "accent": "#E6953A" },
@@ -375,13 +384,13 @@ export function buildFreeAiDirectorPromptV4(
         "props": [
           {
             "id": "prop_custom_1",
-            "kind": "tên_đạo_cụ_bất_kỳ (vd: village_gate, palace_throne, frying_pan, mirror_station, stethoscope...)",
+            "kind": "tên_đạo_cụ_bất_kỳ (vd: village_gate, palace_throne, frying_pan, cafe_table, suitcase, newspaper...)",
             "label": "Tên hiển thị tiếng Việt",
-            "localPos": [0, 0.0, -2.2],
+            "localPos": [0, 0.0, -1.8],
             "rotationY": 0,
             "scale": 1.0,
-            "width": 1.5,
-            "height": 1.5,
+            "width": 1.4,
+            "height": 0.9,
             "layerDepth": "back | mid | front",
             "billboard": true,
             "visible": true,
@@ -407,7 +416,7 @@ export function buildFreeAiDirectorPromptV4(
       "hairStyle": "short | long | bun | bald | messy | braid | custom_svg",
       "hairColor": "#231B1E",
       "facialHair": "none | mustache | beard | stubble",
-      "headgear": "none | conical_soldier_hat | mandarin_hat | conical_leaf_hat | royal_crown | glasses | cap | hood | pith_helmet | bowler_hat | crown_turban | astronaut_visor",
+      "headgear": "none | bowler_hat | conical_soldier_hat | mandarin_hat | conical_leaf_hat | royal_crown | glasses | cap | hood | pith_helmet | crown_turban | astronaut_visor",
       "outfitStyle": "casual_street | traditional_ao_ba_ba | historical_tunic | modern_suit | lab_coat | worker_vest | sailor_uniform | armor_uniform | judge_robe | hooded_cloak",
       "primaryColor": "#364958",
       "secondaryColor": "#DFD6C5",
@@ -435,7 +444,8 @@ export function buildFreeAiDirectorPromptV4(
         "text": "1 mệnh đề ngắn 5–9 từ (1.5–2.8 giây)."
       },
       "camera": {
-        "moveType": "smooth_fly_pan | whip_pan | dolly_through | tracking_follow | punch_zoom | orbit | dolly_in",
+        "moveType": "smooth_fly_pan | whip_pan | dolly_through | tracking_follow | punch_zoom | crash_zoom | rack_focus | dramatic_reveal | over_the_shoulder | orbit | dolly_in",
+        "shotStyle": "standard | crash_zoom | whip_pan | rack_focus | dramatic_reveal | over_the_shoulder | dutch_tension",
         "framing": "wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop",
         "transitionDurationSec": 0.42,
         "focusTargetId": "char_1 (HOẶC char_2 HOẶC prop_id cụ thể!)"
@@ -459,6 +469,18 @@ export function buildFreeAiDirectorPromptV4(
             "heldPropSvg": null,
             "faceEffect": "none | sweat_drop | tear_drop | pale_shock | angry_vein | blush | dizzy_stars | smudge_dirt"
           }
+        }
+      ],
+      "crowdGroups": [
+        {
+          "count": 4,
+          "archetype": "business_tycoon | feudal_soldier | villager | office_worker | modern_crowd | student | police | reporter",
+          "formation": "semicircle | line_row | two_rows | cluster_behind | surrounding",
+          "anchorPos": [0.75, 0, -0.45],
+          "facing": "left | right | camera | focus",
+          "reaction": "idle | murmur | shocked_lean | pointing | cheering | fleeing | nodding",
+          "outfitPalette": ["#334155", "#475569", "#7C4A2D", "#1E3A8A"],
+          "seed": 42
         }
       ],
       "propAnimations": [
@@ -509,30 +531,31 @@ export function buildFreeAiDirectorPromptV4(
       "vfx": [
         { "kind": "light_dust_motes | slanted_rain | drifting_fog | incense_smoke | sparks_burst | whip_motion_blur", "intensity": 0.5 }
       ],
-      "sfx": [
-        { "type": "pop_soft | whoosh_clean | wood_impact | stamp_thud | chime_bright | crowd_murmur | footsteps_wood_slow | door_creak_heavy | clock_tick_slow", "triggerWord": "từ khóa", "volume": 0.55, "pan": 0 }
-      ]
+      "sfx": []
     }
   ]
 }
 
-LUẬT CỨNG BẮT BUỘC (UNIVERSAL ENGINE V4 — CHUẨN SHORTS THƯƠNG MẠI):
+LUẬT CỨNG BẮT BUỘC (UNIVERSAL ENGINE V4.6 — CHUẨN SHORTS CHUYÊN NGHIỆP):
 1. KHÔNG GIỚI HẠN 13 CẢNH: Chia kịch bản thành **20–32 Visual Beats** (mỗi beat 1.5–2.8s).
-2. BỐI CẢNH SÁNG SỦA & ĐÚNG SHELLTYPE:
-   - Cảnh ngoài trời đồng quê/chợ ban ngày: dùng \`"shellType": "outdoor_nature"\`, \`"lightingMood": "golden_daylight"\`, \`"skyStyle": "day_gradient"\` (trời xanh thoáng đãng, không khung nhà tối).
-   - Cảnh phố ban ngày: \`"shellType": "outdoor_urban"\`, \`"lightingMood": "golden_daylight"\`, \`"skyStyle": "day_gradient"\`.
-   - Cảnh trong nhà/phủ quan/cung điện: \`"shellType": "enclosed_room"\`, \`"skyStyle": "interior_enclosed"\`, \`palette\` màu sáng ấm rõ nét (tuyệt đối không nền đen trời sao).
-3. TẠO HÌNH & MŨ LỊCH SỬ + NON-STICKY FACE EFFECT:
-   - Với truyện cổ trang/lịch sử VN, dùng đúng \`headgear\`: \`conical_soldier_hat\` (nón chóp lính), \`mandarin_hat\` (mũ cánh chuồn), \`conical_leaf_hat\` (nón lá), \`royal_crown\` (mũ miện).
-   - Thay đổi vật lý (\`hairStyle\`, \`customHairSvg\`, \`outfitStyle\`, \`outfitTint\`, \`headgear\`) tự kế thừa sang các beat sau; còn \`faceEffect\` (\`sweat_drop\`, \`tear_drop\`, \`angry_vein\`, \`pale_shock\`) & \`heldPropSvg\` theo beat chỉ hiện ở beat đó rồi tự reset — hãy khai báo đúng beat cần biểu cảm!
-   - Dùng đa dạng \`pose\`: \`happy\`, \`proud\`, \`smug\`, \`worried\`, \`angry\`, \`shocked_sweat\`, \`explaining\` để biểu cảm mắt/miệng sinh động.
-4. KHÔNG LẶP CHỮ TRÊN \`callout_bubble\` & KHÔNG LẠM DỤNG \`flip_counter_board\`:
-   - Nếu \`callout_bubble.svgMarkup\` ĐÃ vẽ sẵn thẻ \`<text>\` chứa chữ rồi thì KHÔNG điền trùng \`title\` (để \`title: null\` hoặc chỉ vẽ hình trong SVG rồi đặt chữ vào \`title\`).
-   - CHỈ dùng \`flip_counter_board\` khi kịch bản có số liệu thực (năm, tiền, tỉ số, số lượng).
-5. NHẠC NỀN ĐA HỒI (\`bgmMood\`) & KHÓA LIP-SYNC:
-   - 75–80% đầu dùng \`bgmMood: "explainer_bright"\` (hoặc \`"comedy_playful"\`), 20% cuối đoạn kết/bài học chuyển sang \`bgmMood: "reflective_piano"\` kèm \`energy: "reflective"\` (hệ thống tự crossfade 1.2s mượt mà!).
-   - Với kịch bản không phải kinh dị, dùng SFX sạch (\`pop_soft\`, \`whoosh_clean\`, \`wood_impact\`, \`stamp_thud\`, \`chime_bright\`, \`crowd_murmur\`), KHÔNG dùng \`horror_violin_sting\`.
+2. BẮT BUỘC VẼ \`backdropLayers\` RIÊNG BIỆT CHO MỖI \`zone\` (CHẤM DỨT LẶP BỐI CẢNH!):
+   - Mỗi \`zone\` PHẢI tự thiết kế tối thiểu 3 lớp SVG (\`far_bg\`, \`mid_bg\`, \`floor_stage\`, có thể thêm \`fg_frame\`) khổ \`viewBox="0 0 1560 1920"\`, phong cách hoạt hình viền nét sạch, phối màu sáng rõ, giữ thoáng vùng giữa \`y: 45%–80%\` để nhân vật nổi bật, kèm \`horizonYNorm\` (\`0.62–0.74\`).
+   - **CẤM TUYỆT ĐỐI 2 zone khác nhau dùng chung bố cục kiến trúc hoặc bảng màu giống nhau!**
+3. ĐỦ QUÂN SỐ & ĐÁM ĐÔNG (\`crowdGroups[]\`):
+   - Khi lời thoại nhắc tới nhiều người ("năm ông trùm", "ba tên lính", "đám đông", "dân làng", "cả lớp"...), BẮT BUỘC thêm \`crowdGroups[]\` đủ quân số với \`archetype\`, \`formation\`, \`reaction\` phù hợp.
+4. CAMERA ĐIỆN ẢNH & ĐẠO CỤ ĐÚNG TỶ LỆ:
+   - Phối hợp đa dạng \`shotStyle\` (\`crash_zoom\` ở cú twist/cao trào, \`rack_focus\` khi cận mặt nổi bật nền mờ, \`dramatic_reveal\`, \`whip_pan\`, \`over_the_shoulder\`, \`dutch_tension\`) — KHÔNG lia ngang đơn điệu!
+   - Đạo cụ bàn/quầy cao tối đa \`<= 0.95m\`; đồ cầm tay/để bàn (báo, ly, vali) \`<= 0.55m\` để KHÔNG che mặt nhân vật.
+5. TẠO HÌNH, MŨ LỊCH SỬ & NON-STICKY FACE EFFECT:
+   - Dùng đúng \`bowler_hat\` (mũ quả dưa cổ điển), \`conical_soldier_hat\`, \`mandarin_hat\`, \`conical_leaf_hat\`, \`royal_crown\`.
+   - Thay đổi vật lý (\`hairStyle\`, \`customHairSvg\`, \`outfitStyle\`, \`outfitTint\`, \`headgear\`) kế thừa sang beat sau; \`faceEffect\` và \`heldPropSvg\` theo beat tự reset ở beat kế tiếp.
+6. CHỐNG SPAM SFX CHUÔNG & KHÓA LIP-SYNC:
+   - **Ít nhất 50–60% số beat BẮT BUỘC để \`"sfx": []\`** cho giọng kể + nhạc nền thở tự nhiên!
+   - Danh sách SFX đời thường êm tai: \`pop_soft\`, \`whoosh_clean\`, \`paper_flip\`, \`stamp_thud\`, \`cash_chime\`, \`wood_tap\`, \`crowd_gasp_soft\`.
+   - **CHỈ DÙNG \`brass_bell_triple\` TỐI ĐA 1–2 LẦN/VIDEO** (cách nhau >= 18s tại mốc chuyển hồi/mở-kết đắt giá). Không dùng \`horror_violin_sting\` ngoài thể loại kinh dị.
+   - 75–80% đầu dùng \`bgmMood: "explainer_bright"\` (hoặc \`"comedy_playful"\`), 20% cuối chuyển sang \`bgmMood: "reflective_piano"\` + \`energy: "reflective"\`.
    - Mọi đoạn dẫn chuyện ngôi thứ 3 BẮT BUỘC \`"mode": "narrator", "speakerId": null, "lipSyncTargetId": null\` (khóa cứng miệng khép 100%).
+   - Nếu \`callout_bubble.svgMarkup\` đã vẽ thẻ \`<text>\` thì để \`title: null\` (tránh lặp chữ).
 
 KỊCH BẢN ĐẦU VÀO:
 """
@@ -540,6 +563,7 @@ ${script.trim()}
 """`;
 }
 
-/** Backward-compatible aliases pointing to Universal Engine V4 Director Prompt. */
+/** Backward-compatible aliases pointing to Universal Engine V4.6 Director Prompt. */
+export const buildFreeAiDirectorPromptV46 = buildFreeAiDirectorPromptV4;
 export const buildFreeAiDirectorPromptV3 = buildFreeAiDirectorPromptV4;
 export const buildFreeAiDirectorPromptV2 = buildFreeAiDirectorPromptV4;

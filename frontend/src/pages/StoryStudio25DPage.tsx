@@ -56,6 +56,7 @@ import {
   ChevronUp,
   Wand2,
   Music,
+  Upload,
 } from 'lucide-react';
 
 const TAGGED_SCRIPT_TEMPLATE = `[BỐI CẢNH]: Phòng cấp cứu bệnh viện lúc 3 giờ sáng, ánh đèn huỳnh quang xanh lạnh, máy đo nhịp tim phát sáng giữa màn đêm.
@@ -258,6 +259,14 @@ function getCameraMoveLabel(move: CameraMoveV2): string {
       return 'TRACKING';
     case 'punch_zoom':
       return 'PUNCH_ZOOM';
+    case 'crash_zoom':
+      return 'CRASH_ZOOM';
+    case 'rack_focus':
+      return 'RACK_FOCUS';
+    case 'dramatic_reveal':
+      return 'REVEAL';
+    case 'over_the_shoulder':
+      return 'OTS_MOVE';
     case 'orbit':
       return 'ORBIT';
     case 'dolly_in':
@@ -376,6 +385,8 @@ export const StoryStudio25DPage: React.FC = () => {
     truePeakDbtp?: number;
   } | null>(null);
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
+  const [zoneThumbs, setZoneThumbs] = useState<Record<string, string>>({});
+  const [uploadingZoneId, setUploadingZoneId] = useState<string | null>(null);
   const [selectedBeatIdx, setSelectedBeatIdx] = useState<number>(0);
   const [previewingBeatId, setPreviewingBeatId] = useState<string | null>(null);
   const beatPreviewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -477,10 +488,69 @@ export const StoryStudio25DPage: React.FC = () => {
     }
   }, [showCaptions, useWatermark, watermark]);
 
+  const refreshZoneThumbnails = async (sb: StoryboardV2) => {
+    const entries = await Promise.all(
+      (sb.world.zones || []).map(async (z) => {
+        try {
+          const resp = await fetch('/api/v1/director/v2/zones/preview-scenery', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ zone: z, width: 162, height: 288 }),
+          });
+          const res = await safeReadJson<{ dataUrl?: string }>(resp);
+          if (res.ok && res.data?.dataUrl) {
+            return [z.id, res.data.dataUrl] as const;
+          }
+        } catch {
+          // Non-fatal preview fallback
+        }
+        return [z.id, z.backdropImagePath || ''] as const;
+      })
+    );
+    const next: Record<string, string> = {};
+    for (const [zid, url] of entries) {
+      if (url) next[zid] = url;
+    }
+    setZoneThumbs(next);
+  };
+
+  const handleUploadZoneBackdrop = async (zoneId: string, file: File | null) => {
+    if (!file || !storyboard) return;
+    setUploadingZoneId(zoneId);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('zone_id', zoneId);
+      const resp = await fetch('/api/v1/director/v2/zones/upload-backdrop', { method: 'POST', body: fd });
+      const res = await safeReadJson<{ backdropImagePath?: string; url?: string; detail?: string }>(resp);
+      if (!res.ok || !res.data?.backdropImagePath) {
+        setStatusMessage(`Lỗi tải ảnh nền Zone: ${res.errorMessage || res.data?.detail || 'Không rõ'}`);
+        return;
+      }
+      const nextZones = storyboard.world.zones.map((z) =>
+        z.id === zoneId ? { ...z, backdropImagePath: res.data!.backdropImagePath!, backdropLayers: undefined } : z
+      );
+      const updated: StoryboardV2 = {
+        ...storyboard,
+        world: { ...storyboard.world, zones: nextZones },
+      };
+      setStoryboard(updated);
+      latestStoryboardRef.current = updated;
+      await renderAllBeatThumbnails(updated);
+      void refreshZoneThumbnails(updated);
+      setStatusMessage(`Đã cập nhật ảnh nền cho bối cảnh "${zoneId}"!`);
+    } catch (err: any) {
+      setStatusMessage(`Lỗi tải ảnh nền Zone: ${err?.message || String(err)}`);
+    } finally {
+      setUploadingZoneId(null);
+    }
+  };
+
   const renderAllBeatThumbnails = async (sb: StoryboardV2) => {
     const engine = engineRef.current;
     if (!engine) return;
     await engine.loadStoryboard(sb);
+    void refreshZoneThumbnails(sb);
     const nextThumbs: Record<number, string> = {};
     for (let i = 0; i < sb.beats.length; i++) {
       nextThumbs[i] = engine.renderBeatThumbnail(sb, i);
@@ -901,7 +971,7 @@ export const StoryStudio25DPage: React.FC = () => {
               <Clapperboard className="w-4 h-4 text-amber-400" />
               <span className="text-sm font-extrabold text-white">2.5D Story Studio</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
-                Engine V4
+                Engine V4.6
               </span>
             </div>
 
@@ -1073,7 +1143,7 @@ export const StoryStudio25DPage: React.FC = () => {
                   className="py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] border border-[#4e3f7d] text-white font-bold text-xs flex items-center gap-2 transition"
                 >
                   {copiedPrompt ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4 text-amber-300" />}
-                  {copiedPrompt ? 'Đã Copy Prompt V4!' : 'Copy Prompt Đạo diễn AI V4 (0đ)'}
+                  {copiedPrompt ? 'Đã Copy Prompt V4.6!' : 'Copy Prompt Đạo diễn AI V4.6 (0đ)'}
                 </button>
                 <button
                   type="button"
@@ -1299,16 +1369,68 @@ export const StoryStudio25DPage: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
-                      {storyboard.world.zones.map((z) => (
-                        <span
-                          key={z.id}
-                          className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-lg bg-[#120f1e] border border-[#2f2748] text-teal-200"
-                        >
-                          <Compass className="w-3 h-3 text-teal-400" />
-                          {z.name} ({z.shellType || z.theme} · {z.props.length} props)
+                    {/* V4.6 Compact Horizontal Zone Scenery Strip (Thumbnails + 1-Click Backdrop Upload) */}
+                    <div
+                      data-testid="zone-scenery-strip"
+                      className="pt-2 border-t border-white/10 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-teal-200 font-bold">
+                        <span className="flex items-center gap-1.5">
+                          <Compass className="w-3.5 h-3.5 text-teal-400" />
+                          Bối cảnh Đa lớp ({storyboard.world.zones.length} Zones · 1-Click Đổi Ảnh Nền)
                         </span>
-                      ))}
+                      </div>
+                      <div className="flex gap-2.5 overflow-x-auto pb-1">
+                        {storyboard.world.zones.map((z) => {
+                          const hasLayers = Boolean(
+                            z.backdropLayers &&
+                              (z.backdropLayers.far_bg || z.backdropLayers.mid_bg || z.backdropLayers.floor_stage)
+                          );
+                          const hasImg = Boolean(z.backdropImagePath);
+                          const tierBadge = hasLayers ? 'SVG Đa lớp' : hasImg ? 'Ảnh nền' : 'Procedural';
+                          const thumbSrc = zoneThumbs[z.id] || z.backdropImagePath || '';
+                          return (
+                            <div
+                              key={z.id}
+                              className="w-36 shrink-0 bg-[#120f1e] border border-[#2f2748] rounded-xl p-2 space-y-1.5"
+                            >
+                              <div className="w-full h-24 rounded-lg overflow-hidden bg-[#1a162b] border border-white/10 relative">
+                                {thumbSrc ? (
+                                  <img
+                                    src={thumbSrc}
+                                    alt={z.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-500">
+                                    {z.id}
+                                  </div>
+                                )}
+                                <span className="absolute top-1 left-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/75 text-teal-200">
+                                  {tierBadge}
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-bold text-white truncate" title={z.name}>
+                                {z.name}
+                              </div>
+                              <label className="w-full cursor-pointer inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/35 text-[10px] font-bold text-teal-200 transition">
+                                <Upload className="w-3 h-3" />
+                                {uploadingZoneId === z.id ? 'Đang tải...' : 'Đổi ảnh nền'}
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0] || null;
+                                    void handleUploadZoneBackdrop(z.id, f);
+                                    e.currentTarget.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -1390,6 +1512,11 @@ export const StoryStudio25DPage: React.FC = () => {
                                   {overlayCount > 0 && (
                                     <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200">
                                       +{overlayCount} overlay
+                                    </span>
+                                  )}
+                                  {beat.crowdGroups && beat.crowdGroups.length > 0 && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200">
+                                      +{beat.crowdGroups.reduce((s, g) => s + g.count, 0)} quần chúng
                                     </span>
                                   )}
                                 </div>

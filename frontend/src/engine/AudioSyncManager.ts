@@ -244,9 +244,17 @@ export class AudioSyncManager {
       }
     }
 
-    const chunkSize = 4;
-    const chunkStart = Math.floor(activeIdx / chunkSize) * chunkSize;
-    const chunk = caps.slice(chunkStart, chunkStart + chunkSize);
+    const chunks = splitCaptionsIntoSemanticChunksV45(caps);
+    let chunkStart = 0;
+    let chunkEnd = caps.length;
+    for (const range of chunks) {
+      if (activeIdx >= range.start && activeIdx < range.end) {
+        chunkStart = range.start;
+        chunkEnd = range.end;
+        break;
+      }
+    }
+    const chunk = caps.slice(chunkStart, chunkEnd);
     const activeCap = caps[activeIdx];
     const isDialogue = Boolean(activeCap.isDialogue && activeCap.speakerId);
     const speakerName = isDialogue
@@ -264,6 +272,76 @@ export class AudioSyncManager {
       speakerName,
     };
   }
+}
+
+const VN_LOCKED_COMPOUND_PAIRS = new Set([
+  'thu mua', 'siêu lừa', 'tiền cọc', 'tháp eiffel', 'sắt vụn', 'đồng nát',
+  'nhà nước', 'công an', 'bác sĩ', 'khách hàng', 'ông trùm', 'cảnh sát',
+  'phóng viên', 'bàn thờ', 'đèn dầu', 'giao thông', 'cao tốc', 'học sinh',
+  'nhân viên', 'chính phủ', 'đất nước', 'con người', 'thành phố', 'triều đình',
+  'chiến thắng', 'lịch sử', 'vũ trụ', 'đại dương', 'bệnh viện', 'sân ga',
+  'quảng trường', 'cà phê', 'tiền mặt', 'hợp đồng', 'chữ ký', 'bí mật',
+  'sự thật', 'câu chuyện', 'bài học', 'thế giới', 'tài xế', 'bà lão',
+  'nạn nhân', 'thương gia', 'nhà báo', 'luật sư', 'thẩm phán', 'hoàng đế',
+  'quân lính', 'người dân', 'trung tâm', 'tòa nhà', 'công ty', 'văn phòng',
+  'lỗ đen', 'tàu ngầm', 'biển báo', 'đồng hồ', 'trà đá', 'vỉa hè',
+]);
+
+function stripPunctLower(w: string): string {
+  return (w || '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
+}
+
+/**
+ * V4.5 Semantic Vietnamese Subtitle Chunker:
+ *  - Breaks preferentially at punctuation (`,` `.` `;` `:` `!` `?`).
+ *  - Groups 3–5 words per chunk while NEVER splitting locked Vietnamese compound phrases.
+ */
+export function splitCaptionsIntoSemanticChunksV45(
+  caps: Array<{ word: string }>
+): Array<{ start: number; end: number }> {
+  const n = caps.length;
+  if (n === 0) return [];
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 0;
+
+  for (let i = 0; i < n; i++) {
+    const w = (caps[i].word || '').trim();
+    const curLen = i - start + 1;
+    const rem = n - (i + 1);
+    const endsClause = /[,.;:!?—–]$/.test(w);
+
+    if ((endsClause && curLen >= 2) || curLen >= 5) {
+      ranges.push({ start, end: i + 1 });
+      start = i + 1;
+      continue;
+    }
+    if (curLen >= 3 && rem > 0) {
+      const pair = `${stripPunctLower(w)} ${stripPunctLower(caps[i + 1].word || '')}`;
+      if (VN_LOCKED_COMPOUND_PAIRS.has(pair) && curLen < 5) {
+        continue;
+      }
+      if (rem === 1 && curLen + 1 <= 5) {
+        continue;
+      }
+      if (curLen >= 4) {
+        ranges.push({ start, end: i + 1 });
+        start = i + 1;
+      }
+    }
+  }
+  if (start < n) {
+    if (
+      n - start === 1 &&
+      ranges.length > 0 &&
+      ranges[ranges.length - 1].end - ranges[ranges.length - 1].start < 5 &&
+      !/[.!?]$/.test((caps[ranges[ranges.length - 1].end - 1].word || '').trim())
+    ) {
+      ranges[ranges.length - 1].end = n;
+    } else {
+      ranges.push({ start, end: n });
+    }
+  }
+  return ranges;
 }
 
 /**
@@ -313,23 +391,22 @@ export function drawKineticSubtitlesV2(
   let fontSizeActive = 62;
   const gap = 18;
 
-  const formatSentenceWord = (rawWord: string, isFirstInChunk: boolean): string => {
+  // V4.1/V4.5 Natural Vietnamese Casing: NEVER auto-capitalize mid-sentence chunks!
+  // Keeps exact capitalization from the original script (only calming shouting ALL-CAPS > 4 letters).
+  const formatSentenceWord = (rawWord: string): string => {
     const clean = (rawWord || '').trim();
     if (!clean) return '';
-    // Keep proper acronyms (2-4 uppercase like AI, VN, HCM) intact; otherwise normalize ALL-CAPS words to natural case
-    const isShoutingAllCaps = clean.length > 3 && clean === clean.toUpperCase() && clean !== clean.toLowerCase();
-    const base = isShoutingAllCaps ? clean.toLowerCase() : clean;
-    if (isFirstInChunk && base.length > 0) {
-      return base.charAt(0).toUpperCase() + base.slice(1);
-    }
-    return base;
+    const alphaOnly = clean.replace(/[^\p{L}]/gu, '');
+    const isShoutingAllCaps =
+      alphaOnly.length > 4 && alphaOnly === alphaOnly.toUpperCase() && alphaOnly !== alphaOnly.toLowerCase();
+    return isShoutingAllCaps ? clean.toLowerCase() : clean;
   };
 
   const buildMeasured = (fsBase: number, fsAct: number) => {
     const fBase = `800 ${fsBase}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
     const fAct = `800 ${fsAct}px "Be Vietnam Pro", "Montserrat", "Inter", Arial, sans-serif`;
     const list = subtitle.words.map((w, idx) => {
-      const raw = formatSentenceWord(w.word, idx === 0);
+      const raw = formatSentenceWord(w.word);
       const display =
         subtitle.isDialogue
           ? `${idx === 0 ? '“' : ''}${raw}${idx === subtitle.words.length - 1 ? '”' : ''}`

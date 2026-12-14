@@ -28,11 +28,26 @@ export interface CameraPoseV2 {
 export interface CameraEvalResultV2 {
   pose: CameraPoseV2;
   whipBlurAmount: number; // 0..1 during whip_pan transition
+  panOffsetPx: { x: number; y: number }; // V4.6 Multi-layer parallax pan offset
+  zoomFactor: number; // V4.2/V4.6 Parallax zoom factor (1.0..1.55)
+  dofStrength: number; // V4.5 Depth of Field strength (0..1) on closeups / rack_focus
 }
 
 function easeInOutCubic(t: number): number {
   const u = Math.max(0, Math.min(1, t));
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+}
+
+function easeOutCubic(t: number): number {
+  const u = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - u, 3);
+}
+
+function easeOutBack(t: number): number {
+  const u = Math.max(0, Math.min(1, t));
+  const c1 = 1.45;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
 }
 
 function easeOutQuart(t: number): number {
@@ -96,9 +111,17 @@ export class CameraDirector {
         return { primaryAnchor: primary, secondaryAnchor: secondary, isPropFocus: false };
       }
 
-      // Check if `focusTargetId` points to a Zone Prop (honored for `macro_prop` or any non-dialogue prop focus!)
+      // Check if `focusTargetId` points to a Zone Prop:
+      // V4.1 Smart Auto-Framing: if focusTargetId is a BACKGROUND prop (`layerDepth === 'back'`, e.g., tower/gate)
+      // AND the beat also has staged characters, frame BOTH characters + landmark together instead of cropping characters out!
       const propPos = world.getPropWorldPosition(focusId);
       if (propPos && (cam.framing === 'macro_prop' || !isDialogueBeat)) {
+        const propDepth = world.getPropLayerDepth(focusId);
+        if (propDepth === 'back' && staging.length > 0 && cam.framing !== 'macro_prop') {
+          const heroChar = toCharAnchor(staging[0]);
+          const jointCenter = heroChar.clone().lerp(propPos, 0.36);
+          return { primaryAnchor: jointCenter, secondaryAnchor: heroChar, isPropFocus: false };
+        }
         return { primaryAnchor: propPos, secondaryAnchor: null, isPropFocus: true };
       }
     }
@@ -136,10 +159,12 @@ export class CameraDirector {
     u: number,
     world: WorldBuilder
   ): CameraPoseV2 {
-    const eu = easeInOutCubic(u);
+    // V4.2 Nonlinear Ease-Out-Cubic for brisk decisive motion that settles smoothly!
+    const eu = easeOutCubic(u);
     const cam = beat.camera;
     const framing = cam.framing || 'medium_chest';
     const move = cam.moveType || 'smooth_fly_pan';
+    const shotStyle = cam.shotStyle || (move === 'crash_zoom' || move === 'rack_focus' || move === 'dramatic_reveal' || move === 'over_the_shoulder' ? move : 'standard');
     const flip = beat.beatIndex % 2 === 0 ? 1 : -1;
 
     const { primaryAnchor, secondaryAnchor, isPropFocus } = this.resolveBeatFocusAnchor(beat, world);
@@ -148,6 +173,17 @@ export class CameraDirector {
       const tr = world.getAttachmentTransform(beat.zoneId, st.attachedTo, st.attachSlot, st.localPos);
       return new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.48, tr.worldPos.z);
     });
+    // Include V4.2 `crowdGroups` horizontal extent in Auto-Framing so full crowds stay inside 9:16 frame!
+    if (beat.crowdGroups && beat.crowdGroups.length > 0 && framing !== 'closeup_face' && framing !== 'extreme_eyes') {
+      const zOff = world.getZoneWorldOffset(beat.zoneId);
+      for (const cg of beat.crowdGroups) {
+        const ax = zOff.x + (cg.anchorPos?.[0] ?? 0.6);
+        const az = zOff.z + (cg.anchorPos?.[2] ?? -0.4);
+        const halfSpread = Math.min(1.45, Math.max(0.55, cg.count * 0.24));
+        allCharAnchors.push(new THREE.Vector3(ax - halfSpread, zOff.y + 1.42, az));
+        allCharAnchors.push(new THREE.Vector3(ax + halfSpread, zOff.y + 1.42, az));
+      }
+    }
     const hasTwo = allCharAnchors.length >= 2 || secondaryAnchor !== null;
     let minX = primaryAnchor.x;
     let maxX = primaryAnchor.x;
@@ -308,6 +344,20 @@ export class CameraDirector {
       pos.x += (eu - 0.5) * 0.85 * flip;
     }
 
+    // V4.2 Special Shot Styles (`dramatic_reveal`, `over_the_shoulder`, `dutch_tension`)
+    if (shotStyle === 'dramatic_reveal') {
+      const rev = easeOutBack(Math.min(1, u * 1.15));
+      pos.y += (1 - rev) * -0.42;
+      pos.z += rev * 0.65;
+      fov = Math.min(54, fov + rev * 4.5);
+    } else if (shotStyle === 'over_the_shoulder') {
+      pos.x += flip * 0.48;
+      pos.y += 0.14;
+      fov = Math.max(30, fov - 2.2);
+    } else if (shotStyle === 'dutch_tension') {
+      roll = (flip > 0 ? 1 : -1) * THREE.MathUtils.degToRad(7.4);
+    }
+
     return { position: pos, target, fov, roll };
   }
 
@@ -397,6 +447,32 @@ export class CameraDirector {
       }
     }
 
+    // V4.2 Crash Zoom (`1.0x -> 1.48x` sudden punch in 0.18s + exponentially decaying shake!)
+    const shotStyle =
+      beat.camera.shotStyle ||
+      (move === 'crash_zoom' || move === 'rack_focus' || move === 'dramatic_reveal' || move === 'over_the_shoulder'
+        ? move
+        : 'standard');
+    let parallaxZoom = 1.0;
+
+    if (shotStyle === 'crash_zoom' || move === 'crash_zoom') {
+      const czT = Math.min(1, beatLocalSec / 0.18);
+      const czEase = easeOutBack(czT);
+      parallaxZoom = 1.0 + 0.48 * Math.min(1.08, czEase);
+      finalFov = Math.max(22, finalFov / (1.0 + 0.34 * Math.min(1.05, czEase)));
+      const decay = Math.exp(-beatLocalSec / 0.22);
+      const shk = Math.max(0.08, beat.camera.shakeIntensity ?? 0.11) * decay;
+      finalPos.x += Math.sin(beatLocalSec * 78) * shk;
+      finalPos.y += Math.cos(beatLocalSec * 68) * shk * 0.8;
+    }
+
+    // V4.5 Opening 2-Second Hook Punch (`beatIndex === 0`: brisk 0.0s–0.45s ease-out settle!)
+    if (beat.beatIndex === 0 && beatLocalSec < 0.45) {
+      const hEase = easeOutCubic(beatLocalSec / 0.45);
+      finalFov += (1 - hEase) * 6.5;
+      parallaxZoom *= 1.0 + (1 - hEase) * 0.08;
+    }
+
     // Punch zoom & controlled camera impact shake
     const punchNorm = beat.camera.punchAtNorm;
     if (move === 'punch_zoom' || punchNorm != null) {
@@ -405,6 +481,7 @@ export class CameraDirector {
       if (dtP >= 0 && dtP < 0.38) {
         const env = dtP < 0.08 ? dtP / 0.08 : Math.exp(-(dtP - 0.08) / 0.14);
         finalFov = Math.max(24, finalFov - 4.2 * env);
+        parallaxZoom *= 1.0 + 0.14 * env;
         const shk = (beat.camera.shakeIntensity ?? 0.06) * env;
         finalPos.x += Math.sin(dtP * 54) * shk;
         finalPos.y += Math.cos(dtP * 48) * shk * 0.8;
@@ -427,9 +504,26 @@ export class CameraDirector {
       camera.rotation.z += finalRoll;
     }
 
+    // Compute V4.6 Multi-Layer Parallax Pan Signal & V4.5 Depth of Field strength
+    const zOffBase = world.getZoneWorldOffset(beat.zoneId);
+    const relX = finalPos.x - zOffBase.x;
+    const relY = finalPos.y - (zOffBase.y + 1.6);
+    const panOffsetPx = {
+      x: THREE.MathUtils.clamp(relX * 58, -210, 210),
+      y: THREE.MathUtils.clamp(-relY * 36, -90, 90),
+    };
+    const isCloseupDof =
+      beat.camera.framing === 'closeup_face' ||
+      beat.camera.framing === 'extreme_eyes' ||
+      shotStyle === 'rack_focus';
+    const dofStrength = shotStyle === 'rack_focus' ? easeOutCubic(Math.min(1, u * 1.5)) : isCloseupDof ? 1.0 : 0.0;
+
     return {
       pose: { position: finalPos, target: finalTarget, fov: finalFov, roll: finalRoll },
       whipBlurAmount,
+      panOffsetPx,
+      zoomFactor: parallaxZoom,
+      dofStrength,
     };
   }
 }

@@ -196,6 +196,30 @@ class CinematicSFXLibrary:
         return "whoosh_soft_air"
 
     def load_stereo_f32(self, name: str) -> np.ndarray:
+        raw_key = str(name or "").strip().lower()
+        # V4.1: Serve clean neutral everyday SFX & softened crisp bell directly so brass bells never ring piercingly!
+        if raw_key in (
+            "pop_soft",
+            "whoosh_clean",
+            "paper_flip",
+            "stamp_thud",
+            "cash_chime",
+            "wood_tap",
+            "crowd_gasp_soft",
+            "brass_bell_triple",
+            "chime_bright",
+            "bell",
+        ):
+            cache_k = f"v41_{raw_key}"
+            if cache_k in self._cache:
+                return self._cache[cache_k]
+            from backend.shared.audio_director import synthesize_everyday_sfx_stereo
+
+            synth = synthesize_everyday_sfx_stereo(raw_key, sample_rate=SAMPLE_RATE)
+            if synth is not None:
+                self._cache[cache_k] = synth
+                return synth
+
         resolved = self.resolve_name(name)
         if resolved in self._cache:
             return self._cache[resolved]

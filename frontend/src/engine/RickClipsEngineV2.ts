@@ -10,6 +10,7 @@ import { AudioSyncManager, drawKineticSubtitlesV2 } from './AudioSyncManager';
 import { SceneryLayerCompositor, getZoneAmbientHex } from './SceneryLayerCompositor';
 import {
   computeStickyAppearancesV3,
+  getCachedSvgImageSync,
   rasterizeSvgToImageCached,
   type StickyCharacterAppearance,
 } from './svgPropRenderer';
@@ -75,6 +76,10 @@ export class RickClipsEngineV2 {
   private readonly rigs = new Map<string, CharacterRig25D>();
   private readonly fxMaskCanvas: HTMLCanvasElement;
   private readonly fxMaskCtx: CanvasRenderingContext2D;
+  private readonly prevZoneSnapCanvas: HTMLCanvasElement;
+  private readonly prevZoneSnapCtx: CanvasRenderingContext2D;
+  private lastRenderedZoneId: string | null = null;
+  private readonly propSideLocks = new Map<string, 'left' | 'right' | 'top'>();
   private loadedScenerySignature = '';
 
   private loadedStoryId: string | null = null;
@@ -100,6 +105,11 @@ export class RickClipsEngineV2 {
     this.fxMaskCanvas.width = width;
     this.fxMaskCanvas.height = height;
     this.fxMaskCtx = this.fxMaskCanvas.getContext('2d')!;
+
+    this.prevZoneSnapCanvas = document.createElement('canvas');
+    this.prevZoneSnapCanvas.width = width;
+    this.prevZoneSnapCanvas.height = height;
+    this.prevZoneSnapCtx = this.prevZoneSnapCanvas.getContext('2d')!;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.webglCanvas,
@@ -223,6 +233,8 @@ export class RickClipsEngineV2 {
     }
     this.rigs.clear();
     this.crowdManager.clear();
+    this.propSideLocks.clear();
+    this.lastRenderedZoneId = null;
 
     // Build unified multi-zone persistent 3D world + rasterize ALL SVG props, states, diorama layers, scenery layers & particles!
     this.worldBuilder.buildWorld(storyboard);
@@ -329,10 +341,30 @@ export class RickClipsEngineV2 {
       rig.rootGroup.visible = false;
     }
     const beatAppearances = this.stickyAppearances[beat.beatIndex];
-    const stagingList = beat.staging || [];
-    const heroScreenBoxes: HeroScreenBox[] = [];
+    const prevBeat = beat.beatIndex > 0 ? storyboard.beats[beat.beatIndex - 1] : null;
+    const isSameZoneAsPrev = Boolean(prevBeat && prevBeat.zoneId === beat.zoneId);
+    const transDurChar = Math.max(0.12, Math.min(0.45, beat.camera.transitionDurationSec ?? 0.35));
 
-    // Precompute horizontal local X of every staged hero for V5.1 Anti-Hand-Holding Neighbor Detection (`|dx| < 1.1m`)!
+    // V6 STRICT SINGLE-RENDER PER `characterId` (KILLS GHOST CLONE / DOUBLE-DRAW BUGS!):
+    // Deduplicate `beat.staging[]` by `characterId` so NO character is EVER staged or drawn twice!
+    const seenCharIds = new Set<string>();
+    const stagingList: typeof beat.staging = [];
+    for (const rawSt of beat.staging || []) {
+      if (!rawSt?.characterId || seenCharIds.has(rawSt.characterId)) continue;
+      seenCharIds.add(rawSt.characterId);
+      stagingList.push(rawSt);
+    }
+
+    const prevStagingById = new Map<string, (typeof stagingList)[number]>();
+    if (isSameZoneAsPrev && prevBeat) {
+      for (const ps of prevBeat.staging || []) {
+        if (ps?.characterId && !prevStagingById.has(ps.characterId)) {
+          prevStagingById.set(ps.characterId, ps);
+        }
+      }
+    }
+
+    const heroScreenBoxes: HeroScreenBox[] = [];
     const stagedLocalXs: number[] = stagingList.map((st) => st.localPos?.[0] ?? 0);
 
     for (let si = 0; si < stagingList.length; si++) {
@@ -342,12 +374,26 @@ export class RickClipsEngineV2 {
 
       let localPos: [number, number, number] = [st.localPos[0], st.localPos[1], st.localPos[2]];
       let charAction = st.action;
+
+      // Smooth same-zone coordinate interpolation `(prev_pos -> curr_pos)` of the SAME character instance!
+      if (isSameZoneAsPrev && beatLocalSec < transDurChar && prevStagingById.has(st.characterId)) {
+        const prevSt = prevStagingById.get(st.characterId)!;
+        const pPos = prevSt.endLocalPos || prevSt.localPos;
+        const tC = Math.max(0, Math.min(1, beatLocalSec / transDurChar));
+        const smoothC = tC * tC * (3 - 2 * tC);
+        localPos = [
+          THREE.MathUtils.lerp(pPos[0], localPos[0], smoothC),
+          THREE.MathUtils.lerp(pPos[1], localPos[1], smoothC),
+          THREE.MathUtils.lerp(pPos[2], localPos[2], smoothC),
+        ];
+      }
+
       if (st.endLocalPos) {
         const u = Math.max(0, Math.min(1, beatProgress));
         localPos = [
-          st.localPos[0] + (st.endLocalPos[0] - st.localPos[0]) * u,
-          st.localPos[1] + (st.endLocalPos[1] - st.localPos[1]) * u,
-          st.localPos[2] + (st.endLocalPos[2] - st.localPos[2]) * u,
+          localPos[0] + (st.endLocalPos[0] - st.localPos[0]) * u,
+          localPos[1] + (st.endLocalPos[1] - st.localPos[1]) * u,
+          localPos[2] + (st.endLocalPos[2] - st.localPos[2]) * u,
         ];
       }
 
@@ -413,12 +459,13 @@ export class RickClipsEngineV2 {
         isChairSeated: st.attachSlot === 'sitting_chair' || st.action === 'sit',
         appearance: beatAppearances?.get(st.characterId),
         hasCloseNeighbor,
+        beatIndex: beat.beatIndex,
       });
       stagedWorldPos.set(st.characterId, new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 1.52, tr.worldPos.z));
       const headTopW = rig.getHeadTopWorldPosition();
       activeHeadTopsWorld.push(headTopW);
 
-      // Project Hero Head + Hat + Upper Shoulder screen bounding box for Document Presentation Layer!
+      // Project Hero Head + Hat + Upper Shoulder screen bounding box for Zero Face-Occlusion Layout!
       const topNdc = headTopW.clone().project(this.camera);
       const chestNdc = new THREE.Vector3(tr.worldPos.x, tr.worldPos.y + 0.92, tr.worldPos.z).project(this.camera);
       const cxPx = (topNdc.x * 0.5 + 0.5) * this.width;
@@ -481,7 +528,14 @@ export class RickClipsEngineV2 {
     this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
     const activeShotStyle = camEval.activeShotStyle || beat.camera.shotStyle || 'standard';
 
-    const renderBasePassToOutput = () => {
+    const renderBasePassToOutput = (backdropOnly = false) => {
+      const savedVis: Array<{ rig: CharacterRig25D; vis: boolean }> = [];
+      if (backdropOnly) {
+        for (const r of this.rigs.values()) {
+          savedVis.push({ rig: r, vis: r.rootGroup.visible });
+          r.rootGroup.visible = false;
+        }
+      }
       if (useMultiLayerScenery) {
         this.sceneryCompositor.drawBackdropBehindCharacters(
           this.outCtx,
@@ -490,7 +544,8 @@ export class RickClipsEngineV2 {
           this.height,
           camEval.panOffsetPx,
           camEval.zoomFactor,
-          camEval.dofStrength
+          camEval.dofStrength,
+          activeZoneSpec?.lightingMood || 'golden_daylight'
         );
         this.renderer.setClearColor(0x000000, 0);
         this.renderer.clear(true, true, true);
@@ -519,10 +574,24 @@ export class RickClipsEngineV2 {
         });
         this.outCtx.drawImage(this.webglCanvas, 0, 0, this.width, this.height);
       }
+      if (backdropOnly) {
+        for (const s of savedVis) s.rig.rootGroup.visible = s.vis;
+      }
     };
 
-    // V5 REAL EXECUTION OF ALL 5 CINEMATIC SHOT STYLES (`split_screen_vs`, `freeze_intro`, `spotlight_dramatic`, `crash_zoom`)!
-    if (activeShotStyle === 'split_screen_vs') {
+    // V6 Intelligent Auto-Cutaway Detection: if a beat has NO characters and showcases a focal TV/newspaper/photo/chart prop,
+    // automatically upgrade to rich full-screen `cutaway_card`!
+    const activeDocProps = this.worldBuilder.getActiveDocumentShowcaseProps();
+    const isAutoCutaway =
+      activeShotStyle === 'standard' &&
+      stagingList.length === 0 &&
+      (activeDocProps.length > 0 || beat.camera.framing === 'macro_prop');
+    const resolvedShotStyle = isAutoCutaway ? 'cutaway_card' : activeShotStyle;
+
+    // V6 REAL EXECUTION OF ALL CINEMATIC SHOT STYLES (`cutaway_card`, `split_screen_vs`, `comic_trio`, `pip_monitor`, `freeze_intro`, `spotlight_dramatic`, `crash_zoom`)!
+    if (resolvedShotStyle === 'cutaway_card') {
+      this.renderCutawayCardShot(beat, activeDocProps, beatLocalSec, beatProgress);
+    } else if (resolvedShotStyle === 'split_screen_vs') {
       this.renderSplitScreenVsShot(
         beat,
         stagedWorldPos,
@@ -531,11 +600,41 @@ export class RickClipsEngineV2 {
         camEval,
         isHorror,
         isDay,
-        globalSec
+        globalSec,
+        beatLocalSec,
+        activeZoneSpec?.lightingMood || 'golden_daylight'
       );
-    } else if (activeShotStyle === 'freeze_intro') {
-      // 1. Render blurred + 50% desaturated backdrop behind slanted color ribbon + popped foreground hero!
-      renderBasePassToOutput();
+    } else if (resolvedShotStyle === 'comic_trio') {
+      this.renderComicTrioShot(
+        beat,
+        stagedWorldPos,
+        resolveTargetWorldPos,
+        useMultiLayerScenery,
+        camEval,
+        isHorror,
+        isDay,
+        globalSec,
+        beatProgress,
+        activeZoneSpec?.lightingMood || 'golden_daylight'
+      );
+    } else if (resolvedShotStyle === 'pip_monitor') {
+      renderBasePassToOutput(false);
+      this.renderPipMonitorInset(
+        beat,
+        stagedWorldPos,
+        resolveTargetWorldPos,
+        useMultiLayerScenery,
+        camEval,
+        isHorror,
+        isDay,
+        globalSec,
+        beatLocalSec,
+        activeZoneSpec?.lightingMood || 'golden_daylight'
+      );
+    } else if (resolvedShotStyle === 'freeze_intro') {
+      // V6 GHOST-CLONE FIX: Render BACKDROP ONLY (zero characters!) for blur/desat layer,
+      // draw slanted color ribbon, then render each unique hero ONCE cleanly on foreground!
+      renderBasePassToOutput(true);
       this.fxMaskCtx.clearRect(0, 0, this.width, this.height);
       this.fxMaskCtx.save();
       this.fxMaskCtx.filter = 'blur(4px) saturate(0.5)';
@@ -543,7 +642,6 @@ export class RickClipsEngineV2 {
       this.fxMaskCtx.restore();
       this.outCtx.drawImage(this.fxMaskCanvas, 0, 0, this.width, this.height);
 
-      // Slanted energetic color ribbon behind hero
       const ribbonCol = activeZoneSpec?.palette?.accent || '#F59E0B';
       this.outCtx.save();
       const y0 = this.height * 0.33;
@@ -561,7 +659,7 @@ export class RickClipsEngineV2 {
       this.outCtx.stroke();
       this.outCtx.restore();
 
-      // Re-render hero character alone onto transparent WebGL buffer & pop-scale onto foreground!
+      // Render hero character ONCE cleanly onto transparent WebGL buffer & pop onto foreground!
       const bounce = beatProgress < 0.25 ? 1.0 + Math.sin((beatProgress / 0.25) * Math.PI * 0.65) * 0.12 : 1.08;
       this.worldBuilder.setAllZonesVisibleForOverlayPass(false);
       this.renderer.setClearColor(0x000000, 0);
@@ -579,16 +677,18 @@ export class RickClipsEngineV2 {
         resolveTargetWorldPos,
       });
     } else {
-      renderBasePassToOutput();
+      renderBasePassToOutput(false);
     }
 
-    // 6. V4.5 Cinematography Pass + V5 Spotlight Dramatic & Crash Zoom Speed Lines!
-    this.drawMoodColorGradeAndVignette(beat.bgmMood || (isHorror ? 'horror_ambient' : 'explainer_bright'));
+    // 6. V6 Cinematography Polish + Spotlight Dramatic & Crash Zoom Speed Lines (ZERO ghost-stamped whip blurs!)
+    if (resolvedShotStyle !== 'cutaway_card') {
+      this.drawMoodColorGradeAndVignette(beat.bgmMood || (isHorror ? 'horror_ambient' : 'explainer_bright'));
+    }
 
-    if (activeShotStyle === 'spotlight_dramatic') {
+    if (resolvedShotStyle === 'spotlight_dramatic') {
       const focusW =
         resolveTargetWorldPos(beat.camera.focusTargetId) ||
-        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+        (stagingList[0] ? stagedWorldPos.get(stagingList[0].characterId) : null);
       let fx = this.width * 0.5;
       let fy = this.height * 0.46;
       if (focusW) {
@@ -599,30 +699,45 @@ export class RickClipsEngineV2 {
       this.drawSpotlightDramaticOverlay(fx, fy);
     }
 
-    if (activeShotStyle === 'crash_zoom' || beat.camera.moveType === 'crash_zoom') {
+    if (resolvedShotStyle === 'crash_zoom' || beat.camera.moveType === 'crash_zoom') {
       this.drawCrashZoomSpeedLines(beatLocalSec);
     }
 
-    if (camEval.whipBlurAmount > 0.15) {
-      this.outCtx.save();
-      this.outCtx.globalAlpha = Math.min(0.32, camEval.whipBlurAmount * 0.36);
-      const smearPx = Math.round(camEval.whipBlurAmount * 22);
-      this.outCtx.drawImage(this.webglCanvas, -smearPx, 0, this.width, this.height);
-      this.outCtx.drawImage(this.webglCanvas, smearPx, 0, this.width, this.height);
-      this.outCtx.restore();
+    // V6 Smooth Cross-Zone `diagonal_wipe` (0.22s) / `zoom_blur_transition` (0.20s) replacing harsh hard cuts!
+    const isCrossZoneEntry = Boolean(
+      prevBeat && prevBeat.zoneId !== beat.zoneId && this.lastRenderedZoneId === prevBeat.zoneId
+    );
+    const entryTrans = beat.transitionType || 'diagonal_wipe';
+    if (isCrossZoneEntry && beatLocalSec <= 0.22) {
+      if (entryTrans === 'zoom_blur_transition') {
+        const zp = Math.max(0, Math.min(1, beatLocalSec / 0.20));
+        this.applyZoomBlurEntryOverlay(zp);
+      } else {
+        const dp = Math.max(0, Math.min(1, beatLocalSec / 0.22));
+        this.applyDiagonalWipeFromPrevZone(dp);
+      }
     }
 
-    // V5.1 Document Presentation Layer (Foreground showcase away from hero head/hat boxes!)
-    drawDocumentShowcaseOverlaysV51(
-      this.outCtx,
-      this.worldBuilder.getActiveDocumentShowcaseProps(),
-      heroScreenBoxes,
-      this.width,
-      this.height
-    );
+    // Snapshot current zone clean frame (after full settle) for smooth next cross-zone diagonal wipe!
+    if (beatLocalSec > 0.25) {
+      this.prevZoneSnapCtx.clearRect(0, 0, this.width, this.height);
+      this.prevZoneSnapCtx.drawImage(this.outputCanvas, 0, 0, this.width, this.height);
+      this.lastRenderedZoneId = beat.zoneId;
+    }
 
-    // Engine V3/V4.1/V5.1 Absolute Top Z-Index Kinetic Action Overlays (`comic_text` + `callout_bubble`
-    // ALWAYS rendered strictly ON TOP of split_screen_vs, spotlight_dramatic, freeze_intro & crash_zoom!)
+    // V6 Document Presentation Layer (skipped when full-screen `cutaway_card` already showcases the document!)
+    if (resolvedShotStyle !== 'cutaway_card') {
+      drawDocumentShowcaseOverlaysV51(
+        this.outCtx,
+        activeDocProps,
+        heroScreenBoxes,
+        this.width,
+        this.height,
+        this.propSideLocks
+      );
+    }
+
+    // V6 Absolute Top Z-Index + Zero Face-Occlusion + Split-Screen Center-Ribbon Action Overlays!
     drawActionOverlaysV3(
       this.outCtx,
       beat.actionOverlays,
@@ -632,7 +747,9 @@ export class RickClipsEngineV2 {
       { getTargetWorldPos: resolveTargetWorldPos, getMinHeadTopScreenY },
       this.width,
       this.height,
-      beat.durationSec
+      beat.durationSec,
+      heroScreenBoxes,
+      resolvedShotStyle
     );
 
     // Optional synced Channel Watermark from Dashboard
@@ -642,17 +759,23 @@ export class RickClipsEngineV2 {
       drawKineticSubtitlesV2(this.outCtx, subtitle, this.width, this.height);
     }
 
-    // V5.1 True Iris Wipe (`0.65s` smooth close + `0.20s` crisp black hold!) / Fade-to-Black Ending Transition
+    // V6 True Iris Wipe DEFAULT on Final Beat (`0.65s` smooth circular close on hero face + `0.20s` crisp black hold!)
     const isFinalBeat = beat.beatIndex === storyboard.beats.length - 1;
-    const transType = beat.transitionType || (isFinalBeat ? 'fade_black' : 'none');
+    const rawTransType = beat.transitionType;
+    const transType =
+      rawTransType && rawTransType !== 'none' && rawTransType !== 'cut'
+        ? rawTransType
+        : isFinalBeat
+          ? 'iris_wipe'
+          : 'none';
     const timeRemaining = Math.max(0, beat.durationSec - beatLocalSec);
     if (transType === 'iris_wipe' && timeRemaining <= 0.85) {
       const wipeP = timeRemaining <= 0.20 ? 1.0 : Math.max(0, Math.min(1, (0.85 - timeRemaining) / 0.65));
       const focusW =
         resolveTargetWorldPos(beat.camera.focusTargetId) ||
-        (beat.staging?.[0] ? stagedWorldPos.get(beat.staging[0].characterId) : null);
+        (stagingList[0] ? stagedWorldPos.get(stagingList[0].characterId) : null);
       let cx = this.width * 0.5;
-      let cy = this.height * 0.48;
+      let cy = this.height * 0.46;
       if (focusW) {
         const ndc = focusW.clone().project(this.camera);
         cx = Math.max(this.width * 0.18, Math.min(this.width * 0.82, (ndc.x * 0.5 + 0.5) * this.width));
@@ -767,7 +890,9 @@ export class RickClipsEngineV2 {
     camEval: { panOffsetPx: { x: number; y: number }; zoomFactor: number; dofStrength: number; whipBlurAmount: number },
     isHorror: boolean,
     isDay: boolean,
-    globalSec: number
+    globalSec: number,
+    beatLocalSec: number,
+    lightingMood: string
   ): void {
     const savedPos = this.camera.position.clone();
     const savedQuat = this.camera.quaternion.clone();
@@ -785,6 +910,10 @@ export class RickClipsEngineV2 {
 
     const yLeft = this.height * 0.5 + 58;
     const yRight = this.height * 0.5 - 58;
+    // V6 Opposing Horizontal Slide-In (`0.24s` ease-out cubic from opposite directions!)
+    const slideU = Math.min(1, Math.max(0, beatLocalSec / 0.24));
+    const slideEase = 1 - Math.pow(1 - slideU, 3);
+    const slidePx = Math.round((1 - slideEase) * this.width * 0.42);
 
     const renderPanel = (targetPt: THREE.Vector3, isTop: boolean) => {
       this.camera.position.set(targetPt.x + (isTop ? -0.18 : 0.18), targetPt.y + 0.08, targetPt.z + 2.55);
@@ -808,6 +937,7 @@ export class RickClipsEngineV2 {
       this.outCtx.closePath();
       this.outCtx.clip();
 
+      const shiftX = isTop ? -slidePx : slidePx;
       const shiftY = isTop ? -this.height * 0.22 : this.height * 0.22;
       if (useMultiLayerScenery) {
         this.sceneryCompositor.drawBackdropBehindCharacters(
@@ -817,12 +947,13 @@ export class RickClipsEngineV2 {
           this.height,
           { x: camEval.panOffsetPx.x + (isTop ? -60 : 60), y: camEval.panOffsetPx.y },
           1.12,
-          0.6
+          0.6,
+          lightingMood
         );
         this.renderer.setClearColor(0x000000, 0);
         this.renderer.clear(true, true, true);
         this.renderer.render(this.scene, this.camera);
-        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+        this.outCtx.drawImage(this.webglCanvas, shiftX, shiftY, this.width, this.height);
       } else {
         this.renderer.setClearColor(0x16223c, 1);
         this.postProcessor.render({
@@ -836,15 +967,18 @@ export class RickClipsEngineV2 {
           splitToneMix: 0.12,
           contrast: 1.06,
         });
-        this.outCtx.drawImage(this.webglCanvas, 0, shiftY, this.width, this.height);
+        this.outCtx.drawImage(this.webglCanvas, shiftX, shiftY, this.width, this.height);
       }
+      // V6 Contrasting Dual Lighting Glaze (Top cool blue/cyan vs Bottom intense warm crimson/amber!)
+      this.outCtx.fillStyle = isTop ? 'rgba(30, 124, 218, 0.14)' : 'rgba(218, 52, 34, 0.15)';
+      this.outCtx.fillRect(0, 0, this.width, this.height);
       this.outCtx.restore();
     };
 
     renderPanel(topTarget, true);
     renderPanel(botTarget, false);
 
-    // Bold 10px black-and-white diagonal slash divider separating the two panels!
+    // Bold black-and-white diagonal slash divider separating the two panels!
     this.outCtx.save();
     this.outCtx.lineCap = 'butt';
     this.outCtx.strokeStyle = '#121014';
@@ -862,11 +996,591 @@ export class RickClipsEngineV2 {
     this.outCtx.stroke();
     this.outCtx.restore();
 
-    // Restore original beat camera state
     this.camera.position.copy(savedPos);
     this.camera.quaternion.copy(savedQuat);
     this.camera.fov = savedFov;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * V6 Full-Screen Cutaway Card Shot (`tv_news`, `polaroid_flash`, `blueprint_chart`, `cctv_monitor`)
+   * Multiplies visual variety by breaking away from standard room/street sets every 4–6 beats!
+   */
+  private renderCutawayCardShot(
+    beat: StoryboardV2['beats'][number],
+    activeDocProps: Array<{ id: string; label: string; svgMarkup: string }>,
+    beatLocalSec: number,
+    beatProgress: number
+  ): void {
+    const ctx = this.outCtx;
+    const w = this.width;
+    const h = this.height;
+    const focusInfo = this.worldBuilder.getPropSvgInfo(beat.camera.focusTargetId);
+    const primarySvg = activeDocProps[0]?.svgMarkup || focusInfo.svgMarkup || null;
+    const label =
+      beat.camera.cutawayLabel ||
+      activeDocProps[0]?.label ||
+      focusInfo.label ||
+      beat.title ||
+      'TIN NÓNG';
+
+    let theme = beat.camera.cutawayTheme;
+    if (!theme) {
+      const hint = `${label} ${beat.speech?.text || ''}`.toLowerCase();
+      theme = /cctv|camera|an ninh|rec|giám sát/.test(hint)
+        ? 'cctv_monitor'
+        : /ảnh|chụp|polaroid|kỷ niệm|hồ sơ/.test(hint)
+          ? 'polaroid_flash'
+          : /biểu đồ|sơ đồ|bản vẽ|tài liệu|hợp đồng|báo cáo/.test(hint)
+            ? 'blueprint_chart'
+            : 'tv_news';
+    }
+
+    const svgImg = primarySvg ? getCachedSvgImageSync(primarySvg) : null;
+
+    if (theme === 'tv_news') {
+      ctx.fillStyle = '#121624';
+      ctx.fillRect(0, 0, w, h);
+      const rg = ctx.createRadialGradient(w * 0.5, h * 0.44, 60, w * 0.5, h * 0.44, w * 0.65);
+      rg.addColorStop(0, 'rgba(48, 102, 186, 0.45)');
+      rg.addColorStop(1, 'rgba(14, 18, 30, 0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+
+      const tvW = Math.round(w * 0.86);
+      const tvH = Math.round(h * 0.42);
+      const tvX = Math.round((w - tvW) * 0.5);
+      const tvY = Math.round(h * 0.23);
+
+      // Retro rabbit-ear antennas + CRT cabinet
+      ctx.save();
+      ctx.strokeStyle = '#B8C4D8';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - 38, tvY);
+      ctx.lineTo(w * 0.5 - 148, tvY - 110);
+      ctx.moveTo(w * 0.5 + 38, tvY);
+      ctx.lineTo(w * 0.5 + 158, tvY - 125);
+      ctx.stroke();
+
+      ctx.fillStyle = '#2E3442';
+      ctx.strokeStyle = '#121014';
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.roundRect(tvX, tvY, tvW, tvH, 38);
+      ctx.fill();
+      ctx.stroke();
+
+      const sx = tvX + 34;
+      const sy = tvY + 34;
+      const sw = tvW - 68;
+      const sh = tvH - 128;
+      ctx.fillStyle = '#E4EFFA';
+      ctx.beginPath();
+      ctx.roundRect(sx, sy, sw, sh, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      if (svgImg) {
+        const fit = Math.min((sw - 40) / Math.max(1, svgImg.naturalWidth), (sh - 40) / Math.max(1, svgImg.naturalHeight));
+        const dw = svgImg.naturalWidth * fit;
+        const dh = svgImg.naturalHeight * fit;
+        ctx.drawImage(svgImg, sx + (sw - dw) * 0.5, sy + (sh - dh) * 0.5, dw, dh);
+      }
+
+      // CRT scanlines + soft flicker
+      ctx.fillStyle = 'rgba(12, 18, 30, 0.14)';
+      for (let yy = sy + 6; yy < sy + sh; yy += 8) {
+        ctx.fillRect(sx + 4, yy, sw - 8, 2);
+      }
+
+      // Live scrolling red TIN NÓNG breaking-news bar!
+      const ty0 = sy + sh + 14;
+      const th0 = 60;
+      ctx.fillStyle = '#D62226';
+      ctx.beginPath();
+      ctx.roundRect(sx, ty0, sw, th0, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFD440';
+      ctx.beginPath();
+      ctx.roundRect(sx + 6, ty0 + 6, 198, th0 - 12, 8);
+      ctx.fill();
+      ctx.font = '900 28px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#161214';
+      ctx.fillText('TIN NÓNG', sx + 105, ty0 + th0 * 0.5);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sx + 214, ty0, sw - 224, th0);
+      ctx.clip();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'left';
+      const ticker = `${label.toUpperCase()}   •   TRỰC TIẾP   •   ${label.toUpperCase()}`;
+      const scrollOff = (beatProgress * 320) % 420;
+      ctx.fillText(ticker, sx + 224 - scrollOff, ty0 + th0 * 0.5);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (theme === 'polaroid_flash') {
+      ctx.fillStyle = '#161A28';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      for (let gy = 28; gy < h; gy += 48) {
+        for (let gx = 28; gx < w; gx += 48) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const pw = Math.round(w * 0.78);
+      const ph = Math.round(pw * 1.18);
+      const pop = beatLocalSec < 0.22 ? 0.72 + 0.34 * Math.sin((beatLocalSec / 0.22) * Math.PI * 0.65) : 1.0;
+
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.44);
+      ctx.rotate((-4 * Math.PI) / 180);
+      ctx.scale(pop, pop);
+
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 32;
+      ctx.shadowOffsetX = 12;
+      ctx.shadowOffsetY = 18;
+      ctx.fillStyle = '#FCF9F2';
+      ctx.strokeStyle = '#181412';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.roundRect(-pw * 0.5, -ph * 0.5, pw, ph, 16);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.stroke();
+
+      const photoPad = 36;
+      const photoH = Math.round(ph * 0.72);
+      ctx.fillStyle = '#DAE4F0';
+      ctx.fillRect(-pw * 0.5 + photoPad, -ph * 0.5 + photoPad, pw - photoPad * 2, photoH);
+      ctx.strokeRect(-pw * 0.5 + photoPad, -ph * 0.5 + photoPad, pw - photoPad * 2, photoH);
+
+      if (svgImg) {
+        const bw = pw - photoPad * 2 - 20;
+        const bh = photoH - 20;
+        const fit = Math.min(bw / Math.max(1, svgImg.naturalWidth), bh / Math.max(1, svgImg.naturalHeight));
+        const dw = svgImg.naturalWidth * fit;
+        const dh = svgImg.naturalHeight * fit;
+        ctx.drawImage(svgImg, -dw * 0.5, -ph * 0.5 + photoPad + (photoH - dh) * 0.5, dw, dh);
+      }
+
+      ctx.fillStyle = '#1E1A18';
+      ctx.font = '800 34px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label.slice(0, 32), 0, ph * 0.5 - (ph - photoH - photoPad) * 0.5);
+      ctx.restore();
+
+      // 0.15s bright camera flash fade!
+      if (beatLocalSec < 0.15) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${(1 - beatLocalSec / 0.15).toFixed(3)})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      return;
+    }
+
+    if (theme === 'blueprint_chart') {
+      ctx.fillStyle = '#112A52';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(120, 186, 255, 0.16)';
+      ctx.lineWidth = 2;
+      for (let gx = 0; gx < w; gx += 48) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, h);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += 48) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(w, gy);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(210, 236, 255, 0.72)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(42, 130, w - 84, h - 460);
+
+      ctx.fillStyle = '#D6F2FF';
+      ctx.font = '800 32px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`SƠ ĐỒ · ${label.toUpperCase().slice(0, 28)}`, 68, 186);
+
+      const cw = Math.round(w * 0.82);
+      const ch = Math.round(h * 0.44);
+      const cx0 = Math.round((w - cw) * 0.5);
+      const cy0 = Math.round(h * 0.24);
+      const revealFrac = Math.min(1, Math.max(0.06, beatProgress / 0.65));
+      const revealW = Math.round(cw * revealFrac);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cx0, cy0, revealW, ch);
+      ctx.clip();
+      if (svgImg) {
+        const fit = Math.min(cw / Math.max(1, svgImg.naturalWidth), ch / Math.max(1, svgImg.naturalHeight));
+        const dw = svgImg.naturalWidth * fit;
+        const dh = svgImg.naturalHeight * fit;
+        ctx.drawImage(svgImg, cx0 + (cw - dw) * 0.5, cy0 + (ch - dh) * 0.5, dw, dh);
+      }
+      ctx.restore();
+
+      if (revealFrac < 0.99) {
+        ctx.strokeStyle = '#74F0FF';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(cx0 + revealW, cy0);
+        ctx.lineTo(cx0 + revealW, cy0 + ch);
+        ctx.stroke();
+      }
+      return;
+    }
+
+    // `cctv_monitor`
+    ctx.fillStyle = '#0E1816';
+    ctx.fillRect(0, 0, w, h);
+    if (svgImg) {
+      const cw = Math.round(w * 0.80);
+      const ch = Math.round(h * 0.46);
+      const fit = Math.min(cw / Math.max(1, svgImg.naturalWidth), ch / Math.max(1, svgImg.naturalHeight));
+      const dw = svgImg.naturalWidth * fit;
+      const dh = svgImg.naturalHeight * fit;
+      ctx.drawImage(svgImg, (w - dw) * 0.5, h * 0.24 + (ch - dh) * 0.5, dw, dh);
+    }
+    ctx.fillStyle = 'rgba(18, 42, 34, 0.20)';
+    for (let yy = 0; yy < h; yy += 6) {
+      ctx.fillRect(0, yy, w, 2);
+    }
+    // 4 crisp white corner viewfinder reticles
+    const m = 58;
+    const arm = 76;
+    ctx.strokeStyle = 'rgba(238, 255, 246, 0.92)';
+    ctx.lineWidth = 7;
+    for (const [rx, ry, dx, dy] of [
+      [m, m + 60, 1, 1],
+      [w - m, m + 60, -1, 1],
+      [m, h - 300, 1, -1],
+      [w - m, h - 300, -1, -1],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(rx + dx * arm, ry);
+      ctx.lineTo(rx, ry);
+      ctx.lineTo(rx, ry + dy * arm);
+      ctx.stroke();
+    }
+    if (Math.floor(beatLocalSec * 2.5) % 2 === 0) {
+      ctx.fillStyle = '#F22626';
+      ctx.beginPath();
+      ctx.arc(m + 34, m + 104, 15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#E6FFF2';
+    ctx.font = '800 32px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('REC', m + 62, m + 114);
+    const secs = Math.floor(beatLocalSec);
+    const frms = Math.floor((beatLocalSec - secs) * 30);
+    ctx.fillText(
+      `CAM-01  00:00:${String(secs).padStart(2, '0')}:${String(frms).padStart(2, '0')}`,
+      m + 18,
+      h - 332
+    );
+  }
+
+  /**
+   * V6 `comic_trio` (3 slanted horizontal strips opening sequentially at 0% -> 33% -> 66%!)
+   */
+  private renderComicTrioShot(
+    beat: StoryboardV2['beats'][number],
+    stagedWorldPos: Map<string, THREE.Vector3>,
+    resolveTargetWorldPos: (id: string | null | undefined) => THREE.Vector3 | null,
+    useMultiLayerScenery: boolean,
+    camEval: { panOffsetPx: { x: number; y: number }; zoomFactor: number; dofStrength: number; whipBlurAmount: number },
+    isHorror: boolean,
+    isDay: boolean,
+    globalSec: number,
+    beatProgress: number,
+    lightingMood: string
+  ): void {
+    const savedPos = this.camera.position.clone();
+    const savedQuat = this.camera.quaternion.clone();
+    const savedFov = this.camera.fov;
+
+    const charVals = Array.from(stagedWorldPos.values());
+    const baseTarget =
+      charVals[0] || resolveTargetWorldPos(beat.camera.focusTargetId) || new THREE.Vector3(0, 1.45, 0);
+    const targets: THREE.Vector3[] = [
+      charVals[0] || baseTarget,
+      charVals[1] || baseTarget.clone().add(new THREE.Vector3(0.45, 0.08, -0.2)),
+      charVals[2] || baseTarget.clone().add(new THREE.Vector3(-0.45, -0.05, 0.1)),
+    ];
+
+    const slant = Math.round(this.height * 0.024);
+    const y1L = Math.round(this.height * 0.34) + slant;
+    const y1R = Math.round(this.height * 0.34) - slant;
+    const y2L = Math.round(this.height * 0.67) - slant;
+    const y2R = Math.round(this.height * 0.67) + slant;
+
+    this.outCtx.fillStyle = '#0F121A';
+    this.outCtx.fillRect(0, 0, this.width, this.height);
+
+    const thresholds = [0.0, 0.33, 0.66];
+    const shiftYs = [-this.height * 0.30, 0, this.height * 0.30];
+    const tints = ['rgba(45, 136, 224, 0.12)', 'rgba(255, 196, 68, 0.10)', 'rgba(218, 56, 42, 0.13)'];
+
+    for (let pi = 0; pi < 3; pi++) {
+      if (beatProgress < thresholds[pi]) continue;
+      const tgt = targets[pi];
+      this.camera.position.set(tgt.x + (pi - 1) * 0.32, tgt.y + 0.06, tgt.z + 2.45);
+      this.camera.fov = 33;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(tgt.x, tgt.y - 0.05, tgt.z);
+
+      this.outCtx.save();
+      this.outCtx.beginPath();
+      if (pi === 0) {
+        this.outCtx.moveTo(0, 0);
+        this.outCtx.lineTo(this.width, 0);
+        this.outCtx.lineTo(this.width, y1R);
+        this.outCtx.lineTo(0, y1L);
+      } else if (pi === 1) {
+        this.outCtx.moveTo(0, y1L);
+        this.outCtx.lineTo(this.width, y1R);
+        this.outCtx.lineTo(this.width, y2R);
+        this.outCtx.lineTo(0, y2L);
+      } else {
+        this.outCtx.moveTo(0, y2L);
+        this.outCtx.lineTo(this.width, y2R);
+        this.outCtx.lineTo(this.width, this.height);
+        this.outCtx.lineTo(0, this.height);
+      }
+      this.outCtx.closePath();
+      this.outCtx.clip();
+
+      if (useMultiLayerScenery) {
+        this.sceneryCompositor.drawBackdropBehindCharacters(
+          this.outCtx,
+          beat.zoneId,
+          this.width,
+          this.height,
+          { x: camEval.panOffsetPx.x + (pi - 1) * 70, y: camEval.panOffsetPx.y },
+          1.12,
+          0.5,
+          lightingMood
+        );
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear(true, true, true);
+        this.renderer.render(this.scene, this.camera);
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftYs[pi], this.width, this.height);
+      } else {
+        this.renderer.setClearColor(0x16223c, 1);
+        this.postProcessor.render({
+          timeSec: globalSec,
+          bloomStrength: isHorror ? 0.14 : 0.09,
+          bloomThreshold: 0.96,
+          vignetteStrength: isDay ? 0.12 : 0.2,
+          chromaticAberration: 0,
+          shadowTintHex: isHorror ? '#0D1528' : '#181E38',
+          highlightTintHex: isDay ? '#FFF1D2' : '#FFD49B',
+          splitToneMix: 0.12,
+          contrast: 1.06,
+        });
+        this.outCtx.drawImage(this.webglCanvas, 0, shiftYs[pi], this.width, this.height);
+      }
+      this.outCtx.fillStyle = tints[pi];
+      this.outCtx.fillRect(0, 0, this.width, this.height);
+      this.outCtx.restore();
+    }
+
+    // Crisp comic dividers separating all 3 strips!
+    this.outCtx.save();
+    for (const [yl, yr] of [[y1L, y1R], [y2L, y2R]]) {
+      this.outCtx.strokeStyle = '#121014';
+      this.outCtx.lineWidth = 18;
+      this.outCtx.beginPath();
+      this.outCtx.moveTo(0, yl);
+      this.outCtx.lineTo(this.width, yr);
+      this.outCtx.stroke();
+      this.outCtx.strokeStyle = '#FFFFFF';
+      this.outCtx.lineWidth = 7;
+      this.outCtx.beginPath();
+      this.outCtx.moveTo(0, yl);
+      this.outCtx.lineTo(this.width, yr);
+      this.outCtx.stroke();
+    }
+    this.outCtx.restore();
+
+    this.camera.position.copy(savedPos);
+    this.camera.quaternion.copy(savedQuat);
+    this.camera.fov = savedFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * V6 `pip_monitor`: Secondary ink-bordered inset monitor (CCTV / reaction close-up) in upper-right corner!
+   */
+  private renderPipMonitorInset(
+    beat: StoryboardV2['beats'][number],
+    stagedWorldPos: Map<string, THREE.Vector3>,
+    resolveTargetWorldPos: (id: string | null | undefined) => THREE.Vector3 | null,
+    useMultiLayerScenery: boolean,
+    camEval: { panOffsetPx: { x: number; y: number }; zoomFactor: number; dofStrength: number; whipBlurAmount: number },
+    isHorror: boolean,
+    isDay: boolean,
+    globalSec: number,
+    beatLocalSec: number,
+    lightingMood: string
+  ): void {
+    const savedPos = this.camera.position.clone();
+    const savedQuat = this.camera.quaternion.clone();
+    const savedFov = this.camera.fov;
+
+    const vals = Array.from(stagedWorldPos.values());
+    const pipTarget =
+      vals[1] || vals[0] || resolveTargetWorldPos(beat.camera.focusTargetId) || new THREE.Vector3(0, 1.48, 0);
+
+    this.camera.position.set(pipTarget.x + 0.35, pipTarget.y + 0.14, pipTarget.z + 2.05);
+    this.camera.fov = 30;
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(pipTarget.x, pipTarget.y - 0.04, pipTarget.z);
+
+    const pipW = Math.round(this.width * 0.35);
+    const pipH = Math.round(pipW * 1.16);
+    const px = this.width - pipW - Math.round(this.width * 0.06);
+    const py = Math.round(this.height * 0.09);
+
+    this.outCtx.save();
+    // Drop shadow
+    this.outCtx.fillStyle = 'rgba(10, 12, 20, 0.56)';
+    this.outCtx.beginPath();
+    this.outCtx.roundRect(px + 8, py + 10, pipW, pipH, 22);
+    this.outCtx.fill();
+
+    // Clip inset monitor interior
+    this.outCtx.beginPath();
+    this.outCtx.roundRect(px, py, pipW, pipH, 22);
+    this.outCtx.clip();
+
+    if (useMultiLayerScenery) {
+      this.sceneryCompositor.drawBackdropBehindCharacters(
+        this.outCtx,
+        beat.zoneId,
+        this.width,
+        this.height,
+        { x: camEval.panOffsetPx.x + 40, y: camEval.panOffsetPx.y },
+        1.2,
+        0.5,
+        lightingMood
+      );
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear(true, true, true);
+      this.renderer.render(this.scene, this.camera);
+      this.outCtx.drawImage(this.webglCanvas, px, py, pipW, pipH);
+    } else {
+      this.renderer.setClearColor(0x142034, 1);
+      this.postProcessor.render({
+        timeSec: globalSec,
+        bloomStrength: isHorror ? 0.12 : 0.08,
+        bloomThreshold: 0.96,
+        vignetteStrength: isDay ? 0.1 : 0.18,
+        chromaticAberration: 0,
+        shadowTintHex: '#0D1528',
+        highlightTintHex: '#D8F2FF',
+        splitToneMix: 0.12,
+        contrast: 1.08,
+      });
+      this.outCtx.drawImage(this.webglCanvas, px, py, pipW, pipH);
+    }
+
+    // Subtle scanline glaze + LIVE REC indicator
+    this.outCtx.fillStyle = 'rgba(16, 48, 36, 0.14)';
+    this.outCtx.fillRect(px, py, pipW, pipH);
+    if (Math.floor(beatLocalSec * 2.5) % 2 === 0) {
+      this.outCtx.fillStyle = '#EF4444';
+      this.outCtx.beginPath();
+      this.outCtx.arc(px + 26, py + 28, 8, 0, Math.PI * 2);
+      this.outCtx.fill();
+    }
+    this.outCtx.fillStyle = '#FFFFFF';
+    this.outCtx.font = '800 22px monospace';
+    this.outCtx.textAlign = 'left';
+    this.outCtx.fillText((beat.camera.cutawayLabel || 'CAM-02').slice(0, 12), px + 42, py + 35);
+    this.outCtx.restore();
+
+    // Crisp double ink-and-white border around monitor
+    this.outCtx.save();
+    this.outCtx.strokeStyle = '#FFFFFF';
+    this.outCtx.lineWidth = 10;
+    this.outCtx.beginPath();
+    this.outCtx.roundRect(px, py, pipW, pipH, 22);
+    this.outCtx.stroke();
+    this.outCtx.strokeStyle = '#121014';
+    this.outCtx.lineWidth = 5;
+    this.outCtx.stroke();
+    this.outCtx.restore();
+
+    this.camera.position.copy(savedPos);
+    this.camera.quaternion.copy(savedQuat);
+    this.camera.fov = savedFov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private applyDiagonalWipeFromPrevZone(progress: number): void {
+    const p = Math.max(0, Math.min(1, progress));
+    if (p >= 0.995) return;
+    const eased = p * p * (3 - 2 * p);
+    const slant = Math.round(this.width * 0.22);
+    const cutTop = Math.round(-slant + eased * (this.width + slant * 2));
+    const cutBot = cutTop - slant;
+
+    // Draw remaining right portion of `prevZoneSnapCanvas` cleanly so the new zone sweeps across from left!
+    this.outCtx.save();
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(cutTop, 0);
+    this.outCtx.lineTo(this.width, 0);
+    this.outCtx.lineTo(this.width, this.height);
+    this.outCtx.lineTo(cutBot, this.height);
+    this.outCtx.closePath();
+    this.outCtx.clip();
+    this.outCtx.drawImage(this.prevZoneSnapCanvas, 0, 0, this.width, this.height);
+    this.outCtx.restore();
+
+    // Bold diagonal slash bar matching split_screen_vs style!
+    this.outCtx.save();
+    this.outCtx.strokeStyle = '#121014';
+    this.outCtx.lineWidth = 18;
+    this.outCtx.beginPath();
+    this.outCtx.moveTo(cutTop, 0);
+    this.outCtx.lineTo(cutBot, this.height);
+    this.outCtx.stroke();
+    this.outCtx.strokeStyle = '#FFFFFF';
+    this.outCtx.lineWidth = 7;
+    this.outCtx.stroke();
+    this.outCtx.restore();
+  }
+
+  private applyZoomBlurEntryOverlay(progress: number): void {
+    const p = Math.max(0, Math.min(1, progress));
+    if (p >= 0.99) return;
+    const rem = 1 - p;
+    this.outCtx.save();
+    this.outCtx.globalAlpha = rem * 0.65;
+    const sc = 1 + (1 - rem) * 0.14;
+    const dw = this.width * sc;
+    const dh = this.height * sc;
+    this.outCtx.drawImage(this.prevZoneSnapCanvas, (this.width - dw) * 0.5, (this.height - dh) * 0.5, dw, dh);
+    this.outCtx.restore();
   }
 
   private drawMoodColorGradeAndVignette(bgmMood: string): void {

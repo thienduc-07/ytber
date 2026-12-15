@@ -971,7 +971,7 @@ export const StoryStudio25DPage: React.FC = () => {
               <Clapperboard className="w-4 h-4 text-amber-400" />
               <span className="text-sm font-extrabold text-white">2.5D Story Studio</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
-                Engine V5.1
+                Engine V6
               </span>
             </div>
 

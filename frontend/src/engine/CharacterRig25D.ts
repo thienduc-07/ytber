@@ -366,9 +366,14 @@ function drawLimbSegmentCanvas(
 
 type ArmCurveVariantV51 =
   | 'relaxed_hang'
+  | 'pockets_tuck'
+  | 'behind_back'
   | 'akimbo_hip'
   | 'crossed_chest'
+  | 'chin_rest'
+  | 'open_palm'
   | 'gesture_point'
+  | 'hands_on_head'
   | 'startled_tuck'
   | 'work_reach'
   | 'drive_steer';
@@ -379,10 +384,13 @@ interface CurvedArmHandAnchor {
 }
 
 /**
- * V5.1 Continuous Quadratic Bezier Curved Arm Drawer:
- * Draws the ENTIRE arm from shoulder to wrist as ONE continuous curved Bezier stroke
- * (outer `#1A1614` ink stroke + inner shaded sleeve stroke + rounded mitten hand),
- * completely eliminating straight 2-piece elbow seam cuts and robotic sticking-out elbows!
+ * V6 Continuous Quadratic Bezier Curved Arm Drawer (10 Distinct Expressive Hand/Arm Poses!):
+ * Eliminates monotonous repeated bent-arm poses and straight elbow cuts:
+ *  - `idle`: `relaxed_hang` / `pockets_tuck` / `behind_back` (alternates naturally across beats!)
+ *  - `smug` / `proud`: `crossed_chest` / `akimbo_hip`
+ *  - `thinking`: `chin_rest` (1 curved hand touching chin!)
+ *  - `explaining` / `pointing`: `open_palm` (alternating left/right by `beatIndex`!)
+ *  - `shocked_sweat` / `terrified_pale`: `hands_on_head` / `startled_tuck`
  */
 function drawCurvedArmCanvasV51(
   side: 'left' | 'right',
@@ -401,63 +409,81 @@ function drawCurvedArmCanvasV51(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Canvas-space shoulder origin sits at `(128, 56)` so plane pivot offsets cleanly at shoulder!
-  // For `side === 'left'`, outward is `-X` (left) and inward toward torso is `+X` (right).
   const dir = side === 'left' ? -1 : 1;
   const sx = 128;
   const sy = 56;
 
-  // Control point `(cx, cy)` & wrist endpoint `(hx, hy)` in 256×320 canvas space (1 unit = 450px approx)
-  let cx = sx + dir * 24;
-  let cy = sy + 110;
-  let hx = sx + dir * 6;
-  let hy = sy + 206;
+  let cx = sx + dir * 22;
+  let cy = sy + 112;
+  let hx = sx + dir * 4;
+  let hy = sy + 208;
+  let hideMitten = false;
 
-  if (variant === 'akimbo_hip') {
-    // Smooth curved elbow resting hands comfortably on hips (compact, natural!)
+  if (variant === 'pockets_tuck') {
+    // Relaxed casual hand tucked neatly into trouser pocket!
+    cx = sx + dir * 32;
+    cy = sy + 118;
+    hx = sx - dir * 8;
+    hy = sy + 196;
+    hideMitten = true;
+  } else if (variant === 'behind_back') {
+    // Dignified/calm hands clasped behind back!
+    cx = sx + dir * 26;
+    cy = sy + 110;
+    hx = sx - dir * 28;
+    hy = sy + 178;
+    hideMitten = true;
+  } else if (variant === 'akimbo_hip') {
     cx = sx + dir * 56;
     cy = sy + 114;
     hx = sx - dir * 10;
     hy = sy + 186;
   } else if (variant === 'crossed_chest') {
-    // Neatly tucked/folded arm across front waist/chest (ZERO lateral protrusion toward close neighbors!)
-    cx = sx + dir * 20;
-    cy = sy + 112;
-    hx = sx - dir * 48;
-    hy = sy + 148;
+    cx = sx + dir * 22;
+    cy = sy + 114;
+    hx = sx - dir * 50;
+    hy = sy + 146;
+  } else if (variant === 'chin_rest') {
+    // Thoughtful elbow bent upward, hand resting softly near chin/jaw!
+    cx = sx + dir * 36;
+    cy = sy + 118;
+    hx = sx - dir * 24;
+    hy = sy + 12;
+  } else if (variant === 'open_palm') {
+    // Natural open-hand storytelling gesture outward at mid-chest height (not awkwardly high!)
+    cx = sx + dir * 48;
+    cy = sy + 118;
+    hx = sx + dir * 66;
+    hy = sy + 72;
   } else if (variant === 'gesture_point') {
-    // Expressive curved upward gesture (graceful organic bend, bounded within safe reach!)
     cx = sx + dir * 52;
     cy = sy + 88;
     hx = sx + dir * 72;
-    hy = sy + 20;
+    hy = sy + 24;
+  } else if (variant === 'hands_on_head') {
+    // Expressive panicked hands framing temples/head!
+    cx = sx + dir * 64;
+    cy = sy + 46;
+    hx = sx + dir * 14;
+    hy = sy - 24;
   } else if (variant === 'startled_tuck') {
-    // Compact alarmed hands drawn gracefully near collar/cheeks (NEVER poking neighbors!)
     cx = sx + dir * 44;
     cy = sy + 102;
     hx = sx + dir * 16;
-    hy = sy + 24;
+    hy = sy + 26;
   } else if (variant === 'work_reach') {
-    // Curved active tool-holding arc
     cx = sx + dir * 58;
     cy = sy + 96;
     hx = sx + dir * 64;
     hy = sy + 42;
   } else if (variant === 'drive_steer') {
-    // Reaching forward onto steering wheel
     cx = sx + dir * 32;
     cy = sy + 98;
     hx = sx - dir * 12;
     hy = sy + 132;
-  } else {
-    // `relaxed_hang`: soft natural inward curve hanging along side of hip
-    cx = sx + dir * 22;
-    cy = sy + 112;
-    hx = sx + dir * 4;
-    hy = sy + 208;
   }
 
-  // 1. Thick outer `#1A1614` dark ink contour along full continuous Quadratic Bezier curve!
+  // 1. Thick outer `#1A1614` dark ink contour along continuous Quadratic Bezier curve
   ctx.strokeStyle = INK;
   ctx.lineWidth = 46;
   ctx.beginPath();
@@ -465,7 +491,7 @@ function drawCurvedArmCanvasV51(
   ctx.quadraticCurveTo(cx, cy, hx, hy);
   ctx.stroke();
 
-  // 2. Smooth shaded sleeve fill along the EXACT same Quadratic Bezier curve (ZERO seam!)
+  // 2. Smooth shaded sleeve fill along the EXACT same Quadratic Bezier curve (ZERO elbow seam!)
   const grad = ctx.createLinearGradient(sx - 30, sy, hx + 30, hy);
   grad.addColorStop(0.0, shade(sleeveColor, 1.12));
   grad.addColorStop(0.65, sleeveColor);
@@ -477,22 +503,22 @@ function drawCurvedArmCanvasV51(
   ctx.quadraticCurveTo(cx, cy, hx, hy);
   ctx.stroke();
 
-  // 3. Soft warm cuff rim accent + rounded cartoon mitten hand at `(hx, hy)`!
-  ctx.fillStyle = skinTone;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 7.5;
-  ctx.beginPath();
-  ctx.ellipse(hx, hy, 20, 21, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  // 3. Rounded cartoon mitten hand (hidden when tucked behind back or in pockets!)
+  if (!hideMitten) {
+    ctx.fillStyle = skinTone;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 7.5;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy, variant === 'open_palm' ? 22 : 19, variant === 'open_palm' ? 18 : 20, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
-  // Subtle expressive thumb nub facing inward
-  ctx.beginPath();
-  ctx.ellipse(hx - dir * 14, hy - 6, 8.5, 6.5, dir * 0.45, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(hx - dir * 14, hy - 6, 8, 6, dir * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 
-  // Convert hand canvas coordinates back to shoulder-local Three.js meters (plane is 0.56m × 0.70m, center at (0, -0.228))
   const planeW = 0.56;
   const planeH = 0.70;
   const localX = ((hx - 128) / 256) * planeW;
@@ -521,6 +547,7 @@ export class CharacterRig25D {
   private readonly rightArmTexture: THREE.CanvasTexture;
   private lastLeftArmVariant: ArmCurveVariantV51 = 'relaxed_hang';
   private lastRightArmVariant: ArmCurveVariantV51 = 'relaxed_hang';
+  private seatedDeskGroup: THREE.Group | null = null;
   private contactShadowMesh: THREE.Mesh | null = null;
   private hangingPropPivot: THREE.Group | null = null;
   private customPropMesh: THREE.Mesh | null = null;
@@ -712,9 +739,10 @@ export class CharacterRig25D {
       this.rightElbowPivot.add(flGroup);
     }
 
-    // Dynamic V3 Handheld SVG Prop Mount (ALWAYS anchored right at the center of the curved right mitten hand!)
+    // Dynamic V3/V6 Handheld SVG Prop Mount: strictly capped `<= 32%` of head width (`0.22m` vs `0.72m` head!)
+    // so held objects stay naturally proportioned in palm instead of ballooning like giant balls!
     {
-      const pGeo = new THREE.PlaneGeometry(0.42, 0.42);
+      const pGeo = new THREE.PlaneGeometry(0.22, 0.22);
       const pMat = new THREE.MeshStandardMaterial({
         transparent: true,
         alphaTest: 0.14,
@@ -731,12 +759,70 @@ export class CharacterRig25D {
         pMesh.position.set(0, 0.42, 0.032);
         this.torsoGroup.add(pMesh);
       } else {
-        pMesh.position.set(0.0, 0.0, 0.045);
+        pMesh.position.set(0.0, 0.0, 0.038);
         this.rightElbowPivot.add(pMesh);
       }
       pMesh.visible = Boolean(dna.heldPropSvg || dna.customPropSvg);
       this.customPropMesh = pMesh;
       this.customPropMat = pMat;
+    }
+
+    // V6 Foreground Seated Furniture (`action === 'sit'`): crisp ink-outlined foreground desk + warm desk lamp
+    // covering cleanly from waist downward so seated characters genuinely sit behind a desk instead of floating!
+    {
+      const dc = document.createElement('canvas');
+      dc.width = 512;
+      dc.height = 384;
+      const dctx = dc.getContext('2d')!;
+      dctx.clearRect(0, 0, 512, 384);
+      dctx.lineJoin = 'round';
+      dctx.lineCap = 'round';
+      // Wooden/metal interrogation/office tabletop + front panel
+      dctx.fillStyle = '#8C5E3C';
+      dctx.strokeStyle = INK;
+      dctx.lineWidth = 9;
+      dctx.beginPath();
+      dctx.roundRect(12, 118, 488, 42, 10);
+      dctx.fill();
+      dctx.stroke();
+      dctx.fillStyle = '#633F26';
+      dctx.beginPath();
+      dctx.roundRect(24, 160, 464, 214, 6);
+      dctx.fill();
+      dctx.stroke();
+      // Sleek tabletop desk lamp on far left edge (never blocks face!)
+      dctx.fillStyle = '#2B3242';
+      dctx.fillRect(46, 102, 56, 16);
+      dctx.strokeRect(46, 102, 56, 16);
+      dctx.strokeStyle = INK;
+      dctx.lineWidth = 10;
+      dctx.beginPath();
+      dctx.moveTo(74, 102);
+      dctx.lineTo(54, 48);
+      dctx.lineTo(96, 26);
+      dctx.stroke();
+      dctx.fillStyle = '#F2C14E';
+      dctx.lineWidth = 7;
+      dctx.beginPath();
+      dctx.moveTo(86, 18);
+      dctx.lineTo(132, 38);
+      dctx.lineTo(104, 58);
+      dctx.closePath();
+      dctx.fill();
+      dctx.stroke();
+      // Small ceramic mug / folder on right corner
+      dctx.fillStyle = '#F8F4EA';
+      dctx.beginPath();
+      dctx.roundRect(412, 82, 34, 36, 6);
+      dctx.fill();
+      dctx.stroke();
+
+      const deskBuilt = createBodyPartMesh(dc, 1.48, 1.10, 0, 0.44, 0.16, this.geometries, this.materials, this.textures);
+      const deskGrp = new THREE.Group();
+      deskGrp.add(deskBuilt.mesh);
+      deskGrp.visible = false;
+      this.rootGroup.add(deskGrp);
+      this.seatedDeskGroup = deskGrp;
     }
 
     // 4. High-Resolution Expressive 2D Head (512×512 canvas pivoted snugly at neck!)
@@ -838,6 +924,8 @@ export class CharacterRig25D {
     appearance?: StickyCharacterAppearance;
     /** V5.1 Anti-Hand-Holding Guard: true when another character stands within `< 1.1m` horizontally! */
     hasCloseNeighbor?: boolean;
+    /** V6 Beat index for natural alternating arm/hand pose variety across consecutive beats! */
+    beatIndex?: number;
   }): void {
     const {
       action,
@@ -853,6 +941,7 @@ export class CharacterRig25D {
       isChairSeated,
       appearance,
       hasCloseNeighbor,
+      beatIndex = 0,
     } = params;
 
     this.rootGroup.position.copy(worldPos);
@@ -890,12 +979,14 @@ export class CharacterRig25D {
       }
     }
 
-    // Hide legs & ground shadow cleanly when physically seated inside a vehicle cabin!
+    // Hide legs & ground shadow cleanly when physically seated inside a vehicle cabin;
+    // Show built-in foreground desk/table cleanly when `action === 'sit'` (not inside a car)!
     const isSittingChair = Boolean(isChairSeated || action === 'sit');
     const hideLegs = Boolean(isSeatedAttached);
     this.leftHipPivot.visible = !hideLegs;
     this.rightHipPivot.visible = !hideLegs;
     if (this.contactShadowMesh) this.contactShadowMesh.visible = !hideLegs;
+    if (this.seatedDeskGroup) this.seatedDeskGroup.visible = isSittingChair && !isSeatedAttached;
 
     // Reset all joint pivots deterministically (ZERO Math.random()!)
     this.pelvisGroup.position.set(0, isSeatedAttached ? 0.36 : isSittingChair ? 0.56 : 0.72, isSittingChair ? 0.06 : 0);
@@ -904,7 +995,7 @@ export class CharacterRig25D {
     this.leftHipPivot.rotation.set(0, 0, 0);
     this.rightHipPivot.rotation.set(0, 0, 0);
 
-    // V5.1 Continuous Curved Bezier Arms + Strict Anti-Hand-Holding Neighbor Guard!
+    // V6 6-Category Expressive Arm System (ZERO monotonous bent-arm repetition across beats!):
     let leftArmVar: ArmCurveVariantV51 = 'relaxed_hang';
     let rightArmVar: ArmCurveVariantV51 = 'relaxed_hang';
     this.leftShoulderPivot.rotation.set(0, 0, 0);
@@ -912,40 +1003,59 @@ export class CharacterRig25D {
     this.rightShoulderPivot.rotation.set(0, 0, 0);
     this.rightElbowPivot.rotation.set(0, 0, 0);
 
+    const beatParity = (beatIndex + Math.floor(this.charPhaseHash * 7)) % 3;
+    const altHand = (beatIndex + Math.floor(this.charPhaseHash * 5)) % 2 === 0;
+
     if (pose === 'smug' || pose === 'proud') {
-      leftArmVar = 'akimbo_hip';
-      rightArmVar = 'akimbo_hip';
+      if (altHand) {
+        leftArmVar = 'crossed_chest';
+        rightArmVar = 'crossed_chest';
+      } else {
+        leftArmVar = 'akimbo_hip';
+        rightArmVar = 'akimbo_hip';
+      }
+    } else if (pose === 'thinking') {
+      // One curved hand resting thoughtfully on chin, other relaxed/tucked!
+      leftArmVar = hasCloseNeighbor ? 'behind_back' : 'pockets_tuck';
+      rightArmVar = 'chin_rest';
+    } else if (pose === 'worried') {
+      leftArmVar = 'crossed_chest';
+      rightArmVar = hasCloseNeighbor ? 'crossed_chest' : 'chin_rest';
     } else if (pose === 'explaining' || pose === 'pointing') {
-      leftArmVar = hasCloseNeighbor ? 'crossed_chest' : 'akimbo_hip';
-      rightArmVar = 'gesture_point';
-      this.rightShoulderPivot.rotation.z = Math.sin(globalSec * 3.8 + this.charPhaseHash * 6.0) * 0.06;
+      // Open expressive storytelling palm alternating left/right hands across beats!
+      if (altHand || Boolean(activeHeldSvg)) {
+        leftArmVar = hasCloseNeighbor ? 'pockets_tuck' : 'relaxed_hang';
+        rightArmVar = pose === 'pointing' ? 'gesture_point' : 'open_palm';
+        this.rightShoulderPivot.rotation.z = Math.sin(globalSec * 3.6 + this.charPhaseHash * 6.0) * 0.06;
+      } else {
+        leftArmVar = 'open_palm';
+        rightArmVar = hasCloseNeighbor ? 'pockets_tuck' : 'relaxed_hang';
+        this.leftShoulderPivot.rotation.z = -Math.sin(globalSec * 3.6 + this.charPhaseHash * 6.0) * 0.06;
+      }
     } else if (pose === 'shocked_sweat' || pose === 'terrified_pale') {
-      leftArmVar = hasCloseNeighbor ? 'crossed_chest' : 'startled_tuck';
-      rightArmVar = 'startled_tuck';
-    } else if (pose === 'thinking' || pose === 'worried') {
-      leftArmVar = hasCloseNeighbor ? 'crossed_chest' : 'relaxed_hang';
-      rightArmVar = hasCloseNeighbor ? 'crossed_chest' : 'startled_tuck';
+      // Expressive hands framing head/temples OR startled shoulder recoil!
+      leftArmVar = altHand && !hasCloseNeighbor ? 'hands_on_head' : 'startled_tuck';
+      rightArmVar = altHand && !hasCloseNeighbor ? 'hands_on_head' : 'startled_tuck';
     } else if (pose === 'happy' || pose === 'celebrating') {
       const cheer = Math.sin(globalSec * 5.2 + this.charPhaseHash * 5.0) * 0.08;
-      leftArmVar = hasCloseNeighbor ? 'akimbo_hip' : 'gesture_point';
-      rightArmVar = 'gesture_point';
+      leftArmVar = hasCloseNeighbor ? 'akimbo_hip' : 'open_palm';
+      rightArmVar = 'open_palm';
       this.leftShoulderPivot.rotation.z = cheer;
       this.rightShoulderPivot.rotation.z = -cheer;
     } else {
-      // Natural curved idle (zero wide T/A arms!)
-      const variant = Math.floor(this.charPhaseHash * 3);
+      // `idle`: rotates naturally between relaxed hang, pockets_tuck, and behind_back across beats!
       if (hasCloseNeighbor) {
-        leftArmVar = 'crossed_chest';
-        rightArmVar = 'crossed_chest';
-      } else if (variant === 0) {
+        leftArmVar = beatParity === 0 ? 'behind_back' : 'pockets_tuck';
+        rightArmVar = beatParity === 0 ? 'behind_back' : 'pockets_tuck';
+      } else if (beatParity === 0) {
         leftArmVar = 'relaxed_hang';
         rightArmVar = 'relaxed_hang';
-      } else if (variant === 1) {
-        leftArmVar = 'akimbo_hip';
-        rightArmVar = 'relaxed_hang';
+      } else if (beatParity === 1) {
+        leftArmVar = 'pockets_tuck';
+        rightArmVar = 'pockets_tuck';
       } else {
-        leftArmVar = 'crossed_chest';
-        rightArmVar = 'crossed_chest';
+        leftArmVar = 'behind_back';
+        rightArmVar = 'behind_back';
       }
     }
 
@@ -1391,7 +1501,12 @@ export class CharacterRig25D {
       ctx.stroke();
       ctx.restore();
     } else if (effHeadgear === 'cap' || effHeadgear === 'pith_helmet') {
-      ctx.fillStyle = effHeadgear === 'pith_helmet' ? '#D9C89E' : this.dna.accentColor;
+      // V6 Cap Color Sync: ALWAYS matches character's `primaryColor` / `outfitTint` (e.g. dark navy police cap)
+      // with a darker shaded visor brim + small centered badge emblem in `accentColor` (NEVER hardcoded yellow!)
+      const capMainColor =
+        effHeadgear === 'pith_helmet' ? '#D9C89E' : appearance?.outfitTint || this.dna.primaryColor || '#24344D';
+      const capVisorColor = effHeadgear === 'pith_helmet' ? '#C7B484' : shade(capMainColor, 0.72);
+      ctx.fillStyle = capMainColor;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 9;
       ctx.beginPath();
@@ -1399,10 +1514,24 @@ export class CharacterRig25D {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+
+      // Visor / brim
+      ctx.fillStyle = capVisorColor;
       ctx.beginPath();
       ctx.ellipse(cx + (effHeadgear === 'cap' ? 28 : 0), cy - 68, rx * 1.08, 19, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      // Small crisp forehead badge/emblem in `accentColor` on `cap`
+      if (effHeadgear === 'cap') {
+        ctx.fillStyle = this.dna.accentColor || '#F2C14E';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy - 112, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     } else if (effHeadgear === 'crown_turban') {
       ctx.fillStyle = this.dna.accentColor;
       ctx.strokeStyle = INK;

@@ -194,8 +194,20 @@ export const CameraShotStyleV42Schema = z.enum([
   'spotlight_dramatic',
   'split_screen_vs',
   'freeze_intro',
+  // Engine V6 Full-Screen Cutaways & Multi-Panel Layouts
+  'cutaway_card',
+  'comic_trio',
+  'pip_monitor',
 ]);
 export type CameraShotStyleV42 = z.infer<typeof CameraShotStyleV42Schema>;
+
+export const CutawayThemeV6Schema = z.enum([
+  'tv_news',
+  'polaroid_flash',
+  'blueprint_chart',
+  'cctv_monitor',
+]);
+export type CutawayThemeV6 = z.infer<typeof CutawayThemeV6Schema>;
 
 export const TransitionTypeV5Schema = z.enum([
   'none',
@@ -204,6 +216,8 @@ export const TransitionTypeV5Schema = z.enum([
   'whip_pan',
   'iris_wipe',
   'fade_black',
+  'diagonal_wipe',
+  'zoom_blur_transition',
 ]);
 export type TransitionTypeV5 = z.infer<typeof TransitionTypeV5Schema>;
 
@@ -570,6 +584,8 @@ export type SpeechSpecV2 = z.infer<typeof SpeechSpecV2Schema>;
 export const CameraDirectiveV2Schema = z.object({
   moveType: CameraMoveV2Schema.catch('smooth_fly_pan').default('smooth_fly_pan'),
   shotStyle: CameraShotStyleV42Schema.optional(),
+  cutawayTheme: CutawayThemeV6Schema.optional(),
+  cutawayLabel: z.string().nullable().optional(),
   framing: FramingPresetV2Schema.default('medium_chest'),
   transitionDurationSec: z.number().min(0.08).max(2.0).default(0.45),
   focusTargetId: z.string().nullable().optional(), // characterId or propId
@@ -718,6 +734,7 @@ const StoryboardV2ObjectSchema = z.object({
       z.literal('4.6'),
       z.literal('5.0'),
       z.literal('5.1'),
+      z.literal('6.0'),
     ])
     .default('2.0'),
   storyId: z.string().min(1),

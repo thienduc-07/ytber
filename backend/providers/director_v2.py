@@ -188,6 +188,16 @@ VALID_SHOT_STYLES_V42 = (
     "spotlight_dramatic",
     "split_screen_vs",
     "freeze_intro",
+    # Engine V6 full-screen cutaways & multi-panel compositions
+    "cutaway_card",
+    "comic_trio",
+    "pip_monitor",
+)
+VALID_CUTAWAY_THEMES_V6 = (
+    "tv_news",
+    "polaroid_flash",
+    "blueprint_chart",
+    "cctv_monitor",
 )
 VALID_TRANSITION_TYPES_V5 = (
     "none",
@@ -196,6 +206,8 @@ VALID_TRANSITION_TYPES_V5 = (
     "whip_pan",
     "iris_wipe",
     "fade_black",
+    "diagonal_wipe",
+    "zoom_blur_transition",
 )
 VALID_CROWD_ARCHETYPES = (
     "business_tycoon",
@@ -1436,11 +1448,21 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                 clean_segs.append({**s, "mode": "dialogue", "speakerId": stgt, "lipSyncTargetId": stgt})
         b["speechSegments"] = clean_segs
 
-        # Validate staging, sanitize V3 `heldPropSvg` + `appearanceOverride`, & ban cartoon steam in serious horror
-        staging = b.get("staging") or []
-        for st in staging:
+        # Validate staging (V6 Strict Single-Render Deduplication per `characterId`!), sanitize V3/V5.1 SVGs
+        raw_staging = b.get("staging") or []
+        staging: List[Dict[str, Any]] = []
+        seen_staged_ids: set[str] = set()
+        for st in raw_staging:
+            if not isinstance(st, dict):
+                continue
             if st.get("characterId") not in cast_ids:
                 st["characterId"] = default_char_id
+            cid_dedupe = str(st["characterId"])
+            if cid_dedupe in seen_staged_ids:
+                continue
+            seen_staged_ids.add(cid_dedupe)
+            staging.append(st)
+        for st in staging:
             st["action"] = _clamp(st.get("action"), VALID_ACTIONS_V2, "idle")
             st["pose"] = _clamp(st.get("pose"), VALID_POSES_V2, "neutral")
             if is_horror and st["pose"] in ("furious_purple_steam", "celebrating"):
@@ -1491,14 +1513,22 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         cam["framing"] = _clamp(cam.get("framing"), VALID_FRAMINGS_V2, "medium_chest")
         if cam.get("shotStyle"):
             cam["shotStyle"] = _clamp(cam.get("shotStyle"), VALID_SHOT_STYLES_V42, "standard")
+        if cam.get("cutawayTheme"):
+            cam["cutawayTheme"] = _clamp(cam.get("cutawayTheme"), VALID_CUTAWAY_THEMES_V6, "tv_news")
+        if cam.get("cutawayLabel") is not None:
+            cam["cutawayLabel"] = str(cam["cutawayLabel"]).strip()[:48] or None
         if sp["mode"] == "dialogue" and cam["framing"] == "macro_prop":
             cam["framing"] = "closeup_face"
             cam["focusTargetId"] = sp.get("lipSyncTargetId")
         b["camera"] = cam
 
-        # V5 Beat Transition Type (`iris_wipe`, `fade_black`, `whip_pan`, `crossfade`, `cut`, `none`)
-        raw_trans = str(b.get("transitionType") or "none").strip().lower()
-        b["transitionType"] = _clamp(raw_trans, VALID_TRANSITION_TYPES_V5, "none")
+        # V6 Beat Transition Type (defaults final beat to `iris_wipe` unless explicit `fade_black`!)
+        raw_trans = str(b.get("transitionType") or "").strip().lower()
+        is_final_beat_v6 = idx == len(beats) - 1
+        if is_final_beat_v6 and raw_trans in ("", "none", "cut"):
+            b["transitionType"] = "iris_wipe"
+        else:
+            b["transitionType"] = _clamp(raw_trans or "none", VALID_TRANSITION_TYPES_V5, "none")
 
         # V4.2 Validate explicit `crowdGroups[]` + run Headcount Auto-Sync Guard
         clean_crowds: List[Dict[str, Any]] = []
@@ -1690,7 +1720,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
     sb["version"] = (
         str(sb.get("version") or "").strip()
-        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6", "5.0", "5.1")
+        if str(sb.get("version") or "").strip() in ("2.0", "3.0", "4.0", "4.6", "5.0", "5.1", "6.0")
         else "2.0"
     )
     sb["fps"] = fps

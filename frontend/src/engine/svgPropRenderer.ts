@@ -76,7 +76,15 @@ export function sanitizeSvgMarkupV3(rawSvg: string | null | undefined): string |
     attrs = ` viewBox="0 0 ${w} ${h}"${attrs}`;
   }
 
-  return autofitSvgTextElementsV45(`<svg${attrs}>${s.slice(openMatch[0].length)}`);
+  let body = s.slice(openMatch[0].length);
+  // V6 Opaque-Grey-Backdrop Guard: strip full-bleed solid neutral grey backdrop `<rect width="100%" height="100%" fill="#ccc"/>`
+  // inside prop SVGs so RGBA textures ALWAYS stay crisp and transparent instead of turning into huge grey boxes!
+  body = body.replace(
+    /<rect\b[^>]*\bwidth\s*=\s*["']100%["'][^>]*\bheight\s*=\s*["']100%["'][^>]*\bfill\s*=\s*["']#(?:7[0-9a-f]|8[0-9a-f]|9[0-9a-f]|a[0-9a-f]|b[0-9a-f]|c[0-9a-f]|d[0-9a-f]){3}["'][^>]*\/?\s*>/gi,
+    ''
+  );
+
+  return autofitSvgTextElementsV45(`<svg${attrs}>${body}`);
 }
 
 /**
@@ -334,6 +342,52 @@ export async function rasterizeSvgToCanvasCached(
   const dw = iw * scale;
   const dh = ih * scale;
   ctx.drawImage(img, (clampedSize - dw) * 0.5, (clampedSize - dh) * 0.5, dw, dh);
+
+  // V6 Alpha & Flat-Grey-Block Sanity Check: reject empty or 100%-opaque monochromatic grey boxes
+  // so `swap_state` automatically falls back cleanly to base `svgMarkup` instead of covering half the screen!
+  try {
+    const data = ctx.getImageData(0, 0, clampedSize, clampedSize).data;
+    const step = 16; // fast deterministic sampling
+    let total = 0;
+    let visible = 0;
+    let transparent = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumR2 = 0;
+    for (let y = 0; y < clampedSize; y += step) {
+      for (let x = 0; x < clampedSize; x += step) {
+        const idx = (y * clampedSize + x) * 4;
+        const a = data[idx + 3];
+        total++;
+        if (a > 24) {
+          visible++;
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          sumR += r;
+          sumG += g;
+          sumB += b;
+          sumR2 += r * r;
+        } else {
+          transparent++;
+        }
+      }
+    }
+    const visFrac = visible / Math.max(1, total);
+    const transFrac = transparent / Math.max(1, total);
+    if (visFrac < 0.012) return null;
+    if (transFrac < 0.02 && visible > 4) {
+      const meanR = sumR / visible;
+      const meanG = sumG / visible;
+      const meanB = sumB / visible;
+      const stdR = Math.sqrt(Math.max(0, sumR2 / visible - meanR * meanR));
+      const isNeutralGrey = Math.abs(meanR - meanG) < 10 && Math.abs(meanG - meanB) < 10;
+      if (isNeutralGrey && stdR < 6.5) return null;
+    }
+  } catch {
+    // Tainted/offline fallback allowed
+  }
 
   if (_svgCanvasCache.size >= MAX_CACHE_ENTRIES) {
     const firstKey = _svgCanvasCache.keys().next().value;

@@ -317,12 +317,19 @@ def render_action_overlays_on_frame(
     beat_duration_sec: float,
     width: Optional[int] = None,
     height: Optional[int] = None,
+    hero_head_boxes: Optional[List[Tuple[int, int, int, int]]] = None,
+    shot_style: str = "standard",
 ) -> Image.Image:
     """
-    V5.1 Absolute Top Z-Index Action Overlay Compositor:
-      Always draws `comic_text` & `callout_bubble` STRICTLY ON TOP OF `split_screen_vs`,
-      `spotlight_dramatic`, `freeze_intro`, and `crash_zoom` (immediately below subtitles).
-      Enforces `triggerNorm <= 0.45` and readable visibility `>= 1.1s` (or until beat end).
+    V6 Absolute Top Z-Index & Zero Face-Occlusion Action Overlay Compositor:
+      - Always draws `comic_text` & `callout_bubble` STRICTLY ON TOP OF `split_screen_vs`,
+        `spotlight_dramatic`, `freeze_intro`, `crash_zoom`, `comic_trio`, and `pip_monitor`.
+      - Enforces `triggerNorm <= 0.45` and readable visibility `>= 1.1s` (or until beat end).
+      - On `shot_style == "split_screen_vs"`, anchors every `comic_text` directly onto the
+        center diagonal slash ribbon (`y ≈ 50%`) with bold dark ribbon backing — NEVER covering
+        the top character's eyes!
+      - Checks every overlay rect against `hero_head_boxes` and pushes strictly above `head_top - 24px`
+        whenever any collision would occur!
     """
     out = frame_rgba.convert("RGBA")
     if not overlays:
@@ -331,6 +338,14 @@ def render_action_overlays_on_frame(
     h = int(height or out.size[1])
     dur = max(0.3, float(beat_duration_sec))
     t = max(0.0, float(beat_local_sec))
+    boxes = list(hero_head_boxes or [])
+    min_head_top = min((b[1] for b in boxes), default=None)
+
+    def _overlaps_any_head(r: Tuple[int, int, int, int]) -> bool:
+        for b in boxes:
+            if not (r[2] <= b[0] or r[0] >= b[2] or r[3] <= b[1] or r[1] >= b[3]):
+                return True
+        return False
 
     layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer, "RGBA")
@@ -351,32 +366,68 @@ def render_action_overlays_on_frame(
             txt = str(ov.get("text") or "").strip()
             if not txt:
                 continue
-            off = ov.get("offsetNorm") or [0.0, -0.18]
-            cx = int(round(max(0.16, min(0.84, 0.50 + float(off[0]) * 0.5)) * w))
-            cy = int(round(max(0.12, min(0.62, 0.24 + float(off[1]) * 0.35 + idx * 0.08)) * h))
             font = _load_vn_font(max(34, int(round(w * 0.056))))
             bb = draw.textbbox((0, 0), txt, font=font)
             tw, th = bb[2] - bb[0], bb[3] - bb[1]
-            tx = max(int(w * 0.06), min(w - int(w * 0.06) - tw, cx - tw // 2))
-            ty = max(int(h * 0.08), min(int(h * 0.66) - th, cy - th // 2))
             fill_c = _hex_to_rgba(ov.get("color"), (255, 209, 102, 255))
             stroke_c = _hex_to_rgba(ov.get("strokeColor"), (18, 16, 20, 255))
+
+            if shot_style == "split_screen_vs":
+                # V6 Split-Screen Center Diagonal Ribbon Lock (`y ≈ 50%` — NEVER obscures top panel face!)
+                pad_x = 26
+                pad_y = 14
+                rib_w = min(int(w * 0.84), tw + pad_x * 2)
+                rib_h = th + pad_y * 2
+                cx = w // 2
+                cy = int(round(h * 0.50)) + idx * (rib_h + 10)
+                rx0, ry0 = cx - rib_w // 2, cy - rib_h // 2
+                draw.rounded_rectangle(
+                    [rx0, ry0, rx0 + rib_w, ry0 + rib_h],
+                    radius=16,
+                    fill=(14, 16, 24, 242),
+                    outline=(255, 255, 255, 255),
+                    width=5,
+                )
+                draw.text(
+                    (cx - tw // 2, cy - th // 2 - 2),
+                    txt,
+                    font=font,
+                    fill=fill_c,
+                    stroke_width=5,
+                    stroke_fill=stroke_c,
+                )
+                continue
+
+            off = ov.get("offsetNorm") or [0.0, -0.18]
+            cx = int(round(max(0.16, min(0.84, 0.50 + float(off[0]) * 0.5)) * w))
+            cy = int(round(max(0.12, min(0.55, 0.22 + float(off[1]) * 0.35 + idx * 0.08)) * h))
+            tx = max(int(w * 0.08), min(w - int(w * 0.08) - tw, cx - tw // 2))
+            ty = max(int(h * 0.08), min(int(h * 0.55) - th, cy - th // 2))
+            if _overlaps_any_head((tx - 16, ty - 10, tx + tw + 16, ty + th + 10)) and min_head_top is not None:
+                ty = max(int(h * 0.06), min_head_top - th - 26)
+            draw.rounded_rectangle(
+                [tx - 18, ty - 10, tx + tw + 18, ty + th + 12],
+                radius=14,
+                fill=(14, 16, 24, 210),
+            )
             draw.text((tx, ty), txt, font=font, fill=fill_c, stroke_width=6, stroke_fill=stroke_c)
 
         elif kind == "callout_bubble":
             title = str(ov.get("title") or "").strip()
             pos = str(ov.get("position") or "top_right")
-            fit = fit_callout_bubble_title_layout(title or "CHI TIẾT", bubble_w=max(280, int(w * 0.34)))
+            fit = fit_callout_bubble_title_layout(title or "CHI TIẾT", bubble_w=max(260, int(w * 0.34)))
             bw = int(fit["bubbleWidthPx"])
             bh = int(round(bw * 0.88))
             bx = (
-                int(w * 0.06)
+                int(w * 0.08)
                 if pos == "top_left"
                 else (w - bw) // 2
                 if pos == "center_top"
-                else w - int(w * 0.06) - bw
+                else w - int(w * 0.08) - bw
             )
             by = int(h * 0.10) + idx * 14
+            if _overlaps_any_head((bx, by, bx + bw, by + bh)) and min_head_top is not None:
+                by = max(int(h * 0.05), min_head_top - bh - 24)
             draw.rounded_rectangle(
                 [bx, by, bx + bw, by + bh],
                 radius=24,
@@ -406,6 +457,378 @@ def render_action_overlays_on_frame(
                     fill=(255, 244, 214, 255),
                 )
 
+    return Image.alpha_composite(out, layer)
+
+
+# ---------------------------------------------------------------------------
+# Engine V6: Single-Render Character Lock, Cutaway Cards (4 Themes),
+# Comic Trio, PiP Monitor, Diagonal Wipe, Zoom Blur & Seated Furniture!
+# ---------------------------------------------------------------------------
+
+
+def resolve_single_render_characters_v6(
+    curr_staging: Optional[List[Dict[str, Any]]],
+    prev_staging: Optional[List[Dict[str, Any]]] = None,
+    same_zone: bool = True,
+    beat_local_sec: float = 0.5,
+    transition_sec: float = 0.35,
+) -> List[Dict[str, Any]]:
+    """
+    V6 Strict Single-Render Per `characterId` (Kills Ghost Clone / Double-Draw Bugs!):
+      - Deduplicates `curr_staging` so every `characterId` appears AT MOST ONCE.
+      - Never keeps characters from `prev_staging` that are NOT in `curr_staging` past 0.20s
+        (and strictly excludes them from being double-drawn over current characters).
+      - When `same_zone` is True and `0 <= beat_local_sec < transition_sec`, smoothly interpolates
+        `(prev_pos -> curr_pos)` of the SAME character instance instead of rendering both old & new!
+    """
+    seen_ids: set[str] = set()
+    prev_by_id: Dict[str, Dict[str, Any]] = {}
+    for ps in prev_staging or []:
+        cid = str(ps.get("characterId") or "").strip()
+        if cid and cid not in prev_by_id:
+            prev_by_id[cid] = ps
+
+    t_norm = max(0.0, min(1.0, float(beat_local_sec) / max(0.05, float(transition_sec))))
+    eased = t_norm * t_norm * (3.0 - 2.0 * t_norm)
+    resolved: List[Dict[str, Any]] = []
+
+    for st in curr_staging or []:
+        cid = str(st.get("characterId") or "").strip()
+        if not cid or cid in seen_ids:
+            continue
+        seen_ids.add(cid)
+        rec = dict(st)
+        curr_pos = list(rec.get("localPos") or [0.0, 0.0, 0.8])
+        if len(curr_pos) < 3:
+            curr_pos = [0.0, 0.0, 0.8]
+        if same_zone and cid in prev_by_id and beat_local_sec < transition_sec:
+            pp = list(prev_by_id[cid].get("localPos") or curr_pos)
+            if len(pp) >= 3:
+                rec["localPos"] = [
+                    round(float(pp[0]) + (float(curr_pos[0]) - float(pp[0])) * eased, 3),
+                    round(float(pp[1]) + (float(curr_pos[1]) - float(pp[1])) * eased, 3),
+                    round(float(pp[2]) + (float(curr_pos[2]) - float(pp[2])) * eased, 3),
+                ]
+        resolved.append(rec)
+
+    return resolved
+
+
+def render_cutaway_card(
+    theme: str = "tv_news",
+    svg_markup: Optional[str] = None,
+    title: str = "TIN NÓNG",
+    beat_local_sec: float = 0.6,
+    beat_duration_sec: float = 2.4,
+    width: int = 1080,
+    height: int = 1920,
+) -> Image.Image:
+    """
+    V6 Full-Screen Cutaway Card Renderer (`shotStyle == "cutaway_card"`):
+      Supports 4 vivid animated full-screen themes (`tv_news`, `polaroid_flash`,
+      `blueprint_chart`, `cctv_monitor`) to multiply shot variety across long stories!
+    """
+    th = str(theme or "tv_news").strip().lower()
+    if th not in ("tv_news", "polaroid_flash", "blueprint_chart", "cctv_monitor"):
+        th = "tv_news"
+    dur = max(0.4, float(beat_duration_sec))
+    t = max(0.0, float(beat_local_sec))
+    u = max(0.0, min(1.0, t / dur))
+    label = str(title or "TIN NÓNG").strip()[:44]
+
+    if th == "tv_news":
+        # Classic dark studio backdrop + centered vintage CRT TV + live scanlines + red TIN NÓNG ticker!
+        img = Image.new("RGBA", (width, height), (18, 22, 36, 255))
+        draw = ImageDraw.Draw(img, "RGBA")
+        # Studio radial accent glow behind TV
+        for step in range(8, 0, -1):
+            r = int(width * 0.14 * step)
+            a = int(14 * (9 - step) / 8)
+            draw.ellipse([width // 2 - r, height // 2 - r, width // 2 + r, height // 2 + r], fill=(42, 84, 152, a))
+
+        tv_w = int(width * 0.86)
+        tv_h = int(height * 0.42)
+        tv_x0 = (width - tv_w) // 2
+        tv_y0 = int(height * 0.24)
+        # Outer vintage casing + antennas
+        draw.line([(width // 2 - 40, tv_y0), (width // 2 - 150, tv_y0 - 110)], fill=(180, 190, 208, 255), width=10)
+        draw.line([(width // 2 + 40, tv_y0), (width // 2 + 160, tv_y0 - 125)], fill=(180, 190, 208, 255), width=10)
+        draw.rounded_rectangle([tv_x0, tv_y0, tv_x0 + tv_w, tv_y0 + tv_h], radius=40, fill=(44, 48, 60, 255), outline=(18, 16, 20, 255), width=12)
+
+        scr_pad = 36
+        sx0, sy0 = tv_x0 + scr_pad, tv_y0 + scr_pad
+        sx1, sy1 = tv_x0 + tv_w - scr_pad, tv_y0 + tv_h - scr_pad - 62
+        draw.rounded_rectangle([sx0, sy0, sx1, sy1], radius=24, fill=(224, 236, 248, 255), outline=(18, 16, 20, 255), width=8)
+
+        art_w, art_h = max(80, sx1 - sx0 - 36), max(80, sy1 - sy0 - 36)
+        art = rasterize_svg_to_rgba_wh(svg_markup, width=art_w, height=art_h, fallback_kind="tv_news", fallback_label=label)
+        img.alpha_composite(art, (sx0 + 18, sy0 + 18))
+
+        # Subtle CRT scanlines
+        for yy in range(sy0 + 4, sy1, 8):
+            draw.line([(sx0 + 4, yy), (sx1 - 4, yy)], fill=(12, 18, 30, 34), width=2)
+
+        # Red breaking news ticker (`TIN NÓNG`) scrolling along lower TV bezel!
+        tick_y0 = sy1 + 10
+        tick_y1 = tv_y0 + tv_h - 18
+        draw.rounded_rectangle([sx0, tick_y0, sx1, tick_y1], radius=10, fill=(214, 34, 38, 255), outline=(18, 16, 20, 255), width=5)
+        badge_w = int((sx1 - sx0) * 0.28)
+        draw.rounded_rectangle([sx0 + 4, tick_y0 + 4, sx0 + badge_w, tick_y1 - 4], radius=8, fill=(255, 212, 64, 255))
+        f_badge = _load_vn_font(max(18, int(width * 0.028)))
+        draw.text((sx0 + 18, tick_y0 + 10), "TIN NÓNG", font=f_badge, fill=(20, 16, 18, 255))
+        scroll_x = sx0 + badge_w + 18 - int((u * 140) % 140)
+        draw.text((scroll_x, tick_y0 + 10), f"{label}  •  TRỰC TIẾP", font=f_badge, fill=(255, 255, 255, 255))
+        return img
+
+    if th == "polaroid_flash":
+        # Stylized dark radial dot backdrop + popped tilted (-4°) Polaroid + crisp 0.15s camera flash!
+        img = Image.new("RGBA", (width, height), (20, 24, 38, 255))
+        draw = ImageDraw.Draw(img, "RGBA")
+        # Subtle vintage halftone dot pattern
+        step_d = max(32, width // 22)
+        for gy in range(step_d // 2, height, step_d):
+            for gx in range(step_d // 2, width, step_d):
+                draw.ellipse([gx - 4, gy - 4, gx + 4, gy + 4], fill=(255, 255, 255, 18))
+
+        pw = int(width * 0.78)
+        ph = int(pw * 1.18)
+        card = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card, "RGBA")
+        cd.rounded_rectangle([6, 6, pw - 6, ph - 6], radius=16, fill=(252, 249, 242, 255), outline=(24, 20, 18, 255), width=10)
+        photo_pad = 36
+        photo_h = int(ph * 0.72)
+        cd.rectangle([photo_pad, photo_pad, pw - photo_pad, photo_pad + photo_h], fill=(216, 226, 238, 255), outline=(24, 20, 18, 255), width=6)
+        art = rasterize_svg_to_rgba_wh(svg_markup, width=pw - photo_pad * 2 - 12, height=photo_h - 12, fallback_kind="photo", fallback_label=label)
+        card.alpha_composite(art, (photo_pad + 6, photo_pad + 6))
+        f_cap = _load_vn_font(max(24, int(width * 0.036)))
+        bb = cd.textbbox((0, 0), label, font=f_cap)
+        tw = bb[2] - bb[0]
+        cd.text(((pw - tw) // 2, photo_pad + photo_h + 26), label, font=f_cap, fill=(32, 28, 26, 255))
+
+        # Slight energetic bounce-in scale & -4° tilt
+        pop = 0.86 + 0.14 * min(1.0, t / 0.22)
+        rot_card = card.resize((int(pw * pop), int(ph * pop)), Image.Resampling.BILINEAR).rotate(4.0, expand=True, resample=Image.Resampling.BICUBIC)
+        px = (width - rot_card.width) // 2
+        py = int(height * 0.44 - rot_card.height * 0.5)
+        img.alpha_composite(rot_card, (max(0, px), max(0, py)))
+
+        # Crisp 0.15s white flash fade at opening!
+        if t < 0.15:
+            fa = int(round((1.0 - t / 0.15) * 235))
+            flash = Image.new("RGBA", (width, height), (255, 255, 255, fa))
+            img = Image.alpha_composite(img, flash)
+        return img
+
+    if th == "blueprint_chart":
+        # Rich architectural blueprint grid + left-to-right `reveal wipe` chart/document showcase!
+        img = Image.new("RGBA", (width, height), (17, 42, 82, 255))
+        draw = ImageDraw.Draw(img, "RGBA")
+        grid = max(36, width // 24)
+        for gx in range(0, width, grid):
+            draw.line([(gx, 0), (gx, height)], fill=(120, 186, 255, 36), width=2)
+        for gy in range(0, height, grid):
+            draw.line([(0, gy), (width, gy)], fill=(120, 186, 255, 36), width=2)
+        # Double white technical frame
+        draw.rectangle([38, 120, width - 38, height - 340], outline=(210, 236, 255, 190), width=5)
+
+        cw = int(width * 0.82)
+        ch = int(height * 0.44)
+        cx0 = (width - cw) // 2
+        cy0 = int(height * 0.23)
+        art = rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="chart", fallback_label=label)
+        reveal_frac = min(1.0, max(0.08, u / 0.65))
+        reveal_w = max(8, int(round(cw * reveal_frac)))
+        cropped = art.crop((0, 0, reveal_w, ch))
+        img.alpha_composite(cropped, (cx0, cy0))
+        if reveal_frac < 0.99:
+            scan_x = cx0 + reveal_w
+            draw.line([(scan_x, cy0), (scan_x, cy0 + ch)], fill=(116, 240, 255, 235), width=6)
+
+        f_hdr = _load_vn_font(max(24, int(width * 0.036)))
+        draw.text((64, 144), f"SƠ ĐỒ · {label.upper()}", font=f_hdr, fill=(214, 242, 255, 255))
+        return img
+
+    # `cctv_monitor`: Full-frame security camera screen with 4 corner reticles, blinking ● REC & live timecode!
+    img = Image.new("RGBA", (width, height), (14, 24, 22, 255))
+    draw = ImageDraw.Draw(img, "RGBA")
+    cw = int(width * 0.80)
+    ch = int(height * 0.46)
+    art = rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="cctv", fallback_label=label)
+    img.alpha_composite(art, ((width - cw) // 2, int(height * 0.24)))
+
+    # Greenish CCTV scanline & reticle overlay
+    for yy in range(0, height, 6):
+        draw.line([(0, yy), (width, yy)], fill=(18, 42, 34, 48), width=2)
+    m = 58
+    arm = 76
+    for (rx, ry, dx, dy) in [
+        (m, m + 60, 1, 1),
+        (width - m, m + 60, -1, 1),
+        (m, height - 300, 1, -1),
+        (width - m, height - 300, -1, -1),
+    ]:
+        draw.line([(rx, ry), (rx + dx * arm, ry)], fill=(238, 255, 246, 235), width=7)
+        draw.line([(rx, ry), (rx, ry + dy * arm)], fill=(238, 255, 246, 235), width=7)
+
+    f_rec = _load_vn_font(max(24, int(width * 0.036)))
+    blink_on = int(t * 2.5) % 2 == 0
+    if blink_on:
+        draw.ellipse([m + 18, m + 88, m + 50, m + 120], fill=(242, 38, 38, 255))
+    draw.text((m + 62, m + 86), "REC", font=f_rec, fill=(255, 245, 245, 255))
+    secs = int(t)
+    frames = int((t - secs) * 30)
+    tc = f"CAM-01  00:00:{secs:02d}:{frames:02d}"
+    draw.text((m + 18, height - 360), tc, font=f_rec, fill=(195, 255, 224, 240))
+    return img
+
+
+def compose_comic_trio(
+    panel_images: List[Image.Image],
+    beat_progress: float = 1.0,
+    width: int = 1080,
+    height: int = 1920,
+) -> Image.Image:
+    """
+    V6 `shotStyle == "comic_trio"`:
+      Divides 9:16 canvas into 3 slanted horizontal strips (Top / Mid / Bottom) unlocking
+      progressively at `0% -> 33% -> 66%` with bold ink-and-white diagonal comic dividers!
+    """
+    out = Image.new("RGBA", (width, height), (14, 16, 24, 255))
+    if not panel_images:
+        return out
+    imgs = [im.convert("RGBA").resize((width, height), Image.Resampling.BILINEAR) for im in panel_images[:3]]
+    while len(imgs) < 3:
+        imgs.append(imgs[-1])
+
+    p = max(0.0, min(1.0, float(beat_progress)))
+    slant = int(round(height * 0.025))
+    y1_l, y1_r = int(height * 0.34) + slant, int(height * 0.34) - slant
+    y2_l, y2_r = int(height * 0.67) - slant, int(height * 0.67) + slant
+
+    polys = [
+        [(0, 0), (width, 0), (width, y1_r), (0, y1_l)],
+        [(0, y1_l), (width, y1_r), (width, y2_r), (0, y2_l)],
+        [(0, y2_l), (width, y2_r), (width, height), (0, height)],
+    ]
+    thresholds = (0.0, 0.33, 0.66)
+
+    for idx in range(3):
+        if p < thresholds[idx]:
+            continue
+        mask = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(mask).polygon(polys[idx], fill=255)
+        out = Image.composite(imgs[idx], out, mask)
+
+    draw = ImageDraw.Draw(out, "RGBA")
+    for line_pts in ([(0, y1_l), (width, y1_r)], [(0, y2_l), (width, y2_r)]):
+        draw.line(line_pts, fill=(18, 16, 20, 255), width=18)
+        draw.line(line_pts, fill=(255, 255, 255, 255), width=7)
+    return out
+
+
+def compose_pip_monitor(
+    main_rgba: Image.Image,
+    pip_rgba: Image.Image,
+    label: str = "CAM-02",
+    beat_local_sec: float = 0.5,
+    width: int = 1080,
+    height: int = 1920,
+) -> Image.Image:
+    """
+    V6 `shotStyle == "pip_monitor"`:
+      Keeps the main scene full-frame while placing a crisp ink-bordered secondary inset screen
+      in the upper-right corner (e.g. CCTV angle or 2nd character reaction!).
+    """
+    out = main_rgba.convert("RGBA").resize((width, height), Image.Resampling.BILINEAR)
+    pip_w = int(width * 0.35)
+    pip_h = int(pip_w * 1.15)
+    px0 = width - pip_w - int(width * 0.06)
+    py0 = int(height * 0.09)
+
+    # Drop shadow
+    sh = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ImageDraw.Draw(sh, "RGBA").rounded_rectangle([px0 + 8, py0 + 10, px0 + pip_w + 8, py0 + pip_h + 10], radius=20, fill=(10, 12, 20, 150))
+    out = Image.alpha_composite(out, sh)
+
+    inset = pip_rgba.convert("RGBA").resize((pip_w - 16, pip_h - 16), Image.Resampling.BILINEAR)
+    frame_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(frame_layer, "RGBA")
+    fd.rounded_rectangle([px0, py0, px0 + pip_w, py0 + pip_h], radius=20, fill=(20, 24, 34, 255), outline=(255, 255, 255, 255), width=8)
+    frame_layer.paste(inset, (px0 + 8, py0 + 8), inset)
+    fd.rounded_rectangle([px0, py0, px0 + pip_w, py0 + pip_h], radius=20, outline=(18, 16, 20, 255), width=5)
+
+    # Blinking ● LIVE badge
+    if int(beat_local_sec * 2.5) % 2 == 0:
+        fd.ellipse([px0 + 18, py0 + 18, px0 + 34, py0 + 34], fill=(239, 68, 68, 255))
+    f_lbl = _load_vn_font(max(16, int(width * 0.022)))
+    fd.text((px0 + 40, py0 + 16), str(label or "CAM-02")[:14], font=f_lbl, fill=(255, 255, 255, 245))
+    return Image.alpha_composite(out, frame_layer)
+
+
+def apply_diagonal_wipe_transition(
+    prev_rgba: Image.Image,
+    curr_rgba: Image.Image,
+    progress: float,
+    width: int = 1080,
+    height: int = 1920,
+) -> Image.Image:
+    """
+    V6 Smooth Cross-Zone `diagonal_wipe` Transition (`0.22s`):
+      Sweeps a crisp angled comic slash from left-to-right revealing the new zone cleanly!
+    """
+    p = max(0.0, min(1.0, float(progress)))
+    prev_im = prev_rgba.convert("RGBA").resize((width, height), Image.Resampling.BILINEAR)
+    curr_im = curr_rgba.convert("RGBA").resize((width, height), Image.Resampling.BILINEAR)
+    if p <= 0.001:
+        return prev_im
+    if p >= 0.999:
+        return curr_im
+
+    eased = p * p * (3.0 - 2.0 * p)
+    slant = int(round(width * 0.22))
+    cut_top = int(round(-slant + eased * (width + slant * 2)))
+    cut_bot = cut_top - slant
+
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).polygon([(0, 0), (cut_top, 0), (cut_bot, height), (0, height)], fill=255)
+    out = Image.composite(curr_im, prev_im, mask)
+    draw = ImageDraw.Draw(out, "RGBA")
+    draw.line([(cut_top, 0), (cut_bot, height)], fill=(18, 16, 20, 255), width=16)
+    draw.line([(cut_top, 0), (cut_bot, height)], fill=(255, 255, 255, 255), width=6)
+    return out
+
+
+def render_seated_foreground_furniture(
+    frame_rgba: Image.Image,
+    theme_hint: str = "interrogation",
+    waist_y_norm: float = 0.62,
+) -> Image.Image:
+    """
+    V6 Rich Staging Foreground Furniture for `action == "sit"`:
+      Draws a crisp ink-outlined foreground desk/table (with warm desk lamp or café mug)
+      covering cleanly from `waist_y_norm` downward so seated characters genuinely sit behind
+      furniture rather than hovering in empty space!
+    """
+    out = frame_rgba.convert("RGBA")
+    w, h = out.size
+    table_top = int(round(max(0.48, min(0.76, float(waist_y_norm))) * h))
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer, "RGBA")
+
+    low = str(theme_hint or "").lower()
+    is_metal = any(k in low for k in ("interrog", "police", "office", "lab", "cảnh sát", "thẩm vấn"))
+    top_col = (104, 114, 128, 255) if is_metal else (154, 102, 62, 255)
+    front_col = (72, 80, 94, 255) if is_metal else (112, 70, 40, 255)
+
+    # Tabletop surface + front apron covering waist downward
+    draw.rectangle([0, table_top, w, table_top + 42], fill=top_col, outline=(26, 22, 20, 255), width=8)
+    draw.rectangle([0, table_top + 42, w, h], fill=front_col, outline=(26, 22, 20, 255), width=6)
+
+    # Small tabletop desk lamp / folder accent on far left margin (never occludes face!)
+    lx = int(w * 0.14)
+    draw.rectangle([lx - 26, table_top - 12, lx + 26, table_top + 6], fill=(44, 48, 58, 255), outline=(26, 22, 20, 255), width=5)
+    draw.line([(lx, table_top - 12), (lx - 18, table_top - 78), (lx + 18, table_top - 102)], fill=(44, 48, 58, 255), width=9)
+    draw.polygon([(lx + 2, table_top - 114), (lx + 46, table_top - 92), (lx + 14, table_top - 78)], fill=(235, 192, 84, 255), outline=(26, 22, 20, 255))
     return Image.alpha_composite(out, layer)
 
 

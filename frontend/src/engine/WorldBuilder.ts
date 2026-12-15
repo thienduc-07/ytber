@@ -89,6 +89,7 @@ interface InteractivePropHandle {
     lastVal: string;
   };
   customSvgMat?: THREE.MeshStandardMaterial;
+  baseSvgTexture?: THREE.CanvasTexture;
   customSvgRaw?: string;
   svgStates?: Record<string, string>;
   stateTextures?: Map<string, THREE.CanvasTexture>;
@@ -834,10 +835,17 @@ export class WorldBuilder {
           this.textures.push(tex);
           item.mat.map = tex;
           item.mat.needsUpdate = true;
+          for (const h of this.props.values()) {
+            if (h.customSvgMat === item.mat) h.baseSvgTexture = tex;
+          }
         }
       }),
       ...stateQueue.map(async (st) => {
-        const tex = await createCachedSvgTexture(st.svg, st.size);
+        // V6 Opaque-Grey-Block Guard: if `svgStates[stateKey]` fails alpha sanity check, fall back cleanly to base SVG!
+        let tex = await createCachedSvgTexture(st.svg, st.size);
+        if (!tex && st.handle.customSvgRaw) {
+          tex = await createCachedSvgTexture(st.handle.customSvgRaw, st.size);
+        }
         if (tex) {
           this.textures.push(tex);
           if (!st.handle.stateTextures) st.handle.stateTextures = new Map();
@@ -883,6 +891,15 @@ export class WorldBuilder {
   public getPropLayerDepth(propId: string): 'back' | 'mid' | 'front' | null {
     const p = this.props.get(propId);
     return p ? p.layerDepth : null;
+  }
+
+  public getPropSvgInfo(propId: string | null | undefined): { svgMarkup: string | null; label: string } {
+    if (!propId) return { svgMarkup: null, label: '' };
+    const p = this.props.get(propId);
+    if (!p) return { svgMarkup: null, label: '' };
+    const activeSvg =
+      (p.activeStateKey && p.svgStates?.[p.activeStateKey]) || p.customSvgRaw || null;
+    return { svgMarkup: activeSvg, label: p.label || p.kind || '' };
   }
 
   public getPropWorldPosition(propId: string): THREE.Vector3 | null {
@@ -3064,16 +3081,25 @@ export class WorldBuilder {
       ctx.fill();
       ctx.stroke();
     } else if (kind === 'droplet') {
-      ctx.fillStyle = col;
-      ctx.strokeStyle = '#1A1614';
-      ctx.lineWidth = 6;
+      // V6 Crisp Petite Water Droplet (cool translucent cyan + crisp white specular glint — NEVER giant yellow leaves!)
+      const dropCol = /^#[0-9a-fA-F]{6}$/.test(col) && col.toUpperCase() !== '#FFD166' && col.toUpperCase() !== '#FACC15'
+        ? col
+        : '#67E8F9';
+      ctx.fillStyle = dropCol;
+      ctx.strokeStyle = '#164E63';
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(48, 12);
-      ctx.quadraticCurveTo(78, 52, 48, 84);
-      ctx.quadraticCurveTo(18, 52, 48, 12);
+      ctx.moveTo(48, 22);
+      ctx.quadraticCurveTo(66, 52, 48, 72);
+      ctx.quadraticCurveTo(30, 52, 48, 22);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      // Crisp white specular highlight glint on upper-left curve
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.ellipse(42, 48, 4.5, 8.5, -0.22, 0, Math.PI * 2);
+      ctx.fill();
     } else if (kind === 'paper_note') {
       ctx.fillStyle = col;
       ctx.strokeStyle = '#1A1614';
@@ -3172,8 +3198,8 @@ export class WorldBuilder {
   }
 
   private setPropSvgState(p: InteractivePropHandle, stateKey: string): void {
-    if (!p.customSvgMat || !p.stateTextures || !stateKey) return;
-    const tex = p.stateTextures.get(stateKey);
+    if (!p.customSvgMat || !stateKey) return;
+    const tex = p.stateTextures?.get(stateKey) || p.baseSvgTexture;
     if (tex) {
       p.customSvgMat.map = tex;
       p.customSvgMat.needsUpdate = true;
@@ -3710,7 +3736,14 @@ export class WorldBuilder {
         let py = origin.y;
         let pz = origin.z + (r3 - 0.5) * 0.45;
 
-        if (spec.kind === 'star') {
+        if (spec.kind === 'droplet') {
+          // V6 Petite Water Droplets bursting outward sideways around head/body (NEVER piling over eyes!)
+          const sideSign = i % 2 === 0 ? 1 : -1;
+          const outDist = (0.38 + r2 * 0.58) * Math.max(0.75, inten) * (0.45 + 0.55 * life);
+          px = origin.x + sideSign * outDist;
+          py = origin.y + 0.16 + Math.sin(life * Math.PI) * 0.34 - 0.55 * life * life;
+          pz = origin.z + 0.08;
+        } else if (spec.kind === 'star') {
           // V5 Star Halo Arc: radiate stars along upper & side flanks (NEVER piling over character's face/crown!)
           const arcAng = Math.PI * 0.12 + (i / Math.max(1, count - 1)) * Math.PI * 0.76 + Math.sin(globalSec * 2.2 + i) * 0.12;
           const haloR = (0.72 + 0.32 * life) * Math.max(0.85, inten);
@@ -3739,7 +3772,14 @@ export class WorldBuilder {
         }
 
         sp.position.set(px, py, pz);
-        const baseSz = spec.kind === 'strand' ? 0.18 : spec.kind === 'smoke_puff' ? 0.26 : 0.21;
+        const baseSz =
+          spec.kind === 'droplet'
+            ? 0.088
+            : spec.kind === 'strand'
+              ? 0.18
+              : spec.kind === 'smoke_puff'
+                ? 0.26
+                : 0.21;
         const sz = baseSz * (0.75 + 0.45 * r3) * (spec.kind === 'smoke_puff' ? 0.85 + life * 0.6 : 1);
         sp.scale.set(sz, sz, 1);
         mat.rotation = spec.kind === 'smoke_puff' ? (r2 - 0.5) * 0.5 : (r2 - 0.5) * 3.2 + life * 2.6;

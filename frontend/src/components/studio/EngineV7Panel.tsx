@@ -1,0 +1,564 @@
+/**
+ * Engine V7 ("INFINITE 3D HYBRID STUDIO") Interactive Studio Workspace
+ * (`frontend/src/components/studio/EngineV7Panel.tsx`).
+ *
+ * Features:
+ *   - 3 Infinite 3D JSON Demo Loaders (Wing Test, Deep Ocean, Saigon Alley)
+ *   - Copy AI Director V7 Prompt (0đ) + Paste V7 / Legacy V6 JSON Import & Validation
+ *   - Live Three.js WebGL 3D Hybrid Preview (`EngineV7Runtime`) with Play/Pause & Scrub
+ *   - Shot Variety Meter (`>= 60%` 3D Spatial/Mechanism Rule)
+ *   - SSE V7 Audio Synthesis + Headless WebGL -> FFmpeg VideoToolbox MP4 Export + QA Gate
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Box,
+  Check,
+  Copy,
+  Download,
+  FileJson,
+  Film,
+  Pause,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  Volume2,
+  AlertTriangle,
+} from 'lucide-react';
+import { buildDirectorV7Prompt } from '../../ai/directorV7Prompt';
+import { EngineV7Runtime } from '../../engine3d/EngineV7Runtime';
+import type { DebugStateV7, StoryboardV7 } from '../../engine3d/typesV7';
+import { safeReadJson } from '../../utils/safeFetch';
+
+interface ShotVarietyReport {
+  totalBeats: number;
+  spatialRatio: number;
+  pureCharacterRatio: number;
+  maxConsecutiveSameShot: number;
+  passed: boolean;
+  warnings: string[];
+}
+
+interface V7DemoMeta {
+  id: string;
+  title: string;
+  topologies: string[];
+  description: string;
+}
+
+export const EngineV7Panel: React.FC = () => {
+  const [demos, setDemos] = useState<V7DemoMeta[]>([]);
+  const [channelBrand, setChannelBrand] = useState('YTBER');
+  const [scriptText, setScriptText] = useState(
+    'Vì sao đôi cánh máy bay có thể uốn cong hơn 7 mét mà không hề gãy trong cơn giông bão?'
+  );
+  const [pastedJson, setPastedJson] = useState('');
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  const [storyboard, setStoryboard] = useState<StoryboardV7 | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [shotVariety, setShotVariety] = useState<ShotVarietyReport | null>(null);
+  const [debugState, setDebugState] = useState<DebugStateV7 | null>(null);
+  const [statusMsg, setStatusMsg] = useState('Chọn 1 trong 3 Demo 3D Vô Hạn hoặc dán JSON V7 để xem trước 3D.');
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isBusy, setIsBusy] = useState(false);
+  const [exportResult, setExportResult] = useState<{
+    videoUrl: string;
+    filename: string;
+    durationSec: number;
+    qa?: Record<string, unknown>;
+  } | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const runtimeRef = useRef<EngineV7Runtime | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const playStartWallRef = useRef<number>(0);
+  const playStartOffsetRef = useRef<number>(0);
+
+  // Initialize Three.js V7 Runtime preview canvas (`540×960` crisp 9:16 preview)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rt = new EngineV7Runtime(canvas, 540, 960);
+    runtimeRef.current = rt;
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rt.dispose();
+      runtimeRef.current = null;
+    };
+  }, []);
+
+  // Load 3 Infinite Demos catalog & auto-load Demo 1 on mount
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await safeReadJson(await fetch('/api/v1/director/v7/demos'));
+        if (!alive || !res.ok) return;
+        const list = (res.data?.demos || []) as V7DemoMeta[];
+        setDemos(list);
+        if (res.data?.channelBrand) setChannelBrand(String(res.data.channelBrand));
+        if (list.length > 0) {
+          await loadDemo(list[0].id);
+        }
+      } catch {
+        // Ignore offline initial fetch
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const mountStoryboardIntoRuntime = async (sb: StoryboardV7) => {
+    setStoryboard(sb);
+    setCurrentTime(0);
+    setIsPlaying(false);
+    if (runtimeRef.current) {
+      await runtimeRef.current.loadStoryboard(sb);
+      const dbg = runtimeRef.current.seekAndRender(0);
+      setDebugState(dbg);
+    }
+  };
+
+  const loadDemo = async (demoId: string) => {
+    setIsBusy(true);
+    setStatusMsg(`Đang nạp Demo 3D "${demoId}"...`);
+    try {
+      const res = await safeReadJson(await fetch(`/api/v1/director/v7/demos/${demoId}`));
+      if (!res.ok) throw new Error(res.errorMessage || 'Không tải được demo V7');
+      const sb = res.data.storyboard as StoryboardV7;
+      setWarnings(res.data.warnings || []);
+      setShotVariety(res.data.shotVariety || null);
+      setPastedJson(JSON.stringify(sb, null, 2));
+      await mountStoryboardIntoRuntime(sb);
+      setStatusMsg(`Đã nạp "${sb.title}" (${sb.world.zones.length} zone 3D · ${sb.beats.length} beats).`);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi nạp demo: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleCopyPrompt = async () => {
+    const prompt = buildDirectorV7Prompt(scriptText, 'explainer_science', channelBrand);
+    await navigator.clipboard.writeText(prompt);
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2200);
+  };
+
+  const handleImportV7Json = async () => {
+    if (!pastedJson.trim()) {
+      setStatusMsg('Vui lòng dán JSON V7 (hoặc JSON V2–V6 cũ) trước khi nạp.');
+      return;
+    }
+    setIsBusy(true);
+    setStatusMsg('Đang kiểm định & chuẩn hóa JSON V7 3D...');
+    try {
+      const cleaned = pastedJson
+        .trim()
+        .replace(/^```(?:json)?/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      const parsed = JSON.parse(cleaned);
+      const res = await safeReadJson(
+        await fetch('/api/v1/director/v7/validate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ storyboard: parsed, channelBrand }),
+        })
+      );
+      if (!res.ok) throw new Error(res.errorMessage || 'JSON không hợp lệ');
+      const sb = res.data.storyboard as StoryboardV7;
+      setWarnings(res.data.warnings || []);
+      setShotVariety(res.data.shotVariety || null);
+      await mountStoryboardIntoRuntime(sb);
+      setStatusMsg(`Đã nạp JSON V7 thành công: ${sb.beats.length} beats · ${sb.world.zones.length} zones 3D.`);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi Import JSON V7: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSynthesizeAudio = async () => {
+    if (!storyboard) return;
+    setIsBusy(true);
+    setStatusMsg('Đang tổng hợp giọng đọc V7 (Khóa giọng nam/nữ + SFX vật lý + BGM)...');
+    try {
+      const resp = await fetch('/api/v1/director/v7/audio-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyboard,
+          narratorVoice: storyboard.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+        }),
+      });
+      if (!resp.ok || !resp.body) {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split('\n\n');
+        buf = parts.pop() || '';
+        for (const chunk of parts) {
+          const line = chunk.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = JSON.parse(line.slice(5).trim());
+          if (payload.event === 'progress') {
+            setStatusMsg(`[${payload.percent || 0}%] ${payload.message || ''}`);
+          } else if (payload.event === 'complete' && payload.storyboard) {
+            setWarnings(payload.warnings || []);
+            setShotVariety(payload.shotVariety || null);
+            await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
+            setStatusMsg(
+              `Hoàn tất âm thanh V7 (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng phát hoặc xuất MP4!`
+            );
+          } else if (payload.event === 'error') {
+            throw new Error(payload.detail || 'Lỗi audio stream');
+          }
+        }
+      }
+    } catch (err: any) {
+      setStatusMsg(`Lỗi tạo âm thanh V7: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleRenderMp4V7 = async () => {
+    if (!storyboard) return;
+    setIsBusy(true);
+    setExportResult(null);
+    setStatusMsg('Đang render MP4 3D (Playwright Headless WebGL -> FFmpeg VideoToolbox + QA Gate)...');
+    try {
+      const res = await safeReadJson(
+        await fetch('/api/v1/director/v7/render-mp4', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storyboard,
+            narratorVoice: storyboard.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+            width: 1080,
+            height: 1920,
+            fps: 30,
+            skipAudioSynthesis: Boolean(storyboard.audioUrl),
+          }),
+        })
+      );
+      if (!res.ok) throw new Error(res.errorMessage || 'Render V7 thất bại');
+      setExportResult({
+        videoUrl: res.data.videoUrl,
+        filename: res.data.filename,
+        durationSec: res.data.durationSec,
+        qa: res.data.qa,
+      });
+      if (res.data.storyboard) {
+        await mountStoryboardIntoRuntime(res.data.storyboard as StoryboardV7);
+      }
+      setStatusMsg(
+        `Xuất MP4 V7 3D thành công (${res.data.durationSec}s · ${res.data.width}×${res.data.height} · QA: ${
+          res.data.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
+        })!`
+      );
+    } catch (err: any) {
+      setStatusMsg(`Lỗi xuất MP4 V7: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  // Playback loop synced to Audio or deterministic wall clock
+  useEffect(() => {
+    if (!isPlaying || !storyboard) return;
+    const total = Math.max(0.5, storyboard.totalDurationSec || 10);
+    const aud = audioRef.current;
+    playStartWallRef.current = performance.now();
+    playStartOffsetRef.current = currentTime >= total - 0.05 ? 0 : currentTime;
+
+    if (aud && storyboard.audioUrl) {
+      aud.currentTime = playStartOffsetRef.current;
+      aud.play().catch(() => {});
+    }
+
+    const tick = () => {
+      const elapsed =
+        aud && storyboard.audioUrl && !aud.paused
+          ? aud.currentTime
+          : playStartOffsetRef.current + (performance.now() - playStartWallRef.current) / 1000;
+      if (elapsed >= total) {
+        setCurrentTime(total);
+        if (runtimeRef.current) {
+          setDebugState(runtimeRef.current.seekAndRender(total));
+        }
+        setIsPlaying(false);
+        return;
+      }
+      setCurrentTime(elapsed);
+      if (runtimeRef.current) {
+        setDebugState(runtimeRef.current.seekAndRender(elapsed));
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (aud) aud.pause();
+    };
+  }, [isPlaying, storyboard]);
+
+  const handleScrub = (val: number) => {
+    setIsPlaying(false);
+    setCurrentTime(val);
+    if (audioRef.current) audioRef.current.currentTime = val;
+    if (runtimeRef.current && storyboard) {
+      setDebugState(runtimeRef.current.seekAndRender(val));
+    }
+  };
+
+  const totalDur = Math.max(0.5, storyboard?.totalDurationSec || 10);
+
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
+
+      {/* LEFT COLUMN: Infinite 3D Controls, 3 Demos & AI Bridge V7 */}
+      <section className="xl:col-span-7 space-y-4">
+        <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-5 space-y-4 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Box className="w-5 h-5 text-amber-400" />
+              <div>
+                <h2 className="text-sm font-extrabold text-white">
+                  Engine V7 · Infinite 3D Hybrid Studio (Three.js Cel-Shaded)
+                </h2>
+                <p className="text-[11px] text-[#b8aed0]">
+                  5 Topology · 15 Họa tiết · Đùn khối `extrude_svg` · 5 Modifier vật lý · Khóa 60%+ góc máy 3D
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200">
+              Brand 3D: {channelBrand}
+            </span>
+          </div>
+
+          {/* 3 Infinite Declarative JSON Demos */}
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+              3 Demo Vô Hạn (Chứng minh 0% hardcode chủ đề)
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {demos.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  disabled={isBusy}
+                  data-testid={`btn-v7-demo-${d.id}`}
+                  onClick={() => loadDemo(d.id)}
+                  className={`text-left p-2.5 rounded-xl border transition ${
+                    storyboard?.storyId === d.id
+                      ? 'bg-amber-400/15 border-amber-400/60 text-white'
+                      : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold truncate">{d.title}</div>
+                  <div className="text-[10px] text-sky-300 font-mono mt-0.5 truncate">
+                    {d.topologies.join(' · ')}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Script + Copy V7 Director Prompt */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-white">Ý tưởng / Kịch bản bất kỳ (Free AI Bridge V7)</label>
+              <button
+                type="button"
+                data-testid="btn-copy-v7-prompt"
+                onClick={handleCopyPrompt}
+                className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition"
+              >
+                {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedPrompt ? 'Đã Copy Prompt V7!' : 'Copy Prompt Đạo diễn AI V7 (0đ)'}
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              value={scriptText}
+              onChange={(e) => setScriptText(e.target.value)}
+              className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-xs text-[#f4eee5] focus:outline-none focus:border-amber-400"
+              placeholder="Nhập bất kỳ chủ đề nào (khoa học, đại dương, hẻm phố, y học, vũ trụ, lịch sử)..."
+            />
+          </div>
+
+          {/* Paste & Validate V7 / Legacy V6 JSON */}
+          <div className="bg-[#120f1e] border border-[#372d58] rounded-xl p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                <FileJson className="w-3.5 h-3.5 text-amber-300" />
+                JSON Storyboard V7 (tự động nâng cấp cả JSON V2–V6 cũ)
+              </span>
+              <button
+                type="button"
+                data-testid="btn-import-v7-json"
+                disabled={isBusy}
+                onClick={handleImportV7Json}
+                className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Nạp & Dựng 3D
+              </button>
+            </div>
+            <textarea
+              rows={6}
+              value={pastedJson}
+              onChange={(e) => setPastedJson(e.target.value)}
+              className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-[11px] font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
+              placeholder="Dán JSON V7 từ Gemini / ChatGPT / Claude vào đây..."
+            />
+          </div>
+
+          {/* Action Buttons: Audio + Export MP4 */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="btn-v7-synthesize-audio"
+              disabled={isBusy || !storyboard}
+              onClick={handleSynthesizeAudio}
+              className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <Volume2 className="w-4 h-4 text-amber-300" />
+              1. Tạo Giọng Đọc + SFX Vật Lý V7
+            </button>
+            <button
+              type="button"
+              data-testid="btn-v7-render-mp4"
+              disabled={isBusy || !storyboard}
+              onClick={handleRenderMp4V7}
+              className="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg transition"
+            >
+              <Film className="w-4 h-4" />
+              2. Xuất MP4 3D (WebGL + VideoToolbox)
+            </button>
+          </div>
+
+          {/* Status & Shot Variety QA Bar */}
+          <div className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3 space-y-2 text-xs">
+            <div className="font-semibold text-amber-200">{statusMsg}</div>
+            {shotVariety && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <span
+                  className={`px-2 py-0.5 rounded-full border ${
+                    shotVariety.passed
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                  }`}
+                >
+                  3D Spatial/Mechanism: {Math.round(shotVariety.spatialRatio * 100)}% (Chuẩn ≥ 60%)
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-200">
+                  Pure Character: {Math.round(shotVariety.pureCharacterRatio * 100)}%
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600 text-slate-200">
+                  Max lặp góc: {shotVariety.maxConsecutiveSameShot}
+                </span>
+              </div>
+            )}
+            {warnings.length > 0 && (
+              <div className="space-y-1 text-[11px] text-amber-300">
+                {warnings.map((w, i) => (
+                  <div key={i} className="flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{w}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Rendered MP4 Output Card */}
+          {exportResult && (
+            <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" />
+                  Đã xuất & lưu vào Creator Hub: {exportResult.filename}
+                </span>
+                <a
+                  href={exportResult.videoUrl}
+                  download={exportResult.filename}
+                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Tải MP4
+                </a>
+              </div>
+              <video
+                src={exportResult.videoUrl}
+                controls
+                className="w-full max-h-[340px] rounded-lg bg-black"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* RIGHT COLUMN: Live 9:16 Three.js Cel-Shaded Stage Preview */}
+      <aside className="xl:col-span-5 flex flex-col items-center space-y-3">
+        <div className="w-full max-w-[380px] bg-[#191626] border border-[#2f2746] rounded-2xl p-3 shadow-2xl space-y-3">
+          <div className="relative w-full aspect-[9/16] rounded-xl overflow-hidden bg-black border border-[#3a3159]">
+            <canvas
+              ref={canvasRef}
+              width={540}
+              height={960}
+              className="w-full h-full object-contain block"
+            />
+          </div>
+
+          {/* Transport Controls */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              disabled={!storyboard}
+              className="p-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold"
+            >
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={totalDur}
+              step={0.033}
+              value={Math.min(currentTime, totalDur)}
+              onChange={(e) => handleScrub(Number(e.target.value))}
+              className="flex-1 accent-amber-400"
+            />
+            <span className="text-[11px] font-mono text-[#d4cbe8] w-20 text-right">
+              {currentTime.toFixed(1)}s / {totalDur.toFixed(1)}s
+            </span>
+          </div>
+
+          {debugState && (
+            <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono bg-[#120f1e] p-2 rounded-lg border border-[#2d2644] text-[#c7bee0]">
+              <div>Zone: <span className="text-sky-300">{debugState.activeZoneId}</span></div>
+              <div>Shot: <span className="text-amber-300">{debugState.shotType}</span></div>
+              <div>Beat: <span className="text-white">{debugState.activeBeatId}</span></div>
+              <div>Chars: <span className="text-emerald-300">{debugState.renderedCharacterIds.join(', ') || '0'}</span></div>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+};

@@ -18,6 +18,8 @@ import {
 } from '../ai/directorPipeline';
 import {
   DEFAULT_WATERMARK,
+  downloadVideoViaBlob,
+  resolveApiUrl,
   safeReadJson,
   type WatermarkConfig,
 } from '../utils/safeFetch';
@@ -436,6 +438,9 @@ export const StoryStudio25DPage: React.FC = () => {
   const [lastExportInfo, setLastExportInfo] = useState<string>('');
   const [exportQaReport, setExportQaReport] = useState<ExportQaReport | null>(null);
   const [exportedVideoUrl, setExportedVideoUrl] = useState<string | null>(null);
+  const [exportedDownloadUrl, setExportedDownloadUrl] = useState<string | null>(null);
+  const [exportedFilename, setExportedFilename] = useState<string>('story_25d_v6.mp4');
+  const [isDownloadingV6, setIsDownloadingV6] = useState<boolean>(false);
 
   const latestStoryboardRef = useRef<StoryboardV2 | null>(null);
   useEffect(() => {
@@ -775,9 +780,10 @@ export const StoryStudio25DPage: React.FC = () => {
     setLastExportInfo('');
     setExportQaReport(null);
     setExportedVideoUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
       return null;
     });
+    setExportedDownloadUrl(null);
     const aud = audioRef.current;
     if (aud) {
       aud.pause();
@@ -970,74 +976,116 @@ export const StoryStudio25DPage: React.FC = () => {
   };
 
   const handleExportMP4 = async () => {
-    if (!storyboard || !engineRef.current || isExporting) return;
+    if (!storyboard || isExporting) return;
     setIsExporting(true);
     setIsPlaying(false);
     audioRef.current?.pause();
     setLastExportInfo('');
     setExportQaReport(null);
+    setExportedVideoUrl(null);
+    setExportedDownloadUrl(null);
+    setExportProgress({
+      frame: 0,
+      totalFrames: storyboard.totalFrames || 1,
+      percent: 2,
+      effectiveFps: 0,
+      memoryMb: 0,
+      statusText: 'Đang khởi tạo tác vụ xuất MP4 2D Legacy (FFmpeg libx264/yuv420p/AAC)...',
+    });
 
     try {
       // Refresh latest Dashboard watermark immediately before export so edits apply instantly
       const freshWm = await syncWatermarkFromDashboard();
-      const effectiveWm = useWatermark && freshWm.enabled ? freshWm : useWatermark ? freshWm : null;
+      const effectiveWm = useWatermark ? freshWm : null;
       const exportSb: StoryboardV2 = { ...storyboard, showCaptions };
-      engineRef.current.setShowCaptions(showCaptions);
-      engineRef.current.setWatermark(effectiveWm);
-      const res = await engineRef.current.exportMP4(exportSb, (ev) => {
-        setExportProgress(ev);
-      });
-      const url = URL.createObjectURL(res.blob);
-      setExportedVideoUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return url;
-      });
-      window.__LAST_WEB_EXPORTED_MP4__ = {
-        blob: res.blob,
-        url,
-        fileSizeBytes: res.fileSizeBytes,
-        totalFrames: res.totalFrames,
-        durationSec: res.durationSec,
-        codecUsed: res.codecUsed,
-        renderSeconds: res.renderSeconds,
-        peakMemoryMb: res.peakMemoryMb,
-        totalBeats: res.totalBeats,
-        zonesCount: res.zonesCount,
-      };
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${storyboard.storyId}_v4.mp4`;
-      a.click();
 
-      // Persist to Dashboard Unified Video Library AND run backend ffprobe + volumedetect QA Gate
-      try {
-        const fd = new FormData();
-        fd.append('file', res.blob, `${storyboard.storyId}_v4.mp4`);
-        fd.append('storyId', storyboard.storyId || 'story_25d');
-        const expectedVoiceEnd =
-          typeof storyboard.expectedVoiceEndSec === 'number' && storyboard.expectedVoiceEndSec > 0
-            ? storyboard.expectedVoiceEndSec
-            : res.audioDurationSec > 0
-            ? Math.max(0, res.audioDurationSec - 0.1)
-            : 0;
-        if (expectedVoiceEnd > 0) {
-          fd.append('expectedVoiceEndSec', expectedVoiceEnd.toFixed(3));
-        }
-        const saveResp = await fetch('/api/v1/dashboard/videos/save-25d', { method: 'POST', body: fd });
-        const saveRes = await safeReadJson<{ qa?: ExportQaReport }>(saveResp);
-        if (saveRes.ok && saveRes.data?.qa) {
-          setExportQaReport(saveRes.data.qa);
-        }
-      } catch {
-        // Non-fatal background QA save
+      const startResp = await fetch(resolveApiUrl('/api/v1/director/v2/render-mp4/start'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyboard: exportSb,
+          narratorVoice: unifiedVoiceId || exportSb.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+          personaId: unifiedPersonaId,
+          bgmPack,
+          width: 1080,
+          height: 1920,
+          fps: exportSb.fps || 30,
+          skipAudioSynthesis: Boolean(exportSb.audioUrl),
+          watermark: effectiveWm,
+        }),
+      });
+      const startRes = await safeReadJson<{ job_id?: string; detail?: string }>(startResp);
+      if (!startRes.ok || !startRes.data?.job_id) {
+        throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4 2D Legacy');
       }
+
+      const jobId = startRes.data.job_id;
+      let finalJob: any = null;
+      const t0 = Date.now();
+      while (Date.now() - t0 < 600_000) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const stRes = await safeReadJson<any>(
+          await fetch(resolveApiUrl(`/api/v1/director/v2/render-mp4/status/${encodeURIComponent(jobId)}`), {
+            cache: 'no-store',
+          })
+        );
+        if (!stRes.ok || !stRes.data) {
+          throw new Error(stRes.errorMessage || 'Mất kết nối khi theo dõi xuất MP4 2D Legacy');
+        }
+        const job = stRes.data;
+        const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        setExportProgress({
+          frame: Math.round(((storyboard.totalFrames || 100) * pct) / 100),
+          totalFrames: storyboard.totalFrames || 100,
+          percent: pct,
+          effectiveFps: 30,
+          memoryMb: 0,
+          statusText: String(job.message || `Đang xuất MP4 2D Legacy (${pct}%)...`),
+        });
+        if (job.status === 'completed') {
+          finalJob = job;
+          break;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || job.message || 'Xuất MP4 2D Legacy thất bại');
+        }
+      }
+      if (!finalJob) {
+        throw new Error('Hết thời gian chờ xuất MP4 2D Legacy.');
+      }
+
+      const previewUrl = resolveApiUrl(finalJob.preview_url || finalJob.videoUrl, true);
+      const downloadUrl = resolveApiUrl(finalJob.download_url || finalJob.preview_url || finalJob.videoUrl, false);
+      const fname = String(finalJob.filename || `${storyboard.storyId}_v6.mp4`);
+      setExportedVideoUrl(previewUrl);
+      setExportedDownloadUrl(downloadUrl);
+      setExportedFilename(fname);
+      if (finalJob.qa) {
+        setExportQaReport(finalJob.qa as ExportQaReport);
+      }
+      const sizeMb = ((Number(finalJob.fileSizeBytes || 0)) / (1024 * 1024)).toFixed(2);
       setLastExportInfo(
-        `Xuất MP4 thành công ${(res.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${res.totalFrames} frames · ${res.durationSec.toFixed(1)}s · ${res.totalBeats} beats · ${res.codecUsed}) trong ${res.renderSeconds}s · RAM: ${res.peakMemoryMb} MB`
+        `Xuất MP4 2D Legacy thành công ${sizeMb} MB (${finalJob.totalFrames || 0} frames · ${Number(
+          finalJob.durationSec || 0
+        ).toFixed(1)}s · H.264 yuv420p + AAC +faststart)!`
       );
     } catch (err: any) {
       setLastExportInfo(`Lỗi xuất MP4: ${err?.message || String(err)}`);
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleDownloadV6Mp4 = async () => {
+    const targetUrl = exportedDownloadUrl || exportedVideoUrl;
+    if (!targetUrl || isDownloadingV6) return;
+    setIsDownloadingV6(true);
+    try {
+      await downloadVideoViaBlob(targetUrl, exportedFilename);
+    } catch (err: any) {
+      setLastExportInfo(`Lỗi tải xuống MP4: ${err?.message || String(err)}`);
+    } finally {
+      setIsDownloadingV6(false);
     }
   };
 
@@ -1886,6 +1934,34 @@ export const StoryStudio25DPage: React.FC = () => {
                   {lastExportInfo}
                 </div>
               )}
+
+              {exportedVideoUrl && (
+                <div className="bg-[#120f1e] border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-emerald-300 truncate">
+                      MP4 Đã Xuất: {exportedFilename}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="btn-download-v6-tab"
+                      disabled={isDownloadingV6}
+                      onClick={() => void handleDownloadV6Mp4()}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {isDownloadingV6 ? 'Đang tải...' : 'Tải xuống MP4'}
+                    </button>
+                  </div>
+                  <video
+                    key={exportedVideoUrl}
+                    src={exportedVideoUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full max-h-72 rounded-lg bg-black object-contain"
+                  />
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -1971,15 +2047,18 @@ export const StoryStudio25DPage: React.FC = () => {
 
                 {exportedVideoUrl && (
                   <div className="bg-[#120f1e] border border-emerald-500/35 rounded-xl p-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-emerald-300">MP4 Đã Xuất</span>
-                      <a
-                        href={exportedVideoUrl}
-                        download={`${storyboard.storyId}_v4.mp4`}
-                        className="inline-flex items-center gap-1 text-emerald-200 hover:text-white font-bold"
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-bold text-emerald-300 truncate">MP4 Đã Xuất</span>
+                      <button
+                        type="button"
+                        data-testid="btn-download-v6-sidebar"
+                        disabled={isDownloadingV6}
+                        onClick={() => void handleDownloadV6Mp4()}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold"
                       >
-                        <Download className="w-3.5 h-3.5" /> Tải xuống
-                      </a>
+                        <Download className="w-3.5 h-3.5" />
+                        {isDownloadingV6 ? 'Đang tải...' : 'Tải xuống'}
+                      </button>
                     </div>
                     {exportQaReport && (
                       <div
@@ -1994,9 +2073,11 @@ export const StoryStudio25DPage: React.FC = () => {
                       </div>
                     )}
                     <video
+                      key={exportedVideoUrl}
                       src={exportedVideoUrl}
                       controls
                       playsInline
+                      preload="metadata"
                       className="w-full max-h-56 rounded-lg bg-black object-contain"
                     />
                   </div>

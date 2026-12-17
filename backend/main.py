@@ -38,7 +38,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             or path.startswith("/healthz")
             or path.startswith("/static")
             or path.startswith("/api/v1/threads/")
-            or path.startswith("/api/v1/director/v7/")
+            or path.startswith("/api/v1/director/")
             or path.startswith("/api/v7/")
             or path.startswith("/api/prompt-blueprint")
             or path.startswith("/api/v1/voice/")
@@ -133,7 +133,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
     allow_headers=["*"],
-    expose_headers=["X-RateLimit-Limit", "X-RateLimit-Remaining"],
+    expose_headers=[
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "Content-Disposition",
+        "Content-Range",
+        "Accept-Ranges",
+        "Content-Length",
+    ],
 )
 
 app.include_router(director_router)

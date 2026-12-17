@@ -31,6 +31,7 @@ from backend.core.asset_scene_compiler import (
     default_scenery_props_for_ground_type,
     infer_beat_vfx_effects,
     infer_environment_spec,
+    is_surface_or_sky_descriptor,
     load_cached_visual_svgs,
 )
 from backend.core.config import settings
@@ -528,6 +529,8 @@ def _compile_procedural_3d_zone(
         key = lbl.lower()
         if not key or key in zone_base_keys or key in existing_labels:
             continue
+        if not isinstance(ph, dict) and is_surface_or_sky_descriptor(lbl, ground_type=ground_type):
+            continue
         zone_base_keys.add(key)
         unique_base_hints.append(ph)
 
@@ -546,6 +549,8 @@ def _compile_procedural_3d_zone(
             lbl = str(ph.get("label") or ph.get("name") or ph.get("id") or "").strip() if isinstance(ph, dict) else str(ph).strip()
             key = lbl.lower()
             if not key or key in zone_base_keys or key in existing_labels:
+                continue
+            if not isinstance(ph, dict) and is_surface_or_sky_descriptor(lbl, ground_type=ground_type):
                 continue
             if key not in beat_only_map:
                 beat_only_map[key] = (ph, [rb_id])
@@ -1496,12 +1501,36 @@ def normalize_external_v7_json(
     default_zone_id = norm_zones[0]["id"]
     cast_id_list = [c["id"] for c in norm_cast]
 
+    def _resolve_beat_zone_id(sc_dict: Dict[str, Any]) -> str:
+        vis_d = as_dict(sc_dict.get("visual"))
+        raw_z = str(
+            sc_dict.get("zoneId")
+            or sc_dict.get("locationId")
+            or sc_dict.get("zone")
+            or sc_dict.get("setId")
+            or vis_d.get("zoneId")
+            or vis_d.get("locationId")
+            or vis_d.get("zone")
+            or ""
+        ).strip()
+        if raw_z in zone_ids_seen:
+            return raw_z
+        if raw_z:
+            low_z = raw_z.lower()
+            slug_z = re.sub(r"[^a-z0-9]+", "", low_z)
+            for z_item in norm_zones:
+                zid_cand = str(z_item["id"])
+                zname_cand = str(z_item.get("name") or "").lower()
+                if zid_cand.lower() == low_z or re.sub(r"[^a-z0-9]+", "", zid_cand.lower()) == slug_z:
+                    return zid_cand
+                if low_z in zname_cand or (len(slug_z) >= 4 and slug_z in re.sub(r"[^a-z0-9]+", "", zid_cand.lower())):
+                    return zid_cand
+        return default_zone_id
+
     # Tier 1 Procedural 3D Scene Compiler: ensure EVERY zone has real 3D scenery (`objects3D` + `backdropLayers` + `atmosphere`)!
     raw_beats_by_zone: Dict[str, List[Dict[str, Any]]] = {z["id"]: [] for z in norm_zones}
     for sc in raw_items:
-        rz = str(sc.get("zoneId") or sc.get("locationId") or sc.get("zone") or sc.get("setId") or default_zone_id)
-        if rz not in raw_beats_by_zone:
-            rz = default_zone_id
+        rz = _resolve_beat_zone_id(sc)
         raw_beats_by_zone[rz].append(sc)
 
     procedural_compiled_zones = 0
@@ -1527,9 +1556,7 @@ def normalize_external_v7_json(
 
     for si, sc in enumerate(raw_items):
         base_id = str(sc.get("beatId") or sc.get("sceneId") or sc.get("shotId") or sc.get("id") or f"beat_{si + 1:02d}")
-        zid = str(sc.get("zoneId") or sc.get("locationId") or sc.get("zone") or sc.get("setId") or default_zone_id)
-        if zid not in zone_ids_seen:
-            zid = default_zone_id
+        zid = _resolve_beat_zone_id(sc)
 
         scene_dur = safe_float(sc.get("durationSec") or sc.get("duration"), 2.4, 0.8, 30.0)
         scene_staging = _extract_scene_staging(sc, cast_name_to_id=cast_name_to_id)
@@ -1675,14 +1702,37 @@ def normalize_external_v7_json(
             or "hard_cut"
         ).strip().lower()
 
-        # Enrich staging poses & expressions from beat-level cues (`actionDescription`, `speech`, explicit `pose`/`expression`)
+        # Enrich staging poses & expressions from beat-level cues AND normalize ALL pose synonyms!
         beat_text_preview = " ".join(str(x.get("text") or "") for x in expanded_sub_speeches)
         beat_action_blob = f"{visual_obj.get('actionDescription', '')} {beat_text_preview}".lower()
+        canonical_poses = {
+            "cover_ears", "shield_head", "panic_fall", "point_up", "hold_tablet", "deep_breath", "idle_confident"
+        }
         for st in scene_staging:
-            cur_pose = str(st.get("pose") or "").strip().lower()
+            raw_pose = str(st.get("pose") or "").strip().lower()
+            raw_act = str(st.get("action") or "").strip().lower()
+            pose_blob = f"{raw_pose} {raw_act}".strip()
             cur_expr = str(st.get("expression") or "").strip().lower()
-            if not cur_pose or cur_pose in ("neutral", "idle"):
-                if any(k in beat_action_blob for k in ("ôm tai", "bịt tai", "cover_ears", "màng nhĩ", "vỡ tai")):
+
+            if raw_pose not in canonical_poses:
+                # 1. First map explicit pose/action synonyms (`covering_ears`, `hands_on_ears`, `pointing_up`, `falling`, etc.)
+                if any(k in pose_blob for k in ("cover_ear", "covering_ear", "hands_on_ear", "hold_ear", "ear", "ôm tai", "bịt tai")):
+                    st["pose"] = "cover_ears"
+                elif any(k in pose_blob for k in ("shield_head", "shielding", "protect_head", "hands_on_head", "cover_head", "duck", "cower", "che đầu")):
+                    st["pose"] = "shield_head"
+                elif any(k in pose_blob for k in ("panic_fall", "falling", "free_fall", "fall", "flail", "arms_up", "rơi", "ngã")):
+                    st["pose"] = "panic_fall"
+                elif any(k in pose_blob for k in ("point_up", "pointing_up", "point_sky", "pointing", "point", "look_up", "chỉ lên", "chỉ tay")):
+                    st["pose"] = "point_up"
+                    st.setdefault("gazeTarget", "up")
+                elif any(k in pose_blob for k in ("hold_tablet", "holding_tablet", "tablet", "clipboard", "hold_prop", "present", "máy tính bảng")):
+                    st["pose"] = "hold_tablet"
+                elif any(k in pose_blob for k in ("deep_breath", "breathing", "inhale", "relieved", "relief", "celebrat", "arms_wide", "thở phào", "hít sâu")):
+                    st["pose"] = "deep_breath"
+                elif any(k in pose_blob for k in ("idle_confident", "confident", "hands_on_hips", "akimbo", "smug", "tự tin", "chống nạnh")):
+                    st["pose"] = "idle_confident"
+                # 2. Still generic/neutral? Infer directly from beat actionDescription & speech!
+                elif any(k in beat_action_blob for k in ("ôm tai", "bịt tai", "cover_ears", "màng nhĩ", "vỡ tai")):
                     st["pose"] = "cover_ears"
                 elif any(k in beat_action_blob for k in ("che đầu", "shield_head", "tia uv", "cực tím", "cháy nắng", "rát da")):
                     st["pose"] = "shield_head"
@@ -1697,6 +1747,8 @@ def normalize_external_v7_json(
                     st["pose"] = "deep_breath"
                 elif any(k in beat_action_blob for k in ("tự tin", "chống nạnh", "khoanh tay", "idle_confident", "tự đắc")):
                     st["pose"] = "idle_confident"
+            if st.get("pose") == "point_up":
+                st.setdefault("gazeTarget", "up")
             if not cur_expr or cur_expr in ("neutral", "calm_smile"):
                 if any(k in beat_action_blob for k in ("ôm tai", "màng nhĩ", "đau đớn", "nhăn mặt", "cháy nắng", "rát", "pain")):
                     st["expression"] = "pain"

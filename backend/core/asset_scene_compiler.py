@@ -597,6 +597,30 @@ def infer_beat_vfx_effects(beat: Dict[str, Any], text_hint: str = "") -> List[st
 # ---------------------------------------------------------------------------
 
 
+def is_surface_or_sky_descriptor(label: str, ground_type: str = "") -> bool:
+    """
+    Returns True if a prop label merely describes the 3D ground, ocean surface, sky, or ambient cloud
+    already rendered natively by `topologyBuilder.ts` (prevents floating vapor clouds or redundant sky plaques!).
+    """
+    low = str(label or "").strip().lower()
+    if not low:
+        return True
+    # Pure surface/water/sky descriptors should NEVER become floating billboard props on a beach!
+    if any(k in low for k in (
+        "mặt nước đại dương", "mặt nước biển", "sóng biển", "nước biển", "bờ biển",
+        "cát vàng", "bãi cát", "bầu trời", "trời xanh", "mặt đất", "chân trời",
+        "đám mây", "mây trắng", "clouds", "blue sky", "ocean surface", "sea water",
+    )):
+        # Allow actual evaporation/vapor cloud ONLY when explicitly describing boiling/evaporating!
+        if not any(k in low for k in ("bốc hơi", "hơi nước", "evaporat", "vapor", "steam", "sôi")):
+            return True
+    if ground_type == "beach_sand_ocean":
+        # Never permanently mount cracked skyscrapers or concrete rubble onto a beach zone!
+        if any(k in low for k in ("tòa nhà", "chọc trời", "skyscraper", "bê tông", "concrete", "building")):
+            return True
+    return False
+
+
 def compile_real_prop_to_object3d(
     prop_raw: Any,
     slot_idx: int,
@@ -709,12 +733,20 @@ def compile_real_prop_to_object3d(
             "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.0, 2.0, 0.1], "svgMarkup": svg_m}],
         }
 
-    if any(k in low for k in ("h2o", "nước", "water", "hydro", "đại dương", "ocean", "sóng biển", "wave")):
-        svg_m = chosen_svg or (svg_water_molecule() if any(k in low for k in ("h2o", "hydro", "phân tử")) else svg_vapor_cloud())
+    if any(k in low for k in ("bốc hơi", "hơi nước", "vapor", "steam", "evaporat", "khói", "sương mù")):
+        svg_m = chosen_svg or svg_vapor_cloud()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.2, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.2, 2.0, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("h2o", "hydro", "phân tử nước", "water molecule")):
+        svg_m = chosen_svg or svg_water_molecule()
         return {
             "id": oid, "label": label, "position": [pos[0], 2.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
             "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
-            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.2, 2.2, 0.1], "svgMarkup": svg_m}],
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.0, 2.0, 0.1], "svgMarkup": svg_m}],
         }
 
     if any(k in low for k in ("tòa nhà", "chọc trời", "skyscraper", "building", "bê tông", "concrete", "cầu", "bridge", "đập", "dam")):

@@ -18,6 +18,7 @@ import asyncio
 import json
 import re
 import shutil
+import traceback
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -39,6 +40,16 @@ from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
 from backend.director_v7.validator import (
     validate_and_repair_v7_storyboard,
     validate_v7_with_normalization,
+)
+from backend.shared.video_export_jobs import (
+    EXPORT_TMP_DIR,
+    EXPORT_V7_DIR,
+    ensure_export_dirs,
+    export_job_store,
+    serve_mp4_download_response,
+    serve_mp4_preview_response,
+    validate_safe_mp4_name,
+    verify_valid_mp4_file,
 )
 from backend.threads_studio.paths import STATIC_DIR
 from backend.v7_normalizer import (
@@ -359,9 +370,198 @@ async def api_v7_audio_stream(req: AudioV7Request):
     return StreamingResponse(_gen(), media_type="text/event-stream")
 
 
+def _resolve_existing_v7_audio_path(audio_url: Optional[str]) -> Optional[str]:
+    if not audio_url:
+        return None
+    cand_name = Path(str(audio_url).split("?", 1)[0]).name
+    for d in (EXPORT_TMP_DIR, EXPORT_V7_DIR, STATIC_DIR, Path(settings.AUDIO_STORAGE_PATH), Path(settings.AUDIO_STORAGE_PATH) / "story25d"):
+        cand = (d / cand_name).resolve()
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+async def _execute_v7_export_job(
+    job_id: str,
+    sb: Dict[str, Any],
+    req: RenderV7Request,
+    warnings: list,
+    variety: Dict[str, Any],
+) -> None:
+    """Background worker executing Audio Synthesis + Playwright WebGL -> FFmpeg libx264/yuv420p/aac/+faststart."""
+    try:
+        ensure_export_dirs()
+        export_job_store.update_job(
+            job_id,
+            status="running",
+            progress=5,
+            stage="preparing",
+            message="Đang chuẩn bị môi trường kết xuất 3D V7...",
+        )
+        story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+        run_id = job_id.split("_")[-1][:8]
+
+        audio_m4a_path: Optional[str] = None
+        if not req.skipAudioSynthesis:
+            export_job_store.update_job(
+                job_id,
+                progress=10,
+                stage="audio",
+                message="Đang tổng hợp giọng đọc & âm thanh 3D V7 (-14 LUFS)...",
+            )
+            audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
+            last_complete: Optional[Dict[str, Any]] = None
+            async for evt in synthesize_v7_storyboard_audio_stream(
+                storyboard=sb,
+                output_m4a_path=audio_m4a_path,
+                narrator_voice=req.narratorVoice,
+                persona_id=req.personaId,
+                bgm_pack=req.bgmPack,
+            ):
+                if evt.get("event") == "progress":
+                    p = int(evt.get("percent") or 0)
+                    export_job_store.update_job(
+                        job_id,
+                        progress=min(32, 10 + int(p * 0.22)),
+                        stage="audio",
+                        message=str(evt.get("message") or "Đang tạo giọng đọc V7..."),
+                    )
+                elif evt.get("event") == "complete":
+                    last_complete = evt
+            if last_complete and isinstance(last_complete.get("storyboard"), dict):
+                sb = last_complete["storyboard"]
+                warnings = list(last_complete.get("warnings") or warnings)
+                variety = dict(last_complete.get("shotVariety") or variety)
+        else:
+            audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
+
+        out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
+        out_mp4 = EXPORT_V7_DIR / out_fname
+
+        def _on_frame_progress(frame_idx: int, total_frames: int, msg: str) -> None:
+            pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
+            export_job_store.update_job(
+                job_id,
+                progress=min(96, pct),
+                stage="rendering",
+                message=msg,
+            )
+
+        export_job_store.update_job(
+            job_id,
+            progress=35,
+            stage="rendering",
+            message="Đang render 3D WebGL & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
+        )
+        render_res = await asyncio.to_thread(
+            render_v7_mp4,
+            sb,
+            str(out_mp4),
+            audio_m4a_path,
+            req.width,
+            req.height,
+            req.fps,
+            _on_frame_progress,
+        )
+        file_size = verify_valid_mp4_file(out_mp4)
+        preview_url = f"/api/v1/director/v7/videos/preview/{out_fname}"
+        download_url = f"/api/v1/director/v7/videos/download/{out_fname}"
+
+        export_job_store.update_job(
+            job_id,
+            status="completed",
+            progress=100,
+            stage="completed",
+            message=f"Xuất MP4 3D V7 thành công ({render_res['durationSec']}s · {round(file_size / (1024 * 1024), 2)} MB)!",
+            error=None,
+            filename=out_fname,
+            preview_url=preview_url,
+            download_url=download_url,
+            videoUrl=preview_url,
+            durationSec=render_res["durationSec"],
+            totalFrames=render_res["totalFrames"],
+            width=render_res["width"],
+            height=render_res["height"],
+            fileSizeBytes=file_size,
+            qa=render_res["qa"],
+            warnings=warnings,
+            shotVariety=variety,
+            consoleErrors=render_res["consoleErrors"],
+            storyboard=sb,
+        )
+    except Exception as exc:
+        traceback.print_exc()
+        export_job_store.update_job(
+            job_id,
+            status="failed",
+            stage="failed",
+            error=f"{type(exc).__name__}: {exc}",
+            message=f"Lỗi xuất MP4 V7: {exc}",
+        )
+
+
+@router.post("/render-mp4/start")
+async def api_v7_render_mp4_start(req: RenderV7Request):
+    """Starts an isolated Async V7 MP4 Export Job and immediately returns `{job_id}` (<1s, HTTP 200)."""
+    brand = load_dashboard_channel_brand("YTBER")
+    try:
+        sb, warnings, variety = validate_and_repair_v7_storyboard(req.storyboard, channel_brand=brand)
+    except ValidationError as exc:
+        return JSONResponse(status_code=422, content=format_pydantic_errors_vi(exc))
+    except Exception as exc:
+        return JSONResponse(status_code=422, content={"detail": f"JSON V7 không hợp lệ trước khi render: {exc}"})
+
+    ensure_export_dirs()
+    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+    w = int(req.width or sb.get("width") or 1080)
+    h = int(req.height or sb.get("height") or 1920)
+    fps = int(req.fps or sb.get("fps") or 30)
+    job = export_job_store.create_job(engine="v7", story_id=story_id, width=w, height=h, fps=fps)
+    asyncio.create_task(_execute_v7_export_job(job["job_id"], sb, req, warnings, variety))
+    return {
+        "job_id": job["job_id"],
+        "status": "queued",
+        "progress": 0,
+        "status_url": f"/api/v1/director/v7/render-mp4/status/{job['job_id']}",
+    }
+
+
+@router.get("/render-mp4/status/{job_id}")
+async def api_v7_render_mp4_status(job_id: str):
+    """Polls status, progress, error details, and final `preview_url` + `download_url` of a V7 export job."""
+    job = export_job_store.get_job(job_id)
+    if not job or job.get("engine") != "v7":
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video V7 ({job_id}).")
+    return job
+
+
+@router.get("/videos/preview/{filename}")
+async def api_v7_preview_video(filename: str):
+    """Inline HTTP Range-compatible MP4 streaming for `<video>` preview on Chrome/Safari."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V7_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_preview_response(cand)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video V7 để xem trước.")
+
+
+@router.get("/videos/download/{filename}")
+async def api_v7_download_video(filename: str):
+    """Dedicated attachment download route (`Content-Disposition: attachment`) for V7 MP4."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V7_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_download_response(cand, clean)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video V7 để tải xuống.")
+
+
 @router.post("/render-mp4")
 async def api_v7_render_mp4(req: RenderV7Request):
-    """Headless Three.js WebGL + Playwright -> FFmpeg VideoToolbox MP4 export with QA Gate."""
+    """Backward-compatible synchronous V7 MP4 export (writes strictly to isolated temp dir outside source tree)."""
     brand = load_dashboard_channel_brand("YTBER")
     try:
         sb, warnings, variety = validate_and_repair_v7_storyboard(req.storyboard, channel_brand=brand)
@@ -373,11 +573,11 @@ async def api_v7_render_mp4(req: RenderV7Request):
     story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
     run_id = uuid.uuid4().hex[:6]
 
-    V7_RENDERS_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_export_dirs()
     audio_m4a_path: Optional[str] = None
 
     if not req.skipAudioSynthesis:
-        audio_m4a_path = str(V7_RENDERS_DIR / f"{story_id}_{run_id}.m4a")
+        audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
         last_complete: Optional[Dict[str, Any]] = None
         async for evt in synthesize_v7_storyboard_audio_stream(
             storyboard=sb,
@@ -392,11 +592,8 @@ async def api_v7_render_mp4(req: RenderV7Request):
             sb = last_complete["storyboard"]
             warnings = list(last_complete.get("warnings") or warnings)
             variety = dict(last_complete.get("shotVariety") or variety)
-    elif sb.get("audioUrl"):
-        cand_name = Path(str(sb["audioUrl"])).name
-        cand_static = STATIC_DIR / cand_name
-        if cand_static.is_file():
-            audio_m4a_path = str(cand_static)
+    else:
+        audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
 
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname
@@ -410,15 +607,16 @@ async def api_v7_render_mp4(req: RenderV7Request):
         req.height,
         req.fps,
     )
-
-    dashboard_dir = Path(settings.RENDER_STORAGE_PATH) / "story25d"
-    dashboard_dir.mkdir(parents=True, exist_ok=True)
-    dashboard_copy = dashboard_dir / out_fname
-    shutil.copy2(out_mp4, dashboard_copy)
+    file_size = verify_valid_mp4_file(out_mp4)
+    preview_url = f"/api/v1/director/v7/videos/preview/{out_fname}"
+    download_url = f"/api/v1/director/v7/videos/download/{out_fname}"
 
     return {
         "filename": out_fname,
-        "videoUrl": f"/api/v1/dashboard/videos/file/{out_fname}",
+        "preview_url": preview_url,
+        "download_url": download_url,
+        "videoUrl": preview_url,
+        "fileSizeBytes": file_size,
         "durationSec": render_res["durationSec"],
         "totalFrames": render_res["totalFrames"],
         "width": render_res["width"],

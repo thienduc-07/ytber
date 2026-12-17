@@ -122,11 +122,40 @@ export class CharacterRigV7 {
     const skin = tintOverride || this.spec.skinTone || '#F4C9A8';
     const hairColor = this.spec.hairColor || '#1E1B18';
 
-    const pose = String(staging.pose || staging.action || 'neutral').toLowerCase().trim();
     const expr: ExpressionV7 = staging.expression || 'calm_smile';
-    const isFalling = pose === 'panic_fall' || pose === 'falling';
+    // Canonical Pose Resolver: handles ALL English/Vietnamese pose synonyms & never lets `'neutral'` mask `action`!
+    const rawPose = String(staging.pose || '').toLowerCase().trim();
+    const rawAct = String(staging.action || '').toLowerCase().trim();
+    const combinedPose = `${rawPose !== 'neutral' && rawPose !== 'idle' ? rawPose : ''} ${rawAct !== 'neutral' && rawAct !== 'idle' ? rawAct : ''}`.trim();
+    let pose = 'neutral';
+    if (/(cover_ear|covering_ear|hands_on_ear|hold_ear|ear|ôm tai|bịt tai)/.test(combinedPose)) {
+      pose = 'cover_ears';
+    } else if (/(shield_head|shielding|protect_head|hands_on_head|cover_head|duck|cower|che đầu)/.test(combinedPose)) {
+      pose = 'shield_head';
+    } else if (/(panic_fall|falling|free_fall|fall|flail|arms_up|rơi|ngã)/.test(combinedPose)) {
+      pose = 'panic_fall';
+    } else if (/(point_up|pointing_up|point_sky|pointing|point|look_up|chỉ lên|chỉ tay)/.test(combinedPose)) {
+      pose = 'point_up';
+    } else if (/(hold_tablet|holding_tablet|tablet|clipboard|hold_prop|present|máy tính bảng)/.test(combinedPose)) {
+      pose = 'hold_tablet';
+    } else if (/(deep_breath|breathing|inhale|relieved|relief|celebrat|arms_wide|thở phào|hít sâu)/.test(combinedPose)) {
+      pose = 'deep_breath';
+    } else if (/(idle_confident|confident|hands_on_hips|akimbo|tự tin|chống nạnh)/.test(combinedPose)) {
+      pose = 'idle_confident';
+    } else if (expr === 'pain') {
+      pose = 'cover_ears';
+    } else if (expr === 'panic') {
+      pose = 'panic_fall';
+    } else if (expr === 'relieved' || expr === 'happy_arc') {
+      pose = 'deep_breath';
+    } else if (expr === 'smug' || expr === 'smug_half_lid') {
+      pose = 'idle_confident';
+    }
+
+    const isFalling = pose === 'panic_fall';
     const isCrouching = pose === 'cover_ears' || pose === 'shield_head';
     const isBreathRelief = pose === 'deep_breath';
+    const isPointingUp = pose === 'point_up';
 
     // Expressive body motion strictly driven by physical action/pose (ZERO idle sinusoidal wobble!)
     let actionBounce =
@@ -137,12 +166,17 @@ export class CharacterRigV7 {
         : 0;
     let bodyTilt = 0;
     if (isCrouching) {
-      actionBounce += 26 + Math.sin(timeSec * 28) * 3;
+      actionBounce += 28 + Math.sin(timeSec * 28) * 3.5;
+      bodyTilt = pose === 'shield_head' ? -0.07 : Math.sin(timeSec * 24) * 0.05;
     } else if (isFalling) {
       actionBounce -= 38 + Math.sin(timeSec * 14) * 14;
-      bodyTilt = Math.sin(timeSec * 7.5) * 0.22;
+      bodyTilt = Math.sin(timeSec * 7.5) * 0.24;
     } else if (isBreathRelief) {
-      actionBounce -= 10 + Math.sin(beatNorm * Math.PI) * 12;
+      actionBounce -= 14 + Math.sin(beatNorm * Math.PI) * 14;
+      bodyTilt = -0.04;
+    } else if (isPointingUp) {
+      actionBounce -= 6;
+      bodyTilt = -0.05;
     }
 
     ctx.save();

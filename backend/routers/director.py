@@ -1,19 +1,32 @@
 """AI Director Router for 2.5D Story Studio (Engine V1 /story-25d/* and Engine V2 /v2/*)."""
 
+import asyncio
 import base64
 import hashlib
 import logging
 import os
 import re
+import traceback
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.config import settings
 from backend.providers.story_art_director import LLMConfig, StoryArtDirector
+from backend.shared.video_export_jobs import (
+    EXPORT_TMP_DIR,
+    EXPORT_V6_DIR,
+    ensure_export_dirs,
+    export_job_store,
+    serve_mp4_download_response,
+    serve_mp4_preview_response,
+    validate_safe_mp4_name,
+    verify_valid_mp4_file,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -482,3 +495,218 @@ async def preview_zone_scenery(req: ZoneSceneryPreviewRequest):
     png_bytes = render_zone_thumbnail_png_bytes(req.zone, thumb_w=req.width, thumb_h=req.height)
     b64 = base64.b64encode(png_bytes).decode("ascii")
     return {"dataUrl": f"data:image/png;base64,{b64}"}
+
+
+# ---------------------------------------------------------------------------
+# Engine V6 2D Legacy: Isolated Async MP4 Export + Range Preview + Download
+# ---------------------------------------------------------------------------
+
+
+class RenderV6Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Dict[str, Any]
+    narratorVoice: str = "vi-VN-NamMinhNeural"
+    personaId: Optional[str] = None
+    bgmPack: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    fps: int = 30
+    skipAudioSynthesis: bool = False
+    watermark: Optional[Dict[str, Any]] = None
+
+
+def _resolve_existing_v6_audio_path(audio_url: Optional[str], story_id: str) -> Optional[str]:
+    candidates = []
+    if audio_url:
+        raw_clean = str(audio_url).split("?", 1)[0]
+        leaf = Path(raw_clean).name
+        candidates.append(leaf)
+        if not leaf.endswith(".m4a"):
+            candidates.append(f"{leaf}.m4a")
+    safe_sid = re.sub(r"[^a-zA-Z0-9_-]", "", story_id or "")
+    if safe_sid:
+        candidates.append(f"{safe_sid}.m4a")
+    search_dirs = (
+        EXPORT_TMP_DIR,
+        EXPORT_V6_DIR,
+        Path(settings.AUDIO_STORAGE_PATH) / "story25d",
+        Path(settings.AUDIO_STORAGE_PATH),
+    )
+    for d in search_dirs:
+        for name in candidates:
+            cand = (d / name).resolve()
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6Request) -> None:
+    """Background worker executing V6 2D Legacy Audio + Playwright `/render-v6` -> FFmpeg standard MP4."""
+    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
+    from backend.providers.v6_renderer import render_v6_mp4
+
+    try:
+        ensure_export_dirs()
+        export_job_store.update_job(
+            job_id,
+            status="running",
+            progress=5,
+            stage="preparing",
+            message="Đang chuẩn bị kết xuất MP4 2D Legacy (Engine V6)...",
+        )
+        story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v6_{uuid.uuid4().hex[:8]}"))
+        run_id = job_id.split("_")[-1][:8]
+
+        audio_m4a_path = _resolve_existing_v6_audio_path(sb.get("audioUrl"), story_id)
+        if not req.skipAudioSynthesis and not audio_m4a_path:
+            export_job_store.update_job(
+                job_id,
+                progress=12,
+                stage="audio",
+                message="Đang tổng hợp giọng đọc & nhạc nền 2D V6 (-14 LUFS)...",
+            )
+            audio_m4a_path = str(EXPORT_TMP_DIR / f"v6_{story_id}_{run_id}.m4a")
+            last_done: Optional[Dict[str, Any]] = None
+            async for evt in synthesize_v2_storyboard_audio_stream(
+                storyboard=sb,
+                output_m4a_path=audio_m4a_path,
+                narrator_voice=req.narratorVoice,
+                persona_id=req.personaId,
+                bgm_pack=req.bgmPack,
+            ):
+                if evt.get("event") == "progress":
+                    p = int(evt.get("percent") or 0)
+                    export_job_store.update_job(
+                        job_id,
+                        progress=min(32, 12 + int(p * 0.2)),
+                        stage="audio",
+                        message=str(evt.get("message") or "Đang tạo giọng đọc 2D V6..."),
+                    )
+                elif evt.get("event") in ("done", "complete"):
+                    last_done = evt
+            if last_done and isinstance(last_done.get("storyboard"), dict):
+                sb = last_done["storyboard"]
+
+        out_fname = f"story25d_v6_{story_id}_{run_id}.mp4"
+        out_mp4 = EXPORT_V6_DIR / out_fname
+
+        def _on_frame_progress(frame_idx: int, total_frames: int, msg: str) -> None:
+            pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
+            export_job_store.update_job(
+                job_id,
+                progress=min(96, pct),
+                stage="rendering",
+                message=msg,
+            )
+
+        export_job_store.update_job(
+            job_id,
+            progress=35,
+            stage="rendering",
+            message="Đang render 2D Legacy & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
+        )
+        render_res = await asyncio.to_thread(
+            render_v6_mp4,
+            sb,
+            str(out_mp4),
+            audio_m4a_path,
+            req.width,
+            req.height,
+            req.fps,
+            req.watermark,
+            _on_frame_progress,
+        )
+        file_size = verify_valid_mp4_file(out_mp4)
+        preview_url = f"/api/v1/director/v2/videos/preview/{out_fname}"
+        download_url = f"/api/v1/director/v2/videos/download/{out_fname}"
+
+        export_job_store.update_job(
+            job_id,
+            status="completed",
+            progress=100,
+            stage="completed",
+            message=f"Xuất MP4 2D Legacy thành công ({render_res['durationSec']}s · {round(file_size / (1024 * 1024), 2)} MB)!",
+            error=None,
+            filename=out_fname,
+            preview_url=preview_url,
+            download_url=download_url,
+            videoUrl=preview_url,
+            durationSec=render_res["durationSec"],
+            totalFrames=render_res["totalFrames"],
+            width=render_res["width"],
+            height=render_res["height"],
+            fileSizeBytes=file_size,
+            qa=render_res["qa"],
+            consoleErrors=render_res["consoleErrors"],
+            storyboard=sb,
+        )
+    except Exception as exc:
+        traceback.print_exc()
+        export_job_store.update_job(
+            job_id,
+            status="failed",
+            stage="failed",
+            error=f"{type(exc).__name__}: {exc}",
+            message=f"Lỗi xuất MP4 2D Legacy: {exc}",
+        )
+
+
+@router.post("/v2/render-mp4/start")
+async def api_v6_render_mp4_start(req: RenderV6Request):
+    """Starts an isolated Async V6 2D Legacy MP4 Export Job and immediately returns `{job_id}` (<1s, HTTP 200)."""
+    from backend.providers.director_v2 import DirectorV2Engine
+
+    try:
+        sb = dict(req.storyboard or {})
+        if not isinstance(sb.get("beats"), list) or len(sb["beats"]) == 0:
+            engine = DirectorV2Engine()
+            sb, _warnings, _rep = engine.import_v2_universal(raw_text=sb, auto_director=True, enable_explainer=True)
+    except Exception as exc:
+        return JSONResponse(status_code=422, content={"detail": f"Storyboard 2D V6 không hợp lệ: {exc}"})
+
+    ensure_export_dirs()
+    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v6_{uuid.uuid4().hex[:8]}"))
+    w = int(req.width or sb.get("width") or 1080)
+    h = int(req.height or sb.get("height") or 1920)
+    fps = int(req.fps or sb.get("fps") or 30)
+    job = export_job_store.create_job(engine="v6", story_id=story_id, width=w, height=h, fps=fps)
+    asyncio.create_task(_execute_v6_export_job(job["job_id"], sb, req))
+    return {
+        "job_id": job["job_id"],
+        "status": "queued",
+        "progress": 0,
+        "status_url": f"/api/v1/director/v2/render-mp4/status/{job['job_id']}",
+    }
+
+
+@router.get("/v2/render-mp4/status/{job_id}")
+async def api_v6_render_mp4_status(job_id: str):
+    """Polls status, progress, error details, and final `preview_url` + `download_url` of a V6 2D export job."""
+    job = export_job_store.get_job(job_id)
+    if not job or job.get("engine") != "v6":
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video 2D V6 ({job_id}).")
+    return job
+
+
+@router.get("/v2/videos/preview/{filename}")
+async def api_v6_preview_video(filename: str):
+    """Inline HTTP Range-compatible MP4 streaming for V6 2D `<video>` preview on Chrome/Safari."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V6_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_preview_response(cand)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video 2D V6 để xem trước.")
+
+
+@router.get("/v2/videos/download/{filename}")
+async def api_v6_download_video(filename: str):
+    """Dedicated attachment download route (`Content-Disposition: attachment`) for V6 2D MP4."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V6_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_download_response(cand, clean)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video 2D V6 để tải xuống.")

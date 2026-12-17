@@ -309,12 +309,17 @@ export class EngineV7Runtime {
 
       activeZone.topology.update(timeSec, beatNorm);
 
-      // Reset all objects to base, enforce per-beat `visibleBeatIds`, run real object animations, then apply beat overrides
+      // Reset all objects to base, enforce strict per-beat `visibleBeatIds` (including split sub-beats), run animations
       for (const obj of activeZone.objects.values()) {
         obj.resetToBase();
         const allowedBeats = obj.spec.visibleBeatIds;
-        if (allowedBeats && allowedBeats.length > 0 && !allowedBeats.includes(beat.beatId)) {
-          obj.root.visible = false;
+        if (allowedBeats && allowedBeats.length > 0) {
+          const isAllowed = allowedBeats.some(
+            (id) => id === beat.beatId || beat.beatId.startsWith(`${id}_`)
+          );
+          if (!isAllowed) {
+            obj.root.visible = false;
+          }
         }
         obj.updateAnimation(timeSec, beatNorm);
       }

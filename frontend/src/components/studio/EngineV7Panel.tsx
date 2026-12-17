@@ -28,7 +28,7 @@ import {
 import { buildDirectorV7Prompt } from '../../ai/directorV7Prompt';
 import { EngineV7Runtime } from '../../engine3d/EngineV7Runtime';
 import type { DebugStateV7, StoryboardV7 } from '../../engine3d/typesV7';
-import { safeReadJson } from '../../utils/safeFetch';
+import { downloadVideoViaBlob, resolveApiUrl, safeReadJson } from '../../utils/safeFetch';
 
 interface ShotVarietyReport {
   totalBeats: number;
@@ -110,8 +110,11 @@ export const EngineV7Panel: React.FC = () => {
   const [autoDirector, setAutoDirector] = useState(true);
   const [enableTtsOnImport, setEnableTtsOnImport] = useState(false);
   const [enableExplainer, setEnableExplainer] = useState(true);
+  const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
+  const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
   const [exportResult, setExportResult] = useState<{
-    videoUrl: string;
+    previewUrl: string;
+    downloadUrl: string;
     filename: string;
     durationSec: number;
     qa?: Record<string, unknown>;
@@ -489,10 +492,11 @@ export const EngineV7Panel: React.FC = () => {
     if (!storyboard) return;
     setIsBusy(true);
     setExportResult(null);
-    setStatusMsg('Đang render MP4 3D (Playwright Headless WebGL -> FFmpeg VideoToolbox + QA Gate)...');
+    setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4 3D V7...' });
+    setStatusMsg('Đang khởi chạy tác vụ xuất MP4 3D V7 (Async Job + FFmpeg libx264/yuv420p/AAC)...');
     try {
-      const res = await safeReadJson(
-        await fetch('/api/v1/director/v7/render-mp4', {
+      const startRes = await safeReadJson<{ job_id?: string; status?: string; detail?: string }>(
+        await fetch(resolveApiUrl('/api/v1/director/v7/render-mp4/start'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -505,25 +509,74 @@ export const EngineV7Panel: React.FC = () => {
           }),
         })
       );
-      if (!res.ok) throw new Error(res.errorMessage || 'Render V7 thất bại');
+      if (!startRes.ok || !startRes.data?.job_id) {
+        throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4 V7');
+      }
+
+      const jobId = startRes.data.job_id;
+      let finalJob: any = null;
+      const pollStart = Date.now();
+      while (Date.now() - pollStart < 600_000) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const stRes = await safeReadJson<any>(
+          await fetch(resolveApiUrl(`/api/v1/director/v7/render-mp4/status/${encodeURIComponent(jobId)}`), {
+            cache: 'no-store',
+          })
+        );
+        if (!stRes.ok || !stRes.data) {
+          throw new Error(stRes.errorMessage || 'Mất kết nối khi theo dõi tiến trình xuất MP4 V7');
+        }
+        const job = stRes.data;
+        const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        const msg = String(job.message || `Đang xử lý (${pct}%)...`);
+        setExportProgress({ percent: pct, message: msg });
+        setStatusMsg(`[${pct}%] ${msg}`);
+
+        if (job.status === 'completed') {
+          finalJob = job;
+          break;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || job.message || 'Render V7 thất bại');
+        }
+      }
+      if (!finalJob) {
+        throw new Error('Hết thời gian chờ xuất MP4 V7 (timeout 10 phút).');
+      }
+
+      const previewUrl = resolveApiUrl(finalJob.preview_url || finalJob.videoUrl, true);
+      const downloadUrl = resolveApiUrl(finalJob.download_url || finalJob.preview_url || finalJob.videoUrl, false);
       setExportResult({
-        videoUrl: res.data.videoUrl,
-        filename: res.data.filename,
-        durationSec: res.data.durationSec,
-        qa: res.data.qa,
+        previewUrl,
+        downloadUrl,
+        filename: finalJob.filename || 'video_v7.mp4',
+        durationSec: Number(finalJob.durationSec || 0),
+        qa: finalJob.qa,
       });
-      if (res.data.storyboard) {
-        await mountStoryboardIntoRuntime(res.data.storyboard as StoryboardV7);
+      if (finalJob.storyboard) {
+        await mountStoryboardIntoRuntime(finalJob.storyboard as StoryboardV7);
       }
       setStatusMsg(
-        `Xuất MP4 V7 3D thành công (${res.data.durationSec}s · ${res.data.width}×${res.data.height} · QA: ${
-          res.data.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
+        `Xuất MP4 V7 3D thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
+          finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
         })!`
       );
     } catch (err: any) {
       setStatusMsg(`Lỗi xuất MP4 V7: ${err?.message || String(err)}`);
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const handleDownloadMp4V7 = async () => {
+    if (!exportResult || isDownloadingMp4) return;
+    setIsDownloadingMp4(true);
+    try {
+      await downloadVideoViaBlob(exportResult.downloadUrl, exportResult.filename);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi tải xuống MP4 V7: ${err?.message || String(err)}`);
+    } finally {
+      setIsDownloadingMp4(false);
     }
   };
 
@@ -853,26 +906,47 @@ export const EngineV7Panel: React.FC = () => {
             )}
           </div>
 
+          {/* Real-time Async Export Progress Bar */}
+          {exportProgress && isBusy && (
+            <div className="bg-[#120f1e] border border-amber-400/40 rounded-xl p-3 space-y-1.5 text-xs font-mono">
+              <div className="flex items-center justify-between text-amber-200 gap-2">
+                <span className="truncate">{exportProgress.message}</span>
+                <span className="shrink-0 font-extrabold">{exportProgress.percent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-300"
+                  style={{ width: `${exportProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Rendered MP4 Output Card */}
           {exportResult && (
             <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4" />
+                <span className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5 truncate">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
                   Đã xuất & lưu vào Creator Hub: {exportResult.filename}
                 </span>
-                <a
-                  href={exportResult.videoUrl}
-                  download={exportResult.filename}
-                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1"
+                <button
+                  type="button"
+                  data-testid="btn-download-v7-mp4"
+                  disabled={isDownloadingMp4}
+                  onClick={() => void handleDownloadMp4V7()}
+                  className="shrink-0 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center gap-1"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Tải MP4
-                </a>
+                  {isDownloadingMp4 ? 'Đang tải...' : 'Tải MP4'}
+                </button>
               </div>
               <video
-                src={exportResult.videoUrl}
+                key={exportResult.previewUrl}
+                src={exportResult.previewUrl}
                 controls
+                playsInline
+                preload="metadata"
                 className="w-full max-h-[340px] rounded-lg bg-black"
               />
             </div>

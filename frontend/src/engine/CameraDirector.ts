@@ -223,10 +223,17 @@ export class CameraDirector {
     const isCarSeated = Boolean(st0 && (st0.attachSlot === 'driver_seat' || st0.attachSlot === 'passenger_seat'));
     const isBehindDesk = Boolean(st0 && st0.attachSlot === 'behind_desk');
 
-    // Enforce diverse camera angles (prevent identical straight-on shot repeating >2 beats in a row!)
+    // Enforce diverse camera angles + V6 Intimate Dialogue Framing:
+    // When `mode === 'dialogue'` with 2 staged characters, automatically favor intimate
+    // `over_shoulder` / compact `medium_chest` framing biased toward the speaking character
+    // instead of distant empty-stage wide shots!
     const angleVarietyBias = ((beat.beatIndex % 3) - 1) * 0.14;
     const effectiveFraming =
-      isDialogueBeat && framing === 'wide_establishing' ? 'medium_chest' : framing;
+      isDialogueBeat && framing === 'wide_establishing'
+        ? hasTwo
+          ? 'over_shoulder'
+          : 'medium_chest'
+        : framing;
 
     const pos = new THREE.Vector3();
     const target = new THREE.Vector3();
@@ -294,14 +301,16 @@ export class CameraDirector {
       target.set(primaryAnchor.x, primaryAnchor.y - 0.04, primaryAnchor.z);
       fov = (isBehindDesk ? 31.5 : 38.5) - 1.6 * eu;
     } else if (effectiveFraming === 'over_shoulder' && hasTwo) {
-      fov = 43.0 - 1.6 * eu;
-      const radius = computeSafeMultiCharRadius(3.45 - 0.22 * eu, fov);
+      // V6 Dialogue Two-Shot / OTS: crisp close-medium framing biased toward active speaker!
+      const focusBiasX = isDialogueBeat ? primaryAnchor.x * 0.65 + midX * 0.35 : midX;
+      fov = (isDialogueBeat ? 37.5 : 41.5) - 1.5 * eu;
+      const radius = computeSafeMultiCharRadius((isDialogueBeat ? 2.95 : 3.35) - 0.18 * eu, fov);
       pos.set(
-        midX + 0.36 + 0.12 * eu,
-        midY + 0.10 - 0.04 * eu,
+        focusBiasX + (flip > 0 ? 0.34 : -0.34) + 0.10 * eu * flip,
+        midY + 0.08 - 0.04 * eu,
         midZ + radius
       );
-      target.set(midX, midY - 0.12, midZ);
+      target.set(focusBiasX, midY - 0.10, midZ);
     } else if (effectiveFraming === 'low_angle_hero') {
       const ang = (-0.10 + 0.20 * eu) * flip + angleVarietyBias * 0.45;
       fov = 42.0 - 1.8 * eu;

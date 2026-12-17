@@ -1,0 +1,727 @@
+/**
+ * Expressive 2D-in-3D Cartoon Character Rig (`frontend/src/engine3d/CharacterRigV7.ts`).
+ *
+ * Authentic `video_1.mp4` style:
+ *   - High-res `768×1024` transparent RGBA Canvas2D vector character on a 3D plane
+ *     casting real directional shadows + soft floor contact shadow disc!
+ *   - Round head, soft rosy cheeks, uniform `#18181D` ink outline, directional gaze pupils,
+ *     non-sticky `faceTint` (`normal`, `pale_blue`, `sick_green`, `blush_red`).
+ *   - STRICT Lip-Sync Gate: mouth ONLY opens when `isSpeaking === true` (`lipSyncTargetId === id`).
+ *   - ALL 7 Two-Hand Prop Actions (`twirl_prop`, `bend_and_snap_back`, `snap_in_half`,
+ *     `hold_and_squeeze`, `present_board`, `pass_to_character`, `count_fingers`).
+ *   - Cap synced 100% to `primaryColor` + `accentColor` badge, `hard_hat` with `<BRAND>`,
+ *     `customHeadgearSvg`, `customBadgeSvg`, and `attachSlot: "seated"` + `seatbelt`.
+ */
+
+import * as THREE from 'three';
+import type { CastMemberV7, CharacterStagingV7, ExpressionV7, FaceTintV7 } from './typesV7';
+import { DisposableBag, INK_HEX } from './toonMaterials';
+
+export interface CharacterRenderParamsV7 {
+  staging: CharacterStagingV7;
+  beatNorm: number;
+  timeSec: number;
+  isSpeaking: boolean;
+  rmsAmplitude: number;
+  closeNeighbor: boolean;
+  channelBrand: string;
+  svgCache?: Map<string, HTMLImageElement>;
+}
+
+const FACE_TINT_COLORS: Record<FaceTintV7, string | null> = {
+  normal: null,
+  pale_blue: '#C7E2F7',
+  sick_green: '#A7D88F',
+  blush_red: '#F6A5A5',
+};
+
+export class CharacterRigV7 {
+  readonly id: string;
+  readonly spec: CastMemberV7;
+  readonly root: THREE.Group;
+
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly texture: THREE.CanvasTexture;
+  private readonly plane: THREE.Mesh;
+  private readonly contactShadow: THREE.Mesh;
+
+  constructor(spec: CastMemberV7, bag: DisposableBag) {
+    this.id = spec.id;
+    this.spec = spec;
+    this.root = new THREE.Group();
+    this.root.name = `char_v7_${spec.id}`;
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = 768;
+    this.canvas.height = 1024;
+    this.ctx = this.canvas.getContext('2d')!;
+
+    this.texture = bag.trackTexture(new THREE.CanvasTexture(this.canvas));
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+
+    // 1.95m wide x 2.60m tall 2D-in-3D cutout plane anchored cleanly at feet (`y = 0`)
+    const planeGeo = bag.trackGeometry(new THREE.PlaneGeometry(1.95, 2.6));
+    const planeMat = bag.trackMaterial(
+      new THREE.MeshBasicMaterial({
+        map: this.texture,
+        transparent: true,
+        alphaTest: 0.12,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.plane = new THREE.Mesh(planeGeo, planeMat);
+    this.plane.position.y = 1.3;
+    this.plane.castShadow = true;
+    this.root.add(this.plane);
+
+    // Grounded elliptical contact shadow disc on floor (`y = 0.015`)
+    const shadowGeo = bag.trackGeometry(new THREE.CircleGeometry(0.54, 24));
+    const shadowMat = bag.trackMaterial(
+      new THREE.MeshBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      })
+    );
+    this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.y = 0.015;
+    this.contactShadow.scale.set(1.0, 0.58, 1.0);
+    this.root.add(this.contactShadow);
+  }
+
+  /**
+   * Keeps character cutout facing camera cleanly around Y axis without tilting upward/downward.
+   */
+  faceCamera(cameraPos: THREE.Vector3): void {
+    const dx = cameraPos.x - this.root.position.x;
+    const dz = cameraPos.z - this.root.position.z;
+    this.root.rotation.y = Math.atan2(dx, dz);
+  }
+
+  /**
+   * Deterministically redraws the 2D expressive cartoon rig for the exact frame state.
+   */
+  renderFrame(params: CharacterRenderParamsV7): void {
+    const { staging, beatNorm, timeSec, isSpeaking, rmsAmplitude, closeNeighbor, channelBrand, svgCache } = params;
+    const ctx = this.ctx;
+    const W = 768;
+    const H = 1024;
+    ctx.clearRect(0, 0, W, H);
+
+    const cx = W / 2;
+    const isSeated = staging.attachSlot === 'seated';
+    const primary = this.spec.primaryColor || '#1D4ED8';
+    const secondary = this.spec.secondaryColor || '#F8FAFC';
+    const accent = this.spec.accentColor || '#FACC15';
+    const tintOverride = FACE_TINT_COLORS[staging.faceTint || 'normal'];
+    const skin = tintOverride || this.spec.skinTone || '#F4C9A8';
+    const hairColor = this.spec.hairColor || '#1E1B18';
+
+    // Subtle crisp posture bounce ONLY during speaking or physical action (ZERO constant idle sinusoidal wobble!)
+    const actionBounce =
+      staging.twoHandAction && staging.twoHandAction.kind !== 'none'
+        ? Math.sin(beatNorm * Math.PI * 2) * 5
+        : isSpeaking
+        ? Math.sin(timeSec * 12) * 3
+        : 0;
+
+    ctx.save();
+    ctx.translate(0, actionBounce);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const footY = 968;
+    const hipY = isSeated ? 790 : 736;
+    const shoulderY = isSeated ? 548 : 504;
+    const headY = isSeated ? 364 : 322;
+    const headR = 132;
+
+    // 1. LEGS & SHOES (clean under-hem connection, zero hip bulge!)
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = 10;
+    const legSpread = isSeated ? 54 : 44;
+    const shoeY = isSeated ? 905 : footY;
+    for (const side of [-1, 1]) {
+      const lx = cx + side * legSpread;
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.roundRect(lx - 22, hipY - 12, 44, shoeY - hipY + 10, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      // Clean cartoon rounded shoe
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.ellipse(lx + side * 12, shoeY, 38, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 2. TORSO (clean smooth pill/tapered cartoon body like `video_1.mp4`)
+    ctx.fillStyle = primary;
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.roundRect(cx - 104, shoulderY - 14, 208, hipY - shoulderY + 34, 62);
+    ctx.fill();
+    ctx.stroke();
+
+    // Outfit detail: shirt collar / lapel / worker vest stripes / tie
+    const outfit = (this.spec.outfitStyle || 'casual_street').toLowerCase();
+    if (outfit === 'worker_vest') {
+      // High-visibility chest accent strips
+      ctx.fillStyle = accent;
+      ctx.fillRect(cx - 72, shoulderY + 30, 26, hipY - shoulderY - 24);
+      ctx.fillRect(cx + 46, shoulderY + 30, 26, hipY - shoulderY - 24);
+      ctx.strokeRect(cx - 72, shoulderY + 30, 26, hipY - shoulderY - 24);
+      ctx.strokeRect(cx + 46, shoulderY + 30, 26, hipY - shoulderY - 24);
+    } else if (outfit === 'modern_suit' || outfit === 'lab_coat') {
+      // Crisp V-shirt & tie
+      ctx.fillStyle = secondary;
+      ctx.beginPath();
+      ctx.moveTo(cx - 34, shoulderY - 8);
+      ctx.lineTo(cx + 34, shoulderY - 8);
+      ctx.lineTo(cx, shoulderY + 95);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, shoulderY + 4);
+      ctx.lineTo(cx + 10, shoulderY + 4);
+      ctx.lineTo(cx + 14, shoulderY + 86);
+      ctx.lineTo(cx, shoulderY + 102);
+      ctx.lineTo(cx - 14, shoulderY + 86);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Clean rounded collar
+      ctx.fillStyle = secondary;
+      ctx.beginPath();
+      ctx.arc(cx, shoulderY - 8, 34, 0, Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Optional Custom Chest Badge SVG
+    if (this.spec.customBadgeSvg && svgCache?.has(this.spec.customBadgeSvg)) {
+      ctx.drawImage(svgCache.get(this.spec.customBadgeSvg)!, cx + 22, shoulderY + 36, 56, 56);
+    }
+
+    // Seated diagonal seatbelt strap (`seatbelt: true`)
+    if (staging.seatbelt) {
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 26;
+      ctx.beginPath();
+      ctx.moveTo(cx - 86, shoulderY - 2);
+      ctx.lineTo(cx + 88, hipY - 12);
+      ctx.stroke();
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 94, shoulderY + 8);
+      ctx.lineTo(cx + 78, hipY - 2);
+      ctx.moveTo(cx - 78, shoulderY - 12);
+      ctx.lineTo(cx + 96, hipY - 22);
+      ctx.stroke();
+    }
+
+    // 3. NECK (drawn seamlessly connecting torso -> head with zero floating gap!)
+    ctx.fillStyle = skin;
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.roundRect(cx - 26, headY + headR - 26, 52, shoulderY - (headY + headR) + 46, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Back hair layer for long hair
+    const hair = (this.spec.hairStyle || 'short').toLowerCase();
+    if (hair === 'long' || hair === 'braid') {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath();
+      ctx.roundRect(cx - headR - 14, headY - 35, (headR + 14) * 2, headR * 2 + 54, 72);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hair === 'bun') {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath();
+      ctx.arc(cx, headY - headR - 14, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Ears
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.arc(cx + side * (headR - 2), headY + 12, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Round Head circle
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft rosy pink cheeks (authentic `video_1.mp4` charm!)
+    ctx.fillStyle =
+      staging.faceTint === 'sick_green' ? 'rgba(101, 163, 13, 0.35)' : 'rgba(244, 114, 182, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 64, headY + 34, 24, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 64, headY + 34, 24, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top hair bangs
+    if (hair !== 'bald') {
+      ctx.fillStyle = hairColor;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 12, headR + 4, Math.PI * 1.06, Math.PI * 1.94);
+      ctx.quadraticCurveTo(cx + 42, headY - 62, cx, headY - 76);
+      ctx.quadraticCurveTo(cx - 48, headY - 60, cx - headR, headY - 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. EXPRESSIVE EYES, BROWS & DIRECTIONAL GAZE
+    const expr: ExpressionV7 = staging.expression || 'calm_smile';
+    const blinkCycle = (timeSec + this.id.length * 0.73) % 3.4;
+    const isBlinking = blinkCycle > 3.24 && expr !== 'wide_shock' && expr !== 'open_gasp';
+
+    let gazeX = 0;
+    let gazeY = 0;
+    if (staging.gazeTarget === 'up') gazeY = -8;
+    else if (staging.gazeTarget === 'down' || staging.gazeTarget === 'prop') gazeY = 8;
+    else if (staging.gazeTarget === 'left') gazeX = -9;
+    else if (staging.gazeTarget === 'right') gazeX = 9;
+
+    const eyeY = headY - 2;
+    for (const side of [-1, 1]) {
+      const ex = cx + side * 44;
+      if (isBlinking || expr === 'happy_arc') {
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        if (expr === 'happy_arc') {
+          ctx.arc(ex, eyeY + 8, 22, Math.PI * 1.15, Math.PI * 1.85);
+        } else {
+          ctx.moveTo(ex - 20, eyeY + 2);
+          ctx.lineTo(ex + 20, eyeY + 2);
+        }
+        ctx.stroke();
+      } else {
+        const rx = expr === 'wide_shock' || expr === 'open_gasp' ? 28 : 23;
+        const ry = expr === 'wide_shock' || expr === 'open_gasp' ? 32 : 27;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp dark pupil + white specular catchlight
+        const pr = expr === 'wide_shock' ? 8 : 11;
+        ctx.fillStyle = INK_HEX;
+        ctx.beginPath();
+        ctx.arc(ex + gazeX, eyeY + gazeY, pr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(ex + gazeX - 3, eyeY + gazeY - 4, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (expr === 'smug_half_lid') {
+          ctx.fillStyle = skin;
+          ctx.fillRect(ex - 26, eyeY - 30, 52, 22);
+          ctx.strokeStyle = INK_HEX;
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(ex - 24, eyeY - 8);
+          ctx.lineTo(ex + 24, eyeY - 8);
+          ctx.stroke();
+        }
+      }
+
+      // Eyebrows
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      const browY = eyeY - 40;
+      if (expr === 'angry_brow') {
+        ctx.moveTo(ex - side * 22, browY + 12);
+        ctx.lineTo(ex + side * 22, browY - 10);
+      } else if (expr === 'nervous_wavy' || expr === 'wide_shock') {
+        ctx.moveTo(ex - side * 20, browY - 10);
+        ctx.lineTo(ex + side * 20, browY + 6);
+      } else {
+        ctx.moveTo(ex - 20, browY);
+        ctx.quadraticCurveTo(ex, browY - 8, ex + 20, browY);
+      }
+      ctx.stroke();
+    }
+
+    // 5. MOUTH — STRICT LIP-SYNC GATE!
+    // Mouth opens ONLY if `isSpeaking === true` (`lipSyncTargetId === id`), NEVER on narrator!
+    const mouthY = headY + 56;
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = 8;
+    if (isSpeaking && rmsAmplitude > 0.03) {
+      const openH = Math.min(34, 10 + rmsAmplitude * 48);
+      const openW = 20 + Math.sin(timeSec * 22) * 8;
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.ellipse(cx, mouthY + 4, openW, openH * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Tongue hint
+      ctx.fillStyle = '#F472B6';
+      ctx.beginPath();
+      ctx.ellipse(cx, mouthY + openH * 0.25, openW * 0.55, openH * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Static non-lip-sync expression mouth
+      if (expr === 'open_gasp' || expr === 'wide_shock') {
+        ctx.fillStyle = '#7F1D1D';
+        ctx.beginPath();
+        ctx.ellipse(cx, mouthY + 6, 18, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (expr === 'nervous_wavy') {
+        ctx.beginPath();
+        ctx.moveTo(cx - 28, mouthY + 6);
+        ctx.quadraticCurveTo(cx - 14, mouthY - 6, cx, mouthY + 6);
+        ctx.quadraticCurveTo(cx + 14, mouthY + 18, cx + 28, mouthY + 6);
+        ctx.stroke();
+      } else if (expr === 'angry_brow') {
+        ctx.beginPath();
+        ctx.arc(cx, mouthY + 24, 24, Math.PI * 1.2, Math.PI * 1.8);
+        ctx.stroke();
+      } else {
+        // Warm friendly smile
+        ctx.beginPath();
+        ctx.arc(cx, mouthY - 8, 26, Math.PI * 0.18, Math.PI * 0.82);
+        ctx.stroke();
+      }
+    }
+
+    // Optional Non-Sticky Face Effect (`sweat_drop`, `anger_vein`, `sick_swirl`)
+    if (staging.faceEffect === 'sweat_drop' || expr === 'nervous_wavy') {
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(cx + 96, headY - 46);
+      ctx.quadraticCurveTo(cx + 114, headY - 12, cx + 96, headY - 4);
+      ctx.quadraticCurveTo(cx + 78, headY - 12, cx + 96, headY - 46);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 6. HEADGEAR (Zero-Regression Rule 7.5: `cap` synced 100% to `primaryColor` + `accentColor` badge!)
+    const hg = (this.spec.headgear || 'none').toLowerCase();
+    if (this.spec.customHeadgearSvg && svgCache?.has(this.spec.customHeadgearSvg)) {
+      ctx.drawImage(svgCache.get(this.spec.customHeadgearSvg)!, cx - 125, headY - headR - 95, 250, 150);
+    } else if (hg === 'cap') {
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 42, headR - 4, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Visor brim
+      ctx.beginPath();
+      ctx.ellipse(cx + 42, headY - 42, 92, 22, 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Accent badge
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 94, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hg === 'hard_hat') {
+      ctx.fillStyle = accent;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 38, headR + 4, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Hard hat brim & center rib
+      ctx.beginPath();
+      ctx.roundRect(cx - headR - 22, headY - 52, (headR + 22) * 2, 26, 12);
+      ctx.fill();
+      ctx.stroke();
+      // Diegetic channel brand on helmet front!
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '900 22px "Arial Rounded MT Bold", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(channelBrand.toUpperCase().slice(0, 8), cx, headY - 82);
+    } else if (hg === 'bowler_hat') {
+      ctx.fillStyle = '#1E1B18';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(cx, headY - 62, 96, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, headY - 56, 146, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hg === 'glasses') {
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(cx - 78, eyeY - 26, 62, 48);
+      ctx.strokeRect(cx + 16, eyeY - 26, 62, 48);
+      ctx.beginPath();
+      ctx.moveTo(cx - 16, eyeY - 4);
+      ctx.lineTo(cx + 16, eyeY - 4);
+      ctx.stroke();
+    }
+
+    // 7. ARMS + ALL 7 TWO-HAND PROP ACTIONS (`twoHandAction`)
+    const tha = staging.twoHandAction;
+    if (tha && tha.kind && tha.kind !== 'none') {
+      this.drawTwoHandPropAction(ctx, cx, shoulderY, skin, tha, beatNorm, timeSec, svgCache);
+    } else {
+      // Relaxed natural curved arms along sides (ink outline outer pass + colored inner sleeve fill!)
+      const flare = closeNeighbor ? 18 : 42;
+      for (const side of [-1, 1]) {
+        const sx = cx + side * 94;
+        const sy = shoulderY + 38;
+        const hx = cx + side * (86 + flare * 0.52);
+        const hy = hipY - 10;
+        // Outer dark `#18181D` contour
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 44;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(sx + side * flare, (sy + hy) * 0.5, hx, hy);
+        ctx.stroke();
+        // Inner sleeve color fill
+        ctx.strokeStyle = primary;
+        ctx.lineWidth = 26;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(sx + side * flare, (sy + hy) * 0.5, hx, hy);
+        ctx.stroke();
+
+        // Crisp round cartoon hand (`video_1.mp4`)
+        ctx.fillStyle = skin;
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.arc(hx, hy + 8, 25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+    this.texture.needsUpdate = true;
+  }
+
+  private drawTwoHandPropAction(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    shoulderY: number,
+    skin: string,
+    tha: NonNullable<CharacterStagingV7['twoHandAction']>,
+    beatNorm: number,
+    timeSec: number,
+    svgCache?: Map<string, HTMLImageElement>
+  ): void {
+    const trig = tha.triggerNorm ?? 0.25;
+    const dur = Math.max(0.1, tha.durationNorm ?? 0.55);
+    const p = Math.max(0, Math.min(1, (beatNorm - trig) / dur));
+    const propY = shoulderY + 128;
+    const propColor = tha.propColor || '#FACC15';
+    const propImg = tha.propSvg && svgCache?.has(tha.propSvg) ? svgCache.get(tha.propSvg)! : null;
+
+    // Arm anchor coordinates for left & right round hands
+    let lhX = cx - 96;
+    let lhY = propY;
+    let rhX = cx + 96;
+    let rhY = propY;
+
+    if (tha.kind === 'pass_to_character') {
+      const shiftX = p * 230;
+      lhX = cx - 40 + shiftX;
+      rhX = cx + 60 + shiftX;
+    } else if (tha.kind === 'hold_and_squeeze') {
+      const sq = Math.sin(p * Math.PI) * 38;
+      lhX = cx - 102 + sq;
+      rhX = cx + 102 - sq;
+    } else if (tha.kind === 'snap_in_half' && p >= 0.48) {
+      const sep = (p - 0.48) / 0.52;
+      lhX = cx - 96 - sep * 42;
+      rhX = cx + 96 + sep * 42;
+      lhY = propY - sep * 26;
+      rhY = propY - sep * 26;
+    }
+
+    // Draw bent curved arms connecting shoulders -> hands (outer ink contour + inner sleeve fill!)
+    for (const [side, hx, hy] of [
+      [-1, lhX, lhY],
+      [1, rhX, rhY],
+    ] as const) {
+      const sx = cx + side * 96;
+      const sy = shoulderY + 38;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 42;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + side * 46, sy + 72, hx, hy);
+      ctx.stroke();
+      ctx.strokeStyle = this.spec.primaryColor || '#1D4ED8';
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + side * 46, sy + 72, hx, hy);
+      ctx.stroke();
+    }
+
+    // Draw the interactive prop right between both hands!
+    ctx.save();
+    if (tha.kind === 'snap_in_half') {
+      if (p < 0.48) {
+        // Bending under tension right before snap
+        const bend = (p / 0.48) * 32;
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 10;
+        ctx.fillStyle = propColor;
+        ctx.beginPath();
+        ctx.moveTo(cx - 125, propY + bend * 0.4);
+        ctx.quadraticCurveTo(cx, propY - bend, cx + 125, propY + bend * 0.4);
+        ctx.lineTo(cx + 125, propY + 26 + bend * 0.4);
+        ctx.quadraticCurveTo(cx, propY + 26 - bend, cx - 125, propY + 26 + bend * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // SNAPPED IN TWO CLEAN HALVES + yellow impact crack burst!
+        const sep = (p - 0.48) / 0.52;
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(cx + side * (22 + sep * 48), propY - sep * 24);
+          ctx.rotate(side * (0.28 + sep * 0.32));
+          ctx.fillStyle = propColor;
+          ctx.strokeStyle = INK_HEX;
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.roundRect(side < 0 ? -115 : 0, -14, 115, 28, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Comic yellow snap spark rays at center!
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 9;
+        for (let r = 0; r < 6; r++) {
+          const ang = (r / 6) * Math.PI * 2 + 0.3;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * 16, propY - 12 + Math.sin(ang) * 16);
+          ctx.lineTo(cx + Math.cos(ang) * (46 + sep * 22), propY - 12 + Math.sin(ang) * (46 + sep * 22));
+          ctx.stroke();
+        }
+      }
+    } else if (tha.kind === 'bend_and_snap_back') {
+      const bend = p < 0.6 ? Math.sin((p / 0.6) * Math.PI * 0.5) * 52 : Math.cos(((p - 0.6) / 0.4) * Math.PI * 2.5) * 28 * (1 - p);
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 10;
+      ctx.fillStyle = propColor;
+      ctx.beginPath();
+      ctx.moveTo(cx - 130, propY + 12);
+      ctx.quadraticCurveTo(cx, propY - bend, cx + 130, propY + 12);
+      ctx.lineTo(cx + 130, propY + 38);
+      ctx.quadraticCurveTo(cx, propY + 26 - bend, cx - 130, propY + 38);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (tha.kind === 'present_board') {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.roundRect(cx - 155, propY - 82, 310, 175, 22);
+      ctx.fill();
+      ctx.stroke();
+      if (propImg) {
+        ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
+      } else {
+        ctx.fillStyle = INK_HEX;
+        ctx.font = '900 38px "Arial Rounded MT Bold", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((tha.propLabel || 'BẢNG DỮ LIỆU').slice(0, 16), cx, propY + 12);
+      }
+    } else if (tha.kind === 'count_fingers') {
+      const count = Math.max(1, Math.min(tha.countMax ?? 3, Math.ceil(beatNorm * (tha.countMax ?? 3))));
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(cx, propY - 16, 48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK_HEX;
+      ctx.font = '900 56px "Arial Rounded MT Bold", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(count), cx, propY - 12);
+    } else {
+      // `twirl_prop` | `hold_and_squeeze` | `pass_to_character`
+      const midX = (lhX + rhX) / 2;
+      const midY = (lhY + rhY) / 2;
+      ctx.translate(midX, midY);
+      if (tha.kind === 'twirl_prop') {
+        ctx.rotate(timeSec * 5.2);
+      } else if (tha.kind === 'hold_and_squeeze') {
+        const s = 1 - Math.sin(p * Math.PI) * 0.28;
+        ctx.scale(s, 1 + (1 - s) * 0.6);
+      }
+      if (propImg) {
+        ctx.drawImage(propImg, -120, -45, 240, 90);
+      } else {
+        ctx.fillStyle = propColor;
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.roundRect(-115, -22, 230, 44, 14);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Round cartoon hands grasping the prop cleanly in front!
+    for (const [hx, hy] of [
+      [lhX, lhY],
+      [rhX, rhY],
+    ]) {
+      ctx.fillStyle = skin;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+}

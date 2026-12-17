@@ -1,0 +1,653 @@
+/**
+ * Engine V7 Master Runtime (`frontend/src/engine3d/EngineV7Runtime.ts`).
+ *
+ * Orchestrates Three.js WebGL Cel-Shaded 3D World + 2D-in-3D Character Rigs +
+ * 5 Universal Modifiers + 2D HUD Composite Canvas (`#v7-output-canvas`):
+ *   - Active Zone Isolation 100% (ONLY active beat's zone visible; zero bleed!)
+ *   - Strict Single-Instance Character Lock (no ghost clones, non-sticky faceTint/faceEffect!)
+ *   - Clean 2–4 word `video_1.mp4` subtitles (`y ≈ 75%`, `#18181D` stroke, NO heavy dark box)
+ *   - Top yellow pill (`topPillLabel`, `y ≈ 17%`, `#FACC15` + `#18181D` border)
+ *   - `split_screen_vs` dual-view composite + `#18181D` diagonal slash + gold `VS` badge
+ *   - Real `iris_wipe` circular close over last `0.65s` + `0.20s` pure black hold
+ *   - Full `.dispose()` discipline for M3 8GB RAM!
+ */
+
+import * as THREE from 'three';
+import type {
+  BeatV7,
+  CharacterStagingV7,
+  DebugStateV7,
+  StoryboardV7,
+  ZoneV7,
+} from './typesV7';
+import { CameraDirectorV7 } from './CameraDirectorV7';
+import { CharacterRigV7 } from './CharacterRigV7';
+import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
+import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
+import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
+import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
+
+interface MountedZoneV7 {
+  spec: ZoneV7;
+  root: THREE.Group;
+  topology: BuiltTopologyV7;
+  objects: Map<string, AssembledObjectV7>;
+  modifiers: Map<string, ActiveModifierHandleV7>;
+}
+
+export class EngineV7Runtime {
+  private readonly outputCanvas: HTMLCanvasElement;
+  private readonly outCtx: CanvasRenderingContext2D;
+  private readonly webglCanvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly cameraDirector = new CameraDirectorV7();
+
+  private bag = new DisposableBag();
+  private svgCache = new Map<string, HTMLImageElement>();
+  private storyboard: StoryboardV7 | null = null;
+  private mountedZones = new Map<string, MountedZoneV7>();
+  private characterRigs = new Map<string, CharacterRigV7>();
+  private characterGroup = new THREE.Group();
+  private width: number;
+  private height: number;
+  private rendererLabel = 'unknown';
+
+  constructor(outputCanvas: HTMLCanvasElement, width = 1080, height = 1920) {
+    this.outputCanvas = outputCanvas;
+    this.width = width;
+    this.height = height;
+    this.outputCanvas.width = width;
+    this.outputCanvas.height = height;
+    this.outCtx = this.outputCanvas.getContext('2d')!;
+
+    this.webglCanvas = document.createElement('canvas');
+    this.webglCanvas.width = width;
+    this.webglCanvas.height = height;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.webglCanvas,
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setSize(width, height, false);
+    this.renderer.setPixelRatio(1);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      this.rendererLabel = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
+        : String(gl.getParameter(gl.RENDERER));
+    } catch {
+      this.rendererLabel = 'webgl';
+    }
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#7DD3FC');
+    this.camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 220);
+    this.characterGroup.name = '__v7_characters';
+    this.scene.add(this.characterGroup);
+  }
+
+  getRendererInfo(): string {
+    return this.rendererLabel;
+  }
+
+  private clearMountedScene(): void {
+    for (const mz of this.mountedZones.values()) {
+      this.scene.remove(mz.root);
+    }
+    this.mountedZones.clear();
+
+    for (const rig of this.characterRigs.values()) {
+      this.characterGroup.remove(rig.root);
+    }
+    this.characterRigs.clear();
+
+    this.bag.disposeAll();
+    this.bag = new DisposableBag();
+    this.svgCache.clear();
+  }
+
+  async loadStoryboard(sb: StoryboardV7): Promise<{ ok: boolean; renderer: string; zones: number; beats: number }> {
+    this.clearMountedScene();
+    this.storyboard = sb;
+
+    // 1. Collect & pre-decode EVERY declarative SVG into `svgCache` so frame stepping is 100% synchronous!
+    const svgStrings = new Set<string>();
+    for (const z of sb.world?.zones || []) {
+      for (const surf of [z.topology?.floorSurface, z.topology?.wallSurface, z.topology?.ceilingSurface]) {
+        if (surf?.svgMarkup) svgStrings.add(surf.svgMarkup);
+        if (surf?.decalSvg) svgStrings.add(surf.decalSvg);
+      }
+      for (const obj of z.objects3D || []) {
+        if (obj.svgMarkup) svgStrings.add(obj.svgMarkup);
+        if (obj.svgStates) {
+          for (const v of Object.values(obj.svgStates)) {
+            if (v) svgStrings.add(v);
+          }
+        }
+        for (const p of obj.parts || []) {
+          if (p.svgMarkup) svgStrings.add(p.svgMarkup);
+          if (p.surface?.svgMarkup) svgStrings.add(p.surface.svgMarkup);
+          if (p.surface?.decalSvg) svgStrings.add(p.surface.decalSvg);
+        }
+      }
+    }
+    for (const c of sb.cast || []) {
+      if (c.customHeadgearSvg) svgStrings.add(c.customHeadgearSvg);
+      if (c.customBadgeSvg) svgStrings.add(c.customBadgeSvg);
+      if (c.heldPropSvg) svgStrings.add(c.heldPropSvg);
+    }
+    for (const b of sb.beats || []) {
+      for (const st of b.staging || []) {
+        if (st.twoHandAction?.propSvg) svgStrings.add(st.twoHandAction.propSvg);
+      }
+    }
+
+    await Promise.all(
+      Array.from(svgStrings).map(async (raw) => {
+        const img = await preloadSvgImage(raw);
+        if (img) this.svgCache.set(raw, img);
+      })
+    );
+
+    const channelBrand = sb.channelBrand || 'YTBER';
+
+    // 2. Build all zones up-front (isolated via `zone.root.visible = false` except active zone!)
+    for (const z of sb.world?.zones || []) {
+      const zRoot = new THREE.Group();
+      zRoot.name = `zone_root_${z.id}`;
+      zRoot.visible = false;
+
+      const topology = buildZoneTopologyV7(z, channelBrand, this.bag, this.svgCache);
+      zRoot.add(topology.group);
+
+      const objects = new Map<string, AssembledObjectV7>();
+      for (const objSpec of z.objects3D || []) {
+        const assembled = assembleObject3DV7(objSpec, channelBrand, this.bag, this.svgCache);
+        zRoot.add(assembled.root);
+        objects.set(objSpec.id, assembled);
+      }
+
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, channelBrand, this.bag);
+      for (const handle of modifiers.values()) {
+        zRoot.add(handle.group);
+      }
+
+      this.scene.add(zRoot);
+      this.mountedZones.set(z.id, {
+        spec: z,
+        root: zRoot,
+        topology,
+        objects,
+        modifiers,
+      });
+    }
+
+    // 3. Build single-instance Character Rigs for every cast member
+    for (const cm of sb.cast || []) {
+      const rig = new CharacterRigV7(cm, this.bag);
+      rig.root.visible = false;
+      this.characterGroup.add(rig.root);
+      this.characterRigs.set(cm.id, rig);
+    }
+
+    // Ensure beat timing fields exist even if loaded raw before backend audio pass
+    let cursor = 0;
+    for (let i = 0; i < (sb.beats || []).length; i++) {
+      const b = sb.beats[i];
+      if (typeof b.startSec !== 'number' || typeof b.endSec !== 'number' || b.endSec <= b.startSec) {
+        const dur = Math.max(0.5, b.durationSec || 2.4);
+        b.startSec = cursor;
+        b.endSec = cursor + dur;
+        cursor = b.endSec;
+      } else {
+        cursor = Math.max(cursor, b.endSec);
+      }
+    }
+    if (!sb.totalDurationSec || sb.totalDurationSec <= 0) {
+      sb.totalDurationSec = Math.max(1.0, cursor);
+    }
+
+    // Render frame 0 immediately
+    this.seekAndRender(0);
+    return {
+      ok: true,
+      renderer: this.rendererLabel,
+      zones: this.mountedZones.size,
+      beats: (sb.beats || []).length,
+    };
+  }
+
+  private findBeatAtTime(timeSec: number): { beat: BeatV7; beatNorm: number; isLastBeat: boolean } {
+    const beats = this.storyboard?.beats || [];
+    if (beats.length === 0) {
+      throw new Error('Storyboard V7 has no beats');
+    }
+    const clampedT = Math.max(0, timeSec);
+    for (let i = 0; i < beats.length; i++) {
+      const b = beats[i];
+      if (clampedT >= b.startSec && (clampedT < b.endSec || i === beats.length - 1)) {
+        const dur = Math.max(0.05, b.endSec - b.startSec);
+        return {
+          beat: b,
+          beatNorm: Math.max(0, Math.min(1, (clampedT - b.startSec) / dur)),
+          isLastBeat: i === beats.length - 1,
+        };
+      }
+    }
+    const last = beats[beats.length - 1];
+    return { beat: last, beatNorm: 1.0, isLastBeat: true };
+  }
+
+  /**
+   * Pure deterministic frame evaluation at exact timestamp `timeSec`.
+   * Zero RAF drift — identical pixels for any given `timeSec`!
+   */
+  seekAndRender(timeSec: number): DebugStateV7 {
+    if (!this.storyboard) {
+      throw new Error('No V7 storyboard loaded');
+    }
+
+    const sb = this.storyboard;
+    const { beat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
+    const channelBrand = sb.channelBrand || 'YTBER';
+
+    // 1. ACTIVE ZONE ISOLATION 100% — ONLY `beat.zoneId` is visible!
+    const visibleZoneIds: string[] = [];
+    let activeZone: MountedZoneV7 | undefined;
+    for (const [zid, mz] of this.mountedZones.entries()) {
+      const isMatch = zid === beat.zoneId;
+      mz.root.visible = isMatch;
+      if (isMatch) {
+        visibleZoneIds.push(zid);
+        activeZone = mz;
+      }
+    }
+    if (!activeZone && this.mountedZones.size > 0) {
+      const firstEntry = this.mountedZones.entries().next().value;
+      if (firstEntry) {
+        firstEntry[1].root.visible = true;
+        visibleZoneIds.push(firstEntry[0]);
+        activeZone = firstEntry[1];
+      }
+    }
+
+    // 2. Update active zone fog, topology animation, object overrides & universal modifiers
+    const activeModifierIds = new Set(beat.activeModifiers || []);
+    if (activeZone) {
+      const atmo = activeZone.spec.atmosphere || {};
+      this.scene.background = new THREE.Color(atmo.skyHorizon || '#7DD3FC');
+      const fogDensity = atmo.fogDensity ?? 0.005;
+      this.scene.fog =
+        fogDensity > 0.0005
+          ? new THREE.FogExp2(new THREE.Color(atmo.fogColor || '#93C5FD'), fogDensity)
+          : null;
+
+      activeZone.topology.update(timeSec, beatNorm);
+
+      // Reset all objects to base before applying current beat overrides
+      for (const obj of activeZone.objects.values()) {
+        obj.resetToBase();
+      }
+      for (const ov of beat.propOverrides || []) {
+        const target = activeZone.objects.get(ov.propId);
+        if (target) {
+          target.applyOverride(ov, beatNorm, this.svgCache);
+        }
+      }
+
+      // Evaluate all modifiers (active ones animate; inactive ones stay reset)
+      const overrideMap = new Map<string, Record<string, unknown>>();
+      for (const mo of beat.modifierOverrides || []) {
+        if (mo.id) overrideMap.set(String(mo.id), mo);
+      }
+      for (const [mid, handle] of activeZone.modifiers.entries()) {
+        handle.update(activeModifierIds.has(mid), beatNorm, timeSec, overrideMap.get(mid));
+      }
+    }
+
+    // 3. STRICT SINGLE-INSTANCE CHARACTER STAGING + NON-STICKY RESET + LIP-SYNC GATE!
+    for (const rig of this.characterRigs.values()) {
+      rig.root.visible = false;
+    }
+
+    const renderedCharacterIds: string[] = [];
+    const seenChars = new Set<string>();
+    const rawStaging = beat.staging || [];
+
+    // Compute RMS amplitude deterministically from `beat.rmsEnvelope`
+    const rmsArr = beat.rmsEnvelope || [];
+    let rmsAmp = 0.0;
+    if (rmsArr.length > 0) {
+      const idx = Math.min(rmsArr.length - 1, Math.floor(beatNorm * rmsArr.length));
+      rmsAmp = Number(rmsArr[idx] || 0);
+    } else if (beat.speech?.mode === 'dialogue') {
+      // Deterministic syllable-like fallback when rendering preview before audio pass
+      rmsAmp = Math.max(0, 0.35 + 0.35 * Math.sin(timeSec * 16.0));
+    }
+
+    // Strict Lip-Sync Gate: ZERO lip-sync on narrator!
+    const lipSyncTargetId =
+      beat.speech?.mode === 'dialogue' ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null : null;
+
+    // Position every staged character (enforcing `|dx| >= 0.58m` clearance!)
+    const placedX: number[] = [];
+    const stagingWithPos: Array<{ st: CharacterStagingV7; pos: [number, number, number] }> = [];
+    for (const st of rawStaging) {
+      if (seenChars.has(st.characterId)) continue; // Zero-Regression: Strict Single-Instance Lock!
+      seenChars.add(st.characterId);
+      const p0 = st.position || [0, 0, 1.5];
+      const p1 = st.endPosition || p0;
+      let px = p0[0] + (p1[0] - p0[0]) * beatNorm;
+      const py = p0[1] + (p1[1] - p0[1]) * beatNorm;
+      const pz = p0[2] + (p1[2] - p0[2]) * beatNorm;
+
+      // Apply entry/exit motion
+      if (st.entryMotion === 'exit_offscreen') {
+        const dir = st.entryDirection === 'left' ? -1 : 1;
+        px += dir * beatNorm * beatNorm * 9.0;
+      } else if (st.entryMotion === 'enter_from_side') {
+        const dir = st.entryDirection === 'right' ? 1 : -1;
+        px += dir * Math.pow(1 - beatNorm, 2) * 6.0;
+      }
+
+      // Enforce `|dx| >= 0.58m` minimum horizontal clearance
+      for (const ox of placedX) {
+        if (Math.abs(px - ox) < 0.58) {
+          px = ox + (px >= ox ? 0.62 : -0.62);
+        }
+      }
+      placedX.push(px);
+      stagingWithPos.push({ st, pos: [px, py, pz] });
+    }
+
+    // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
+    const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
+    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec);
+
+    // Update character rigs & billboard cleanly toward camera
+    for (let i = 0; i < stagingWithPos.length; i++) {
+      const { st, pos } = stagingWithPos[i];
+      const rig = this.characterRigs.get(st.characterId);
+      if (!rig) continue;
+      rig.root.visible = true;
+      rig.root.position.set(pos[0], pos[1], pos[2]);
+      rig.faceCamera(this.camera.position);
+
+      const closeNeighbor = stagingWithPos.some(
+        (other, oi) => oi !== i && Math.abs(other.pos[0] - pos[0]) < 1.15
+      );
+      rig.renderFrame({
+        staging: st,
+        beatNorm,
+        timeSec,
+        isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId),
+        rmsAmplitude: rmsAmp,
+        closeNeighbor,
+        channelBrand,
+        svgCache: this.svgCache,
+      });
+      renderedCharacterIds.push(st.characterId);
+    }
+
+    const ctx = this.outCtx;
+    const W = this.width;
+    const H = this.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (isSplitVs) {
+      // Left split render
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left');
+      this.renderer.render(this.scene, this.camera);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W * 0.54, 0);
+      ctx.lineTo(W * 0.46, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      ctx.restore();
+
+      // Right split render
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right');
+      this.renderer.render(this.scene, this.camera);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(W * 0.54, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W, H);
+      ctx.lineTo(W * 0.46, H);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      ctx.restore();
+
+      // Bold `#18181D` diagonal center slash + gold `VS` badge (Zero-Regression Rule 7.7!)
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = Math.max(12, Math.round(W * 0.015));
+      ctx.beginPath();
+      ctx.moveTo(W * 0.54, 0);
+      ctx.lineTo(W * 0.46, H);
+      ctx.stroke();
+
+      const badgeR = Math.round(W * 0.082);
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = Math.max(8, Math.round(W * 0.01));
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.48, badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK_HEX;
+      ctx.font = `900 ${Math.round(badgeR * 0.92)}px "Arial Rounded MT Bold", Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('VS', W * 0.5, H * 0.48 + 4);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+      ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+    }
+
+    // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
+    if (beat.topPillLabel) {
+      this.drawTopYellowPill(ctx, W, H, beat.topPillLabel);
+    }
+
+    // 6. Safe Action Overlays (clamped strictly inside `[10%, 90%] x [12%, 34%]` above character heads!)
+    if (beat.actionOverlays?.length) {
+      this.drawSafeActionOverlays(ctx, W, H, beat.actionOverlays);
+    }
+
+    // 7. Ultra-Clean 2–4 Word Subtitles (`video_1.mp4` style, `y ≈ 75%`, NO dark box!)
+    let activeSubtitleText = '';
+    if (sb.showCaptions !== false) {
+      activeSubtitleText = this.drawCleanSubtitles(ctx, W, H, beat, timeSec, beatNorm);
+    }
+
+    // 8. Real `iris_wipe` Ending (Zero-Regression Rule 7.7: 0.65s iris close + 0.20s pure black hold!)
+    let irisAlpha = 0;
+    const totalDur = sb.totalDurationSec || beat.endSec;
+    if (beat.transitionType === 'iris_wipe' || isLastBeat) {
+      const remaining = totalDur - timeSec;
+      if (beat.transitionType === 'iris_wipe' && remaining <= 0.85) {
+        if (remaining <= 0.2) {
+          // Pure black hold during final `0.20s`
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, W, H);
+          irisAlpha = 1.0;
+        } else {
+          // Smooth circular iris closing from maxRadius -> 0 over `0.65s`
+          const closeProgress = Math.max(0, Math.min(1, (0.85 - remaining) / 0.65));
+          irisAlpha = closeProgress;
+          const maxR = Math.hypot(W, H) * 0.58;
+          const holeR = Math.max(0, maxR * (1 - closeProgress * closeProgress));
+          ctx.save();
+          ctx.fillStyle = '#000000';
+          ctx.beginPath();
+          ctx.rect(0, 0, W, H);
+          ctx.arc(W * 0.5, H * 0.48, holeR, 0, Math.PI * 2, true);
+          ctx.fill('evenodd');
+          ctx.restore();
+        }
+      }
+    }
+
+    return {
+      timeSec,
+      activeBeatId: beat.beatId,
+      activeZoneId: beat.zoneId,
+      visibleZoneIds,
+      renderedCharacterIds,
+      activeModifierIds: Array.from(activeModifierIds),
+      shotType: beat.camera?.shotType || 'crane_wide_3d',
+      irisAlpha,
+      splitScreenActive: isSplitVs,
+      subtitleText: activeSubtitleText,
+      topPillLabel: beat.topPillLabel || '',
+    };
+  }
+
+  private drawTopYellowPill(ctx: CanvasRenderingContext2D, W: number, H: number, text: string): void {
+    const label = text.trim().toUpperCase();
+    if (!label) return;
+    const fontSize = Math.round(W * 0.056);
+    ctx.save();
+    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+    const metrics = ctx.measureText(label);
+    const padX = Math.round(W * 0.055);
+    const padY = Math.round(W * 0.028);
+    const pillW = Math.min(W * 0.84, metrics.width + padX * 2);
+    const pillH = fontSize + padY * 2;
+    const x = (W - pillW) / 2;
+    const y = Math.round(H * 0.14);
+
+    // Offset ink drop shadow
+    ctx.fillStyle = INK_HEX;
+    ctx.beginPath();
+    ctx.roundRect(x + 6, y + 8, pillW, pillH, pillH * 0.45);
+    ctx.fill();
+
+    // Crisp yellow pill + thick `#18181D` border
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = Math.max(6, Math.round(W * 0.008));
+    ctx.beginPath();
+    ctx.roundRect(x, y, pillW, pillH, pillH * 0.45);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK_HEX;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, W / 2, y + pillH / 2 + 2);
+    ctx.restore();
+  }
+
+  private drawSafeActionOverlays(
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    overlays: Array<Record<string, unknown>>
+  ): void {
+    for (let i = 0; i < Math.min(2, overlays.length); i++) {
+      const ov = overlays[i];
+      const text = String(ov.text || ov.label || '').trim();
+      if (!text) continue;
+      const fontSize = Math.round(W * 0.044);
+      ctx.save();
+      ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", Arial, sans-serif`;
+      const tw = ctx.measureText(text).width;
+      const bw = Math.min(W * 0.78, tw + 44);
+      const bh = fontSize + 28;
+      // Clamped safely inside `[10%, 90%] x [12%, 28%]` well above character head_bbox
+      const x = Math.max(W * 0.1, Math.min(W * 0.9 - bw, (W - bw) / 2));
+      const y = Math.round(H * (0.22 + i * 0.075));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(x, y, bw, bh, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK_HEX;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + bw / 2, y + bh / 2 + 2);
+      ctx.restore();
+    }
+  }
+
+  private drawCleanSubtitles(
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    beat: BeatV7,
+    timeSec: number,
+    beatNorm: number
+  ): string {
+    let text = '';
+    let isDialogue = beat.speech?.mode === 'dialogue';
+
+    if (beat.captions?.length) {
+      const hit = beat.captions.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      const chosen = hit || beat.captions[Math.min(beat.captions.length - 1, Math.floor(beatNorm * beat.captions.length))];
+      if (chosen) {
+        text = String(chosen.text || '').trim();
+        isDialogue = Boolean(chosen.isDialogue || isDialogue);
+      }
+    } else if (beat.speech?.text) {
+      // Fallback 2–4 word clean slicing if previewing prior to backend audio timing pass
+      const words = beat.speech.text
+        .replace(/["“”«»]/g, '')
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      const chunkSize = 3;
+      const totalChunks = Math.max(1, Math.ceil(words.length / chunkSize));
+      const ci = Math.min(totalChunks - 1, Math.floor(beatNorm * totalChunks));
+      text = words.slice(ci * chunkSize, ci * chunkSize + chunkSize).join(' ');
+    }
+
+    if (!text) return '';
+
+    const fontSize = Math.round(W * 0.062);
+    const centerY = Math.round(H * 0.76);
+    ctx.save();
+    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    // Crisp thick `#18181D` outline + soft drop shadow, ZERO heavy background box!
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 5;
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.22));
+    ctx.strokeText(text, W / 2, centerY, W * 0.88);
+
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = isDialogue ? '#FACC15' : '#FFFFFF';
+    ctx.fillText(text, W / 2, centerY, W * 0.88);
+    ctx.restore();
+    return text;
+  }
+
+  dispose(): void {
+    this.clearMountedScene();
+    this.renderer.dispose();
+  }
+}

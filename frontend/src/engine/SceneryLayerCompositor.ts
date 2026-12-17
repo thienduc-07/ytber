@@ -56,6 +56,29 @@ export function getZoneAmbientHex(zone: WorldZoneSpecV2 | undefined): string {
 export class SceneryLayerCompositor {
   private readonly prepared = new Map<string, PreparedZoneScenery>();
   private readonly urlImageCache = new Map<string, HTMLImageElement>();
+  private readonly grainPatternCanvas: HTMLCanvasElement;
+
+  constructor() {
+    // V6 Lightweight Deterministic 2% Micro-Grain Tile (built ONCE, zero per-frame allocation!)
+    const gc = document.createElement('canvas');
+    gc.width = 128;
+    gc.height = 128;
+    const gctx = gc.getContext('2d');
+    if (gctx) {
+      const imgData = gctx.createImageData(128, 128);
+      let s = 918273645 >>> 0;
+      for (let i = 0; i < imgData.data.length; i += 4) {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        const v = (s >>> 24) & 255;
+        imgData.data[i] = v;
+        imgData.data[i + 1] = v;
+        imgData.data[i + 2] = v;
+        imgData.data[i + 3] = 14; // ~2% subtle organic micro-grain!
+      }
+      gctx.putImageData(imgData, 0, 0);
+    }
+    this.grainPatternCanvas = gc;
+  }
 
   public async prepareZones(zones: WorldZoneSpecV2[]): Promise<void> {
     this.prepared.clear();
@@ -147,7 +170,8 @@ export class SceneryLayerCompositor {
 
   /**
    * Draws Tier-1 (`far_bg` -> `mid_bg` -> `floor_stage`) OR Tier-2 (`backdropImagePath`)
-   * BEHIND the transparent WebGL character/prop layer!
+   * BEHIND the transparent WebGL character/prop layer, plus V6 Atmospheric Lighting Polish
+   * (angled soft light shaft, 3px closeup DOF blur, 14% vignette, 2% micro-grain)!
    */
   public drawBackdropBehindCharacters(
     ctx: CanvasRenderingContext2D,
@@ -156,7 +180,8 @@ export class SceneryLayerCompositor {
     outH: number,
     panOffsetPx: { x: number; y: number },
     zoomFactor: number,
-    dofStrength: number
+    dofStrength: number,
+    lightingMood = 'golden_daylight'
   ): boolean {
     const prep = this.prepared.get(zoneId);
     if (!prep) return false;
@@ -180,6 +205,47 @@ export class SceneryLayerCompositor {
       }
     } else if (prep.backdropImg) {
       this.drawOverscanParallaxImage(ctx, prep.backdropImg, outW, outH, panOffsetPx.x, panOffsetPx.y, 0.45, zoomFactor, blurPx, 1.35);
+    }
+
+    // V6 Cinematic Atmospheric Polish Pass:
+    // 1. Soft angled volumetric light beam from window / overhead lamp
+    const isCool =
+      lightingMood === 'moonlit_cold' ||
+      lightingMood === 'night_streetlamps' ||
+      lightingMood === 'neon_sci_fi' ||
+      lightingMood === 'ocean_moonlight';
+    const rayRgb = isCool ? '145, 200, 255' : '255, 224, 166';
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const rayGrad = ctx.createLinearGradient(outW * 0.12, 0, outW * 0.78, outH * 0.68);
+    rayGrad.addColorStop(0.0, `rgba(${rayRgb}, 0.16)`);
+    rayGrad.addColorStop(0.55, `rgba(${rayRgb}, 0.06)`);
+    rayGrad.addColorStop(1.0, `rgba(${rayRgb}, 0.0)`);
+    ctx.fillStyle = rayGrad;
+    ctx.beginPath();
+    ctx.moveTo(outW * 0.02, 0);
+    ctx.lineTo(outW * 0.46, 0);
+    ctx.lineTo(outW * 0.96, outH * 0.72);
+    ctx.lineTo(outW * 0.34, outH * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Subtle 14% edge vignette framing focus center
+    const vig = ctx.createRadialGradient(outW * 0.5, outH * 0.46, outW * 0.34, outW * 0.5, outH * 0.5, outH * 0.68);
+    vig.addColorStop(0.0, 'rgba(8, 12, 22, 0.0)');
+    vig.addColorStop(1.0, 'rgba(8, 12, 22, 0.14)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, outW, outH);
+
+    // 3. Subtle 2% micro-grain adding tactile painterly depth to vector SVGs
+    const pat = ctx.createPattern(this.grainPatternCanvas, 'repeat');
+    if (pat) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.restore();
     }
 
     ctx.restore();

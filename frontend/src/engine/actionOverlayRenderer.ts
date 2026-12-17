@@ -1,21 +1,144 @@
 import * as THREE from 'three';
 import type { ActionOverlayV3 } from '../schema/storyboardV2';
+import type { ActiveDocumentShowcaseProp } from './WorldBuilder';
 import { getCachedSvgImageSync, shouldRenderCalloutTitle } from './svgPropRenderer';
 
 /**
- * Engine V3 Kinetic Action Overlays Renderer (`src/engine/actionOverlayRenderer.ts`)
+ * Engine V3 / V5.1 Kinetic Action Overlays & Document Presentation Layer Renderer (`src/engine/actionOverlayRenderer.ts`)
  *
  * Draws universal storytelling overlays directly onto the `1080×1920` 2D output canvas:
- *  - `comic_text`: Crisp Vietnamese diacritics, thick cartoon outline + drop shadow,
- *    spring pop-in & kinetic styles (`impact_burst`, `tremble`, `slide_pop`, `whisper_float`).
- *  - `callout_bubble`: Clean white/ink-outlined inset bubble displaying close-up SVG artwork
- *    + Vietnamese title pill + pointer tail aimed at `anchorTargetId` (`pop_zoom` / `shake_impact`).
+ *  - `Document Presentation Layer` (V5.1): Renders text-bearing documents (`<text>` SVG,
+ *    newspapers, decrees, contracts, `pop_in`) on the foreground showcase layer with soft drop
+ *    shadow automatically placed in unobstructed free space outside EVERY hero head/hat box!
+ *  - `comic_text` & `callout_bubble`: Strictly ON TOP OF `split_screen_vs`, `spotlight_dramatic`,
+ *    `freeze_intro`, and `crash_zoom`, with `triggerNorm <= 0.45` and readable visibility `>= 1.1s`!
  */
+
+export interface HeroScreenBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
 export interface OverlayAnchorResolver {
   getTargetWorldPos: (targetId: string | null | undefined) => THREE.Vector3 | null;
   /** Optional V4.1 highest character head+hat screen Y coordinate so overlays sit strictly ABOVE hats! */
   getMinHeadTopScreenY?: () => number | null;
+}
+
+function rectIntersectArea(
+  a: { x0: number; y0: number; x1: number; y1: number },
+  b: HeroScreenBox
+): number {
+  const ix0 = Math.max(a.x0, b.x0);
+  const iy0 = Math.max(a.y0, b.y0);
+  const ix1 = Math.min(a.x1, b.x1);
+  const iy1 = Math.min(a.y1, b.y1);
+  if (ix1 <= ix0 || iy1 <= iy0) return 0;
+  return (ix1 - ix0) * (iy1 - iy0);
+}
+
+/**
+ * V5.1 Document Presentation Layer:
+ * Draws active readable documents/newspapers/decrees in the foreground showcase layer
+ * with soft drop shadow in unobstructed open screen space away from every hero's head/hat!
+ */
+export function drawDocumentShowcaseOverlaysV51(
+  ctx: CanvasRenderingContext2D,
+  docs: ActiveDocumentShowcaseProp[],
+  heroBoxes: HeroScreenBox[],
+  width: number,
+  height: number,
+  propSideLocks?: Map<string, 'left' | 'right' | 'top'>
+): void {
+  if (!docs || docs.length === 0) return;
+
+  const avgHeroCx =
+    heroBoxes.length > 0
+      ? heroBoxes.reduce((acc, b) => acc + (b.x0 + b.x1) * 0.5, 0) / heroBoxes.length
+      : width * 0.35;
+  const minHeroTop = heroBoxes.length > 0 ? Math.min(...heroBoxes.map((b) => b.y0)) : height * 0.48;
+
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    const img = getCachedSvgImageSync(doc.svgMarkup);
+    if (!img) continue;
+
+    // V6 Hard Safe Bounds: width <= 46% of frame, x strictly inside [10%, 90%], y ∈ [16%, 55%], ZERO head_bbox overlap!
+    const aspect = Math.max(0.68, Math.min(1.75, (doc.width || 1.25) / Math.max(0.25, doc.height || 0.95)));
+    const cardW = Math.min(Math.round(width * 0.40), Math.round(width * 0.39));
+    const cardH = Math.max(Math.round(height * 0.14), Math.min(Math.round(height * 0.24), Math.round(cardW / aspect)));
+
+    const marginX = Math.round(width * 0.10);
+    const maxX1 = Math.round(width * 0.90);
+    const topSafeY = Math.round(height * 0.16);
+    const maxBottomY = Math.round(height * 0.55);
+
+    const rightX0 = Math.max(marginX, maxX1 - cardW);
+    const leftX0 = marginX;
+    const centerX0 = Math.max(marginX, Math.min(maxX1 - cardW, Math.round((width - cardW) * 0.5)));
+    const aboveHeadY0 = Math.max(Math.round(height * 0.08), Math.min(maxBottomY - cardH, Math.round(minHeroTop - cardH - 24)));
+    const sideY0 = Math.max(topSafeY, Math.min(maxBottomY - cardH, Math.round(height * 0.19) + i * 24));
+
+    const rightCand = { side: 'right' as const, x0: rightX0, y0: sideY0, x1: rightX0 + cardW, y1: sideY0 + cardH };
+    const leftCand = { side: 'left' as const, x0: leftX0, y0: sideY0, x1: leftX0 + cardW, y1: sideY0 + cardH };
+    const topCand = { side: 'top' as const, x0: centerX0, y0: aboveHeadY0, x1: centerX0 + cardW, y1: aboveHeadY0 + cardH };
+    const topRightCand = { side: 'right' as const, x0: rightX0, y0: topSafeY, x1: rightX0 + cardW, y1: topSafeY + cardH };
+    const topLeftCand = { side: 'left' as const, x0: leftX0, y0: topSafeY, x1: leftX0 + cardW, y1: topSafeY + cardH };
+    const topCenterCand = { side: 'top' as const, x0: centerX0, y0: topSafeY, x1: centerX0 + cardW, y1: topSafeY + cardH };
+
+    const lockedSide = propSideLocks?.get(doc.id);
+    const candidates =
+      lockedSide === 'right'
+        ? [rightCand, topCand, leftCand, topRightCand, topCenterCand]
+        : lockedSide === 'left'
+          ? [leftCand, topCand, rightCand, topLeftCand, topCenterCand]
+          : lockedSide === 'top'
+            ? [topCand, rightCand, leftCand, topCenterCand]
+            : avgHeroCx <= width * 0.5
+              ? [rightCand, topCand, leftCand, topRightCand, topCenterCand]
+              : [leftCand, topCand, rightCand, topLeftCand, topCenterCand];
+
+    let chosen = candidates[candidates.length - 1];
+    let bestOverlap = Number.POSITIVE_INFINITY;
+    for (const cand of candidates) {
+      const ov = heroBoxes.reduce((sum, hb) => sum + rectIntersectArea(cand, hb), 0);
+      if (ov === 0) {
+        chosen = cand;
+        bestOverlap = 0;
+        break;
+      }
+      if (ov < bestOverlap) {
+        bestOverlap = ov;
+        chosen = cand;
+      }
+    }
+
+    if (propSideLocks && doc.id) {
+      propSideLocks.set(doc.id, chosen.side);
+    }
+
+    const cx = (chosen.x0 + chosen.x1) * 0.5;
+    const cy = (chosen.y0 + chosen.y1) * 0.5;
+    const dw = chosen.x1 - chosen.x0;
+    const dh = chosen.y1 - chosen.y0;
+
+    ctx.save();
+    ctx.globalAlpha = doc.alpha;
+    ctx.translate(cx, cy);
+    ctx.scale(doc.popScale, doc.popScale);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(10, 14, 24, 0.52)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetX = 8;
+    ctx.shadowOffsetY = 12;
+    ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+    ctx.restore();
+
+    ctx.restore();
+  }
 }
 
 function projectToScreen(
@@ -44,14 +167,19 @@ export function drawActionOverlaysV3(
   camera: THREE.PerspectiveCamera,
   anchorResolver: OverlayAnchorResolver,
   width: number,
-  height: number
+  height: number,
+  beatDurationSec = 2.2,
+  heroBoxes: HeroScreenBox[] = [],
+  activeShotStyle = 'standard'
 ): void {
   if (!overlays || overlays.length === 0) return;
 
   for (let i = 0; i < overlays.length; i++) {
     const ov = overlays[i];
-    const startNorm = ov.triggerNorm ?? 0.15;
-    const durNorm = Math.max(0.12, ov.durationNorm ?? 0.65);
+    // V5.1 Guaranteed Readability: triggerNorm <= 0.45 and display duration >= 1.1s (or until beat end!)
+    const startNorm = Math.min(0.45, Math.max(0, ov.triggerNorm ?? 0.15));
+    const minDurNorm = Math.min(1.0 - startNorm, 1.1 / Math.max(0.3, beatDurationSec));
+    const durNorm = Math.max(minDurNorm, ov.durationNorm ?? 0.72);
     const endNorm = Math.min(1.0, startNorm + durNorm);
     if (beatProgress < startNorm || beatProgress > endNorm) continue;
 
@@ -64,10 +192,24 @@ export function drawActionOverlaysV3(
 
     const anchorWorld = anchorResolver.getTargetWorldPos(ov.anchorTargetId);
     const screenAnchor = projectToScreen(anchorWorld, camera, width, height);
-    const headTopY = anchorResolver.getMinHeadTopScreenY?.() ?? null;
+    const headTopFromBoxes = heroBoxes.length > 0 ? Math.min(...heroBoxes.map((b) => b.y0)) : null;
+    const headTopY = headTopFromBoxes ?? anchorResolver.getMinHeadTopScreenY?.() ?? null;
 
     if (ov.kind === 'comic_text') {
-      drawComicTextOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height, i);
+      drawComicTextOverlay(
+        ctx,
+        ov,
+        screenAnchor,
+        headTopY,
+        u,
+        popIn,
+        alpha,
+        globalSec,
+        width,
+        height,
+        i,
+        activeShotStyle
+      );
     } else if (ov.kind === 'callout_bubble') {
       drawCalloutBubbleOverlay(ctx, ov, screenAnchor, headTopY, u, popIn, alpha, globalSec, width, height);
     }
@@ -85,12 +227,53 @@ function drawComicTextOverlay(
   globalSec: number,
   width: number,
   height: number,
-  idx: number
+  idx: number,
+  activeShotStyle = 'standard'
 ): void {
   const style = ov.style || 'impact_burst';
   const fillCol = ov.color || '#FFD166';
   const strokeCol = ov.strokeColor || '#111111';
   const off = ov.offsetNorm || [0.16, -0.14];
+
+  // V6 Special Split-Screen Diagonal Center Ribbon Lock:
+  // On `split_screen_vs`, ALWAYS anchor `comic_text` squarely onto the diagonal slash (`y ≈ 50%`)
+  // with high-contrast dark ribbon backing — NEVER covering the top character's eyes!
+  if (activeShotStyle === 'split_screen_vs') {
+    const text = (ov.text || '').trim().slice(0, 26);
+    const fontSize = text.length > 14 ? 50 : text.length > 9 ? 60 : 68;
+    const scale =
+      popIn < 1
+        ? 0.65 + (0.42 * Math.sin(popIn * Math.PI * 0.68)) / Math.sin(Math.PI * 0.68)
+        : 1.0;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(width * 0.5, height * 0.5 + idx * (fontSize + 36));
+    ctx.rotate((-3.1 * Math.PI) / 180);
+    ctx.scale(scale, scale);
+    ctx.font = `900 ${fontSize}px "Montserrat", "Be Vietnam Pro", "Arial Black", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const mw = Math.min(width * 0.80, ctx.measureText(text).width);
+    const ribW = mw + 62;
+    const ribH = fontSize * 1.32;
+    ctx.fillStyle = 'rgba(14, 16, 24, 0.94)';
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.roundRect(-ribW * 0.5, -ribH * 0.5, ribW, ribH, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = Math.max(12, Math.round(fontSize * 0.2));
+    ctx.strokeText(text, 0, 0, width * 0.78);
+    ctx.fillStyle = fillCol;
+    ctx.fillText(text, 0, 0, width * 0.78);
+    ctx.restore();
+    return;
+  }
 
   let x = screenAnchor.x + off[0] * width;
   let y = screenAnchor.y + off[1] * height;
@@ -120,12 +303,12 @@ function drawComicTextOverlay(
     scale *= 0.86;
   }
 
-  // V4.1 Anti-Overlap Head/Hat Guard + Strict Safe Zone x ∈ [10%, 90%], y ∈ [12%, 70%]!
-  if (headTopY !== null && y > headTopY - 72) {
-    y = headTopY - 82;
+  // V6 Zero Face-Occlusion Guard + Strict Safe Zone x ∈ [12%, 88%], y ∈ [10%, 55%]!
+  if (headTopY !== null && y > headTopY - 76) {
+    y = headTopY - 86;
   }
   x = Math.max(width * 0.14, Math.min(width * 0.86, x));
-  y = Math.max(height * 0.12, Math.min(height * 0.70, y));
+  y = Math.max(height * 0.10, Math.min(height * 0.55, y));
 
   ctx.save();
   ctx.globalAlpha = alpha;

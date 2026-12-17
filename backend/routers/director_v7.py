@@ -1,0 +1,325 @@
+"""
+FastAPI Router for Engine V7 ("INFINITE 3D HYBRID STUDIO") — `/api/v1/director/v7/*` & `/api/v7/*`.
+
+Endpoints:
+  - GET  /api/v1/director/v7/demos             -> Lists the 3 infinite declarative 3D JSON demos
+  - GET  /api/v1/director/v7/demos/{demo_id}   -> Returns full validated V7 JSON for a demo
+  - GET  /api/v1/director/v7/prompt-template   -> Live schema-synced "Copy Prompt Chuẩn V7"
+  - GET  /api/v7/prompt-template               -> Shorthand alias for live schema-synced prompt
+  - POST /api/v1/director/v7/validate          -> Universal V7 Import (Normalizer + Validator + Gemini AI Auto-Adapt + HTTP 422)
+  - POST /api/v7/import                        -> Shorthand alias for Universal V7 Import
+  - POST /api/v1/director/v7/audio-stream      -> SSE streaming V7 Audio-First synthesis
+  - POST /api/v1/director/v7/render-mp4        -> Headless Playwright WebGL -> FFmpeg VideoToolbox MP4 export
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import uuid
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from backend.core.config import settings
+from backend.director_v7.audio_pipeline import (
+    load_dashboard_channel_brand,
+    synthesize_v7_storyboard_audio_stream,
+)
+from backend.director_v7.demos import get_v7_demo, list_v7_demos
+from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
+from backend.director_v7.validator import (
+    validate_and_repair_v7_storyboard,
+    validate_v7_with_normalization,
+)
+from backend.threads_studio.paths import STATIC_DIR
+from backend.v7_normalizer import (
+    ai_auto_adapt_to_v7_with_gemini,
+    build_v7_prompt_template_from_schema,
+    format_pydantic_errors_vi,
+)
+
+router = APIRouter(prefix="/api/v1/director/v7", tags=["Engine V7 Infinite 3D Hybrid"])
+v7_short_router = APIRouter(prefix="/api/v7", tags=["Engine V7 Infinite 3D Hybrid"])
+
+
+class ValidateV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Optional[Dict[str, Any]] = None
+    channelBrand: Optional[str] = None
+    enableAiAutoAdapt: bool = True
+
+
+class AudioV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Dict[str, Any]
+    narratorVoice: str = "vi-VN-NamMinhNeural"
+    personaId: Optional[str] = None
+    bgmPack: Optional[str] = None
+
+
+class RenderV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Dict[str, Any]
+    narratorVoice: str = "vi-VN-NamMinhNeural"
+    personaId: Optional[str] = None
+    bgmPack: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    fps: int = 30
+    skipAudioSynthesis: bool = False
+
+
+async def _run_universal_v7_import(
+    raw_payload: Dict[str, Any],
+    channel_brand: Optional[str] = None,
+    enable_ai_auto_adapt: bool = True,
+):
+    """
+    Core V7 Import pipeline shared by `/api/v1/director/v7/validate` and `/api/v7/import`:
+      1. Runs `v7_normalizer` + `StoryboardV7` validation.
+      2. If `ValidationError` still occurs AND `GEMINI_API_KEY` is configured, triggers
+         1-step Gemini AI Auto-Adapt with `StoryboardV7.model_json_schema()` and re-validates.
+      3. Returns clean HTTP 422 with Vietnamese field-level details on irrecoverable JSON — NEVER HTTP 500!
+    """
+    if not isinstance(raw_payload, dict):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "JSON storyboard phải là một đối tượng `{...}` hợp lệ.",
+                "errors": [{"field": "root", "message": "Dữ liệu đầu vào phải là JSON object `{...}`."}],
+            },
+        )
+
+    brand = (channel_brand or "").strip() or load_dashboard_channel_brand("YTBER")
+    first_exc: Optional[Exception] = None
+
+    try:
+        sb, warnings, variety, norm_report = validate_v7_with_normalization(raw_payload, channel_brand=brand)
+        return {
+            "storyboard": sb,
+            "warnings": warnings,
+            "shotVariety": variety,
+            "normalization": norm_report,
+        }
+    except ValidationError as exc:
+        first_exc = exc
+        err_payload = format_pydantic_errors_vi(exc)
+    except ValueError as exc:
+        first_exc = exc
+        err_payload = {
+            "detail": f"Cấu trúc JSON V7 không hợp lệ: {exc}",
+            "errors": [{"field": "root", "message": str(exc)}],
+        }
+    except Exception as exc:
+        first_exc = exc
+        err_payload = {
+            "detail": f"Không thể đọc JSON V7 ({type(exc).__name__}): {exc}",
+            "errors": [{"field": "root", "message": str(exc)}],
+        }
+
+    # Step 2: Gemini AI Auto-Adapt fallback if deterministic normalization still failed
+    if enable_ai_auto_adapt:
+        adapted = await ai_auto_adapt_to_v7_with_gemini(
+            raw_json=raw_payload,
+            error_summary=err_payload["detail"],
+            channel_brand=brand,
+        )
+        if isinstance(adapted, dict):
+            try:
+                sb, warnings, variety, norm_report = validate_v7_with_normalization(adapted, channel_brand=brand)
+                norm_report["normalized"] = True
+                norm_report["usedAiAutoAdapt"] = True
+                norm_report["actions"].append(
+                    "Đã dùng chế độ Gemini AI Auto-Adapt để sửa cấu trúc JSON về đúng chuẩn StoryboardV7."
+                )
+                base_sum = norm_report.get("summary") or f"Đã chuyển đổi sang {len(sb.get('beats') or [])} beats chuẩn V7"
+                norm_report["summary"] = f"{base_sum} (AI Auto-Adapt)"
+                return {
+                    "storyboard": sb,
+                    "warnings": warnings,
+                    "shotVariety": variety,
+                    "normalization": norm_report,
+                }
+            except ValidationError as exc2:
+                err_payload = format_pydantic_errors_vi(exc2)
+            except Exception as exc2:
+                err_payload = {
+                    "detail": f"AI Auto-Adapt không thể chuẩn hóa JSON ({type(exc2).__name__}): {exc2}",
+                    "errors": [{"field": "root", "message": str(exc2)}],
+                }
+
+    # Step 3: Always return structured HTTP 422 in Vietnamese — NEVER HTTP 500!
+    return JSONResponse(status_code=422, content=err_payload)
+
+
+@router.get("/demos")
+async def api_list_v7_demos():
+    return {"demos": list_v7_demos(), "channelBrand": load_dashboard_channel_brand("YTBER")}
+
+
+@router.get("/demos/{demo_id}")
+async def api_get_v7_demo(demo_id: str):
+    brand = load_dashboard_channel_brand("YTBER")
+    try:
+        raw = get_v7_demo(demo_id, channel_brand=brand)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy demo V7 '{demo_id}'.")
+    sb, warnings, variety, norm_report = validate_v7_with_normalization(raw, channel_brand=brand)
+    return {
+        "storyboard": sb,
+        "warnings": warnings,
+        "shotVariety": variety,
+        "normalization": norm_report,
+    }
+
+
+@router.get("/prompt-template")
+async def api_v7_prompt_template(
+    topic: Optional[str] = Query(default=None),
+    channelBrand: Optional[str] = Query(default=None),
+):
+    """Returns a live schema-synced Vietnamese AI Director V7 prompt + sample JSON from `schemas.py`."""
+    brand = (channelBrand or "").strip() or load_dashboard_channel_brand("YTBER")
+    return build_v7_prompt_template_from_schema(channel_brand=brand, topic_hint=topic)
+
+
+@v7_short_router.get("/prompt-template")
+async def api_v7_short_prompt_template(
+    topic: Optional[str] = Query(default=None),
+    channelBrand: Optional[str] = Query(default=None),
+):
+    """Shorthand alias `GET /api/v7/prompt-template` synced directly with `schemas.py`."""
+    brand = (channelBrand or "").strip() or load_dashboard_channel_brand("YTBER")
+    return build_v7_prompt_template_from_schema(channel_brand=brand, topic_hint=topic)
+
+
+@router.post("/validate")
+async def api_validate_v7_storyboard(req: ValidateV7Request):
+    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
+    return await _run_universal_v7_import(
+        raw_payload=raw_sb,
+        channel_brand=req.channelBrand,
+        enable_ai_auto_adapt=req.enableAiAutoAdapt,
+    )
+
+
+@v7_short_router.post("/import")
+async def api_v7_short_import(req: ValidateV7Request):
+    """Shorthand alias `POST /api/v7/import` accepting either `{storyboard: {...}}` or raw JSON directly."""
+    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
+    return await _run_universal_v7_import(
+        raw_payload=raw_sb,
+        channel_brand=req.channelBrand,
+        enable_ai_auto_adapt=req.enableAiAutoAdapt,
+    )
+
+
+@router.post("/audio-stream")
+async def api_v7_audio_stream(req: AudioV7Request):
+    """SSE stream synthesizing Engine V7 audio with exact beat boundary lock + female voice preservation."""
+    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(req.storyboard.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+    audio_dir = Path(settings.AUDIO_STORAGE_PATH)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    m4a_name = f"v7_{story_id}_{uuid.uuid4().hex[:6]}.m4a"
+    out_m4a = str(audio_dir / m4a_name)
+
+    async def _gen():
+        try:
+            async for evt in synthesize_v7_storyboard_audio_stream(
+                storyboard=req.storyboard,
+                output_m4a_path=out_m4a,
+                narrator_voice=req.narratorVoice,
+                persona_id=req.personaId,
+                bgm_pack=req.bgmPack,
+            ):
+                if evt.get("event") == "complete":
+                    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+                    static_dst = STATIC_DIR / m4a_name
+                    shutil.copy2(out_m4a, static_dst)
+                    evt["audioUrl"] = f"/static/{m4a_name}"
+                    if isinstance(evt.get("storyboard"), dict):
+                        evt["storyboard"]["audioUrl"] = f"/static/{m4a_name}"
+                yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            err_evt = {"event": "error", "detail": f"Lỗi tạo âm thanh V7: {exc}"}
+            yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+@router.post("/render-mp4")
+async def api_v7_render_mp4(req: RenderV7Request):
+    """Headless Three.js WebGL + Playwright -> FFmpeg VideoToolbox MP4 export with QA Gate."""
+    brand = load_dashboard_channel_brand("YTBER")
+    try:
+        sb, warnings, variety = validate_and_repair_v7_storyboard(req.storyboard, channel_brand=brand)
+    except ValidationError as exc:
+        return JSONResponse(status_code=422, content=format_pydantic_errors_vi(exc))
+    except Exception as exc:
+        return JSONResponse(status_code=422, content={"detail": f"JSON V7 không hợp lệ trước khi render: {exc}"})
+
+    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+    run_id = uuid.uuid4().hex[:6]
+
+    V7_RENDERS_DIR.mkdir(parents=True, exist_ok=True)
+    audio_m4a_path: Optional[str] = None
+
+    if not req.skipAudioSynthesis:
+        audio_m4a_path = str(V7_RENDERS_DIR / f"{story_id}_{run_id}.m4a")
+        last_complete: Optional[Dict[str, Any]] = None
+        async for evt in synthesize_v7_storyboard_audio_stream(
+            storyboard=sb,
+            output_m4a_path=audio_m4a_path,
+            narrator_voice=req.narratorVoice,
+            persona_id=req.personaId,
+            bgm_pack=req.bgmPack,
+        ):
+            if evt.get("event") == "complete":
+                last_complete = evt
+        if last_complete and isinstance(last_complete.get("storyboard"), dict):
+            sb = last_complete["storyboard"]
+            warnings = list(last_complete.get("warnings") or warnings)
+            variety = dict(last_complete.get("shotVariety") or variety)
+    elif sb.get("audioUrl"):
+        cand_name = Path(str(sb["audioUrl"])).name
+        cand_static = STATIC_DIR / cand_name
+        if cand_static.is_file():
+            audio_m4a_path = str(cand_static)
+
+    out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
+    out_mp4 = V7_RENDERS_DIR / out_fname
+
+    render_res = await asyncio.to_thread(
+        render_v7_mp4,
+        sb,
+        str(out_mp4),
+        audio_m4a_path,
+        req.width,
+        req.height,
+        req.fps,
+    )
+
+    dashboard_dir = Path(settings.RENDER_STORAGE_PATH) / "story25d"
+    dashboard_dir.mkdir(parents=True, exist_ok=True)
+    dashboard_copy = dashboard_dir / out_fname
+    shutil.copy2(out_mp4, dashboard_copy)
+
+    return {
+        "filename": out_fname,
+        "videoUrl": f"/api/v1/dashboard/videos/file/{out_fname}",
+        "durationSec": render_res["durationSec"],
+        "totalFrames": render_res["totalFrames"],
+        "width": render_res["width"],
+        "height": render_res["height"],
+        "qa": render_res["qa"],
+        "warnings": warnings,
+        "shotVariety": variety,
+        "consoleErrors": render_res["consoleErrors"],
+        "storyboard": sb,
+    }

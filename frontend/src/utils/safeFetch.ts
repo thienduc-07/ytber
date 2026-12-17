@@ -57,6 +57,14 @@ export async function safeReadJson<T = any>(resp: Response): Promise<SafeJsonRes
   }
 
   if (!resp.ok) {
+    if (resp.status >= 500 && raw.trim().length === 0) {
+      return {
+        ok: false,
+        status: resp.status,
+        data: null,
+        errorMessage: `Không kết nối được máy chủ Backend (HTTP ${resp.status} — cổng 8000 đang tắt hoặc vừa khởi động lại).`,
+      };
+    }
     const detail =
       (parsed && typeof parsed === 'object' && (parsed.detail || parsed.message || parsed.error)) ||
       raw.trim().slice(0, 180) ||

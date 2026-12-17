@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '../components/layout/Header';
+import { EngineV7Panel } from '../components/studio/EngineV7Panel';
 import {
   UnifiedVoicePanel,
   type UnifiedVoiceConfig,
@@ -346,6 +347,7 @@ export const StoryStudio25DPage: React.FC = () => {
   const [unifiedVoiceId, setUnifiedVoiceId] = useState<string>('vi-VN-NamMinhNeural');
   const [unifiedPersonaId, setUnifiedPersonaId] = useState<string>('adam_viral_free');
   const [showCaptions, setShowCaptions] = useState<boolean>(true);
+  const [engineMode, setEngineMode] = useState<'v7_3d' | 'v6_legacy'>('v7_3d');
   const [studioTab, setStudioTab] = useState<'script' | 'beats' | 'export'>('script');
   const [useWatermark, setUseWatermark] = useState<boolean>(true);
   const [watermark, setWatermark] = useState<WatermarkConfig>(() => {
@@ -962,6 +964,50 @@ export const StoryStudio25DPage: React.FC = () => {
       <Header />
       {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
 
+      {/* Engine Version Switcher: V7 Infinite 3D Hybrid (Default) vs V6 2D Legacy */}
+      <div className="max-w-[1520px] w-full mx-auto px-4 sm:px-6 pt-4">
+        <div className="bg-[#191626] border border-[#2f2746] rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Clapperboard className="w-4 h-4 text-amber-400" />
+            <span className="text-xs sm:text-sm font-extrabold text-white">2.5D / 3D Story Studio</span>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
+              {engineMode === 'v7_3d' ? 'Engine V7 · Infinite 3D Hybrid' : 'Engine V6 · 2D Legacy'}
+            </span>
+          </div>
+          <div className="inline-flex bg-[#110f1a] p-1 rounded-xl border border-[#2b2440] gap-1">
+            <button
+              type="button"
+              data-testid="btn-engine-v7"
+              onClick={() => setEngineMode('v7_3d')}
+              className={`px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                engineMode === 'v7_3d'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-[#b7add0] hover:text-white'
+              }`}
+            >
+              V7 Infinite 3D Hybrid (Khuyên dùng)
+            </button>
+            <button
+              type="button"
+              data-testid="btn-engine-v6"
+              onClick={() => setEngineMode('v6_legacy')}
+              className={`px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                engineMode === 'v6_legacy'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-[#b7add0] hover:text-white'
+              }`}
+            >
+              V6 2D Legacy
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {engineMode === 'v7_3d' ? (
+        <main className="max-w-[1520px] w-full mx-auto px-4 sm:px-6 py-4 flex-1">
+          <EngineV7Panel />
+        </main>
+      ) : (
       <main className="max-w-[1520px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-6 items-start flex-1">
         {/* LEFT COLUMN (~60%): 3 Clean Workflow Tabs */}
         <section className="xl:col-span-7 space-y-4">
@@ -971,7 +1017,7 @@ export const StoryStudio25DPage: React.FC = () => {
               <Clapperboard className="w-4 h-4 text-amber-400" />
               <span className="text-sm font-extrabold text-white">2.5D Story Studio</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
-                Engine V5
+                Engine V6
               </span>
             </div>
 
@@ -1808,6 +1854,7 @@ export const StoryStudio25DPage: React.FC = () => {
           </div>
         </aside>
       </main>
+      )}
     </div>
   );
 };

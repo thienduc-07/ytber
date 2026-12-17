@@ -350,11 +350,11 @@ export function buildFreeAiDirectorPromptV4(
   pacingMode: 'fast_viral' | 'slow_dread' | 'balanced',
   bgmPack: string = 'auto_story'
 ): string {
-  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V5 — Cinema Shots + Crowd + Infinite Scenery) cho video dọc 9:16 tiếng Việt.
-Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V5/V4.6/V4/V3/V2, không viết thêm chữ ngoài JSON):
+  return `Bạn là Đạo diễn Hoạt hình 2.5D chuẩn kênh YouTube Shorts viral (Universal Engine V6 — Cutaway 4 Theme + Multi-Panel + Zero Face-Occlusion + Infinite Scenery) cho video dọc 9:16 tiếng Việt.
+Đọc kịch bản bên dưới và CHỈ TRẢ VỀ DUY NHẤT 1 KHỐI JSON HỢP LỆ (tương thích V6/V5.1/V5/V4.6/V4/V3/V2, không viết thêm chữ ngoài JSON):
 
 {
-  "version": "5.0",
+  "version": "6.0",
   "title": "Tiêu đề ngắn gọn",
   "genre": "everyday_comedy | historical_ancient | explainer_traffic_city | horror_folklore | medical_drama | culinary_life | courtroom_legal | science_space | business_drama | universal_diorama",
   "eraLabel": "Tên bối cảnh / chủ đề tiếng Việt",
@@ -437,7 +437,7 @@ export function buildFreeAiDirectorPromptV4(
       "durationSec": 2.2,
       "bgmMood": "explainer_bright | reflective_piano | comedy_playful | drama_tension | horror_ambient",
       "energy": "normal | excited | reflective",
-      "transitionType": "none | cut | crossfade | whip_pan | iris_wipe | fade_black",
+      "transitionType": "none | diagonal_wipe | zoom_blur_transition | whip_pan | crossfade | iris_wipe | fade_black",
       "speech": {
         "mode": "narrator | dialogue",
         "speakerId": null,
@@ -446,7 +446,9 @@ export function buildFreeAiDirectorPromptV4(
       },
       "camera": {
         "moveType": "smooth_fly_pan | whip_pan | dolly_through | tracking_follow | punch_zoom | crash_zoom | rack_focus | dramatic_reveal | over_the_shoulder | orbit | dolly_in",
-        "shotStyle": "standard | spotlight_dramatic | split_screen_vs | freeze_intro | crash_zoom | whip_pan | rack_focus | dramatic_reveal | over_the_shoulder | dutch_tension",
+        "shotStyle": "standard | cutaway_card | split_screen_vs | comic_trio | pip_monitor | spotlight_dramatic | freeze_intro | crash_zoom | whip_pan | rack_focus | dramatic_reveal | over_the_shoulder | dutch_tension",
+        "cutawayTheme": "tv_news | polaroid_flash | blueprint_chart | cctv_monitor (chỉ dùng khi shotStyle='cutaway_card')",
+        "cutawayLabel": "Tiêu đề ngắn hiển thị trên màn hình TV/Polaroid/CCTV/PiP",
         "framing": "wide_establishing | medium_chest | closeup_face | extreme_eyes | over_shoulder | low_angle_hero | dutch_tilt | macro_prop",
         "transitionDurationSec": 0.42,
         "focusTargetId": "char_1 (HOẶC char_2 HOẶC prop_id cụ thể!)"
@@ -460,6 +462,8 @@ export function buildFreeAiDirectorPromptV4(
           "lookAtTarget": "camera | left | right | prop | down | speaker",
           "attachedTo": null,
           "attachSlot": "standing | sitting_chair | driver_seat | behind_desk | on_balcony",
+          "entryMotion": "none | enter_from_side | exit_offscreen | pass_across",
+          "entryDirection": "left | right",
           "heldPropSvg": null,
           "appearanceOverride": {
             "hairStyle": "custom_svg",
@@ -484,10 +488,18 @@ export function buildFreeAiDirectorPromptV4(
           "seed": 42
         }
       ],
+      "propOverrides": [
+        {
+          "propId": "prop_custom_1",
+          "visible": true,
+          "localPos": [0, 0, -1.8],
+          "scale": 1.0
+        }
+      ],
       "propAnimations": [
         {
           "propId": "prop_custom_1",
-          "type": "swap_state | swing_use | shake_vibrate | pop_in | fade_out | detach_fall | move_to | scale_pulse | hinge_door | wheel_spin | chair_slide | clock_hands | oil_lamp_flicker",
+          "type": "swap_state | exit_offscreen | enter_from_side | pass_across | swing_use | shake_vibrate | pop_in | fade_out | detach_fall | move_to | scale_pulse | hinge_door | wheel_spin | chair_slide | clock_hands | oil_lamp_flicker",
           "targetState": "state_after",
           "targetPos": [0, 1.2, -1.8],
           "triggerNorm": 0.2,
@@ -537,24 +549,26 @@ export function buildFreeAiDirectorPromptV4(
   ]
 }
 
-LUẬT CỨNG BẮT BUỘC (UNIVERSAL ENGINE V4.6 — CHUẨN SHORTS CHUYÊN NGHIỆP):
-1. KHÔNG GIỚI HẠN 13 CẢNH: Chia kịch bản thành **20–32 Visual Beats** (mỗi beat 1.5–2.8s).
-2. BẮT BUỘC VẼ \`backdropLayers\` RIÊNG BIỆT CHO MỖI \`zone\` (CHẤM DỨT LẶP BỐI CẢNH!):
-   - Mỗi \`zone\` PHẢI tự thiết kế tối thiểu 3 lớp SVG (\`far_bg\`, \`mid_bg\`, \`floor_stage\`, có thể thêm \`fg_frame\`) khổ \`viewBox="0 0 1560 1920"\`, phong cách hoạt hình viền nét sạch, phối màu sáng rõ, giữ thoáng vùng giữa \`y: 45%–80%\` để nhân vật nổi bật, kèm \`horizonYNorm\` (\`0.62–0.74\`).
+LUẬT CỨNG BẮT BUỘC (UNIVERSAL ENGINE V6 — ĐA DẠNG CẢNH ĐIỆN ẢNH, KHÔNG NHÀM CHÁN):
+1. KHÔNG GIỚI HẠN 13 CẢNH: Chia kịch bản thành **20–32 Visual Beats** (mỗi beat 1.5–2.8s). Trong mỗi video 60–90 giây BẮT BUỘC có ít nhất **10–14 biến đổi khung hình khác nhau** (tuyệt đối không để nhân vật đứng 1 góc suốt nhiều beat!).
+2. XEN KẼ CẢNH ĐẶC TẢ TOÀN MÀN HÌNH (\`cutaway_card\`) & ĐA KHUNG (\`split_screen_vs\`, \`comic_trio\`, \`pip_monitor\`):
+   - Cứ mỗi 4–6 beat BẮT BUỘC xen kẽ 1 beat \`shotStyle: "cutaway_card"\` kèm \`cutawayTheme\` phù hợp nội dung:
+     * \`tv_news\`: bản tin TV có scanline + dải \`TIN NÓNG\` chạy ngang.
+     * \`polaroid_flash\`: ảnh chụp chớp flash + khung Polaroid nghiêng \`-4°\`.
+     * \`blueprint_chart\`: sơ đồ/biểu đồ/tài liệu trên bảng xanh quét nét trái→phải.
+     * \`cctv_monitor\`: màn hình camera an ninh có 4 góc ngắm + chấm đỏ \`● REC\` + timecode.
+   - Tích cực phối hợp \`split_screen_vs\` (chia chéo 2 ngăn lạnh/nóng trượt ngược chiều), \`comic_trio\` (3 dải truyện tranh bật mở 0%→33%→66%), \`pip_monitor\` (khung camera phụ góc trên phải), \`spotlight_dramatic\`, \`freeze_intro\` và \`crash_zoom\`.
+   - Khi chuyển sang \`zone\` mới dùng \`"transitionType": "diagonal_wipe"\` (quét chéo mượt 0.22s) hoặc \`"zoom_blur_transition"\`; beat cuối dùng \`"transitionType": "iris_wipe"\` để đóng màn tròn kết phim!
+3. BẮT BUỘC VẼ \`backdropLayers\` RIÊNG BIỆT CHO MỖI \`zone\` (CHẤM DỨT LẶP BỐI CẢNH!):
+   - Mỗi \`zone\` PHẢI tự thiết kế tối thiểu 3 lớp SVG (\`far_bg\`, \`mid_bg\`, \`floor_stage\`, có thể thêm \`fg_frame\`) khổ \`viewBox="0 0 1560 1920"\`, phong cách hoạt hình viền nét sạch, phối màu sáng rõ, giữ thoáng vùng giữa \`y: 45%–80%\`, kèm \`horizonYNorm\` (\`0.62–0.74\`).
    - **CẤM TUYỆT ĐỐI 2 zone khác nhau dùng chung bố cục kiến trúc hoặc bảng màu giống nhau!**
-3. ĐỦ QUÂN SỐ & ĐÁM ĐÔNG (\`crowdGroups[]\`):
-   - Khi lời thoại nhắc tới nhiều người ("năm ông trùm", "ba tên lính", "đám đông", "dân làng", "cả lớp"...), BẮT BUỘC thêm \`crowdGroups[]\` đủ quân số với \`archetype\`, \`formation\`, \`reaction\` phù hợp.
-4. CAMERA ĐIỆN ẢNH THẬT & ĐẠO CỤ ĐÚNG TỶ LỆ:
-   - Phối hợp đa dạng \`shotStyle\` (\`spotlight_dramatic\` rọi đèn sân khấu vào nhân vật tâm điểm, \`split_screen_vs\` chia 2 khung đối đầu Trên/Dưới, \`freeze_intro\` mờ nền + dải băng giới thiệu nhân vật, \`crash_zoom\` giật cận + Speed Lines ở cú twist, \`rack_focus\`, \`dramatic_reveal\`) và dùng \`"transitionType": "iris_wipe"\` (hoặc \`"fade_black"\`) ở beat cuối để kết phim trọn vẹn!
-   - Đạo cụ tài liệu/báo/mật lệnh luôn đủ lớn để đọc rõ (\`width: 1.0–1.4\`); bàn/quầy cao \`<= 0.95m\`; đồ cầm tay nhỏ (ly, vali, điện thoại) \`<= 0.55m\`.
-   - Với nhân vật nữ có thoại (\`mode: "dialogue"\`), ghi đúng \`voiceId: "vi-VN-HoaiMyNeural"\` trong \`cast[]\` để giữ đúng giọng nữ chuẩn!
-5. TẠO HÌNH, MŨ LỊCH SỬ & NON-STICKY FACE EFFECT:
-   - Dùng đúng \`bowler_hat\` (mũ quả dưa cổ điển), \`conical_soldier_hat\`, \`mandarin_hat\`, \`conical_leaf_hat\`, \`royal_crown\`.
-   - Thay đổi vật lý (\`hairStyle\`, \`customHairSvg\`, \`outfitStyle\`, \`outfitTint\`, \`headgear\`) kế thừa sang beat sau; \`faceEffect\` và \`heldPropSvg\` theo beat tự reset ở beat kế tiếp.
-6. CHỐNG SPAM SFX CHUÔNG & KHÓA LIP-SYNC:
-   - **Ít nhất 50–60% số beat BẮT BUỘC để \`"sfx": []\`** cho giọng kể + nhạc nền thở tự nhiên!
-   - Danh sách SFX đời thường êm tai: \`pop_soft\`, \`whoosh_clean\`, \`paper_flip\`, \`stamp_thud\`, \`cash_chime\`, \`wood_tap\`, \`crowd_gasp_soft\`.
-   - **CHỈ DÙNG \`brass_bell_triple\` TỐI ĐA 1–2 LẦN/VIDEO** (cách nhau >= 18s tại mốc chuyển hồi/mở-kết đắt giá). Không dùng \`horror_violin_sting\` ngoài thể loại kinh dị.
+4. ĐỦ QUÂN SỐ (\`crowdGroups[]\`), TƯ THẾ ĐA DẠNG & ĐẠO CỤ KHÔNG CHE MẶT:
+   - Khi lời thoại nhắc nhiều người ("năm ông trùm", "ba tên lính", "đám đông", "dân làng"...), thêm \`crowdGroups[]\` đủ quân số.
+   - Luân phiên \`action\` & \`pose\` phong phú (\`idle\`, \`smug\`, \`thinking\`, \`explaining\`, \`shocked_sweat\`, \`sit\` — khi \`sit\` hệ thống tự dựng bàn/ghế tiền cảnh có đèn bàn!), tuyệt đối KHÔNG ghi trùng \`characterId\` 2 lần trong cùng 1 beat \`staging[]\`.
+   - Khi vật thể/động vật/xe cần chạy mất, lao vào hoặc chạy xuyên màn hình: dùng \`exit_offscreen\` / \`enter_from_side\` / \`pass_across\` hoặc \`propOverrides: [{ "propId": "...", "visible": false }]\`.
+   - Mũ \`cap\` tự đồng bộ màu theo \`primaryColor\` (VD cảnh sát áo xanh đen → mũ xanh đen + phù hiệu \`accentColor\`); với nhân vật nữ có thoại ghi \`voiceId: "vi-VN-HoaiMyNeural"\`.
+5. CHỐNG SPAM SFX CHUÔNG & KHÓA LIP-SYNC:
+   - **Ít nhất 50–60% số beat BẮT BUỘC để \`"sfx": []\`** cho giọng kể + nhạc nền thở tự nhiên; chỉ dùng \`brass_bell_triple\` tối đa 1–2 lần/video (cách >= 18s).
    - 75–80% đầu dùng \`bgmMood: "explainer_bright"\` (hoặc \`"comedy_playful"\`), 20% cuối chuyển sang \`bgmMood: "reflective_piano"\` + \`energy: "reflective"\`.
    - Mọi đoạn dẫn chuyện ngôi thứ 3 BẮT BUỘC \`"mode": "narrator", "speakerId": null, "lipSyncTargetId": null\` (khóa cứng miệng khép 100%).
    - Nếu \`callout_bubble.svgMarkup\` đã vẽ thẻ \`<text>\` thì để \`title: null\` (tránh lặp chữ).

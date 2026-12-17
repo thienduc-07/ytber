@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { DashboardPage } from './pages/DashboardPage';
 import { Preview25DPage } from './pages/Preview25DPage';
+import { RenderV7Page } from './pages/RenderV7Page';
 import { StoryStudio25DPage } from './pages/StoryStudio25DPage';
 import { ThreadsStudioPage } from './pages/ThreadsStudioPage';
 
@@ -13,6 +14,7 @@ export const App: React.FC = () => {
         <Route path="/studio-25d" element={<StoryStudio25DPage />} />
         <Route path="/threads-studio" element={<ThreadsStudioPage />} />
         <Route path="/preview-25d" element={<Preview25DPage />} />
+        <Route path="/render-v7" element={<RenderV7Page />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

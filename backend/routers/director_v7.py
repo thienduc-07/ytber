@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from backend.core.config import settings
+from backend.core.universal_adapter import adapt_to_v7, build_universal_prompt_blueprint
 from backend.director_v7.audio_pipeline import (
     load_dashboard_channel_brand,
     synthesize_v7_storyboard_audio_stream,
@@ -46,12 +47,16 @@ from backend.v7_normalizer import (
 
 router = APIRouter(prefix="/api/v1/director/v7", tags=["Engine V7 Infinite 3D Hybrid"])
 v7_short_router = APIRouter(prefix="/api/v7", tags=["Engine V7 Infinite 3D Hybrid"])
+blueprint_router = APIRouter(prefix="/api", tags=["Universal Prompt Blueprint"])
 
 
 class ValidateV7Request(BaseModel):
     model_config = ConfigDict(extra="allow")
-    storyboard: Optional[Dict[str, Any]] = None
+    storyboard: Optional[Any] = None
+    raw_json_text: Optional[str] = None
     channelBrand: Optional[str] = None
+    autoDirector: bool = True
+    enableExplainer: bool = True
     enableAiAutoAdapt: bool = True
 
 
@@ -76,31 +81,31 @@ class RenderV7Request(BaseModel):
 
 
 async def _run_universal_v7_import(
-    raw_payload: Dict[str, Any],
+    raw_payload: Any,
     channel_brand: Optional[str] = None,
     enable_ai_auto_adapt: bool = True,
+    auto_director: bool = True,
+    enable_explainer: bool = True,
 ):
     """
-    Core V7 Import pipeline shared by `/api/v1/director/v7/validate` and `/api/v7/import`:
-      1. Runs `v7_normalizer` + `StoryboardV7` validation.
+    Isolated 3D V7 Import pipeline shared by `/api/v1/director/v7/validate` and `/api/v7/import`:
+      1. Runs `json_extractor` + `universal_adapter.adapt_to_v7()` (`v7_normalizer` + Auto-Director +
+         Explainer Overlays + 7 Mood VFX/SFX + `StoryboardV7` validation).
       2. If `ValidationError` still occurs AND `GEMINI_API_KEY` is configured, triggers
          1-step Gemini AI Auto-Adapt with `StoryboardV7.model_json_schema()` and re-validates.
       3. Returns clean HTTP 422 with Vietnamese field-level details on irrecoverable JSON — NEVER HTTP 500!
     """
-    if not isinstance(raw_payload, dict):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": "JSON storyboard phải là một đối tượng `{...}` hợp lệ.",
-                "errors": [{"field": "root", "message": "Dữ liệu đầu vào phải là JSON object `{...}`."}],
-            },
-        )
-
     brand = (channel_brand or "").strip() or load_dashboard_channel_brand("YTBER")
     first_exc: Optional[Exception] = None
 
     try:
-        sb, warnings, variety, norm_report = validate_v7_with_normalization(raw_payload, channel_brand=brand)
+        sb, warnings, variety, norm_report = adapt_to_v7(
+            raw_payload,
+            channel_brand=brand,
+            auto_director=auto_director,
+            enable_explainer=enable_explainer,
+            validator_fn=validate_v7_with_normalization,
+        )
         return {
             "storyboard": sb,
             "warnings": warnings,
@@ -113,7 +118,7 @@ async def _run_universal_v7_import(
     except ValueError as exc:
         first_exc = exc
         err_payload = {
-            "detail": f"Cấu trúc JSON V7 không hợp lệ: {exc}",
+            "detail": str(exc),
             "errors": [{"field": "root", "message": str(exc)}],
         }
     except Exception as exc:
@@ -124,7 +129,7 @@ async def _run_universal_v7_import(
         }
 
     # Step 2: Gemini AI Auto-Adapt fallback if deterministic normalization still failed
-    if enable_ai_auto_adapt:
+    if enable_ai_auto_adapt and isinstance(raw_payload, dict):
         adapted = await ai_auto_adapt_to_v7_with_gemini(
             raw_json=raw_payload,
             error_summary=err_payload["detail"],
@@ -132,7 +137,13 @@ async def _run_universal_v7_import(
         )
         if isinstance(adapted, dict):
             try:
-                sb, warnings, variety, norm_report = validate_v7_with_normalization(adapted, channel_brand=brand)
+                sb, warnings, variety, norm_report = adapt_to_v7(
+                    adapted,
+                    channel_brand=brand,
+                    auto_director=auto_director,
+                    enable_explainer=enable_explainer,
+                    validator_fn=validate_v7_with_normalization,
+                )
                 norm_report["normalized"] = True
                 norm_report["usedAiAutoAdapt"] = True
                 norm_report["actions"].append(
@@ -199,24 +210,49 @@ async def api_v7_short_prompt_template(
     return build_v7_prompt_template_from_schema(channel_brand=brand, topic_hint=topic)
 
 
+@blueprint_router.get("/prompt-blueprint")
+async def api_universal_prompt_blueprint(
+    mode: str = Query(default="3d", description="2d hoặc 3d"),
+    topic: Optional[str] = Query(default=None),
+    channelBrand: Optional[str] = Query(default=None),
+):
+    """Unified `GET /api/prompt-blueprint?mode=2d|3d` returning live schema-synced AI Prompt + JSON blueprint."""
+    brand = (channelBrand or "").strip() or load_dashboard_channel_brand("YTBER")
+    return build_universal_prompt_blueprint(mode=mode, channel_brand=brand, topic_hint=topic)
+
+
 @router.post("/validate")
 async def api_validate_v7_storyboard(req: ValidateV7Request):
-    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
+    if req.raw_json_text is not None:
+        raw_sb: Any = req.raw_json_text
+    elif req.storyboard is not None:
+        raw_sb = req.storyboard
+    else:
+        raw_sb = req.model_dump(exclude={"channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "raw_json_text"})
     return await _run_universal_v7_import(
         raw_payload=raw_sb,
         channel_brand=req.channelBrand,
         enable_ai_auto_adapt=req.enableAiAutoAdapt,
+        auto_director=req.autoDirector,
+        enable_explainer=req.enableExplainer,
     )
 
 
 @v7_short_router.post("/import")
 async def api_v7_short_import(req: ValidateV7Request):
-    """Shorthand alias `POST /api/v7/import` accepting either `{storyboard: {...}}` or raw JSON directly."""
-    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
+    """Shorthand alias `POST /api/v7/import` accepting `{raw_json_text}`, `{storyboard}`, or raw JSON directly."""
+    if req.raw_json_text is not None:
+        raw_sb: Any = req.raw_json_text
+    elif req.storyboard is not None:
+        raw_sb = req.storyboard
+    else:
+        raw_sb = req.model_dump(exclude={"channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "raw_json_text"})
     return await _run_universal_v7_import(
         raw_payload=raw_sb,
         channel_brand=req.channelBrand,
         enable_ai_auto_adapt=req.enableAiAutoAdapt,
+        auto_director=req.autoDirector,
+        enable_explainer=req.enableExplainer,
     )
 
 

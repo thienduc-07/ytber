@@ -30,7 +30,17 @@ export class CameraDirectorV7 {
     splitSide?: 'left' | 'right'
   ): void {
     const cam = beat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
-    const e = applyEase(beatNorm, cam.ease || 'cubic');
+    const vfx = beat.vfx || {};
+    const beatDur = Math.max(0.2, (beat.endSec ?? beat.durationSec) - (beat.startSec ?? 0));
+    const beatLocalSec = beatNorm * beatDur;
+
+    // `twist_freeze`: cleanly freeze camera progress for `freezeSec` right after beat midpoint!
+    const freezeSec = Math.min(0.6, Math.max(0, vfx.freezeSec ?? 0));
+    const effectiveNorm =
+      freezeSec > 0.05 && beatLocalSec > beatDur * 0.35 && beatLocalSec < beatDur * 0.35 + freezeSec
+        ? 0.35
+        : beatNorm;
+    const e = applyEase(effectiveNorm, cam.ease || 'cubic');
 
     const fp = cam.fromPos || [0, 3.8, 9.6];
     const tp = cam.toPos || [0, 3.4, 8.2];
@@ -55,20 +65,28 @@ export class CameraDirectorV7 {
       py += 0.4;
     }
 
-    // Subtle organic handheld micro-drift (deterministic trig, ZERO Math.random!)
-    const drift = cam.microDrift ?? 0.04;
+    // Subtle organic handheld breathing drift (deterministic trig, ZERO Math.random!)
+    const drift = (cam.microDrift ?? 0.03) + (vfx.breathing ?? 0);
     px += Math.sin(timeSec * 1.15) * drift;
     py += Math.cos(timeSec * 0.92) * drift * 0.6;
 
-    // Deterministic shock shake (for crack / snap impact)
-    const shake = cam.shakeIntensity ?? 0;
+    // Deterministic impact micro-shake (strictly decays to 0 within `microShakeSec <= 0.25s`!)
+    const shakeSec = Math.min(0.25, Math.max(0, vfx.microShakeSec ?? 0));
+    const shake = cam.shakeIntensity ?? (shakeSec > 0 ? 0.065 : 0);
     if (shake > 0.001) {
-      const decay = Math.max(0, 1 - beatNorm * 0.65);
+      const decay =
+        shakeSec > 0
+          ? beatLocalSec <= shakeSec
+            ? Math.max(0, 1 - beatLocalSec / shakeSec)
+            : 0
+          : Math.max(0, 1 - beatNorm * 0.65);
       px += Math.sin(timeSec * 48.0) * shake * decay;
       py += Math.cos(timeSec * 57.0) * shake * decay;
     }
 
-    const fov = cam.fov ?? 44.0;
+    // Gentle Ken Burns FOV push
+    const kenBurns = Math.max(0, Math.min(0.08, vfx.kenBurns ?? 0));
+    const fov = (cam.fov ?? 44.0) * (1 - kenBurns * e * 0.65);
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov = fov;
       camera.updateProjectionMatrix();

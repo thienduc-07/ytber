@@ -51,6 +51,10 @@ interface NormalizationReport {
   sourceKind?: string;
   sourceSceneCount?: number;
   outputBeatCount?: number;
+  estimatedDurationSec?: number;
+  explainerOverlayCount?: number;
+  moodPresetsApplied?: string[];
+  autoDirectorEnabled?: boolean;
   summary?: string;
   actions?: string[];
   usedAiAutoAdapt?: boolean;
@@ -82,6 +86,9 @@ export const EngineV7Panel: React.FC = () => {
   const [currentTime, setCurrentTime] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
   const [backendOffline, setBackendOffline] = useState(false);
+  const [autoDirector, setAutoDirector] = useState(true);
+  const [enableTtsOnImport, setEnableTtsOnImport] = useState(false);
+  const [enableExplainer, setEnableExplainer] = useState(true);
   const [exportResult, setExportResult] = useState<{
     videoUrl: string;
     filename: string;
@@ -171,10 +178,10 @@ export const EngineV7Panel: React.FC = () => {
   const handleCopyPrompt = async () => {
     let prompt = '';
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ mode: '3d' });
       if (scriptText.trim()) params.set('topic', scriptText.trim());
       if (channelBrand) params.set('channelBrand', channelBrand);
-      const res = await safeReadJson(await fetch(`/api/v7/prompt-template?${params.toString()}`));
+      const res = await safeReadJson(await fetch(`/api/prompt-blueprint?${params.toString()}`));
       if (res.ok && typeof res.data?.prompt === 'string' && res.data.prompt.length > 80) {
         prompt = res.data.prompt;
         setBackendOffline(false);
@@ -187,7 +194,7 @@ export const EngineV7Panel: React.FC = () => {
     }
     await navigator.clipboard.writeText(prompt);
     setCopiedPrompt(true);
-    setStatusMsg('Đã copy Prompt Chuẩn V7 (đồng bộ trực tiếp từ schemas.py) — dán sang Gemini / ChatGPT / Claude để tạo JSON!');
+    setStatusMsg('Đã copy Prompt Chuẩn 3D V7 (đồng bộ từ /api/prompt-blueprint?mode=3d) — dán sang AI để tạo JSON!');
     setTimeout(() => setCopiedPrompt(false), 2400);
   };
 
@@ -199,44 +206,41 @@ export const EngineV7Panel: React.FC = () => {
     setIsBusy(true);
     setFieldErrors([]);
     setNormalization(null);
-    setStatusMsg('Đang tự động chuẩn hóa & kiểm định JSON V7 3D...');
-    let parsed: any = null;
-    try {
-      let cleaned = pastedJson
-        .trim()
-        .replace(/^```(?:json)?/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      // Gracefully extract outermost `{ ... }` if LLM added prose before/after JSON
-      const firstBrace = cleaned.indexOf('{');
-      const lastBrace = cleaned.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace > firstBrace) {
-        cleaned = cleaned.slice(firstBrace, lastBrace + 1);
-      }
-      parsed = JSON.parse(cleaned);
-    } catch (parseErr: any) {
-      setFieldErrors([{ field: 'json_syntax', message: `Cú pháp JSON không hợp lệ: ${parseErr?.message || String(parseErr)}` }]);
-      setStatusMsg(`Lỗi cú pháp JSON: ${parseErr?.message || String(parseErr)}`);
-      setIsBusy(false);
-      return;
-    }
+    setStatusMsg('Đang trích xuất JSON chịu lỗi, chạy Auto-Director & kiểm định 3D V7...');
 
+    // Send raw text directly so `backend/core/json_extractor.py` strips AI prose, multiple fences,
+    // comments, trailing commas, single quotes, and wraps top-level arrays `[...]` automatically!
     try {
       const res = await safeReadJson(
         await fetch('/api/v1/director/v7/validate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ storyboard: parsed, channelBrand, enableAiAutoAdapt: true }),
+          body: JSON.stringify({
+            raw_json_text: pastedJson,
+            channelBrand,
+            autoDirector,
+            enableExplainer,
+            enableAiAutoAdapt: true,
+          }),
         })
       );
       if (!res.ok) {
-        // Show structured Vietnamese field errors cleanly on HTTP 422 (never raw HTTP 500)
         if (res.status === 422 && Array.isArray(res.data?.errors)) {
           setFieldErrors(res.data.errors as FieldValidationError[]);
           setStatusMsg(`JSON chưa khớp chuẩn V7: ${res.errorMessage || 'Vui lòng kiểm tra các trường báo đỏ bên dưới.'}`);
           return;
         }
-        // If Backend port 8000 is down (proxy empty 500/502/503/504), still allow local 3D preview!
+        // Offline client-side fallback when Backend port 8000 is down
+        let parsed: any = null;
+        try {
+          let cleaned = pastedJson.trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+          const fb = cleaned.indexOf('{');
+          const lb = cleaned.lastIndexOf('}');
+          if (fb !== -1 && lb > fb) cleaned = cleaned.slice(fb, lb + 1);
+          parsed = JSON.parse(cleaned);
+        } catch {
+          parsed = null;
+        }
         const rawZones = parsed?.world?.zones || parsed?.zones || [];
         const rawSeq = (Array.isArray(parsed?.beats) && parsed.beats.length > 0)
           ? parsed.beats
@@ -294,14 +298,59 @@ export const EngineV7Panel: React.FC = () => {
       setShotVariety(res.data.shotVariety || null);
       await mountStoryboardIntoRuntime(sb);
       setStatusMsg(
-        norm?.normalized && norm.summary
-          ? `${norm.summary} (${sb.world.zones.length} zones 3D).`
+        norm?.summary
+          ? `${norm.summary} · ${norm.explainerOverlayCount ?? 0} thẻ giải thích.`
           : `Đã nạp JSON V7 thành công: ${sb.beats.length} beats · ${sb.world.zones.length} zones 3D.`
       );
+      if (enableTtsOnImport) {
+        await synthesizeAudioForStoryboard(sb);
+      }
     } catch (err: any) {
       setStatusMsg(`Lỗi Import JSON V7: ${err?.message || String(err)}`);
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const synthesizeAudioForStoryboard = async (targetSb: StoryboardV7) => {
+    setStatusMsg('Đang tổng hợp giọng đọc đa vai V7 + Auto-Ducking (-11dB) + -14 LUFS...');
+    const resp = await fetch('/api/v1/director/v7/audio-stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyboard: targetSb,
+        narratorVoice: targetSb.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+      }),
+    });
+    if (!resp.ok || !resp.body) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop() || '';
+      for (const chunk of parts) {
+        const line = chunk.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = JSON.parse(line.slice(5).trim());
+        if (payload.event === 'progress') {
+          setStatusMsg(`[${payload.percent || 0}%] ${payload.message || ''}`);
+        } else if (payload.event === 'complete' && payload.storyboard) {
+          setWarnings(payload.warnings || []);
+          setShotVariety(payload.shotVariety || null);
+          await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
+          setStatusMsg(
+            `Hoàn tất âm thanh V7 (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng phát hoặc xuất MP4!`
+          );
+        } else if (payload.event === 'error') {
+          throw new Error(payload.detail || 'Lỗi audio stream');
+        }
+      }
     }
   };
 
@@ -552,7 +601,7 @@ export const EngineV7Panel: React.FC = () => {
                   className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition"
                 >
                   {copiedPrompt ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn V7'}
+                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn cho AI'}
                 </button>
                 <button
                   type="button"
@@ -566,6 +615,37 @@ export const EngineV7Panel: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Quick Options Toolbar: Auto-Director + TTS + Explainer */}
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#d6cde8] bg-[#181429] border border-[#2f274a] rounded-lg px-2.5 py-1.5">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoDirector}
+                  onChange={(e) => setAutoDirector(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Tự động nâng cấp đạo diễn (Auto-Director)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableTtsOnImport}
+                  onChange={(e) => setEnableTtsOnImport(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Lồng tiếng (TTS)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableExplainer}
+                  onChange={(e) => setEnableExplainer(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Chèn chữ giải thích (Explainer)</span>
+              </label>
+            </div>
             <textarea
               rows={6}
               value={pastedJson}
@@ -574,23 +654,36 @@ export const EngineV7Panel: React.FC = () => {
               placeholder="Dán JSON V7 hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây (tự chuẩn hóa scenes -> beats, topology string, tách beat 1.5–2.8s)..."
             />
 
-            {normalization?.normalized && normalization.summary && (
+            {normalization && (normalization.normalized || normalization.summary || (normalization.explainerOverlayCount ?? 0) > 0) && (
               <div
                 data-testid="v7-normalization-banner"
-                className="rounded-lg bg-sky-950/50 border border-sky-400/45 p-2.5 text-[11px] text-sky-100 space-y-1"
+                className="rounded-lg bg-sky-950/50 border border-sky-400/45 p-2.5 text-[11px] text-sky-100 space-y-1.5"
               >
                 <div className="flex flex-wrap items-center gap-2 font-bold text-sky-200">
                   <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{normalization.summary}</span>
+                  <span>{normalization.summary || `Đã nạp ${normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} beats chuẩn V7`}</span>
                   {normalization.usedAiAutoAdapt && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-mono">
                       Gemini AI Auto-Adapt
                     </span>
                   )}
                 </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-sky-500/30 text-sky-200">
+                    {normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} beats · ~{normalization.estimatedDurationSec ?? 0}s
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-amber-400/30 text-amber-200">
+                    Thẻ giải thích: {normalization.explainerOverlayCount ?? 0}
+                  </span>
+                  {normalization.moodPresetsApplied && normalization.moodPresetsApplied.length > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-emerald-400/30 text-emerald-200">
+                      Mood VFX: {normalization.moodPresetsApplied.slice(0, 4).join(', ')}
+                    </span>
+                  )}
+                </div>
                 {normalization.actions && normalization.actions.length > 0 && (
                   <ul className="list-disc pl-5 text-[10px] text-sky-200/85 space-y-0.5">
-                    {normalization.actions.slice(0, 5).map((act, idx) => (
+                    {normalization.actions.slice(0, 4).map((act, idx) => (
                       <li key={idx}>{act}</li>
                     ))}
                   </ul>

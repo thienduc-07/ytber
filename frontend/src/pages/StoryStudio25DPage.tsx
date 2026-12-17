@@ -344,6 +344,9 @@ export const StoryStudio25DPage: React.FC = () => {
   const [pacingMode, setPacingMode] = useState<PacingMode>('slow_dread');
   const [bgmPack, setBgmPack] = useState<BgmPackV4>('auto_story');
   const [synthesizeAudio, setSynthesizeAudio] = useState<boolean>(true);
+  const [autoDirector2d, setAutoDirector2d] = useState<boolean>(true);
+  const [enableExplainer2d, setEnableExplainer2d] = useState<boolean>(true);
+  const [importReport2d, setImportReport2d] = useState<Record<string, any> | null>(null);
   const [unifiedVoiceId, setUnifiedVoiceId] = useState<string>('vi-VN-NamMinhNeural');
   const [unifiedPersonaId, setUnifiedPersonaId] = useState<string>('adam_viral_free');
   const [showCaptions, setShowCaptions] = useState<boolean>(true);
@@ -710,12 +713,25 @@ export const StoryStudio25DPage: React.FC = () => {
   };
 
   const handleCopyDirectorPrompt = async () => {
-    const prompt = buildFreeAiDirectorPromptV4(scriptText, pacingMode, bgmPack);
+    let prompt = '';
+    try {
+      const params = new URLSearchParams({ mode: '2d' });
+      if (scriptText.trim()) params.set('topic', scriptText.trim());
+      const res = await safeReadJson(await fetch(`/api/prompt-blueprint?${params.toString()}`));
+      if (res.ok && typeof res.data?.prompt === 'string' && res.data.prompt.length > 80) {
+        prompt = res.data.prompt;
+      }
+    } catch {
+      // Fallback to local V4 prompt if backend offline
+    }
+    if (!prompt) {
+      prompt = buildFreeAiDirectorPromptV4(scriptText, pacingMode, bgmPack);
+    }
     try {
       await navigator.clipboard.writeText(prompt);
       setCopiedPrompt(true);
       setStatusMessage(
-        'Đã copy Prompt Đạo diễn AI V4! Dán vào Gemini / Claude / ChatGPT miễn phí, rồi dán JSON trả về vào ô Import.'
+        'Đã copy Prompt Chuẩn 2D cho AI (đồng bộ từ /api/prompt-blueprint?mode=2d)! Dán sang Gemini / Claude / ChatGPT rồi dán JSON trả về vào ô Import.'
       );
       setTimeout(() => setCopiedPrompt(false), 2600);
     } catch {
@@ -725,12 +741,13 @@ export const StoryStudio25DPage: React.FC = () => {
 
   const handleImportDirectorJson = async () => {
     if (!pastedJson.trim()) {
-      setStatusMessage('Vui lòng dán JSON V4 / V3 / V2 (hoặc V1 cũ) vào ô Import.');
+      setStatusMessage('Vui lòng dán JSON 2D / AI ngoài (scenes, beats, V1–V7) vào ô Import.');
       return;
     }
     setIsGenerating(true);
     setIsPlaying(false);
     setSemanticWarnings([]);
+    setImportReport2d(null);
     setLastExportInfo('');
     audioRef.current?.pause();
 
@@ -740,6 +757,8 @@ export const StoryStudio25DPage: React.FC = () => {
         pacingMode,
         bgmPack,
         synthesizeAudio,
+        autoDirector: autoDirector2d,
+        enableExplainer: enableExplainer2d,
         narratorVoice: unifiedVoiceId,
         personaId: unifiedPersonaId,
         onProgress: (ev) => {
@@ -747,9 +766,10 @@ export const StoryStudio25DPage: React.FC = () => {
           setStatusMessage(ev.message);
         },
       });
+      setImportReport2d(res.importReport || null);
       await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
-      setStatusMessage(`Lỗi Import JSON: ${err?.message || String(err)}`);
+      setStatusMessage(`Lỗi Import JSON 2D: ${err?.message || String(err)}`);
     } finally {
       setIsGenerating(false);
     }
@@ -1227,31 +1247,89 @@ export const StoryStudio25DPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Free AI Bridge V3 / V2 / V1 JSON Paste Box */}
+              {/* Free AI Bridge Universal 2D JSON Paste Box */}
               <div className="bg-[#120f1e] border border-[#372d58] rounded-xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
                     <FileJson className="w-3.5 h-3.5 text-amber-300" />
-                    Import JSON từ AI miễn phí (V3 · V2 · V1)
+                    Import JSON 2D Universal (nhận mọi JSON AI ngoài: scenes, beats, V1–V7)
                   </span>
-                  <button
-                    data-testid="btn-import-director-json"
-                    type="button"
-                    onClick={handleImportDirectorJson}
-                    disabled={isGenerating}
-                    className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-purple-500 hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5 transition"
-                  >
-                    <FileJson className="w-3.5 h-3.5" />
-                    {isGenerating ? 'Đang nạp...' : 'Import JSON'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="btn-copy-prompt-2d-universal"
+                      onClick={handleCopyDirectorPrompt}
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition"
+                    >
+                      {copiedPrompt ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn cho AI'}
+                    </button>
+                    <button
+                      data-testid="btn-import-director-json"
+                      type="button"
+                      onClick={handleImportDirectorJson}
+                      disabled={isGenerating}
+                      className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-500 to-purple-500 hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5 transition"
+                    >
+                      <FileJson className="w-3.5 h-3.5" />
+                      {isGenerating ? 'Đang nạp...' : 'Import JSON'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#d6cde8] bg-[#181429] border border-[#2f274a] rounded-lg px-2.5 py-1.5">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoDirector2d}
+                      onChange={(e) => setAutoDirector2d(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    <span>Tự động nâng cấp đạo diễn (Auto-Director)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={synthesizeAudio}
+                      onChange={(e) => setSynthesizeAudio(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    <span>Lồng tiếng (TTS)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={enableExplainer2d}
+                      onChange={(e) => setEnableExplainer2d(e.target.checked)}
+                      className="accent-amber-400"
+                    />
+                    <span>Chèn chữ giải thích (Explainer)</span>
+                  </label>
                 </div>
                 <textarea
                   rows={4}
                   value={pastedJson}
                   onChange={(e) => setPastedJson(e.target.value)}
-                  placeholder='Dán JSON kết quả từ Gemini / Claude / ChatGPT (hỗ trợ svgMarkup, svgStates, appearanceOverride, customParticles, actionOverlays)...'
+                  placeholder='Dán bất kỳ JSON nào từ Gemini / Claude / ChatGPT (kể cả có chữ dẫn, comment //, dấu phẩy thừa, mảng [...], hoặc scenes)...'
                   className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-xs font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
                 />
+                {importReport2d && (
+                  <div className="rounded-lg bg-sky-950/50 border border-sky-400/45 p-2.5 text-[11px] text-sky-100 space-y-1">
+                    <div className="font-bold text-sky-200">{importReport2d.summary}</div>
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                      <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-sky-500/30 text-sky-200">
+                        {importReport2d.outputBeatCount} beats · ~{importReport2d.estimatedDurationSec}s
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-amber-400/30 text-amber-200">
+                        Thẻ giải thích: {importReport2d.explainerOverlayCount ?? 0}
+                      </span>
+                      {Array.isArray(importReport2d.moodPresetsApplied) && importReport2d.moodPresetsApplied.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-emerald-400/30 text-emerald-200">
+                          Mood VFX: {importReport2d.moodPresetsApplied.slice(0, 4).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Live SSE Progress + Status */}

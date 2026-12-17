@@ -365,6 +365,32 @@ export interface BeatV7 {
   modifierOverrides?: Array<Record<string, unknown>>;
   propOverrides?: PropOverrideV7[];
   topPillLabel?: string | null;
+  highlightWords?: string[];
+  explainerOverlays?: Array<{
+    type: 'stat_counter' | 'callout_badge' | 'definition_card' | 'chapter_stamp';
+    label?: string;
+    value?: number;
+    displayValue?: string;
+    unit?: string;
+    term?: string;
+    description?: string;
+    accentColor?: string;
+    position?: string;
+    enterNorm?: number;
+    exitNorm?: number;
+  }>;
+  moodPreset?: string | null;
+  vfx?: {
+    kenBurns?: number;
+    breathing?: number;
+    microShakeSec?: number;
+    freezeSec?: number;
+    desaturate?: number;
+    vignette?: number;
+    bokehOpacity?: number;
+    softGlow?: number;
+    transitionFlashSec?: number;
+  } | null;
   actionOverlays?: Array<Record<string, unknown>>;
   customParticles?: Array<Record<string, unknown>>;
   sfx?: Array<Record<string, unknown>>;

@@ -1,0 +1,925 @@
+"""
+Isolated Universal 2D & 3D V7 Storyboard Adapter + Auto-Director Enrichment Engine
+(`backend/core/universal_adapter.py`).
+
+Shared Layer 2 & 3 of the 3-Tier Import Architecture:
+  - Strictly isolates **`adapt_to_2d()`** (V2–V6 2D/2.5D Engine) from **`adapt_to_v7()`** (3D V7 Engine)
+    so modifying one pipeline NEVER breaks the other.
+  - Recognizes ANY external JSON schema (`scenes`, `beats`, `shots`, `timeline`, `script`, `story`,
+    `actors`, `audio.tracks`, V1, V2–V6, V7, top-level arrays `[...]`).
+  - **Auto-Director Enrichment:** When incoming JSON is barebones (only text/scenes, missing camera,
+    mood, VFX, SFX, durations, or overlays), automatically enriches with:
+      1. Smart rotating cinematography (never >2 identical consecutive shots; >= 60% 3D Spatial/Mechanism in V7)
+      2. **7 Subtle Context-Aware Mood Presets:** `hook_curious`, `science_explain`, `tension_build`,
+         `twist_freeze`, `high_impact`, `comedic_beat`, `cinematic_awe`
+      3. **2-Layer Text Enrichment:** `highlightWords` for Kinetic Subtitles + safe-zone
+         `explainerOverlays` (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
+      4. Layered subtle SFX (ambience + soft whoosh + crisp overlay pop + climax impact)
+      5. Strict Narrator Lip-Sync Lock (`narrator -> lipSyncTargetId = None`)
+  - **Unified Schema-Synced Prompt Blueprint Generator (`build_universal_prompt_blueprint(mode="2d"|"3d")`)**
+    backing `GET /api/prompt-blueprint?mode=2d|3d`.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import re
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from backend.core.json_extractor import extract_json_from_text
+from backend.v7_normalizer import (
+    _resolve_gemini_api_key,
+    _split_vietnamese_clauses,
+    build_v7_prompt_template_from_schema,
+    normalize_external_v7_json,
+)
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# 1. 7 Subtle Context-Aware Mood Presets (Camera + Lighting/VFX + Layered SFX)
+# ---------------------------------------------------------------------------
+
+MOOD_PRESETS: Dict[str, Dict[str, Any]] = {
+    "hook_curious": {
+        "label": "Mở màn tò mò",
+        "bgmMood": "explainer_bright",
+        "energy": "excited",
+        "ttsRateOffset": "+4%",
+        "cameraVfx": {"kenBurns": 0.04, "breathing": 0.015, "microShakeSec": 0.0, "freezeSec": 0.0, "desaturate": 0.0},
+        "lightVfx": {"vignette": 0.14, "bokehOpacity": 0.14, "softGlow": 0.15, "transitionFlashSec": 0.0},
+        "sfx": {"transition": "wind_whoosh_soft", "accent": "pop_soft"},
+        "v2CameraMove": "dolly_in",
+        "v7ShotHint": "crane_wide_3d",
+    },
+    "science_explain": {
+        "label": "Giải thích khoa học",
+        "bgmMood": "explainer_bright",
+        "energy": "normal",
+        "ttsRateOffset": "+2%",
+        "cameraVfx": {"kenBurns": 0.03, "breathing": 0.008, "microShakeSec": 0.0, "freezeSec": 0.0, "desaturate": 0.0},
+        "lightVfx": {"vignette": 0.10, "bokehOpacity": 0.12, "softGlow": 0.22, "transitionFlashSec": 0.0},
+        "sfx": {"transition": "wind_whoosh_soft", "accent": "digital_tick_rise"},
+        "v2CameraMove": "smooth_fly_pan",
+        "v7ShotHint": "explainer_diagram_3d",
+    },
+    "tension_build": {
+        "label": "Tăng nhịp hồi hộp",
+        "bgmMood": "drama_tension",
+        "energy": "reflective",
+        "ttsRateOffset": "-5%",
+        "cameraVfx": {"kenBurns": 0.05, "breathing": 0.022, "microShakeSec": 0.0, "freezeSec": 0.0, "desaturate": 0.12},
+        "lightVfx": {"vignette": 0.25, "bokehOpacity": 0.10, "softGlow": 0.10, "transitionFlashSec": 0.0},
+        "sfx": {"transition": "hydraulic_tension", "accent": "alarm_soft_beep"},
+        "v2CameraMove": "static_drift",
+        "v7ShotHint": "macro_detail_3d",
+    },
+    "twist_freeze": {
+        "label": "Cú twist đứng hình",
+        "bgmMood": "drama_tension",
+        "energy": "reflective",
+        "ttsRateOffset": "-6%",
+        "cameraVfx": {"kenBurns": 0.01, "breathing": 0.0, "microShakeSec": 0.0, "freezeSec": 0.45, "desaturate": 0.28},
+        "lightVfx": {"vignette": 0.24, "bokehOpacity": 0.08, "softGlow": 0.18, "transitionFlashSec": 0.06},
+        "sfx": {"transition": "stamp_thud", "accent": "wind_whoosh_soft"},
+        "v2CameraMove": "punch_zoom",
+        "v7ShotHint": "diegetic_screen_push",
+    },
+    "high_impact": {
+        "label": "Cao trào va chạm",
+        "bgmMood": "drama_tension",
+        "energy": "excited",
+        "ttsRateOffset": "+5%",
+        "cameraVfx": {"kenBurns": 0.06, "breathing": 0.015, "microShakeSec": 0.25, "freezeSec": 0.0, "desaturate": 0.0},
+        "lightVfx": {"vignette": 0.20, "bokehOpacity": 0.16, "softGlow": 0.25, "transitionFlashSec": 0.08},
+        "sfx": {"transition": "pencil_snap_crack", "accent": "stamp_thud"},
+        "v2CameraMove": "whip_pan",
+        "v7ShotHint": "macro_detail_3d",
+    },
+    "comedic_beat": {
+        "label": "Nhịp hài hước",
+        "bgmMood": "comedy_playful",
+        "energy": "excited",
+        "ttsRateOffset": "+4%",
+        "cameraVfx": {"kenBurns": 0.03, "breathing": 0.01, "microShakeSec": 0.0, "freezeSec": 0.0, "desaturate": 0.0},
+        "lightVfx": {"vignette": 0.08, "bokehOpacity": 0.12, "softGlow": 0.12, "transitionFlashSec": 0.0},
+        "sfx": {"transition": "ruler_twang", "accent": "crowd_cheer_burst"},
+        "v2CameraMove": "punch_zoom",
+        "v7ShotHint": "character_two_hand_demo",
+    },
+    "cinematic_awe": {
+        "label": "Điện ảnh choáng ngợp",
+        "bgmMood": "reflective_piano",
+        "energy": "reflective",
+        "ttsRateOffset": "-3%",
+        "cameraVfx": {"kenBurns": 0.05, "breathing": 0.012, "microShakeSec": 0.0, "freezeSec": 0.0, "desaturate": 0.0},
+        "lightVfx": {"vignette": 0.16, "bokehOpacity": 0.20, "softGlow": 0.24, "transitionFlashSec": 0.0},
+        "sfx": {"transition": "wind_whoosh_soft", "accent": "water_bubble_deep"},
+        "v2CameraMove": "orbit",
+        "v7ShotHint": "metaphor_aerial_3d",
+    },
+}
+
+_VN_STOPWORDS = frozenset({
+    "và", "là", "của", "trong", "cho", "với", "một", "những", "các", "được", "đã", "đang",
+    "sẽ", "không", "như", "từ", "về", "tại", "khi", "thì", "mà", "này", "đó", "bị", "vào",
+    "ra", "lên", "xuống", "qua", "lại", "rất", "quá", "chỉ", "cũng", "vẫn", "để", "nếu", "vì",
+    "nhưng", "hoặc", "hay", "trên", "dưới", "giữa", "sau", "trước", "cùng", "bằng", "nhiều",
+})
+
+_STAT_NUMBER_RE = re.compile(
+    r"(\d[\d.,]*)\s*(tỷ|tỉ|triệu|nghìn|ngàn|tấn|mét|m|km|cm|mm|kg|%|độ|°c|atm|giây|phút|giờ|năm|lần|triệu đô|tỷ đô)?",
+    flags=re.IGNORECASE,
+)
+
+
+def detect_mood_preset(text: str, beat_index: int, total_beats: int) -> str:
+    """Infers one of the 7 refined context-aware mood presets from Vietnamese narration/dialogue."""
+    low = str(text or "").lower()
+    if beat_index == 0:
+        return "hook_curious"
+    if any(k in low for k in ("bất ngờ", "sự thật", "nhưng thực tế", "hóa ra", "ngược lại", "twist", "đứng hình", "không ngờ")):
+        return "twist_freeze"
+    if any(k in low for k in ("nổ", "va chạm", "gãy đôi", "đâm", "rơi", "sập", "vỡ tan", "khủng khiếp", "vọt lên", "cực hạn")):
+        return "high_impact"
+    if any(k in low for k in ("nguy hiểm", "áp suất", "bí ẩn", "bóng tối", "rùng mình", "cảnh báo", "tử thần", "nứt", "đáng sợ")):
+        return "tension_build"
+    if any(k in low for k in ("buồn cười", "hài", "dở khóc", "trời ơi", "ủa", "mỉm cười", "tếu", "độc lạ")):
+        return "comedic_beat"
+    if any(k in low for k in ("khổng lồ", "đại dương", "vũ trụ", "kỳ diệu", "hùng vĩ", "tuyệt đẹp", "lịch sử", "huyền thoại")) or beat_index == total_beats - 1:
+        return "cinematic_awe"
+    return "science_explain"
+
+
+def extract_highlight_words(text: str, max_words: int = 3) -> List[str]:
+    """Selects 1–3 high-impact keywords or numbers for Kinetic Subtitle emphasis pops."""
+    raw = re.sub(r'[“”"«»()\[\]]', "", str(text or "")).strip()
+    if not raw:
+        return []
+    tokens = [re.sub(r"^[.,!?;:]+|[.,!?;:]+$", "", w) for w in raw.split()]
+    scored: List[Tuple[int, str]] = []
+    for tok in tokens:
+        if not tok or len(tok) < 2:
+            continue
+        low = tok.lower()
+        if low in _VN_STOPWORDS:
+            continue
+        score = 0
+        if any(ch.isdigit() for ch in tok):
+            score += 10
+        if tok.isupper() and len(tok) >= 2:
+            score += 8
+        if low in (
+            "150%", "áp", "suất", "tải", "cánh", "gãy", "nứt", "twist", "bí", "mật",
+            "tốc", "độ", "lực", "nâng", "nhiệt", "năng", "lượng", "nguy", "hiểm", "thật",
+        ):
+            score += 6
+        if len(tok) >= 5:
+            score += 2
+        if score > 0:
+            scored.append((score, tok))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    out: List[str] = []
+    seen: set[str] = set()
+    for _, w in scored:
+        lw = w.lower()
+        if lw not in seen:
+            seen.add(lw)
+            out.append(w)
+        if len(out) >= max_words:
+            break
+    return out
+
+
+def detect_and_build_explainer_overlays(
+    beat: Dict[str, Any],
+    beat_index: int,
+    total_beats: int,
+    mood_preset: str,
+) -> List[Dict[str, Any]]:
+    """
+    Normalizes explicit `explainerOverlays` from JSON OR auto-generates clean, tasteful
+    safe-zone Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
+    when narration introduces compelling stats, terms, or chapter beats.
+    """
+    existing = beat.get("explainerOverlays")
+    normalized_existing: List[Dict[str, Any]] = []
+    valid_types = ("stat_counter", "callout_badge", "definition_card", "chapter_stamp")
+    if isinstance(existing, list) and existing:
+        for ov in existing[:2]:
+            if not isinstance(ov, dict):
+                continue
+            ov_type = str(ov.get("type") or "callout_badge").strip().lower()
+            if ov_type not in valid_types:
+                ov_type = "callout_badge"
+            normalized_existing.append({
+                "type": ov_type,
+                "label": str(ov.get("label") or ov.get("title") or "").strip(),
+                "value": ov.get("value"),
+                "unit": str(ov.get("unit") or "").strip(),
+                "term": str(ov.get("term") or ov.get("title") or "").strip(),
+                "description": str(ov.get("description") or ov.get("text") or "").strip(),
+                "accentColor": str(ov.get("accentColor") or "#FACC15"),
+                "position": str(ov.get("position") or "top_center"),
+                "enterNorm": float(ov.get("enterNorm") or 0.08),
+                "exitNorm": float(ov.get("exitNorm") or 0.92),
+            })
+        if normalized_existing:
+            return normalized_existing
+
+    text = str((beat.get("speech") or {}).get("text") or "").strip()
+    if not text:
+        return []
+
+    out: List[Dict[str, Any]] = []
+
+    # 1. Explicit numeric stat -> `stat_counter`
+    m_stat = _STAT_NUMBER_RE.search(text)
+    if m_stat:
+        raw_num = m_stat.group(1)
+        unit = (m_stat.group(2) or "").strip().upper()
+        try:
+            clean_num = float(raw_num.replace(".", "").replace(",", "")) if raw_num.count(".") >= 1 and len(raw_num.split(".")[-1]) == 3 else float(raw_num.replace(",", "."))
+        except Exception:
+            clean_num = 0.0
+        if clean_num >= 2.0 or unit in ("%", "M", "MÉT", "KM", "TẤN", "ATM", "TỶ", "TRIỆU"):
+            out.append({
+                "type": "stat_counter",
+                "label": "CHỈ SỐ THỰC TẾ",
+                "value": clean_num,
+                "displayValue": raw_num,
+                "unit": unit or "",
+                "accentColor": "#FACC15",
+                "position": "top_center",
+                "enterNorm": 0.10,
+                "exitNorm": 0.90,
+            })
+            return out
+
+    # 2. Opening hook or Twist beat -> `chapter_stamp`
+    if beat_index == 0 and not beat.get("topPillLabel"):
+        out.append({
+            "type": "chapter_stamp",
+            "label": "GIÂY THỨ 1 · BÍ ẨN",
+            "accentColor": "#38BDF8",
+            "position": "top_left",
+            "enterNorm": 0.05,
+            "exitNorm": 0.85,
+        })
+        return out
+    if mood_preset == "twist_freeze":
+        out.append({
+            "type": "chapter_stamp",
+            "label": "CÚ TWIST BẤT NGỜ",
+            "accentColor": "#FACC15",
+            "position": "top_center",
+            "enterNorm": 0.06,
+            "exitNorm": 0.88,
+        })
+        return out
+
+    # 3. Scientific / conceptual keyword -> `definition_card` or `callout_badge` (throttled every ~3 beats)
+    concept_terms = (
+        ("lực nâng", "LỰC NÂNG KHÍ ĐỘNG", "Chênh lệch áp suất giúp nâng toàn bộ thân máy bay."),
+        ("áp suất", "ÁP SUẤT CỰC HẠN", "Lực nén tăng gấp hàng trăm lần theo độ sâu."),
+        ("sóng ma", "SÓNG MA GIAO THÔNG", "Hiệu ứng phanh dây chuyền lan ngược dòng xe."),
+        ("hiệu ứng", "HIỆU ỨNG VẬT LÝ", "Cơ chế phản ứng dây chuyền trong thực tế."),
+        ("sonar", "SÓNG SONAR", "Định vị vật thể trong bóng tối bằng sóng âm."),
+        ("chân trời sự kiện", "CHÂN TRỜI SỰ KIỆN", "Ranh giới mà ngay cả ánh sáng không thể thoát ra."),
+    )
+    low = text.lower()
+    for kw, title, desc in concept_terms:
+        if kw in low:
+            out.append({
+                "type": "definition_card",
+                "term": title,
+                "description": desc,
+                "accentColor": "#38BDF8",
+                "position": "top_center",
+                "enterNorm": 0.12,
+                "exitNorm": 0.90,
+            })
+            return out
+
+    if beat_index > 0 and beat_index % 4 == 2 and beat_index < total_beats - 1:
+        hl = extract_highlight_words(text, max_words=2)
+        if hl:
+            out.append({
+                "type": "callout_badge",
+                "label": " ".join(hl).upper(),
+                "accentColor": "#FACC15",
+                "position": "top_right",
+                "enterNorm": 0.12,
+                "exitNorm": 0.88,
+            })
+    return out
+
+
+def _apply_auto_director_enrichment(
+    beats: List[Dict[str, Any]],
+    mode: str,
+    auto_director: bool = True,
+    enable_explainer: bool = True,
+) -> Dict[str, Any]:
+    """
+    Enriches beats in-place with subtle context-aware Mood VFX/SFX presets,
+    Kinetic Subtitle `highlightWords`, and safe-zone `explainerOverlays`.
+    Returns summary counters for the Frontend UI banner.
+    """
+    total = len(beats)
+    explainer_count = 0
+    moods_used: List[str] = []
+    v2_move_cycle = ("smooth_fly_pan", "dolly_in", "orbit", "tracking_follow", "punch_zoom", "whip_pan")
+    prev_v2_move = ""
+
+    for idx, b in enumerate(beats):
+        sp = b.get("speech") or {}
+        text = str(sp.get("text") or "")
+
+        # Hard Narrator Lip-Sync Lock across BOTH 2D and 3D!
+        if str(sp.get("mode") or "narrator").lower() != "dialogue":
+            sp["mode"] = "narrator"
+            sp["speakerId"] = None
+            sp["lipSyncTargetId"] = None
+        else:
+            spk = sp.get("speakerId") or sp.get("lipSyncTargetId")
+            sp["speakerId"] = spk
+            sp["lipSyncTargetId"] = spk
+        b["speech"] = sp
+
+        # Highlight words for Kinetic Subtitles (Layer 1)
+        if not b.get("highlightWords"):
+            b["highlightWords"] = extract_highlight_words(text, max_words=3)
+
+        # Mood Preset & Subtle VFX/SFX (Item 4)
+        mood_key = str(b.get("moodPreset") or "").strip().lower()
+        if mood_key not in MOOD_PRESETS:
+            mood_key = detect_mood_preset(text, idx, total) if auto_director else "science_explain"
+        preset = MOOD_PRESETS[mood_key]
+        b["moodPreset"] = mood_key
+        if mood_key not in moods_used:
+            moods_used.append(mood_key)
+
+        if auto_director:
+            mood_vfx_dict = {
+                **preset["cameraVfx"],
+                **preset["lightVfx"],
+                **(b.get("moodVfx") if isinstance(b.get("moodVfx"), dict) else {}),
+            }
+            b["moodVfx"] = mood_vfx_dict
+            if mode == "3d":
+                b["vfx"] = {
+                    **mood_vfx_dict,
+                    **(b.get("vfx") if isinstance(b.get("vfx"), dict) else {}),
+                }
+            if not b.get("bgmMood"):
+                b["bgmMood"] = preset["bgmMood"]
+            if not b.get("energy"):
+                b["energy"] = preset["energy"]
+            b["ttsRateOffset"] = b.get("ttsRateOffset") or preset["ttsRateOffset"]
+
+            # Add subtle layered transition SFX if none explicitly set on beat
+            sfx_list = list(b.get("sfx") or []) if isinstance(b.get("sfx"), list) else []
+            if not sfx_list and idx > 0 and idx % 2 == 0:
+                if mode == "2d":
+                    sfx_list.append({"type": preset["sfx"]["transition"], "offsetSec": 0.08, "volume": 0.35})
+                else:
+                    sfx_list.append({"kind": preset["sfx"]["transition"], "atNorm": 0.08, "volume": 0.35})
+            b["sfx"] = sfx_list
+
+            # In 2D mode, diversify static/missing camera moves cleanly
+            if mode == "2d":
+                cam = b.setdefault("camera", {})
+                cur_move = str(cam.get("moveType") or "")
+                if not cur_move or cur_move == prev_v2_move:
+                    cand = preset["v2CameraMove"]
+                    if cand == prev_v2_move:
+                        cand = v2_move_cycle[idx % len(v2_move_cycle)]
+                    cam["moveType"] = cand
+                prev_v2_move = str(cam.get("moveType") or "")
+
+        # Explainer Overlays (Layer 2)
+        if enable_explainer:
+            overlays = detect_and_build_explainer_overlays(b, idx, total, mood_key)
+            b["explainerOverlays"] = overlays
+            explainer_count += len(overlays)
+            # Subtle crisp pop/tick cue when an explainer card enters
+            if auto_director and overlays:
+                sfx_list = list(b.get("sfx") or [])
+                has_accent = any("pop" in str(c) or "tick" in str(c) for c in sfx_list)
+                if not has_accent and len(sfx_list) < 2:
+                    if mode == "2d":
+                        sfx_list.append({"type": "pop_soft", "offsetSec": 0.15, "volume": 0.30})
+                    else:
+                        sfx_list.append({"kind": "digital_tick_rise" if overlays[0]["type"] == "stat_counter" else "wind_whoosh_soft", "atNorm": 0.12, "volume": 0.28})
+                    b["sfx"] = sfx_list
+        else:
+            b["explainerOverlays"] = []
+
+    return {
+        "explainerOverlayCount": explainer_count,
+        "moodPresetsApplied": moods_used,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. Isolated 2D Target Adapter (`adapt_to_2d`) — NEVER touches V7 3D pipeline
+# ---------------------------------------------------------------------------
+
+
+def _map_topology_to_2d_theme_and_shell(topo_type: str, text_hint: str = "") -> Tuple[str, str, str, str]:
+    """Maps any V7 topology or external scene description into valid StoryboardV2 `(theme, shellType, lightingMood, skyStyle)`."""
+    t = str(topo_type or "").lower()
+    h = text_hint.lower()
+    if t == "windowed_interior" or any(k in h for k in ("cabin", "xe", "khoang", "buồng lái")):
+        return "car_interior", "vehicle_interior", "golden_daylight", "day_gradient"
+    if t == "aerial_void" or any(k in h for k in ("biển", "đại dương", "tàu", "vũ trụ", "bầu trời")):
+        if any(k in h for k in ("vũ trụ", "lỗ đen", "hành tinh")):
+            return "science_lab", "enclosed_room", "neon_sci_fi", "cosmos_nebula"
+        return "ocean_ship", "open_water", "ocean_moonlight", "day_gradient"
+    if t == "corridor_tunnel" or any(k in h for k in ("hẻm", "phố", "đường", "cao tốc", "thành phố")):
+        return "city_street", "outdoor_urban", "golden_daylight", "day_gradient"
+    if t == "open_horizon":
+        if any(k in h for k in ("rừng", "làng", "núi", "đồng")):
+            return "village_wooden_house", "outdoor_nature", "golden_daylight", "day_gradient"
+        return "city_street", "outdoor_urban", "golden_daylight", "day_gradient"
+    if any(k in h for k in ("ma", "kinh dị", "bàn thờ", "đêm")):
+        return "ancestral_altar", "enclosed_room", "oil_lamp_flicker", "horror_indigo"
+    if any(k in h for k in ("khoa học", "phòng thí nghiệm", "bệnh viện", "cấp cứu", "hangar", "radar")):
+        return "science_lab", "enclosed_room", "warm_interior", "interior_enclosed"
+    return "universal_diorama", "enclosed_room", "warm_interior", "interior_enclosed"
+
+
+def _extract_raw_story_items(raw: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
+    """Finds sequence items under ANY key (`beats`, `scenes`, `shots`, `timeline`, `story`, `script`)."""
+    for key in ("beats", "scenes", "shots", "segments", "timeline", "frames"):
+        val = raw.get(key)
+        if isinstance(val, list) and len(val) > 0:
+            return [x for x in val if isinstance(x, dict)], key
+    # Check nested `story` / `script` list or string
+    for key in ("story", "script"):
+        val = raw.get(key)
+        if isinstance(val, list) and len(val) > 0:
+            return [x if isinstance(x, dict) else {"text": str(x)} for x in val], key
+        if isinstance(val, str) and val.strip():
+            clauses = _split_vietnamese_clauses(val, max(2, min(8, len(val.split()) // 12 or 2)))
+            return [{"id": f"beat_{i+1}", "text": c, "durationSec": 2.4} for i, c in enumerate(clauses)], key
+    return [], "none"
+
+
+def adapt_to_2d(
+    raw_input: Any,
+    pacing_mode_override: Optional[str] = None,
+    auto_director: bool = True,
+    enable_explainer: bool = True,
+) -> Tuple[Dict[str, Any], List[str], Dict[str, Any]]:
+    """
+    Isolated 2D/2.5D Universal Adapter (`StoryboardV2` target):
+      1. Extracts JSON via `extract_json_from_text` (prose/fences/comments/trailing commas/arrays OK!).
+      2. Preserves native V2/V6 storyboards cleanly.
+      3. Converts ANY external AI JSON (`scenes`, `actors`, `audio.tracks`, V7 `topology`/`objects3D`,
+         top-level arrays, or barebones script JSON) into a 100% Zod-valid `StoryboardV2`.
+      4. Runs Auto-Director Enrichment (7 subtle moods, Kinetic Subtitle `highlightWords`,
+         Explainer Overlays, strict Narrator Lip-Sync Lock) + `validate_and_repair_v2_semantics`.
+    """
+    from backend.providers.director_v2 import (
+        convert_v1_manifest_to_v2,
+        validate_and_repair_v2_semantics,
+    )
+    from backend.providers.story_art_director import StoryArtDirector
+    from backend.providers.svg_prop_renderer import sanitize_svg_markup
+
+    obj, extract_notes = extract_json_from_text(raw_input)
+    warnings: List[str] = list(extract_notes)
+
+    is_native_v2 = (
+        isinstance(obj.get("beats"), list)
+        and len(obj["beats"]) > 0
+        and isinstance((obj.get("world") or {}).get("zones"), list)
+        and obj.get("engine") != "v7_3d_hybrid"
+        and not any(isinstance(z, dict) and "topology" in z for z in ((obj.get("world") or {}).get("zones") or []))
+    )
+
+    source_count = 0
+    adapted_flag = False
+    source_kind = "native_2d"
+
+    if is_native_v2:
+        v2_candidate = copy.deepcopy(obj)
+        source_count = len(v2_candidate["beats"])
+    elif (
+        isinstance(obj.get("locations"), list)
+        and isinstance(obj.get("shots"), list)
+        and not any(k in obj for k in ("schemaVersion", "topology"))
+    ):
+        # Classic V1 `locations` + `shots` manifest
+        v1_manifest, v1_warns = StoryArtDirector().import_and_repair_director_json(
+            raw_text=json.dumps(obj, ensure_ascii=False),
+            pacing_mode_override=pacing_mode_override,
+        )
+        v2_candidate = convert_v1_manifest_to_v2(v1_manifest)
+        warnings.extend(v1_warns)
+        source_count = len(obj.get("shots") or [])
+        adapted_flag = True
+        source_kind = "legacy_v1_to_2d"
+    else:
+        # Universal External AI JSON OR V7 JSON -> cleanly normalize via `normalize_external_v7_json`
+        # to extract scenes/actors/audio.tracks/long-scene splits, then map cleanly to StoryboardV2!
+        v7_mid, norm_rep = normalize_external_v7_json(obj, enforce_shot_balance=False)
+        source_count = int(norm_rep.get("sourceSceneCount") or len(v7_mid.get("beats") or []))
+        adapted_flag = True
+        source_kind = "external_or_v7_to_2d"
+
+        # Convert zones into V2 WorldZoneV2 format
+        v2_zones: List[Dict[str, Any]] = []
+        for zi, z in enumerate((v7_mid.get("world") or {}).get("zones") or []):
+            topo = z.get("topology") if isinstance(z.get("topology"), dict) else {}
+            topo_type = str(topo.get("type") or "enclosed_box")
+            theme, shell_type, light_mood, sky_style = _map_topology_to_2d_theme_and_shell(
+                topo_type,
+                f"{z.get('name', '')} {v7_mid.get('title', '')}",
+            )
+            props_v2: List[Dict[str, Any]] = []
+            for pi, o3d in enumerate(z.get("objects3D") or []):
+                pos = o3d.get("position") or [0.0, 0.0, -2.0]
+                svg_m = o3d.get("svgMarkup")
+                if not svg_m:
+                    for p in o3d.get("parts") or []:
+                        if isinstance(p, dict) and p.get("svgMarkup"):
+                            svg_m = p["svgMarkup"]
+                            break
+                props_v2.append({
+                    "id": str(o3d.get("id") or f"prop_{zi}_{pi}"),
+                    "kind": "custom_svg_prop" if svg_m else "table",
+                    "label": str(o3d.get("label") or o3d.get("id") or "Đạo cụ"),
+                    "localPos": [float(pos[0] if len(pos) > 0 else 0.0), float(pos[1] if len(pos) > 1 else 0.0), float(pos[2] if len(pos) > 2 else -2.0)],
+                    "scale": 1.0,
+                    "svgMarkup": sanitize_svg_markup(svg_m) if svg_m else None,
+                })
+            floor_surf = topo.get("floorSurface") if isinstance(topo.get("floorSurface"), dict) else {}
+            wall_surf = topo.get("wallSurface") if isinstance(topo.get("wallSurface"), dict) else {}
+            v2_zones.append({
+                "id": str(z.get("id") or f"zone_{zi + 1}"),
+                "name": str(z.get("name") or f"Khu vực {zi + 1}"),
+                "theme": theme,
+                "shellType": shell_type,
+                "worldOffset": [float(zi * 20), 0.0, 0.0],
+                "lightingMood": light_mood,
+                "skyStyle": sky_style,
+                "ambienceBed": str(z.get("ambienceBed") or "warm_hearth"),
+                "palette": {
+                    "floor": str(floor_surf.get("baseColor") or "#5B7B8C"),
+                    "wall": str(wall_surf.get("baseColor") or "#234876"),
+                    "accent": str(floor_surf.get("accentColor") or "#FACC15"),
+                },
+                "props": props_v2,
+            })
+
+        # Convert cast into V2 CastMemberV2 format
+        v2_cast: List[Dict[str, Any]] = []
+        for c in v7_mid.get("cast") or []:
+            gender = str(c.get("gender") or "male").lower()
+            vid = str(c.get("voiceId") or ("vi-VN-HoaiMyNeural" if gender == "female" else "vi-VN-NamMinhNeural"))
+            v2_cast.append({
+                "id": str(c.get("id") or "char_1"),
+                "name": str(c.get("name") or "Nhân vật"),
+                "role": str(c.get("role") or "protagonist"),
+                "skinTone": str(c.get("skinTone") or "#F0C4A0"),
+                "hairStyle": str(c.get("hairStyle") or "short"),
+                "hairColor": str(c.get("hairColor") or "#2A1F1D"),
+                "headgear": str(c.get("headgear") or "none"),
+                "outfitStyle": str(c.get("outfitStyle") or "casual_street"),
+                "primaryColor": str(c.get("primaryColor") or "#1D4ED8"),
+                "secondaryColor": str(c.get("secondaryColor") or "#F8FAFC"),
+                "accentColor": str(c.get("accentColor") or "#FACC15"),
+                "voiceId": vid,
+                "voicePitchShift": float(c.get("voicePitchShift") or 0.0),
+            })
+
+        # Convert beats into V2 VisualBeatV2 format
+        shot_to_framing = {
+            "crane_wide_3d": "wide_establishing",
+            "macro_detail_3d": "macro_prop",
+            "diegetic_screen_push": "macro_prop",
+            "explainer_diagram_3d": "wide_establishing",
+            "scale_compare_3d": "wide_establishing",
+            "metaphor_aerial_3d": "wide_establishing",
+            "character_two_hand_demo": "medium_chest",
+            "character_reaction": "closeup_face",
+            "split_screen_vs": "medium_chest",
+        }
+        v2_beats: List[Dict[str, Any]] = []
+        for bi, b in enumerate(v7_mid.get("beats") or []):
+            cam = b.get("camera") or {}
+            shot_t = str(cam.get("shotType") or "crane_wide_3d")
+            staging_v2 = []
+            for s in b.get("staging") or []:
+                pos = s.get("position") or [0.0, 0.0, 1.2]
+                expr = str(s.get("expression") or "calm_smile")
+                pose_map = {
+                    "wide_shock": "shocked_sweat",
+                    "open_gasp": "shocked_sweat",
+                    "angry_brow": "angry",
+                    "happy_arc": "happy",
+                    "nervous_wavy": "worried",
+                    "smug_half_lid": "smug",
+                }
+                staging_v2.append({
+                    "characterId": str(s.get("characterId") or (v2_cast[0]["id"] if v2_cast else "char_1")),
+                    "localPos": [float(pos[0] if len(pos) > 0 else 0.0), float(pos[1] if len(pos) > 1 else 0.0), float(pos[2] if len(pos) > 2 else 1.2)],
+                    "action": "sit" if s.get("attachSlot") == "seated" else "idle",
+                    "pose": pose_map.get(expr, "neutral"),
+                    "lookAtTarget": str(s.get("gazeTarget") or "camera") if str(s.get("gazeTarget") or "camera") in ("camera", "left", "right", "prop", "down", "up", "speaker") else "camera",
+                })
+            sfx_v2 = []
+            for cue in b.get("sfx") or []:
+                if isinstance(cue, dict):
+                    sfx_v2.append({
+                        "type": str(cue.get("type") or cue.get("kind") or "whoosh_clean"),
+                        "offsetSec": float(cue.get("offsetSec") or (float(cue.get("atNorm") or 0.1) * float(b.get("durationSec") or 2.2))),
+                        "volume": float(cue.get("volume") or 0.45),
+                    })
+            v2_beats.append({
+                "beatId": str(b.get("beatId") or f"beat_{bi + 1:02d}"),
+                "beatIndex": bi,
+                "title": str(b.get("title") or f"Beat {bi + 1}"),
+                "zoneId": str(b.get("zoneId") or v2_zones[0]["id"]),
+                "durationSec": float(b.get("durationSec") or 2.2),
+                "speech": dict(b.get("speech") or {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}),
+                "camera": {
+                    "moveType": "smooth_fly_pan" if bi % 2 == 0 else "dolly_in",
+                    "framing": shot_to_framing.get(shot_t, "medium_chest"),
+                    "shotStyle": "split_screen_vs" if shot_t == "split_screen_vs" else "standard",
+                },
+                "staging": staging_v2,
+                "sfx": sfx_v2,
+                "bgmMood": str(b.get("bgmMood") or "explainer_bright"),
+                "energy": str(b.get("energy") or "normal"),
+                "transitionType": str(b.get("transitionType") or "none"),
+                "actionOverlays": list(b.get("actionOverlays") or []),
+                "explainerOverlays": list(b.get("explainerOverlays") or []),
+            })
+
+        v2_candidate = {
+            "version": "2.0",
+            "storyId": str(v7_mid.get("storyId") or f"story2d_{uuid.uuid4().hex[:8]}"),
+            "title": str(v7_mid.get("title") or "2.5D Story"),
+            "genre": str(v7_mid.get("genre") or "explainer_general"),
+            "pacingMode": pacing_mode_override or str(v7_mid.get("pacingMode") or "fast_viral"),
+            "bgmPack": str(v7_mid.get("bgmPack") or "auto_story"),
+            "lockedNarratorVoice": str(v7_mid.get("lockedNarratorVoice") or "vi-VN-NamMinhNeural"),
+            "sourceEngine": "universal_adapter_2d",
+            "world": {"zones": v2_zones},
+            "cast": v2_cast,
+            "beats": v2_beats,
+        }
+
+    if pacing_mode_override in ("fast_viral", "slow_dread", "balanced"):
+        v2_candidate["pacingMode"] = pacing_mode_override
+    v2_candidate.setdefault("storyId", f"storyv2_import_{uuid.uuid4().hex[:8]}")
+    v2_candidate.setdefault("sourceEngine", "free_ai_bridge_v2")
+    v2_candidate.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
+
+    # Sanitize SVGs inside V2 zone props
+    for z in (v2_candidate.get("world") or {}).get("zones") or []:
+        for p in z.get("props") or []:
+            if p.get("customSvg"):
+                p["customSvg"] = sanitize_svg_markup(p["customSvg"])
+            if p.get("svgMarkup"):
+                p["svgMarkup"] = sanitize_svg_markup(p["svgMarkup"])
+            if isinstance(p.get("svgStates"), dict):
+                p["svgStates"] = {
+                    str(k): safe_v
+                    for k, v in p["svgStates"].items()
+                    if (safe_v := sanitize_svg_markup(v))
+                }
+
+    # Auto-Director Enrichment (Mood VFX/SFX + Kinetic HighlightWords + Explainer Overlays!)
+    enrich_meta = _apply_auto_director_enrichment(
+        v2_candidate.get("beats") or [],
+        mode="2d",
+        auto_director=auto_director,
+        enable_explainer=enable_explainer,
+    )
+
+    validated_sb, sem_warnings = validate_and_repair_v2_semantics(v2_candidate)
+    warnings.extend(sem_warnings)
+
+    total_beats = len(validated_sb.get("beats") or [])
+    est_dur = round(sum(float(b.get("durationSec") or 2.2) for b in (validated_sb.get("beats") or [])), 1)
+    summary_text = (
+        f"Đã tự động chuyển đổi từ {source_count} cảnh sang {total_beats} beats chuẩn 2D ({est_dur}s)"
+        if adapted_flag
+        else f"Đã nạp thành công {total_beats} beats 2D ({est_dur}s)"
+    )
+
+    report = {
+        "targetMode": "2d",
+        "normalized": adapted_flag or bool(extract_notes),
+        "sourceKind": source_kind,
+        "sourceSceneCount": source_count,
+        "outputBeatCount": total_beats,
+        "estimatedDurationSec": est_dur,
+        "explainerOverlayCount": enrich_meta["explainerOverlayCount"],
+        "moodPresetsApplied": enrich_meta["moodPresetsApplied"],
+        "autoDirectorEnabled": auto_director,
+        "summary": summary_text,
+        "actions": list(extract_notes),
+        "usedAiAutoAdapt": False,
+    }
+    return validated_sb, warnings, report
+
+
+# ---------------------------------------------------------------------------
+# 3. Isolated 3D V7 Target Adapter (`adapt_to_v7`) — NEVER touches 2D pipeline
+# ---------------------------------------------------------------------------
+
+
+def adapt_to_v7(
+    raw_input: Any,
+    channel_brand: Optional[str] = None,
+    auto_director: bool = True,
+    enable_explainer: bool = True,
+    validator_fn: Optional[Any] = None,
+) -> Tuple[Dict[str, Any], List[str], Dict[str, Any], Dict[str, Any]]:
+    """
+    Isolated 3D V7 Universal Adapter (`StoryboardV7` target):
+      1. Extracts JSON via `extract_json_from_text` (handles prose, multiple fences, comments,
+         trailing commas, single quotes, and top-level scene arrays `[...]`).
+      2. Runs `validate_v7_with_normalization()` (`v7_normalizer` + Pydantic `StoryboardV7` +
+         11 Zero-Regression Rules + >= 60% 3D Spatial/Mechanism balancing).
+      3. Applies Auto-Director Enrichment (7 subtle Mood VFX/SFX presets, `highlightWords`,
+         and safe-zone `explainerOverlays`).
+    """
+    from backend.director_v7.validator import validate_v7_with_normalization
+
+    run_validator = validator_fn or validate_v7_with_normalization
+    obj, extract_notes = extract_json_from_text(raw_input)
+    sb, warnings, variety, norm_report = run_validator(
+        obj,
+        channel_brand=channel_brand,
+    )
+    warnings = list(extract_notes) + list(warnings)
+
+    enrich_meta = _apply_auto_director_enrichment(
+        sb.get("beats") or [],
+        mode="3d",
+        auto_director=auto_director,
+        enable_explainer=enable_explainer,
+    )
+
+    est_dur = round(float(sb.get("totalDurationSec") or sum(float(b.get("durationSec") or 2.2) for b in (sb.get("beats") or []))), 1)
+    norm_report["targetMode"] = "3d"
+    norm_report["estimatedDurationSec"] = est_dur
+    norm_report["explainerOverlayCount"] = enrich_meta["explainerOverlayCount"]
+    norm_report["moodPresetsApplied"] = enrich_meta["moodPresetsApplied"]
+    norm_report["autoDirectorEnabled"] = auto_director
+    if extract_notes:
+        norm_report["normalized"] = True
+        norm_report["actions"] = list(extract_notes) + list(norm_report.get("actions") or [])
+    if not norm_report.get("summary") and norm_report.get("normalized"):
+        norm_report["summary"] = f"Đã tự động chuẩn hóa sang {len(sb.get('beats') or [])} beats 3D V7 ({est_dur}s)"
+
+    return sb, warnings, variety, norm_report
+
+
+# ---------------------------------------------------------------------------
+# 4. Unified Prompt Blueprint Generator (`GET /api/prompt-blueprint?mode=2d|3d`)
+# ---------------------------------------------------------------------------
+
+
+def build_universal_prompt_blueprint(
+    mode: str = "3d",
+    channel_brand: str = "YTBER",
+    topic_hint: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Generates an always-in-sync Prompt + Universal JSON Template for EITHER `mode="3d"`
+    or `mode="2d"` directly from the live backend schemas & mood presets.
+    """
+    clean_mode = "2d" if str(mode or "3d").strip().lower() == "2d" else "3d"
+    moods_str = ", ".join(f"`{k}`" for k in MOOD_PRESETS.keys())
+    script_block = (topic_hint or "").strip() or "(Dán kịch bản / ý tưởng tiếng Việt của bạn vào đây)"
+
+    if clean_mode == "3d":
+        base = build_v7_prompt_template_from_schema(channel_brand=channel_brand, topic_hint=topic_hint)
+        extra_section = (
+            "\n## 5. CHỮ GIẢI THÍCH (EXPLAINER OVERLAYS) & HIỆU ỨNG MOOD TINH TẾ\n"
+            f"- **`moodPreset` cho từng beat:** {moods_str}\n"
+            "- **`explainerOverlays[]` (tùy chọn cho câu có số liệu/khái niệm quan trọng):**\n"
+            '  - `{"type": "stat_counter", "label": "TẢI TRỌNG", "value": 150, "unit": "%"}`\n'
+            '  - `{"type": "callout_badge", "label": "ĐẦU CÁNH UỐN 7M", "position": "top_right"}`\n'
+            '  - `{"type": "definition_card", "term": "LỰC NÂNG", "description": "Chênh lệch áp suất giúp nâng thân máy bay."}`\n'
+            '  - `{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}`\n'
+            "- **`highlightWords[]`:** Danh sách 1–3 từ khóa đắt giá trong câu để phụ đề Kinetic nổi bật.\n"
+        )
+        base["mode"] = "3d"
+        base["moodPresets"] = list(MOOD_PRESETS.keys())
+        base["explainerOverlayTypes"] = ["stat_counter", "callout_badge", "definition_card", "chapter_stamp"]
+        base["prompt"] = base["prompt"] + extra_section
+        return base
+
+    # Mode = "2d" (Universal 2D/2.5D Engine V2–V6)
+    sample_2d = {
+        "version": "6.0",
+        "storyId": "story_2d_custom",
+        "title": "Tiêu đề ngắn gọn, cuốn hút",
+        "genre": "explainer_general",
+        "pacingMode": "fast_viral",
+        "bgmPack": "auto_story",
+        "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+        "world": {
+            "zones": [
+                {
+                    "id": "zone_1",
+                    "name": "Phòng thí nghiệm sáng sủa",
+                    "theme": "science_lab",
+                    "shellType": "enclosed_room",
+                    "lightingMood": "warm_interior",
+                    "skyStyle": "interior_enclosed",
+                    "props": [],
+                }
+            ]
+        },
+        "cast": [
+            {
+                "id": "char_1",
+                "name": "Nhân vật chính",
+                "outfitStyle": "lab_coat",
+                "primaryColor": "#1D4ED8",
+                "secondaryColor": "#F8FAFC",
+                "accentColor": "#FACC15",
+                "voiceId": "vi-VN-NamMinhNeural",
+            }
+        ],
+        "beats": [
+            {
+                "beatId": "b1",
+                "beatIndex": 0,
+                "zoneId": "zone_1",
+                "durationSec": 2.3,
+                "moodPreset": "hook_curious",
+                "speech": {
+                    "mode": "narrator",
+                    "speakerId": None,
+                    "lipSyncTargetId": None,
+                    "text": "Bạn có biết một chi tiết nhỏ này thay đổi hoàn toàn lịch sử hàng không?",
+                },
+                "highlightWords": ["chi tiết", "lịch sử"],
+                "explainerOverlays": [{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}],
+                "camera": {"moveType": "dolly_in", "framing": "wide_establishing", "shotStyle": "standard"},
+                "staging": [{"characterId": "char_1", "localPos": [0.0, 0.0, 1.2], "pose": "explaining"}],
+                "bgmMood": "explainer_bright",
+            },
+            {
+                "beatId": "b2",
+                "beatIndex": 1,
+                "zoneId": "zone_1",
+                "durationSec": 2.4,
+                "moodPreset": "science_explain",
+                "speech": {
+                    "mode": "dialogue",
+                    "speakerId": "char_1",
+                    "lipSyncTargetId": "char_1",
+                    "text": "Khi lực nâng vượt mốc 150 phần trăm, kết cấu vẫn giữ nguyên độ đàn hồi!",
+                },
+                "highlightWords": ["150", "đàn hồi"],
+                "explainerOverlays": [{"type": "stat_counter", "label": "TẢI TRỌNG", "value": 150, "unit": "%"}],
+                "camera": {"moveType": "smooth_fly_pan", "framing": "medium_chest", "shotStyle": "standard"},
+                "staging": [{"characterId": "char_1", "localPos": [0.0, 0.0, 1.2], "pose": "explaining"}],
+                "bgmMood": "explainer_bright",
+                "transitionType": "iris_wipe",
+            },
+        ],
+    }
+
+    prompt_2d = f"""Bạn là Đạo Diễn Phim Hoạt Hình 2D/2.5D (Shorts 9:16, 1080×1920 @ 30fps).
+Hãy chuyển kịch bản dưới đây thành **DUY NHẤT 1 JSON object hợp lệ** chuẩn 2D Storyboard (KHÔNG viết chữ ngoài JSON):
+
+## QUY TẮC BẮT BUỘC
+1. Chia thành **14–28 `beats[]` ngắn** (`1.5s – 2.8s/beat`), đổi góc `framing` (`wide_establishing`, `medium_chest`, `closeup_face`, `macro_prop`) và `moveType` (`smooth_fly_pan`, `dolly_in`, `orbit`, `punch_zoom`, `whip_pan`) luân phiên.
+2. **Khóa Lip-Sync:** Beat dẫn chuyện (`mode: "narrator"`) BẮT BUỘC `"speakerId": null, "lipSyncTargetId": null`. Beat thoại (`mode: "dialogue"`) ghi đúng `"speakerId"` và `"lipSyncTargetId"`. Nhân vật nữ dùng `"voiceId": "vi-VN-HoaiMyNeural"`.
+3. **Mood VFX/SFX tinh tế (`moodPreset`):** {moods_str}.
+4. **Chữ 2 lớp:** Thêm `highlightWords[]` (1–3 từ khóa) và `explainerOverlays[]` (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`) cho các câu có số liệu/khái niệm đắt giá.
+
+## KHUNG JSON MẪU CHUẨN 2D:
+```json
+{json.dumps(sample_2d, ensure_ascii=False, indent=2)}
+```
+
+## KỊCH BẢN / Ý TƯỞNG TIẾNG VIỆT:
+{script_block}
+"""
+
+    return {
+        "mode": "2d",
+        "schemaVersion": "6.0",
+        "channelBrand": channel_brand,
+        "prompt": prompt_2d,
+        "sampleJson": sample_2d,
+        "moodPresets": list(MOOD_PRESETS.keys()),
+        "explainerOverlayTypes": ["stat_counter", "callout_badge", "definition_card", "chapter_stamp"],
+    }

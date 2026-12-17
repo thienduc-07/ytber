@@ -421,6 +421,11 @@ class BeatV7(BaseModel):
     modifierOverrides: List[Dict[str, Any]] = Field(default_factory=list)
     propOverrides: List[PropOverrideV7] = Field(default_factory=list)
     topPillLabel: Optional[str] = None  # Crisp top yellow pill (`y ≈ 18%`, e.g. `"HƠN 7 MÉT"`)
+    highlightWords: List[str] = Field(default_factory=list)
+    explainerOverlays: List[Dict[str, Any]] = Field(default_factory=list)
+    moodPreset: Optional[str] = None
+    vfx: Optional[Dict[str, Any]] = None
+    ttsRateOffset: Optional[str] = None
     actionOverlays: List[Dict[str, Any]] = Field(default_factory=list)
     customParticles: List[Dict[str, Any]] = Field(default_factory=list)
     sfx: List[Dict[str, Any]] = Field(default_factory=list)

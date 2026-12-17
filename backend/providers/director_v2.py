@@ -2550,69 +2550,40 @@ class DirectorV2Engine:
             "totalBeats": len(beat_outline),
         }
 
+    def import_v2_universal(
+        self,
+        raw_text: Any,
+        pacing_mode_override: Optional[str] = None,
+        auto_director: bool = True,
+        enable_explainer: bool = True,
+    ) -> Tuple[Dict[str, Any], List[str], Dict[str, Any]]:
+        """
+        Isolated 2D/2.5D Universal Import via `json_extractor` + `universal_adapter.adapt_to_2d()`.
+        Handles native V2/V6, legacy V1, V7 JSON, external AI JSON (`scenes`, `actors`, `audio.tracks`),
+        top-level arrays `[...]`, prose-wrapped fences, comments, and trailing commas!
+        """
+        from backend.core.universal_adapter import adapt_to_2d
+
+        return adapt_to_2d(
+            raw_input=raw_text,
+            pacing_mode_override=pacing_mode_override,
+            auto_director=auto_director,
+            enable_explainer=enable_explainer,
+        )
+
     def import_v2_or_v1_json(
         self,
         raw_text: str,
         pacing_mode_override: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], List[str]]:
-        """
-        Imports EITHER native Storyboard V2 JSON (`world.zones` + `beats`) OR legacy V1 JSON
-        (`locations`/`shots`/`scenes`), normalizes to Storyboard V2, sanitizes all SVGs,
-        and runs the Semantic Validator + Hard Narrator Lip-Sync Gate.
-        """
-        txt = (raw_text or "").strip()
-        if not txt:
-            raise ValueError("Vui lòng dán JSON trước khi Import.")
-        fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
-        if fence:
-            txt = fence.group(1).strip()
-        fb = txt.find("{")
-        lb = txt.rfind("}")
-        if fb == -1 or lb <= fb:
-            raise ValueError("Không tìm thấy JSON object `{...}` hợp lệ.")
-        raw_slice = txt[fb : lb + 1]
-        try:
-            obj = json.loads(raw_slice)
-        except json.JSONDecodeError as exc:
-            repaired = re.sub(r",\s*([}\]])", r"\1", raw_slice)
-            try:
-                obj = json.loads(repaired)
-            except json.JSONDecodeError:
-                raise ValueError(f"JSON không hợp lệ: {exc.msg} (line {exc.lineno}, col {exc.colno})")
-
-        if not isinstance(obj, dict):
-            raise ValueError("JSON gốc phải là object `{...}`.")
-
-        # Detect native V2 JSON (`world` + `beats`)
-        if isinstance(obj.get("beats"), list) and len(obj["beats"]) > 0:
-            if pacing_mode_override in ("fast_viral", "slow_dread", "balanced"):
-                obj["pacingMode"] = pacing_mode_override
-            obj.setdefault("storyId", f"storyv2_import_{uuid.uuid4().hex[:8]}")
-            obj.setdefault("sourceEngine", "free_ai_bridge_v2")
-            obj.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
-            # Sanitize all inline V3 SVGs inside zone props (svgMarkup, customSvg, svgStates)
-            for z in (obj.get("world") or {}).get("zones") or []:
-                for p in z.get("props") or []:
-                    if p.get("customSvg"):
-                        p["customSvg"] = sanitize_svg_markup(p["customSvg"])
-                    if p.get("svgMarkup"):
-                        p["svgMarkup"] = sanitize_svg_markup(p["svgMarkup"])
-                    if isinstance(p.get("svgStates"), dict):
-                        p["svgStates"] = {
-                            str(k): safe_v
-                            for k, v in p["svgStates"].items()
-                            if (safe_v := sanitize_svg_markup(v))
-                        }
-            return validate_and_repair_v2_semantics(obj)
-
-        # Backward-compatible Legacy V1 JSON -> repair with StoryArtDirector then upgrade cleanly to V2!
-        v1_manifest, v1_warnings = StoryArtDirector().import_and_repair_director_json(
+        """Backward-compatible wrapper returning `(storyboard, warnings)` via isolated `adapt_to_2d()`."""
+        sb, warnings, _report = self.import_v2_universal(
             raw_text=raw_text,
             pacing_mode_override=pacing_mode_override,
+            auto_director=True,
+            enable_explainer=True,
         )
-        v2_upgraded = convert_v1_manifest_to_v2(v1_manifest)
-        v2_valid, sem_warnings = validate_and_repair_v2_semantics(v2_upgraded)
-        return v2_valid, v1_warnings + sem_warnings
+        return sb, warnings
 
 
 def convert_v1_manifest_to_v2(v1: Dict[str, Any]) -> Dict[str, Any]:

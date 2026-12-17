@@ -45,6 +45,7 @@ export interface DirectorV2PipelineResult {
   warnings: string[];
   audioMeta: Record<string, any> | null;
   ttsEngineUsed: string;
+  importReport?: Record<string, any> | null;
 }
 
 async function fetchJsonWithRetry<T>(
@@ -290,6 +291,8 @@ export async function importDirectorV2JsonPipeline(params: {
   rawJsonText: string;
   pacingMode?: 'fast_viral' | 'slow_dread' | 'balanced';
   synthesizeAudio?: boolean;
+  autoDirector?: boolean;
+  enableExplainer?: boolean;
   narratorVoice?: string;
   personaId?: string;
   bgmPack?: string;
@@ -298,14 +301,20 @@ export async function importDirectorV2JsonPipeline(params: {
   params.onProgress?.({
     stage: 'validate',
     percent: 20,
-    message: 'Đang kiểm duyệt JSON V2/V1, làm sạch SVG & chạy Semantic Validator...',
+    message: 'Đang trích xuất JSON chịu lỗi, chạy Auto-Director & Semantic Validator 2D...',
   });
 
-  const imp = await fetchJsonWithRetry<{ storyboard: unknown; warnings: string[] }>(
+  const imp = await fetchJsonWithRetry<{
+    storyboard: unknown;
+    warnings: string[];
+    importReport?: Record<string, any>;
+  }>(
     '/api/v1/director/v2/import-json',
     {
       raw_json_text: params.rawJsonText,
       pacing_mode: params.pacingMode ?? null,
+      auto_director: params.autoDirector !== false,
+      enable_explainer: params.enableExplainer !== false,
     }
   );
 
@@ -333,10 +342,10 @@ export async function importDirectorV2JsonPipeline(params: {
     percent: 100,
     completedBeats: storyboard.beats.length,
     totalBeats: storyboard.beats.length,
-    message: `Import V2 thành công! ${storyboard.beats.length} beats · ${storyboard.world.zones.length} zones · TTS: ${ttsEngineUsed}`,
+    message: `Import 2D thành công! ${storyboard.beats.length} beats · ${storyboard.world.zones.length} zones · TTS: ${ttsEngineUsed}`,
   });
 
-  return { storyboard, warnings, audioMeta, ttsEngineUsed };
+  return { storyboard, warnings, audioMeta, ttsEngineUsed, importReport: imp.importReport || null };
 }
 
 /**

@@ -232,8 +232,12 @@ class DirectorV2BeatsBatchRequest(BaseModel):
 
 
 class DirectorV2ImportRequest(BaseModel):
-    raw_json_text: str = Field(..., min_length=10)
+    raw_json_text: Optional[str] = None
+    storyboard: Optional[Dict[str, Any]] = None
     pacing_mode: Optional[str] = None
+    auto_director: bool = True
+    enable_explainer: bool = True
+    enable_ai_auto_adapt: bool = True
 
 
 class DirectorV2AudioRequest(BaseModel):
@@ -300,21 +304,41 @@ async def create_v2_beats_batch(req: DirectorV2BeatsBatchRequest):
 
 @router.post("/v2/import-json")
 async def import_v2_json(req: DirectorV2ImportRequest):
-    """Import StoryboardV2 JSON or legacy Story25DManifest JSON with auto-conversion & semantic guardrails."""
+    """Isolated 2D/2.5D Universal Import: extracts messy AI JSON, adapts cleanly to StoryboardV2 + Auto-Director + Explainer."""
+    from fastapi.responses import JSONResponse
     from backend.providers.director_v2 import DirectorV2Engine
 
+    payload = req.storyboard if req.storyboard is not None else (req.raw_json_text or "")
     try:
         engine = DirectorV2Engine()
-        storyboard, warnings = engine.import_v2_or_v1_json(
-            raw_text=req.raw_json_text,
+        storyboard, warnings, import_report = engine.import_v2_universal(
+            raw_text=payload,
             pacing_mode_override=req.pacing_mode,
+            auto_director=req.auto_director,
+            enable_explainer=req.enable_explainer,
         )
-        return {"storyboard": storyboard, "warnings": warnings}
+        return {
+            "storyboard": storyboard,
+            "warnings": warnings,
+            "importReport": import_report,
+        }
     except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": str(ve),
+                "errors": [{"field": "raw_json_text", "message": str(ve)}],
+            },
+        )
     except Exception as exc:
         logger.error("Director V2 import-json failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": f"Không thể chuẩn hóa JSON 2D ({type(exc).__name__}): {exc}",
+                "errors": [{"field": "root", "message": str(exc)}],
+            },
+        )
 
 
 @router.post("/v2/audio/stream")

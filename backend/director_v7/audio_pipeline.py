@@ -605,20 +605,28 @@ async def synthesize_v7_storyboard_audio_stream(
         for idx, captions, b in beat_meta_for_sfx:
             tw = [{"word": c["word"], "start": c["startSec"], "end": c["endSec"]} for c in captions]
             for cue in b.get("sfx") or []:
+                if not isinstance(cue, dict):
+                    continue
+                sfx_name = str(cue.get("type") or cue.get("kind") or "whoosh_clean")
+                fallback_off = (
+                    float(cue["offsetSec"])
+                    if cue.get("offsetSec") is not None
+                    else float(cue.get("atNorm") or 0.1) * max(0.4, float(b["durationSec"]))
+                )
                 t_sec = find_trigger_word_time_sec(
                     trigger_word=cue.get("triggerWord"),
                     timed_words=tw,
                     scene_start_sec=b["startSec"],
                     speech_start_sec=b["speech"]["startSec"],
                     speech_dur_sec=max(0.4, b["durationSec"]),
-                    fallback_offset_sec=cue.get("offsetSec", 0.1),
+                    fallback_offset_sec=fallback_off,
                 )
                 raw_sfx.append(
                     {
                         "beatIndex": idx,
                         "timeSec": t_sec,
-                        "type": str(cue.get("type") or "whoosh_clean"),
-                        "volume": float(cue.get("volume", 0.52)),
+                        "type": sfx_name,
+                        "volume": float(cue.get("volume", 0.48)),
                         "pan": float(cue.get("pan", 0.0)),
                         "source": "speech",
                     }
@@ -643,14 +651,16 @@ async def synthesize_v7_storyboard_audio_stream(
             else:
                 lib.mix_cue_into_bus(sfx_l, sfx_r, s_idx, str(ev["type"]), volume=float(ev["volume"]), pan=float(ev["pan"]))
 
-        # Voice-priority ducking + Multi-Mood BGM with 0.85s smooth tail fade-out
+        # Shorts-Standard Voice-Priority BGM Auto-Ducking (-11 dB under active speech, lifting smoothly on pauses!)
         duck = np.ones(total_samples, dtype=np.float32)
         win = int(0.04 * sr)
         for i in range(0, total_samples, win):
             seg = voice_mono[i : i + win]
-            if len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.015:
-                duck[i : i + win] = 0.45
-        kern = np.ones(int(0.12 * sr), dtype=np.float32) / float(int(0.12 * sr))
+            if len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.014:
+                duck[i : i + win] = 0.28  # ~ -11.0 dB duck under voice
+        smooth_len = max(16, int(0.14 * sr))
+        kern = np.hanning(smooth_len).astype(np.float32)
+        kern = kern / max(1e-6, float(np.sum(kern)))
         duck = np.convolve(duck, kern, mode="same").astype(np.float32)
 
         bgm_l, bgm_r, bgm_segments = build_multi_mood_bgm_track(
@@ -658,13 +668,13 @@ async def synthesize_v7_storyboard_audio_stream(
             total_samples=total_samples,
             sample_rate=sr,
             crossfade_sec=1.2,
-            base_db=-21.0,
-            sfx_duck_db=-28.0,
+            base_db=-18.0,
+            sfx_duck_db=-26.0,
             sfx_mix_mono=(sfx_l + sfx_r) * 0.5,
             tail_fade_sec=0.85,
         )
-        mix_l = np.tanh((voice_mono * 1.06 + amb_l * duck + bgm_l * (0.72 + 0.28 * duck) + sfx_l * 0.65) * 0.90).astype(np.float32)
-        mix_r = np.tanh((voice_mono * 1.06 + amb_r * duck + bgm_r * (0.72 + 0.28 * duck) + sfx_r * 0.65) * 0.90).astype(np.float32)
+        mix_l = np.tanh((voice_mono * 1.06 + amb_l * (0.42 + 0.58 * duck) + bgm_l * duck + sfx_l * 0.62) * 0.90).astype(np.float32)
+        mix_r = np.tanh((voice_mono * 1.06 + amb_r * (0.42 + 0.58 * duck) + bgm_r * duck + sfx_r * 0.62) * 0.90).astype(np.float32)
 
         interleaved = np.empty(total_samples * 2, dtype=np.float32)
         interleaved[0::2] = np.nan_to_num(mix_l, nan=0.0)

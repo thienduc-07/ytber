@@ -24,6 +24,11 @@ import { CameraDirectorV7 } from './CameraDirectorV7';
 import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
+import {
+  drawExplainerOverlaysLayer,
+  drawKineticSubtitlesLayer,
+  drawSubtleMoodVfxLayer,
+} from './overlaysAndMoodV7';
 import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
 
@@ -461,9 +466,18 @@ export class EngineV7Runtime {
       ctx.drawImage(this.webglCanvas, 0, 0, W, H);
     }
 
+    // 4.5 Subtle Context-Aware Mood VFX (vignette, light-dust bokeh, brief transition glow)
+    const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
+    drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec);
+
     // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
     if (beat.topPillLabel) {
       this.drawTopYellowPill(ctx, W, H, beat.topPillLabel);
+    }
+
+    // 5.5 Layer 2: Safe-Zone Glassmorphism Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
+    if (beat.explainerOverlays?.length) {
+      drawExplainerOverlaysLayer(ctx, W, H, beat.explainerOverlays, beatNorm);
     }
 
     // 6. Safe Action Overlays (clamped strictly inside `[10%, 90%] x [12%, 34%]` above character heads!)
@@ -598,52 +612,47 @@ export class EngineV7Runtime {
     timeSec: number,
     beatNorm: number
   ): string {
-    let text = '';
+    let words: string[] = [];
+    let activeIdx = -1;
     let isDialogue = beat.speech?.mode === 'dialogue';
 
-    if (beat.captions?.length) {
-      const hit = beat.captions.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
-      const chosen = hit || beat.captions[Math.min(beat.captions.length - 1, Math.floor(beatNorm * beat.captions.length))];
+    const caps = (beat.captions || []) as Array<any>;
+    if (caps.length > 0 && typeof caps[0]?.word === 'string') {
+      // Word-level timed captions from `audio_pipeline.py` grouped by `chunkIndex`
+      let activeCap = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      if (!activeCap) {
+        activeCap = caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+      }
+      const chunkIdx = activeCap?.chunkIndex ?? 0;
+      const chunkCaps = caps.filter((c) => (c.chunkIndex ?? 0) === chunkIdx);
+      words = chunkCaps.map((c) => String(c.word || '').trim()).filter(Boolean);
+      activeIdx = Math.max(0, chunkCaps.indexOf(activeCap));
+      isDialogue = Boolean(activeCap?.isDialogue || isDialogue);
+    } else if (caps.length > 0) {
+      const hit = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
       if (chosen) {
-        text = String(chosen.text || '').trim();
+        words = String(chosen.text || '').trim().split(/\s+/).filter(Boolean);
+        activeIdx = Math.min(words.length - 1, Math.floor(beatNorm * words.length));
         isDialogue = Boolean(chosen.isDialogue || isDialogue);
       }
     } else if (beat.speech?.text) {
-      // Fallback 2–4 word clean slicing if previewing prior to backend audio timing pass
-      const words = beat.speech.text
+      const allWords = beat.speech.text
         .replace(/["“”«»]/g, '')
         .trim()
         .split(/\s+/)
         .filter(Boolean);
       const chunkSize = 3;
-      const totalChunks = Math.max(1, Math.ceil(words.length / chunkSize));
+      const totalChunks = Math.max(1, Math.ceil(allWords.length / chunkSize));
       const ci = Math.min(totalChunks - 1, Math.floor(beatNorm * totalChunks));
-      text = words.slice(ci * chunkSize, ci * chunkSize + chunkSize).join(' ');
+      words = allWords.slice(ci * chunkSize, ci * chunkSize + chunkSize);
+      const localP = (beatNorm * totalChunks) - ci;
+      activeIdx = Math.min(words.length - 1, Math.max(0, Math.floor(localP * words.length)));
     }
 
-    if (!text) return '';
-
-    const fontSize = Math.round(W * 0.062);
-    const centerY = Math.round(H * 0.76);
-    ctx.save();
-    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-
-    // Crisp thick `#18181D` outline + soft drop shadow, ZERO heavy background box!
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 5;
-    ctx.strokeStyle = INK_HEX;
-    ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.22));
-    ctx.strokeText(text, W / 2, centerY, W * 0.88);
-
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = isDialogue ? '#FACC15' : '#FFFFFF';
-    ctx.fillText(text, W / 2, centerY, W * 0.88);
-    ctx.restore();
-    return text;
+    if (words.length === 0) return '';
+    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue);
+    return words.join(' ');
   }
 
   dispose(): void {

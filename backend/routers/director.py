@@ -515,17 +515,17 @@ class RenderV6Request(BaseModel):
     watermark: Optional[Dict[str, Any]] = None
 
 
-def _resolve_existing_v6_audio_path(audio_url: Optional[str], story_id: str) -> Optional[str]:
-    candidates = []
-    if audio_url:
-        raw_clean = str(audio_url).split("?", 1)[0]
-        leaf = Path(raw_clean).name
-        candidates.append(leaf)
-        if not leaf.endswith(".m4a"):
-            candidates.append(f"{leaf}.m4a")
-    safe_sid = re.sub(r"[^a-zA-Z0-9_-]", "", story_id or "")
-    if safe_sid:
-        candidates.append(f"{safe_sid}.m4a")
+def _resolve_existing_v6_audio_path(audio_url: Optional[str]) -> Optional[str]:
+    """Resolves ONLY an explicit `storyboard.audioUrl` file — NEVER guesses stale audio by generic `storyId`!"""
+    if not audio_url:
+        return None
+    raw_clean = str(audio_url).split("?", 1)[0]
+    leaf = Path(raw_clean).name
+    if not leaf:
+        return None
+    candidates = [leaf]
+    if not leaf.endswith(".m4a"):
+        candidates.append(f"{leaf}.m4a")
     search_dirs = (
         EXPORT_TMP_DIR,
         EXPORT_V6_DIR,
@@ -557,7 +557,7 @@ async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6R
         story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v6_{uuid.uuid4().hex[:8]}"))
         run_id = job_id.split("_")[-1][:8]
 
-        audio_m4a_path = _resolve_existing_v6_audio_path(sb.get("audioUrl"), story_id)
+        audio_m4a_path = _resolve_existing_v6_audio_path(sb.get("audioUrl"))
         if not req.skipAudioSynthesis and not audio_m4a_path:
             export_job_store.update_job(
                 job_id,

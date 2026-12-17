@@ -35,7 +35,8 @@ from backend.threads_studio.stickers_manager import (
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["Creator Hub Dashboard"])
 
-STORY25D_OUTPUT_DIR: Path = Path(settings.RENDER_STORAGE_PATH) / "story25d"
+STORY25D_OUTPUT_DIR: Path = EXPORT_V6_DIR
+LEGACY_STORY25D_OUTPUT_DIR: Path = Path(settings.RENDER_STORAGE_PATH) / "story25d"
 _SAFE_MP4_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,120}\.mp4$")
 _DURATION_CACHE: Dict[Tuple[str, float], Optional[float]] = {}
 
@@ -138,7 +139,7 @@ def _collect_all_videos() -> List[VideoItem]:
 
     # 2. 2.5D/3D Story Studio exports (isolated temp dir V7 & V6 + legacy story25d dir)
     seen_story_names: set[str] = set()
-    for s_dir in (EXPORT_V7_DIR, EXPORT_V6_DIR, STORY25D_OUTPUT_DIR):
+    for s_dir in (EXPORT_V7_DIR, STORY25D_OUTPUT_DIR, LEGACY_STORY25D_OUTPUT_DIR):
         if not s_dir.is_dir():
             continue
         for f in s_dir.iterdir():
@@ -257,7 +258,7 @@ async def save_25d_exported_video(
 
 
 def _find_dashboard_video(clean: str) -> Optional[Path]:
-    for directory in (EXPORT_V7_DIR, EXPORT_V6_DIR, STORY25D_OUTPUT_DIR, STATIC_DIR):
+    for directory in (EXPORT_V7_DIR, STORY25D_OUTPUT_DIR, LEGACY_STORY25D_OUTPUT_DIR, STATIC_DIR):
         if not directory.is_dir():
             continue
         base = directory.resolve()

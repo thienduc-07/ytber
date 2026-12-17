@@ -299,9 +299,13 @@ class ModifierSpecV7(BaseModel):
     statusLabel: Optional[str] = None
     countdownDots: int = Field(default=0, ge=0, le=5)
     beaconAlarm: bool = False
-    mode: Literal["gauge", "line_chart", "status_card"] = "gauge"
+    mode: Literal["gauge", "line_chart", "status_card", "visual_feed"] = "gauge"
     fromStatus: Optional[str] = None
     toStatus: Optional[str] = None
+    displayMode: Literal["screen", "tv_news", "polaroid"] = "screen"
+    screenSvg: Optional[str] = None
+    tickerText: Optional[str] = None
+    captionText: Optional[str] = None
 
 
 class Object3DSpecV7(BaseModel):

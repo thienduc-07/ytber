@@ -148,6 +148,9 @@ export class EngineV7Runtime {
           if (p.surface?.decalSvg) svgStrings.add(p.surface.decalSvg);
         }
       }
+      for (const modifier of z.modifiers || []) {
+        if (modifier.screenSvg) svgStrings.add(modifier.screenSvg);
+      }
     }
     for (const c of sb.cast || []) {
       if (c.customHeadgearSvg) svgStrings.add(c.customHeadgearSvg);
@@ -155,6 +158,10 @@ export class EngineV7Runtime {
       if (c.heldPropSvg) svgStrings.add(c.heldPropSvg);
     }
     for (const b of sb.beats || []) {
+      for (const override of b.modifierOverrides || []) {
+        const screenSvg = typeof override.screenSvg === 'string' ? override.screenSvg : '';
+        if (screenSvg) svgStrings.add(screenSvg);
+      }
       for (const st of b.staging || []) {
         if (st.twoHandAction?.propSvg) svgStrings.add(st.twoHandAction.propSvg);
       }
@@ -185,7 +192,7 @@ export class EngineV7Runtime {
         objects.set(objSpec.id, assembled);
       }
 
-      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, channelBrand, this.bag);
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, channelBrand, this.bag, this.svgCache);
       for (const handle of modifiers.values()) {
         zRoot.add(handle.group);
       }

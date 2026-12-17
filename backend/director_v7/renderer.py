@@ -250,6 +250,7 @@ def render_v7_mp4(
     height: Optional[int] = None,
     fps: Optional[int] = None,
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
     Full deterministic V7 MP4 Renderer:
@@ -350,6 +351,14 @@ def render_v7_mp4(
                             canvas_loc = page.locator("#v7-output-canvas")
 
                             for fi in range(total_frames):
+                                if cancel_check and cancel_check():
+                                    proc.terminate()
+                                    try:
+                                        proc.wait(timeout=5)
+                                    except subprocess.TimeoutExpired:
+                                        proc.kill()
+                                    out_path.unlink(missing_ok=True)
+                                    raise RuntimeError("EXPORT_CANCELLED")
                                 t_sec = fi / float(fps_val)
                                 page.evaluate("(t) => window.__v7SeekAndRender(t)", t_sec)
                                 png_bytes = canvas_loc.screenshot(type="png")

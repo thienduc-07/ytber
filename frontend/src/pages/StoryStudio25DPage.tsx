@@ -430,6 +430,8 @@ export const StoryStudio25DPage: React.FC = () => {
   const engineRef = useRef<RickClipsEngineV2 | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const activeV6ExportJobIdRef = useRef<string | null>(null);
+  const cancelV6ExportRequestedRef = useRef(false);
 
   const [previewFrame, setPreviewFrame] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -1002,6 +1004,8 @@ export const StoryStudio25DPage: React.FC = () => {
   const handleExportMP4 = async () => {
     if (!storyboard || isExporting) return;
     setIsExporting(true);
+    activeV6ExportJobIdRef.current = null;
+    cancelV6ExportRequestedRef.current = false;
     setIsPlaying(false);
     audioRef.current?.pause();
     setLastExportInfo('');
@@ -1076,6 +1080,7 @@ export const StoryStudio25DPage: React.FC = () => {
       }
 
       const jobId = startRes.data.job_id;
+      activeV6ExportJobIdRef.current = jobId;
       let finalJob: any = null;
       const t0 = Date.now();
       while (Date.now() - t0 < 600_000) {
@@ -1101,6 +1106,10 @@ export const StoryStudio25DPage: React.FC = () => {
         if (job.status === 'completed') {
           finalJob = job;
           break;
+        }
+        if (job.status === 'cancelled') {
+          setLastExportInfo(job.message || 'Đã hủy tác vụ xuất MP4 2D.');
+          return;
         }
         if (job.status === 'failed') {
           throw new Error(job.error || job.message || 'Xuất MP4 2D Legacy thất bại');
@@ -1128,7 +1137,26 @@ export const StoryStudio25DPage: React.FC = () => {
     } catch (err: any) {
       setLastExportInfo(`Lỗi xuất MP4: ${err?.message || String(err)}`);
     } finally {
+      activeV6ExportJobIdRef.current = null;
+      cancelV6ExportRequestedRef.current = false;
       setIsExporting(false);
+    }
+  };
+
+  const handleCancelV6Export = async () => {
+    const jobId = activeV6ExportJobIdRef.current;
+    if (!jobId || cancelV6ExportRequestedRef.current) return;
+    cancelV6ExportRequestedRef.current = true;
+    setLastExportInfo('Đang gửi yêu cầu hủy xuất MP4 2D...');
+    try {
+      const response = await safeReadJson(await fetch(
+        resolveApiUrl(`/api/v1/director/v2/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+        { method: 'POST' },
+      ));
+      if (!response.ok) throw new Error(response.errorMessage || 'Không gửi được yêu cầu hủy.');
+    } catch (err: any) {
+      cancelV6ExportRequestedRef.current = false;
+      setLastExportInfo(`Lỗi hủy xuất MP4: ${err?.message || String(err)}`);
     }
   };
 
@@ -1161,7 +1189,7 @@ export const StoryStudio25DPage: React.FC = () => {
         <div className="bg-[#191626] border border-[#2f2746] rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Clapperboard className="w-4 h-4 text-amber-400" />
-            <span className="text-xs sm:text-sm font-extrabold text-white">2.5D / 3D Story Studio</span>
+            <span className="text-xs sm:text-sm font-extrabold text-white">Xưởng Phim Hợp Nhất</span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-200">
               {engineMode === 'v7_3d' ? 'Engine V7 · Infinite 3D Hybrid' : 'Engine V6 · 2D Legacy'}
             </span>
@@ -2086,7 +2114,19 @@ export const StoryStudio25DPage: React.FC = () => {
                   <div className="bg-[#120f1e] rounded-xl p-3 space-y-1.5 text-xs font-mono border border-[#2f2747]">
                     <div className="flex justify-between text-amber-300">
                       <span className="truncate">{exportProgress.statusText}</span>
-                      <span>{exportProgress.percent}%</span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        {exportProgress.percent}%
+                        {activeV6ExportJobIdRef.current && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelV6Export()}
+                            disabled={cancelV6ExportRequestedRef.current}
+                            className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 disabled:opacity-50"
+                          >
+                            {cancelV6ExportRequestedRef.current ? 'Đang hủy…' : 'Hủy'}
+                          </button>
+                        )}
+                      </span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-[#2a2340] overflow-hidden">
                       <div

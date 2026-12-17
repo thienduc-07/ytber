@@ -1,0 +1,34 @@
+{
+  "normalized": true,
+  "sourceKind": "normalized_v7",
+  "sourceSceneCount": 10,
+  "outputBeatCount": 10,
+  "splitOccurred": false,
+  "shotAdjustments": 0,
+  "proceduralCompiledZones": 3,
+  "summary": "Đã tự động chuẩn hóa cấu trúc JSON sang chuẩn V7 (10 beats · 3 zones)",
+  "actions": [
+    "Chuẩn hóa `schemaVersion` -> `version: 7.0`, `engine: v7_3d_hybrid`.",
+    "Mở rộng `topology` dạng chuỗi của zone 'z_beach' thành object `open_horizon` chuẩn V7.",
+    "Mở rộng `topology` dạng chuỗi của zone 'z_city' thành object `open_horizon` chuẩn V7.",
+    "Mở rộng `topology` dạng chuỗi của zone 'z_space' thành object `aerial_void` chuẩn V7.",
+    "Asset & Scene Compiler: đã dựng bối cảnh thật, vật dụng 3D/SVG & nền parallax cho 3 zone."
+  ],
+  "usedAiAutoAdapt": false,
+  "targetMode": "3d",
+  "estimatedDurationSec": 13.7,
+  "explainerOverlayCount": 3,
+  "moodPresetsApplied": [
+    "hook_curious",
+    "science_explain",
+    "tension_build",
+    "cinematic_awe"
+  ],
+  "autoDirectorEnabled": true,
+  "assetCompilation": {
+    "enabled": true,
+    "requested": 1,
+    "ready": 1,
+    "source": "gemini+procedural-cache"
+  }
+}

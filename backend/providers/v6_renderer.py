@@ -35,6 +35,7 @@ def render_v6_mp4(
     fps: Optional[int] = None,
     watermark: Optional[Dict[str, Any]] = None,
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
     Deterministic Headless V6 2D Legacy MP4 Renderer.
@@ -132,6 +133,14 @@ def render_v6_mp4(
                             canvas_loc = page.locator("#v6-output-canvas")
 
                             for fi in range(frames_to_render):
+                                if cancel_check and cancel_check():
+                                    proc.terminate()
+                                    try:
+                                        proc.wait(timeout=5)
+                                    except subprocess.TimeoutExpired:
+                                        proc.kill()
+                                    out_path.unlink(missing_ok=True)
+                                    raise RuntimeError("EXPORT_CANCELLED")
                                 page.evaluate("(f) => window.__v6RenderFrame(f)", fi)
                                 png_bytes = canvas_loc.screenshot(type="png")
                                 proc.stdin.write(png_bytes)

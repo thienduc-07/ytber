@@ -28,7 +28,7 @@ import {
 import { buildDirectorV7Prompt } from '../../ai/directorV7Prompt';
 import { EngineV7Runtime } from '../../engine3d/EngineV7Runtime';
 import type { DebugStateV7, StoryboardV7 } from '../../engine3d/typesV7';
-import { downloadVideoViaBlob, resolveApiUrl, safeReadJson } from '../../utils/safeFetch';
+import { downloadVideoViaBlob, resolveApiUrl, safeReadJson, type SafeJsonResult } from '../../utils/safeFetch';
 
 interface ShotVarietyReport {
   totalBeats: number;
@@ -58,11 +58,20 @@ interface NormalizationReport {
   summary?: string;
   actions?: string[];
   usedAiAutoAdapt?: boolean;
+  assetCompilation?: { enabled?: boolean; requested?: number; ready?: number; source?: string; error?: string };
 }
 
 interface FieldValidationError {
   field: string;
   message: string;
+}
+
+interface V7ImportResult {
+  storyboard?: StoryboardV7;
+  warnings?: string[];
+  shotVariety?: ShotVarietyReport;
+  normalization?: NormalizationReport;
+  errors?: FieldValidationError[];
 }
 
 function buildScriptTextFromV7Storyboard(sb: StoryboardV7): string {
@@ -110,6 +119,8 @@ export const EngineV7Panel: React.FC = () => {
   const [autoDirector, setAutoDirector] = useState(true);
   const [enableTtsOnImport, setEnableTtsOnImport] = useState(false);
   const [enableExplainer, setEnableExplainer] = useState(true);
+  const [compileAiAssets, setCompileAiAssets] = useState(true);
+  const [importProgress, setImportProgress] = useState<{ percent: number; message: string } | null>(null);
   const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
   const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
   const [exportResult, setExportResult] = useState<{
@@ -124,6 +135,8 @@ export const EngineV7Panel: React.FC = () => {
   const runtimeRef = useRef<EngineV7Runtime | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const activeExportJobIdRef = useRef<string | null>(null);
+  const cancelExportRequestedRef = useRef(false);
   const playStartWallRef = useRef<number>(0);
   const playStartOffsetRef = useRef<number>(0);
 
@@ -249,15 +262,20 @@ export const EngineV7Panel: React.FC = () => {
       return;
     }
     setIsBusy(true);
+    setImportProgress({ percent: 1, message: 'Đang khởi tạo Universal Import...' });
     setFieldErrors([]);
     setNormalization(null);
-    setStatusMsg('Đang trích xuất JSON chịu lỗi, chạy Auto-Director & kiểm định 3D V7...');
+    setStatusMsg(compileAiAssets
+      ? 'Đang nhập JSON, biên dịch tài sản hình ảnh còn thiếu, rồi kiểm định storyboard...'
+      : 'Đang nhập JSON, dựng tài sản procedural, rồi kiểm định storyboard...');
 
     // Send raw text directly so `backend/core/json_extractor.py` strips AI prose, multiple fences,
     // comments, trailing commas, single quotes, and wraps top-level arrays `[...]` automatically!
     try {
-      const res = await safeReadJson(
-        await fetch('/api/v1/director/v7/validate', {
+      let res: SafeJsonResult<V7ImportResult> | null = null;
+      let startRes: SafeJsonResult<{ job_id?: string }>;
+      try {
+        startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/v1/director/v7/validate/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -266,9 +284,63 @@ export const EngineV7Panel: React.FC = () => {
             autoDirector,
             enableExplainer,
             enableAiAutoAdapt: true,
+            compileAiAssets,
           }),
-        })
-      );
+        }));
+      } catch (err: any) {
+        startRes = {
+          ok: false,
+          status: 503,
+          data: null,
+          errorMessage: err?.message || 'Backend Import không phản hồi.',
+        };
+      }
+      if (!startRes.ok || !startRes.data?.job_id) {
+        res = {
+          ok: false,
+          status: startRes.status,
+          data: null,
+          errorMessage: startRes.errorMessage,
+        };
+      } else {
+        const jobId = startRes.data.job_id;
+        const deadline = Date.now() + 600_000;
+        let finalResult: any = null;
+        while (Date.now() < deadline) {
+          const statusRes = await safeReadJson<any>(await fetch(
+            `/api/v1/director/v7/validate/status/${encodeURIComponent(jobId)}`,
+            { cache: 'no-store' },
+          ));
+          if (!statusRes.ok || !statusRes.data) {
+            throw new Error(statusRes.errorMessage || 'Mất kết nối khi theo dõi Universal Import.');
+          }
+          const job = statusRes.data;
+          const percent = Math.max(0, Math.min(100, Number(job.progress || 0)));
+          const message = String(job.message || `Đang nhập JSON (${percent}%)...`);
+          setImportProgress({ percent, message });
+          setStatusMsg(`[${percent}%] ${message}`);
+          if (job.status === 'completed') {
+            finalResult = job.result;
+            break;
+          }
+          if (job.status === 'failed') {
+            res = {
+              ok: false,
+              status: Number(job.httpStatus || 500),
+              data: { errors: job.errors || [] },
+              errorMessage: job.error || message,
+            };
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        if (finalResult) {
+          res = { ok: true, status: 200, data: finalResult, errorMessage: null };
+        } else if (!res) {
+          throw new Error('Hết thời gian chờ Universal Import (timeout 10 phút).');
+        }
+      }
+      if (!res) throw new Error('Universal Import không trả về kết quả.');
       if (!res.ok) {
         if (res.status === 422 && Array.isArray(res.data?.errors)) {
           setFieldErrors(res.data.errors as FieldValidationError[]);
@@ -363,6 +435,7 @@ export const EngineV7Panel: React.FC = () => {
         }
         throw new Error(res.errorMessage || 'JSON không hợp lệ');
       }
+      if (!res.data?.storyboard) throw new Error('Universal Import hoàn tất nhưng không trả về storyboard.');
       setBackendOffline(false);
       clearStaleAudioAndExports();
       setActiveDemoId(null);
@@ -380,11 +453,14 @@ export const EngineV7Panel: React.FC = () => {
       if (importedScript) {
         setScriptText(importedScript);
       }
-      await mountStoryboardIntoRuntime(sb);
+      setStoryboard(sb);
+      setCurrentTime(0);
+      const assets = norm?.assetCompilation;
+      const assetNote = assets?.enabled
+        ? ` · Tài sản hình ảnh ${assets.ready ?? 0}/${assets.requested ?? 0} (Gemini/cache + procedural)`
+        : ' · Tài sản procedural';
       setStatusMsg(
-        norm?.summary
-          ? `${norm.summary} · ${norm.explainerOverlayCount ?? 0} thẻ giải thích.`
-          : `Đã nạp JSON V7 thành công: ${sb.beats.length} beats · ${sb.world.zones.length} zones 3D.`
+        `${norm?.summary || `Đã nhập ${sb.beats.length} beats · ${sb.world.zones.length} zones`}${assetNote}. Nhấn “Xem trước 9:16” để phát preview.`
       );
       if (enableTtsOnImport) {
         await synthesizeAudioForStoryboard(sb);
@@ -392,6 +468,7 @@ export const EngineV7Panel: React.FC = () => {
     } catch (err: any) {
       setStatusMsg(`Lỗi Import JSON V7: ${err?.message || String(err)}`);
     } finally {
+      setImportProgress(null);
       setIsBusy(false);
     }
   };
@@ -488,10 +565,43 @@ export const EngineV7Panel: React.FC = () => {
     }
   };
 
+  const handlePreviewV7 = async () => {
+    if (!storyboard || isBusy) return;
+    setIsBusy(true);
+    try {
+      await mountStoryboardIntoRuntime(storyboard);
+      setStatusMsg(`Preview WebGL 9:16 đã sẵn sàng · ${storyboard.beats.length} beats · ${storyboard.world.zones.length} zones.`);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi dựng preview: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleCancelExportV7 = async () => {
+    const jobId = activeExportJobIdRef.current;
+    if (!jobId || cancelExportRequestedRef.current) return;
+    cancelExportRequestedRef.current = true;
+    setStatusMsg('Đang gửi yêu cầu hủy xuất MP4 V7...');
+    try {
+      const response = await safeReadJson(await fetch(
+        resolveApiUrl(`/api/v1/director/v7/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+        { method: 'POST' },
+      ));
+      if (!response.ok) throw new Error(response.errorMessage || 'Không gửi được yêu cầu hủy.');
+      setStatusMsg('Đã nhận yêu cầu hủy. Renderer sẽ dừng tại frame kế tiếp.');
+    } catch (err: any) {
+      cancelExportRequestedRef.current = false;
+      setStatusMsg(`Lỗi hủy xuất MP4: ${err?.message || String(err)}`);
+    }
+  };
+
   const handleRenderMp4V7 = async () => {
     if (!storyboard) return;
     setIsBusy(true);
     setExportResult(null);
+    activeExportJobIdRef.current = null;
+    cancelExportRequestedRef.current = false;
     setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4 3D V7...' });
     setStatusMsg('Đang khởi chạy tác vụ xuất MP4 3D V7 (Async Job + FFmpeg libx264/yuv420p/AAC)...');
     try {
@@ -514,6 +624,7 @@ export const EngineV7Panel: React.FC = () => {
       }
 
       const jobId = startRes.data.job_id;
+      activeExportJobIdRef.current = jobId;
       let finalJob: any = null;
       const pollStart = Date.now();
       while (Date.now() - pollStart < 600_000) {
@@ -535,6 +646,10 @@ export const EngineV7Panel: React.FC = () => {
         if (job.status === 'completed') {
           finalJob = job;
           break;
+        }
+        if (job.status === 'cancelled') {
+          setStatusMsg(job.message || 'Đã hủy tác vụ xuất MP4 V7.');
+          return;
         }
         if (job.status === 'failed') {
           throw new Error(job.error || job.message || 'Render V7 thất bại');
@@ -564,6 +679,8 @@ export const EngineV7Panel: React.FC = () => {
     } catch (err: any) {
       setStatusMsg(`Lỗi xuất MP4 V7: ${err?.message || String(err)}`);
     } finally {
+      activeExportJobIdRef.current = null;
+      cancelExportRequestedRef.current = false;
       setIsBusy(false);
     }
   };
@@ -750,7 +867,7 @@ export const EngineV7Panel: React.FC = () => {
                   className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Nạp & Dựng 3D
+                  Tạo tài sản AI
                 </button>
               </div>
             </div>
@@ -784,6 +901,15 @@ export const EngineV7Panel: React.FC = () => {
                 />
                 <span>Chèn chữ giải thích (Explainer)</span>
               </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={compileAiAssets}
+                  onChange={(e) => setCompileAiAssets(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Biên dịch SVG Gemini cho tài sản chưa có trong thư viện</span>
+              </label>
             </div>
             <textarea
               rows={6}
@@ -792,6 +918,21 @@ export const EngineV7Panel: React.FC = () => {
               className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-[11px] font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
               placeholder="Dán JSON V7 hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây (tự chuẩn hóa scenes -> beats, topology string, tách beat 1.5–2.8s)..."
             />
+
+            {importProgress && isBusy && (
+              <div className="rounded-lg bg-[#120f1e] border border-violet-400/40 p-2.5 space-y-1.5 text-[11px] font-mono">
+                <div className="flex items-center justify-between gap-2 text-violet-100">
+                  <span className="truncate">{importProgress.message}</span>
+                  <span className="font-extrabold shrink-0">{importProgress.percent}%</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-[#2a2340] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-violet-400 to-sky-400 transition-all duration-300"
+                    style={{ width: `${importProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
             {normalization && (normalization.normalized || normalization.summary || (normalization.explainerOverlayCount ?? 0) > 0) && (
               <div
@@ -814,6 +955,11 @@ export const EngineV7Panel: React.FC = () => {
                   <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-amber-400/30 text-amber-200">
                     Thẻ giải thích: {normalization.explainerOverlayCount ?? 0}
                   </span>
+                  {normalization.assetCompilation && (
+                    <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-violet-400/30 text-violet-200">
+                      Tài sản AI/cache: {normalization.assetCompilation.ready ?? 0}/{normalization.assetCompilation.requested ?? 0}
+                    </span>
+                  )}
                   {normalization.moodPresetsApplied && normalization.moodPresetsApplied.length > 0 && (
                     <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-emerald-400/30 text-emerald-200">
                       Mood VFX: {normalization.moodPresetsApplied.slice(0, 4).join(', ')}
@@ -850,8 +996,18 @@ export const EngineV7Panel: React.FC = () => {
             )}
           </div>
 
-          {/* Action Buttons: Audio + Export MP4 */}
+          {/* Shared workflow: assets, preview, voice, then async MP4 export */}
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="btn-v7-preview"
+              disabled={isBusy || !storyboard}
+              onClick={handlePreviewV7}
+              className="flex-1 min-w-[150px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <Play className="w-4 h-4 text-sky-300" />
+              Xem trước 9:16
+            </button>
             <button
               type="button"
               data-testid="btn-v7-synthesize-audio"
@@ -870,9 +1026,49 @@ export const EngineV7Panel: React.FC = () => {
               className="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg transition"
             >
               <Film className="w-4 h-4" />
-              2. Xuất MP4 3D (WebGL + VideoToolbox)
+              Xuất MP4
             </button>
           </div>
+
+          {storyboard && (
+            <details className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3" open>
+              <summary className="cursor-pointer text-xs font-bold text-white">
+                Timeline / Beats · {storyboard.beats.length} cảnh · chỉnh nhanh lời thoại
+              </summary>
+              <div className="mt-2 max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                {storyboard.beats.map((beat, index) => (
+                  <div key={beat.beatId} className="grid grid-cols-[70px_1fr] gap-2 items-start rounded-lg bg-[#191626] p-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        handleScrub(beat.startSec);
+                      }}
+                      className="text-left text-[10px] font-mono text-amber-200 hover:text-white"
+                      title="Tới beat này trong preview"
+                    >
+                      {beat.beatId}<br />{beat.startSec.toFixed(1)}s
+                    </button>
+                    <textarea
+                      aria-label={`Lời thoại ${beat.beatId}`}
+                      rows={2}
+                      value={beat.speech?.text || ''}
+                      onChange={(event) => {
+                        const text = event.target.value;
+                        setStoryboard((current) => current ? {
+                          ...current,
+                          beats: current.beats.map((item, beatIndex) => beatIndex === index
+                            ? { ...item, speech: { ...item.speech, text } }
+                            : item),
+                        } : current);
+                      }}
+                      className="w-full resize-y rounded-md bg-[#110f1a] border border-[#342c4e] px-2 py-1 text-[11px] text-[#e9e3f8] focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
 
           {/* Status & Shot Variety QA Bar */}
           <div className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3 space-y-2 text-xs">
@@ -913,7 +1109,19 @@ export const EngineV7Panel: React.FC = () => {
             <div className="bg-[#120f1e] border border-amber-400/40 rounded-xl p-3 space-y-1.5 text-xs font-mono">
               <div className="flex items-center justify-between text-amber-200 gap-2">
                 <span className="truncate">{exportProgress.message}</span>
-                <span className="shrink-0 font-extrabold">{exportProgress.percent}%</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-extrabold">{exportProgress.percent}%</span>
+                  {activeExportJobIdRef.current && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelExportV7()}
+                      disabled={cancelExportRequestedRef.current}
+                      className="px-2 py-1 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 disabled:opacity-50"
+                    >
+                      {cancelExportRequestedRef.current ? 'Đang hủy…' : 'Hủy'}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
                 <div

@@ -245,6 +245,10 @@ export interface ModifierSpecV7 {
   rulerOrientation?: 'vertical' | 'horizontal';
   rulerOffset?: [number, number, number];
   screenTitle?: string;
+  displayMode?: 'screen' | 'tv_news' | 'polaroid';
+  screenSvg?: string | null;
+  tickerText?: string;
+  captionText?: string;
   fromValue?: number;
   toValue?: number;
   unit?: string;
@@ -252,7 +256,7 @@ export interface ModifierSpecV7 {
   statusLabel?: string | null;
   countdownDots?: number;
   beaconAlarm?: boolean;
-  mode?: 'gauge' | 'line_chart' | 'status_card';
+  mode?: 'gauge' | 'line_chart' | 'status_card' | 'visual_feed';
   fromStatus?: string | null;
   toStatus?: string | null;
 }

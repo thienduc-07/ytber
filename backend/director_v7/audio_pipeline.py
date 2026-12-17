@@ -409,6 +409,8 @@ async def synthesize_v7_storyboard_audio_stream(
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
                 num_chunks=n_chunks,
+                timeout_sec=14.0,
+                max_attempts=3,
             )
             if batch_pcms is not None and len(batch_pcms) == len(narrator_jobs):
                 for (b_idx, _), pcm in zip(narrator_jobs, batch_pcms):
@@ -426,6 +428,8 @@ async def synthesize_v7_storyboard_audio_stream(
                         tmp_dir=tmp_dir,
                         scene_idx=k,
                         sample_rate=sr,
+                        timeout_sec=8.0,
+                        max_attempts=1,
                     )
                     recovered.append(pcm)
                 if any(p is None for p in recovered):
@@ -470,11 +474,16 @@ async def synthesize_v7_storyboard_audio_stream(
                     tmp_dir=tmp_dir,
                     sample_rate=sr,
                     num_chunks=1 if len(dv_texts) <= 8 else 2,
+                    timeout_sec=14.0,
+                    max_attempts=3,
                 )
                 if dv_pcms is None or len(dv_pcms) != len(grp):
                     dv_pcms = []
                     for gi, g in enumerate(grp):
-                        p = await _synthesize_sentence_edge_tts_locked(g[1], dv, dlg_rate, tmp_dir, 600 + gi, sr)
+                        p = await _synthesize_sentence_edge_tts_locked(
+                            g[1], dv, dlg_rate, tmp_dir, 600 + gi, sr,
+                            timeout_sec=8.0, max_attempts=1,
+                        )
                         if p is None:
                             fb_l, _ = _synthesize_uniform_macos_fallback([g[1]], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr)
                             p = fb_l[0]

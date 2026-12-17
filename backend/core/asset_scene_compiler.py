@@ -19,7 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -36,7 +39,11 @@ from backend.providers.svg_prop_renderer import sanitize_svg_markup
 
 logger = logging.getLogger(__name__)
 
-VISUAL_CACHE_DIR = Path(__file__).resolve().parents[1] / "storage" / "visual_cache"
+# Keep generated assets outside the Python source tree so `uvicorn --reload` never
+# watches or restarts because an SVG cache entry was written.
+VISUAL_CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "assets" / "visual_cache"
+LEGACY_VISUAL_CACHE_DIR = Path(__file__).resolve().parents[1] / "storage" / "visual_cache"
+GEMINI_GENERATE_CONTENT_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
 
 # ---------------------------------------------------------------------------
@@ -211,6 +218,57 @@ def svg_car_silhouette(color: str = "#EF4444") -> str:
         '<circle cx="184" cy="186" r="24" fill="#1E293B" stroke="#18181D" stroke-width="8"/>'
         '<circle cx="184" cy="186" r="10" fill="#CBD5E1"/>'
         '<rect x="212" y="148" width="16" height="12" rx="4" fill="#FACC15" stroke="#18181D" stroke-width="4"/>'
+        '</svg>'
+    )
+
+
+def svg_car_stalled_on_overpass() -> str:
+    """Procedural cutaway art: a stalled car visibly sits on a raised city overpass."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<rect width="256" height="256" fill="#BAE6FD"/>'
+        '<circle cx="210" cy="46" r="25" fill="#FDE68A"/>'
+        '<path d="M0 150 L42 126 L70 150 L111 117 L148 150 L190 120 L256 151 L256 210 L0 210 Z" fill="#94A3B8" stroke="#18181D" stroke-width="7"/>'
+        '<path d="M0 166 L256 166 L256 207 L0 207 Z" fill="#334155" stroke="#18181D" stroke-width="8"/>'
+        '<path d="M0 188 L256 188" stroke="#FDE68A" stroke-width="6" stroke-dasharray="18 13"/>'
+        '<path d="M50 207 L43 250 M205 207 L213 250" stroke="#475569" stroke-width="15"/>'
+        '<path d="M78 161 L91 135 Q97 126 114 126 L153 126 Q167 126 176 141 L188 161 L188 180 L73 180 Z" fill="#EF4444" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<path d="M101 141 L110 132 L148 132 L160 145 Z" fill="#E0F2FE" stroke="#18181D" stroke-width="5"/>'
+        '<circle cx="99" cy="181" r="12" fill="#1E293B" stroke="#18181D" stroke-width="5"/><circle cx="163" cy="181" r="12" fill="#1E293B" stroke="#18181D" stroke-width="5"/>'
+        '<path d="M71 145 L58 133 M190 140 L204 127" stroke="#FACC15" stroke-width="7" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_cold_welding_metals() -> str:
+    """Procedural scientific illustration of two clean metal bars cold-welded together."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M24 92 L118 92 L140 112 L118 132 L24 132 Z" fill="#94A3B8" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M232 92 L138 92 L116 112 L138 132 L232 132 Z" fill="#CBD5E1" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M32 101 L108 101 M224 101 L148 101" stroke="#F8FAFC" stroke-width="7" stroke-linecap="round"/>'
+        '<path d="M126 44 L126 78 M96 53 L109 82 M157 53 L143 82 M85 151 L103 139 M171 151 L151 139" stroke="#FACC15" stroke-width="7" stroke-linecap="round"/>'
+        '<circle cx="128" cy="112" r="17" fill="#38BDF8" stroke="#18181D" stroke-width="7"/>'
+        '<path d="M54 174 L202 174 L220 214 L38 214 Z" fill="#475569" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M72 184 L184 184" stroke="#CBD5E1" stroke-width="7" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_concrete_molecule_cutaway() -> str:
+    """Concrete cross-section with a visible bonded molecular lattice."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M22 68 L128 34 L234 70 L234 203 L128 235 L22 201 Z" fill="#94A3B8" stroke="#18181D" stroke-width="9" stroke-linejoin="round"/>'
+        '<path d="M22 112 L128 145 L234 112 M128 145 L128 235" fill="none" stroke="#64748B" stroke-width="8"/>'
+        '<path d="M128 74 L78 104 L128 134 L178 104 Z M78 104 L78 164 L128 194 L178 164 L178 104" fill="none" stroke="#38BDF8" stroke-width="8" stroke-linejoin="round"/>'
+        '<circle cx="128" cy="74" r="15" fill="#FACC15" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="78" cy="104" r="14" fill="#EF4444" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="178" cy="104" r="14" fill="#EF4444" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="128" cy="134" r="15" fill="#FACC15" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="78" cy="164" r="14" fill="#EF4444" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="178" cy="164" r="14" fill="#EF4444" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="128" cy="194" r="15" fill="#FACC15" stroke="#18181D" stroke-width="6"/>'
         '</svg>'
     )
 
@@ -684,6 +742,22 @@ def compile_real_prop_to_object3d(
         }
 
     # Real semantic 3D/SVG asset construction (NO text boards, NO yellow pedestals!)
+    if any(k in low for k in ("hàn lạnh", "cold weld", "hàn nguội", "kim loại tự hàn")):
+        svg_m = chosen_svg or svg_cold_welding_metals()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 1.9, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "pulse", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.5, 2.5, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if "phân tử" in low and any(k in low for k in ("bê tông", "concrete", "vỏ trái đất", "crust")):
+        svg_m = chosen_svg or svg_concrete_molecule_cutaway()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 1.9, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.5, 2.5, 0.1], "svgMarkup": svg_m}],
+        }
+
     if any(k in low for k in ("ô che", "dù", "umbrella", "parasol")):
         # Real 3D striped beach umbrella (tilted wood pole + scalloped bright red/white canopy!)
         parts = [
@@ -749,7 +823,10 @@ def compile_real_prop_to_object3d(
             "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.0, 2.0, 0.1], "svgMarkup": svg_m}],
         }
 
-    if any(k in low for k in ("tòa nhà", "chọc trời", "skyscraper", "building", "bê tông", "concrete", "cầu", "bridge", "đập", "dam")):
+    is_vehicle = any(k in low for k in ("xe", "ô tô", "car", "truck", "bus", "động cơ đốt"))
+    if any(k in low for k in ("tòa nhà", "chọc trời", "skyscraper", "building", "bê tông", "concrete", "đập", "dam")) or (
+        not is_vehicle and any(k in low for k in ("cầu", "bridge"))
+    ):
         if any(k in low for k in ("vỡ", "sụp", "bụi", "bê tông", "crumble", "concrete")):
             svg_m = chosen_svg or svg_crumbling_skyscraper()
             return {
@@ -790,7 +867,7 @@ def compile_real_prop_to_object3d(
         }
 
     if any(k in low for k in ("xe", "ô tô", "car", "truck", "bus", "động cơ đốt")):
-        svg_m = chosen_svg or svg_car_silhouette("#EF4444")
+        svg_m = chosen_svg or (svg_car_stalled_on_overpass() if any(k in low for k in ("cầu vượt", "overpass", "bridge")) else svg_car_silhouette("#EF4444"))
         return {
             "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
             "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
@@ -887,19 +964,135 @@ def _cache_key_for_props(topic: str, prop_names: List[str]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
 
-def load_cached_visual_svgs(topic: str, prop_names: List[str]) -> Dict[str, str]:
-    if not prop_names:
-        return {}
-    path = VISUAL_CACHE_DIR / f"vis_{_cache_key_for_props(topic, prop_names)}.json"
-    if not path.is_file():
-        return {}
+def _asset_cache_key(asset_kind: str, description: str, palette: Dict[str, str]) -> str:
+    """Stable per-asset cache key: kind + visual description + normalized palette."""
+    canonical = {
+        "kind": str(asset_kind or "prop").strip().lower(),
+        "description": " ".join(str(description or "").casefold().split()),
+        "palette": dict(sorted(normalize_palette_to_dict(palette).items())),
+        "style": "flat-cartoon-ink-18181d-v1",
+    }
+    raw = json.dumps(canonical, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def _asset_cache_path(asset_kind: str, description: str, palette: Dict[str, str]) -> Path:
+    return VISUAL_CACHE_DIR / f"asset_{_asset_cache_key(asset_kind, description, palette)}.json"
+
+
+def _is_quality_svg(svg_markup: Optional[str]) -> bool:
+    """Accept only well-formed, visibly drawn SVGs; text labels cannot pass as artwork."""
+    if not svg_markup:
+        return False
+    try:
+        root = ET.fromstring(svg_markup)
+    except (ET.ParseError, ValueError):
+        return False
+    if root.tag.rsplit("}", 1)[-1].lower() != "svg":
+        return False
+    if any(el.tag.rsplit("}", 1)[-1].lower() == "text" for el in root.iter()):
+        return False
+    view_box = next((v for k, v in root.attrib.items() if k.lower() == "viewbox"), "")
+    values = re.findall(r"[-+]?\d+(?:\.\d+)?", view_box)
+    if len(values) != 4:
+        return False
+    try:
+        if float(values[2]) <= 0 or float(values[3]) <= 0:
+            return False
+    except ValueError:
+        return False
+
+    visual_tags = {"path", "circle", "ellipse", "rect", "polygon", "polyline", "line"}
+    geometry: List[ET.Element] = []
+    complex_paths = 0
+    for el in root.iter():
+        tag = el.tag.rsplit("}", 1)[-1].lower()
+        if tag not in visual_tags:
+            continue
+        if tag == "path":
+            d = el.attrib.get("d", "")
+            if len(d) >= 30 and len(re.findall(r"[MmLlHhVvCcSsQqTtAaZz]", d)) >= 5:
+                complex_paths += 1
+        geometry.append(el)
+    # Multiple primitives or one sufficiently detailed path; a lone box/circle is a placeholder.
+    return len(geometry) >= 3 or (len(geometry) >= 1 and complex_paths >= 1)
+
+
+def _read_svg_cache(path: Path) -> Optional[str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {str(k).lower(): str(v) for k, v in data.items() if isinstance(v, str) and "<svg" in v}
+        svg = sanitize_svg_markup(data.get("svg") if isinstance(data, dict) else None)
+        return svg if _is_quality_svg(svg) else None
     except Exception:
-        pass
-    return {}
+        return None
+
+
+def _write_svg_cache(asset_kind: str, description: str, palette: Dict[str, str], svg: str) -> None:
+    path = _asset_cache_path(asset_kind, description, palette)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+        tmp.write(json.dumps({"kind": asset_kind, "description": description, "svg": svg}, ensure_ascii=False))
+        temp_path = Path(tmp.name)
+    os.replace(temp_path, path)
+
+
+def load_cached_visual_svgs(
+    topic: str,
+    prop_names: List[str],
+    palette: Optional[Dict[str, str]] = None,
+    asset_kind: str = "prop",
+) -> Dict[str, str]:
+    """Loads per-asset hash entries and old batch-cache entries for backward compatibility."""
+    if not prop_names:
+        return {}
+    clean_palette = normalize_palette_to_dict(palette or {})
+    out: Dict[str, str] = {}
+    for name in prop_names:
+        if not isinstance(name, str) or not name.strip():
+            continue
+        cached = _read_svg_cache(_asset_cache_path(asset_kind, name, clean_palette))
+        if cached:
+            out[name.strip().lower()] = cached
+
+    # Read the former grouped cache format while old deployments transition to item hashes.
+    legacy_name = f"vis_{_cache_key_for_props(topic, prop_names)}.json"
+    for root in (LEGACY_VISUAL_CACHE_DIR, VISUAL_CACHE_DIR):
+        path = root / legacy_name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                for key, raw in data.items():
+                    safe = sanitize_svg_markup(raw) if isinstance(raw, str) else None
+                    if safe and _is_quality_svg(safe):
+                        out.setdefault(str(key).strip().lower(), safe)
+        except Exception:
+            continue
+    return out
+
+
+def _decode_gemini_svg_map(raw_text: str, requested_names: List[str]) -> Dict[str, str]:
+    text = str(raw_text or "").strip()
+    text = re.sub(r"^```(?:json|svg)?\s*|\s*```$", "", text, flags=re.IGNORECASE)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = None
+        # Gemini occasionally wraps one SVG in prose despite responseMimeType.
+        if len(requested_names) == 1 and "<svg" in text.lower():
+            return {requested_names[0].lower(): text}
+        # Salvage individual JSON string values without accepting malformed markup as valid.
+        salvaged: Dict[str, str] = {}
+        for match in re.finditer(r'"([^"\n]+)"\s*:\s*("(?:\\.|[^"\\])*")', text):
+            try:
+                salvaged[match.group(1).strip().lower()] = json.loads(match.group(2))
+            except json.JSONDecodeError:
+                continue
+        return salvaged
+    if not isinstance(parsed, dict):
+        return {requested_names[0].lower(): text} if len(requested_names) == 1 and "<svg" in text.lower() else {}
+    return {str(k).strip().lower(): str(v) for k, v in parsed.items() if isinstance(v, str)}
 
 
 async def compile_visual_svgs_with_gemini_cached(
@@ -907,58 +1100,76 @@ async def compile_visual_svgs_with_gemini_cached(
     prop_names: List[str],
     gemini_api_key: str,
     timeout_sec: float = 20.0,
+    *,
+    palette: Optional[Dict[str, str]] = None,
+    asset_kind: str = "prop",
 ) -> Dict[str, str]:
     """
     When `GEMINI_API_KEY` is configured, compiles crisp flat-cartoon transparent SVG vector art
     for custom props (strictly forbidding `<text>` signboards!) and caches results by SHA-256 hash.
     """
-    clean_names = [p.strip() for p in prop_names if isinstance(p, str) and p.strip()]
+    clean_names = list(dict.fromkeys(p.strip() for p in prop_names if isinstance(p, str) and p.strip()))
     if not clean_names or not gemini_api_key:
         return {}
 
-    cached = load_cached_visual_svgs(topic, clean_names)
-    if cached:
-        return cached
+    clean_palette = normalize_palette_to_dict(palette or {})
+    cached = load_cached_visual_svgs(topic, clean_names, clean_palette, asset_kind)
+    missing = [name for name in clean_names if name.lower() not in cached]
+    url = GEMINI_GENERATE_CONTENT_URL
+    result = dict(cached)
 
-    prompt = (
-        "Bạn là Họa sĩ Vector 2.5D phong cách hoạt hình viền đen `#18181D` (Rick Clips style).\n"
-        f"Chủ đề video: {topic}\n"
-        f"Hãy vẽ SVG vector sắc nét, nền trong suốt, `viewBox=\"0 0 256 256\"` cho từng vật dụng sau: {json.dumps(clean_names[:8], ensure_ascii=False)}.\n"
-        "QUY TẮC TUYỆT ĐỐI:\n"
-        "- Trả về DUY NHẤT 1 JSON object dạng `{\"<tên vật dụng gốc>\": \"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" viewBox=\\\"0 0 256 256\\\">...</svg>\"}`.\n"
-        "- CẤM TUYỆT ĐỐI thẻ `<text>` hay vẽ tấm bảng ghi chữ / bục trưng bày — CHỈ vẽ hình minh họa vật thể thật (path, circle, ellipse, rect, polygon) với viền đậm `stroke=\"#18181D\"`.\n"
-        "- Mỗi SVG ngắn gọn <= 1200 ký tự, không script, không external link."
-    )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_api_key}"
-    try:
+    async def request_svg_map(names: List[str], retry: bool = False) -> Dict[str, str]:
+        detail_instruction = (
+            "RETRY: Previous artwork failed quality validation. Draw a detailed, recognizable silhouette with at least "
+            "6 visible geometric elements, layered shapes, internal details, and a grounded composition. Do not use a single icon.\n"
+            if retry else ""
+        )
+        prompt = (
+            "Bạn là họa sĩ SVG hoạt hình điện ảnh, nét viền #18181D, hình khối sạch, không phải bảng icon.\n"
+            f"Chủ đề phim: {topic or 'phim hoạt hình khoa học'}. Loại tài sản: {asset_kind}.\n"
+            f"Bảng màu: {json.dumps(clean_palette, ensure_ascii=False)}.\n"
+            f"Vẽ đúng từng mô tả sau, nền trong suốt, viewBox=\"0 0 256 256\": {json.dumps(names, ensure_ascii=False)}\n"
+            f"{detail_instruction}"
+            "Trả DUY NHẤT JSON object, key giữ nguyên chính xác mô tả gốc, value là SVG hoàn chỉnh. "
+            "Chỉ dùng hình học thật như path/circle/ellipse/rect/polygon/polyline/line. "
+            "CẤM text, chữ cái, nhãn, logo, bục trưng bày, script và external URL. "
+            "Mỗi hình cần tối thiểu 3 thành phần hình học rõ ràng (hoặc một path nhiều đoạn chi tiết)."
+        )
         async with httpx.AsyncClient(timeout=timeout_sec) as client:
             resp = await client.post(
                 url,
+                headers={"x-goog-api-key": gemini_api_key},
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2, "maxOutputTokens": 4096},
                 },
             )
-            if resp.status_code != 200:
-                return {}
+            resp.raise_for_status()
             text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(text)
-            if not isinstance(parsed, dict):
-                return {}
-            out: Dict[str, str] = {}
-            for k, v in parsed.items():
-                if not isinstance(v, str) or "<svg" not in v:
-                    continue
-                # Strip any `<text>...</text>` tags strictly to guarantee ZERO text plaques!
-                no_text = re.sub(r"<text\b[^>]*>[\s\S]*?</text>", "", v, flags=re.IGNORECASE)
-                safe = sanitize_svg_markup(no_text)
-                if safe:
-                    out[str(k).strip().lower()] = safe
-            if out:
-                VISUAL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                cache_path = VISUAL_CACHE_DIR / f"vis_{_cache_key_for_props(topic, clean_names)}.json"
-                cache_path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
-            return out
-    except Exception as exc:
-        logger.warning("Gemini Visual Art Compiler skipped cleanly: %s", exc)
-    return {}
+            return _decode_gemini_svg_map(text, names)
+
+    for offset in range(0, len(missing), 8):
+        batch = missing[offset:offset + 8]
+        try:
+            generated = await request_svg_map(batch)
+            invalid: List[str] = []
+            for name in batch:
+                raw_svg = generated.get(name.lower())
+                safe = sanitize_svg_markup(raw_svg) if raw_svg else None
+                if safe and _is_quality_svg(safe):
+                    result[name.lower()] = safe
+                    _write_svg_cache(asset_kind, name, clean_palette, safe)
+                else:
+                    invalid.append(name)
+            # One quality-focused retry for malformed, text-only, or sparse SVGs.
+            if invalid:
+                retried = await request_svg_map(invalid, retry=True)
+                for name in invalid:
+                    safe = sanitize_svg_markup(retried.get(name.lower()))
+                    if safe and _is_quality_svg(safe):
+                        result[name.lower()] = safe
+                        _write_svg_cache(asset_kind, name, clean_palette, safe)
+        except Exception as exc:
+            # Never log request details that could contain credentials.
+            logger.warning("Gemini Visual Art Compiler skipped batch cleanly (%s)", type(exc).__name__)
+    return result

@@ -26,6 +26,7 @@ import httpx
 from pydantic import ValidationError
 
 from backend.core.asset_scene_compiler import (
+    GEMINI_GENERATE_CONTENT_URL,
     build_parallax_backdrop_layers,
     compile_real_prop_to_object3d,
     default_scenery_props_for_ground_type,
@@ -563,7 +564,12 @@ def _compile_procedural_3d_zone(
         str(ph.get("label") or ph.get("name") or "") if isinstance(ph, dict) else str(ph)
         for ph in all_hint_items
     ]
-    ai_svg_map = load_cached_visual_svgs(topic_title or str(zone.get("name") or ""), str_labels)
+    ai_svg_map = load_cached_visual_svgs(
+        topic_title or str(zone.get("name") or ""),
+        str_labels,
+        palette=pal,
+        asset_kind="prop",
+    )
 
     # Compile real flat-cartoon 3D/SVG props (ZERO plinths, ZERO text cards!)
     if len(objs) < 2:
@@ -641,10 +647,136 @@ def _compile_procedural_3d_zone(
                 })
         compiled = True
 
+    # Use a cached Gemini scene illustration only for custom locations outside the procedural kit.
+    # It is mounted behind this zone's props, so it cannot leak into another zone or beat.
+    zone_visual_description = " ".join(
+        str(zone.get(k) or "") for k in ("name", "description", "visualDescription")
+    ).strip()
+    if zone_visual_description:
+        bg_svg = load_cached_visual_svgs(
+            topic_title or str(zone.get("name") or ""),
+            [zone_visual_description[:220]],
+            palette=pal,
+            asset_kind="zone_bg",
+        ).get(zone_visual_description[:220].lower())
+        if bg_svg and not any(str(o.get("id") or "").startswith("ai_scene_bg_") for o in objs):
+            slug = re.sub(r"[^a-z0-9_]+", "_", zone_visual_description.lower()).strip("_")[:28] or str(zone_idx)
+            bg_id = f"ai_scene_bg_{slug}"
+            objs.append({
+                "id": bg_id,
+                "label": "scene illustration",
+                "position": [0.0, 2.7, -12.0],
+                "rotation": [0.0, 0.0, 0.0],
+                "scale": [1.0, 1.0, 1.0],
+                "visible": True,
+                "svgMarkup": bg_svg,
+                "parts": [{
+                    "id": f"{bg_id}_plane",
+                    "shape": "plane_svg",
+                    "position": [0.0, 0.0, 0.0],
+                    "scale": [10.0, 5.5, 0.1],
+                    "svgMarkup": bg_svg,
+                }],
+            })
+            compiled = True
+
+    cutaway_modes = {
+        info["displayMode"]
+        for raw_beat in raw_beats_in_zone
+        if (info := _extract_cutaway_fields(raw_beat)) is not None
+    }
+    zone_modifiers = [m for m in as_list(zone.get("modifiers")) if isinstance(m, dict)]
+    existing_modifier_ids = {str(m.get("id") or "") for m in zone_modifiers}
+    for display_mode in sorted(cutaway_modes):
+        modifier_id = f"cutaway_{zone_idx}_{display_mode}"
+        if modifier_id in existing_modifier_ids:
+            continue
+        zone_modifiers.append({
+            "id": modifier_id,
+            "kind": "diegetic_screen",
+            "targetObjectId": f"cutaway_target_{zone_idx}",
+            "triggerNorm": 0.0,
+            "durationNorm": 1.0,
+            "mode": "visual_feed",
+            "displayMode": display_mode,
+            "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else "",
+            "beaconAlarm": display_mode == "tv_news",
+        })
+        existing_modifier_ids.add(modifier_id)
+        compiled = True
+
     zone["objects3D"] = objs
+    zone["modifiers"] = zone_modifiers
     zone["backdropLayers"] = bl
     zone["backdropSvg"] = bl
     return zone, compiled
+
+
+def _short_cutaway_line(value: Any, max_chars: int = 52) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) <= max_chars:
+        return text
+    words = text.split()
+    out = ""
+    for word in words:
+        candidate = f"{out} {word}".strip()
+        if len(candidate) > max_chars - 1:
+            break
+        out = candidate
+    return f"{out.rstrip(' .,;:!?')}…" if out else text[:max_chars - 1].rstrip() + "…"
+
+
+def _extract_cutaway_fields(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Resolves TV/polaroid content and beat-specific label without substituting beat IDs."""
+    visual = as_dict(beat.get("visual") or beat.get("visuals"))
+    camera = as_dict(beat.get("camera"))
+    cut = (
+        visual.get("cutawayVisual") or visual.get("cutaway_visual") or visual.get("cutaway")
+        or beat.get("cutawayVisual") or beat.get("cutaway_visual") or beat.get("cutaway")
+    )
+    cut_dict = as_dict(cut)
+    raw_theme = str(
+        cut_dict.get("displayMode") or cut_dict.get("theme") or cut_dict.get("type")
+        or camera.get("cutawayTheme") or beat.get("cutawayTheme") or ""
+    ).strip().lower()
+    if not raw_theme and cut is None:
+        return None
+    display = "polaroid" if "polaroid" in raw_theme or "photo" in raw_theme or "ảnh" in raw_theme else "tv_news"
+
+    description: Any = cut if isinstance(cut, str) else None
+    if isinstance(cut, dict):
+        for key in ("visualPrompt", "visualDescription", "visual", "scene", "description", "content", "imageDescription", "focusObject"):
+            candidate = cut.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                description = candidate
+                break
+    if not description:
+        description = visual.get("focusObject") or beat.get("focusObject") or visual.get("actionDescription")
+    speech = as_dict(beat.get("speech"))
+    speech_text = speech.get("text") or beat.get("voiceover") or beat.get("speech") or beat.get("narration") or beat.get("text")
+    if isinstance(speech_text, dict):
+        speech_text = speech_text.get("text")
+    if not description:
+        description = speech_text
+    description = " ".join(str(description or "").split())[:220]
+    if not description:
+        return None
+
+    ticker = (
+        cut_dict.get("tickerText") or cut_dict.get("ticker") or cut_dict.get("headline")
+        or camera.get("cutawayLabel") or beat.get("cutawayLabel") or cut_dict.get("title")
+    )
+    if not ticker:
+        ticker = speech_text or description
+    caption = cut_dict.get("captionText") or cut_dict.get("caption") or cut_dict.get("title") or camera.get("cutawayLabel")
+    if not caption:
+        caption = description
+    return {
+        "displayMode": display,
+        "description": description,
+        "tickerText": _short_cutaway_line(ticker, 47),
+        "captionText": _short_cutaway_line(caption, 58),
+    }
 
 
 def _convert_custom_3d_blocks_to_objects3d(blocks: Any, zone_idx: int) -> List[Dict[str, Any]]:
@@ -1705,6 +1837,7 @@ def normalize_external_v7_json(
         # Enrich staging poses & expressions from beat-level cues AND normalize ALL pose synonyms!
         beat_text_preview = " ".join(str(x.get("text") or "") for x in expanded_sub_speeches)
         beat_action_blob = f"{visual_obj.get('actionDescription', '')} {beat_text_preview}".lower()
+        cutaway_info = _extract_cutaway_fields(sc)
         canonical_poses = {
             "cover_ears", "shield_head", "panic_fall", "point_up", "hold_tablet", "deep_breath", "idle_confident"
         }
@@ -1804,6 +1937,48 @@ def normalize_external_v7_json(
                     beat_env=beat_env,
                 )
 
+            active_modifier_ids = [str(x) for x in as_list(sc.get("activeModifiers")) if x]
+            modifier_overrides = [m for m in as_list(sc.get("modifierOverrides")) if isinstance(m, dict)]
+            if cutaway_info:
+                display_mode = cutaway_info["displayMode"]
+                zone_index = next((zi for zi, z in enumerate(norm_zones) if str(z.get("id")) == zid), 0)
+                modifier_id = f"cutaway_{zone_index}_{display_mode}"
+                zone_palette = normalize_palette_to_dict(zone_ref.get("palette"))
+                desc = cutaway_info["description"]
+                cached_cutaway = load_cached_visual_svgs(
+                        str(data.get("title") or zone_ref.get("name") or ""),
+                    [desc],
+                    palette=zone_palette,
+                    asset_kind="prop",
+                ).get(desc.lower())
+                if not cached_cutaway:
+                    cutaway_object = compile_real_prop_to_object3d(desc, 0, zone_index, zone_palette)
+                    cached_cutaway = cutaway_object.get("svgMarkup")
+
+                # Keep the TV/photo subject in a deliberate close shot and isolate its feed to this beat.
+                chosen_shot = "diegetic_screen_push"
+                cam_out = {
+                    **cam_out,
+                    "shotType": chosen_shot,
+                    "fromPos": [0.0, 2.75, 7.2],
+                    "toPos": [0.0, 2.65, 5.4],
+                    "fromTarget": [0.0, 2.25, 0.0],
+                    "toTarget": [0.0, 2.25, 0.0],
+                    "fov": 37.0,
+                    "focusTargetId": None,
+                }
+                if modifier_id not in active_modifier_ids:
+                    active_modifier_ids.append(modifier_id)
+                modifier_overrides.append({
+                    "id": modifier_id,
+                    "mode": "visual_feed",
+                    "displayMode": display_mode,
+                    "screenSvg": cached_cutaway,
+                    "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else "",
+                    "tickerText": cutaway_info["tickerText"],
+                    "captionText": cutaway_info["captionText"],
+                })
+
             # Enforce STRICT narrator lip-sync lock!
             if sub_sp["mode"] != "dialogue":
                 speech_clean = {
@@ -1832,8 +2007,8 @@ def normalize_external_v7_json(
                 "staging": copy.deepcopy(scene_staging),
                 "crowdGroups": [g for g in as_list(sc.get("crowdGroups")) if isinstance(g, dict)],
                 "groupReaction": sc.get("groupReaction") or "none",
-                "activeModifiers": [str(x) for x in as_list(sc.get("activeModifiers")) if x],
-                "modifierOverrides": [m for m in as_list(sc.get("modifierOverrides")) if isinstance(m, dict)],
+                "activeModifiers": active_modifier_ids,
+                "modifierOverrides": modifier_overrides,
                 "propOverrides": [p for p in as_list(sc.get("propOverrides")) if isinstance(p, dict)],
                 "topPillLabel": sc.get("topPillLabel") if sub_i == 0 else None,
                 "highlightWords": list(scene_hl_words) if sub_i == 0 else [],
@@ -2045,11 +2220,12 @@ async def ai_auto_adapt_to_v7_with_gemini(
         f"JSON ĐẦU VÀO CẦN CHUYỂN ĐỔI:\n{input_snippet}"
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+    url = GEMINI_GENERATE_CONTENT_URL
     try:
         async with httpx.AsyncClient(timeout=timeout_sec) as client:
             resp = await client.post(
                 url,
+                headers={"x-goog-api-key": gemini_key},
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.15},
@@ -2066,7 +2242,7 @@ async def ai_auto_adapt_to_v7_with_gemini(
                     adapted = enforce_verbatim_speeches_on_v7(adapted, orig_speeches)
                 return adapted
     except Exception as exc:
-        logger.warning("Gemini V7 Auto-Adapt fallback failed cleanly: %s", exc)
+        logger.warning("Gemini V7 Auto-Adapt fallback failed cleanly (%s)", type(exc).__name__)
     return None
 
 
@@ -2135,11 +2311,12 @@ async def ai_upgrade_sparse_v7_with_gemini(
         f"DỮ LIỆU NGUỒN:\n{json.dumps(compact_payload, ensure_ascii=False)[:18000]}"
     )
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+    url = GEMINI_GENERATE_CONTENT_URL
     try:
         async with httpx.AsyncClient(timeout=timeout_sec) as client:
             resp = await client.post(
                 url,
+                headers={"x-goog-api-key": gemini_key},
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
@@ -2174,7 +2351,7 @@ async def ai_upgrade_sparse_v7_with_gemini(
             merged = enforce_verbatim_speeches_on_v7(merged, orig_speeches)
             return merged
     except Exception as exc:
-        logger.warning("Gemini V7 Tier-2 visual upgrade skipped cleanly: %s", exc)
+        logger.warning("Gemini V7 Tier-2 visual upgrade skipped cleanly (%s)", type(exc).__name__)
     return None
 
 

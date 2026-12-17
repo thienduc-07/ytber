@@ -526,6 +526,15 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             m["rulerOrientation"] = "horizontal" if str(m.get("rulerOrientation") or "vertical").lower().startswith("h") else "vertical"
             m["rulerOffset"] = _coerce_vec(m.get("rulerOffset"), 3, [2.2, 0.0, 0.0])
             m["screenTitle"] = str(m.get("screenTitle") or "CHỈ SỐ")
+            m["displayMode"] = str(m.get("displayMode") or "screen").strip().lower()
+            if m["displayMode"] not in ("screen", "tv_news", "polaroid"):
+                m["displayMode"] = "screen"
+            if m.get("screenSvg"):
+                m["screenSvg"] = sanitize_svg_markup(str(m["screenSvg"]))
+            else:
+                m["screenSvg"] = None
+            m["tickerText"] = str(m.get("tickerText") or "")[:90]
+            m["captionText"] = str(m.get("captionText") or "")[:120]
             m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0)
             m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 100.0)
             m["unit"] = str(m.get("unit") if m.get("unit") is not None else "%")
@@ -534,8 +543,8 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             m["beaconAlarm"] = bool(m.get("beaconAlarm", False))
             m["mode"] = _match_enum(
                 m.get("mode"),
-                ("gauge", "line_chart", "status_card"),
-                {"chart": "line_chart", "graph": "line_chart", "line": "line_chart", "status": "status_card", "card": "status_card", "alert": "status_card"},
+                ("gauge", "line_chart", "status_card", "visual_feed"),
+                {"chart": "line_chart", "graph": "line_chart", "line": "line_chart", "status": "status_card", "card": "status_card", "alert": "status_card", "feed": "visual_feed", "image": "visual_feed"},
                 "gauge",
             )
             clean_mods.append(m)
@@ -705,6 +714,13 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
         )
         b["activeModifiers"] = [str(x) for x in (b.get("activeModifiers") or []) if x] if isinstance(b.get("activeModifiers"), list) else []
         b["modifierOverrides"] = [m for m in (b.get("modifierOverrides") or []) if isinstance(m, dict)] if isinstance(b.get("modifierOverrides"), list) else []
+        for modifier_override in b["modifierOverrides"]:
+            if modifier_override.get("screenSvg"):
+                modifier_override["screenSvg"] = sanitize_svg_markup(str(modifier_override["screenSvg"]))
+            if modifier_override.get("tickerText") is not None:
+                modifier_override["tickerText"] = str(modifier_override["tickerText"])[:90]
+            if modifier_override.get("captionText") is not None:
+                modifier_override["captionText"] = str(modifier_override["captionText"])[:120]
 
         clean_po: List[Dict[str, Any]] = []
         for po in (b.get("propOverrides") or []) if isinstance(b.get("propOverrides"), list) else []:

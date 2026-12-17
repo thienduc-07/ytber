@@ -546,6 +546,8 @@ async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6R
     from backend.providers.v6_renderer import render_v6_mp4
 
     try:
+        if _v6_export_cancel_requested(job_id):
+            raise RuntimeError("EXPORT_CANCELLED")
         ensure_export_dirs()
         export_job_store.update_job(
             job_id,
@@ -574,6 +576,8 @@ async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6R
                 persona_id=req.personaId,
                 bgm_pack=req.bgmPack,
             ):
+                if _v6_export_cancel_requested(job_id):
+                    raise RuntimeError("EXPORT_CANCELLED")
                 if evt.get("event") == "progress":
                     p = int(evt.get("percent") or 0)
                     export_job_store.update_job(
@@ -615,7 +619,10 @@ async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6R
             req.fps,
             req.watermark,
             _on_frame_progress,
+            lambda: _v6_export_cancel_requested(job_id),
         )
+        if _v6_export_cancel_requested(job_id):
+            raise RuntimeError("EXPORT_CANCELLED")
         file_size = verify_valid_mp4_file(out_mp4)
         preview_url = f"/api/v1/director/v2/videos/preview/{out_fname}"
         download_url = f"/api/v1/director/v2/videos/download/{out_fname}"
@@ -641,14 +648,21 @@ async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6R
             storyboard=sb,
         )
     except Exception as exc:
-        traceback.print_exc()
+        cancelled = _v6_export_cancel_requested(job_id) or str(exc) == "EXPORT_CANCELLED"
+        if not cancelled:
+            traceback.print_exc()
         export_job_store.update_job(
             job_id,
-            status="failed",
-            stage="failed",
-            error=f"{type(exc).__name__}: {exc}",
-            message=f"Lỗi xuất MP4 2D Legacy: {exc}",
+            status="cancelled" if cancelled else "failed",
+            stage="cancelled" if cancelled else "failed",
+            error=None if cancelled else f"{type(exc).__name__}: {exc}",
+            message="Đã hủy tác vụ xuất MP4 V6." if cancelled else f"Lỗi xuất MP4 2D Legacy: {exc}",
         )
+
+
+def _v6_export_cancel_requested(job_id: str) -> bool:
+    job = export_job_store.get_job(job_id)
+    return bool(job and job.get("cancelRequested"))
 
 
 @router.post("/v2/render-mp4/start")
@@ -686,6 +700,22 @@ async def api_v6_render_mp4_status(job_id: str):
     if not job or job.get("engine") != "v6":
         raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video 2D V6 ({job_id}).")
     return job
+
+
+@router.post("/v2/render-mp4/cancel/{job_id}")
+async def api_v6_render_mp4_cancel(job_id: str):
+    """Requests cancellation; the Playwright/FFmpeg worker stops at the next frame boundary."""
+    job = export_job_store.get_job(job_id)
+    if not job or job.get("engine") != "v6":
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video V6 ({job_id}).")
+    if job.get("status") in ("completed", "failed", "cancelled"):
+        return job
+    updated = export_job_store.update_job(
+        job_id,
+        cancelRequested=True,
+        message="Đang dừng tác vụ xuất V6 sau frame hiện tại...",
+    )
+    return updated or job
 
 
 @router.get("/v2/videos/preview/{filename}")

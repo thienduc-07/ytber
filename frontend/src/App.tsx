@@ -12,7 +12,9 @@ export const App: React.FC = () => {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
-        <Route path="/studio-25d" element={<StoryStudio25DPage />} />
+        <Route path="/studio" element={<StoryStudio25DPage />} />
+        {/* Legacy bookmark adapter: keep older frontend links working. */}
+        <Route path="/studio-25d" element={<Navigate to="/studio" replace />} />
         <Route path="/threads-studio" element={<ThreadsStudioPage />} />
         <Route path="/preview-25d" element={<Preview25DPage />} />
         <Route path="/render-v6" element={<RenderV6Page />} />

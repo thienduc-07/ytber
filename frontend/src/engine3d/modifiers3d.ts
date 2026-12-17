@@ -352,7 +352,8 @@ function buildDiegeticScreenModifier(
 
   // Thick cel-shaded industrial LED cabinet mounted on stand (`y = 2.25m`)
   const isPolaroid = spec.displayMode === 'polaroid';
-  const cabinetMat = createToonMaterial(isPolaroid ? '#F8FAFC' : '#1E293B', bag);
+  const isScientificDiagram = spec.displayMode === 'scientific_diagram';
+  const cabinetMat = createToonMaterial(isPolaroid ? '#F8FAFC' : isScientificDiagram ? '#16345C' : '#1E293B', bag);
   const cabinet = new THREE.Mesh(
     bag.trackGeometry(new THREE.BoxGeometry(2.65, isPolaroid ? 2.52 : 2.05, 0.34)),
     cabinetMat
@@ -433,6 +434,32 @@ function buildDiegeticScreenModifier(
         const lineHeight = captionFont + 5;
         const firstY = 326 - ((rows.length - 1) * lineHeight) / 2;
         rows.forEach((line, i) => ctx.fillText(line, 256, firstY + i * lineHeight, 452));
+      } else if (screenSpec.displayMode === 'scientific_diagram') {
+        ctx.fillStyle = '#071A36';
+        ctx.fillRect(0, 0, 512, 384);
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.18)';
+        ctx.lineWidth = 1;
+        for (let x = 16; x < 512; x += 24) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 384); ctx.stroke();
+        }
+        for (let y = 8; y < 384; y += 24) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+        }
+        ctx.fillStyle = '#0F2A4E';
+        ctx.fillRect(12, 12, 488, 48);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.font = '900 22px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText((screenSpec.screenTitle || 'SƠ ĐỒ KHOA HỌC').toUpperCase(), 24, 36, 460);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(18, 68, 476, 246);
+        if (art) ctx.drawImage(art, 28, 78, 456, 226);
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = '700 16px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((screenSpec.captionText || screenSpec.tickerText || '').toUpperCase(), 256, 344, 472);
       } else {
         ctx.fillStyle = '#0F172A';
         ctx.fillRect(0, 0, 512, 384);
@@ -613,7 +640,7 @@ function buildDiegeticScreenModifier(
     group,
     update: (active, beatNorm, timeSec, override) => {
       // Keep LED stand visible when present in zone, animate value aggressively when active!
-      const isCutawayScreen = spec.displayMode === 'tv_news' || spec.displayMode === 'polaroid';
+      const isCutawayScreen = spec.displayMode === 'tv_news' || spec.displayMode === 'polaroid' || spec.displayMode === 'scientific_diagram';
       group.visible = isCutawayScreen ? active : true;
       const activeSpec = override ? ({ ...spec, ...override } as ModifierSpecV7) : spec;
       drawScreen(activeSpec, active ? beatNorm : 0.0, timeSec);

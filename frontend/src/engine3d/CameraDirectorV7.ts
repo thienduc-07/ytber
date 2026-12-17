@@ -27,7 +27,8 @@ export class CameraDirectorV7 {
     beat: BeatV7,
     beatNorm: number,
     timeSec: number,
-    splitSide?: 'left' | 'right'
+    splitSide?: 'left' | 'right',
+    prevBeat?: BeatV7 | null
   ): void {
     const cam = beat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
     const vfx = beat.vfx || {};
@@ -97,6 +98,24 @@ export class CameraDirectorV7 {
 
     if (cam.dutchDeg) {
       camera.rotateZ(THREE.MathUtils.degToRad(cam.dutchDeg));
+    }
+
+    // V6 match-cut carryover: bridge camera pose from the prior beat before settling on
+    // this beat's subject, preserving visual direction across a zone or subject change.
+    const transition = String(beat.entryTransition || '').toLowerCase().replaceAll('-', '_');
+    if (prevBeat && transition === 'match_cut' && beatLocalSec < 0.24) {
+      const prevCam = prevBeat.camera;
+      const fromPos = prevCam?.toPos || prevCam?.fromPos || [px, py, pz];
+      const fromTarget = prevCam?.toTarget || prevCam?.fromTarget || [tx, ty, tz];
+      const t = 1 - Math.pow(1 - Math.max(0, Math.min(1, beatLocalSec / 0.24)), 3);
+      px = fromPos[0] + (px - fromPos[0]) * t;
+      py = fromPos[1] + (py - fromPos[1]) * t;
+      pz = fromPos[2] + (pz - fromPos[2]) * t;
+      tx = fromTarget[0] + (tx - fromTarget[0]) * t;
+      ty = fromTarget[1] + (ty - fromTarget[1]) * t;
+      tz = fromTarget[2] + (tz - fromTarget[2]) * t;
+      camera.position.set(px, py, pz);
+      camera.lookAt(tx, ty, tz);
     }
   }
 }

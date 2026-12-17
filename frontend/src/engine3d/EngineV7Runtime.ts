@@ -25,6 +25,7 @@ import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
 import {
+  drawCinematicColorGradeLayer,
   drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
   drawKineticSubtitlesLayer,
@@ -404,7 +405,7 @@ export class EngineV7Runtime {
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
-    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec);
+    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -438,7 +439,7 @@ export class EngineV7Runtime {
 
     if (isSplitVs) {
       // Left split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left');
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -452,7 +453,7 @@ export class EngineV7Runtime {
       ctx.restore();
 
       // Right split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right');
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -511,6 +512,7 @@ export class EngineV7Runtime {
 
     // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
+    drawCinematicColorGradeLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
@@ -695,7 +697,13 @@ export class EngineV7Runtime {
     }
 
     if (words.length === 0) return '';
-    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue);
+    const speakerId = beat.speech?.mode === 'dialogue'
+      ? beat.speech.speakerId || beat.speech.lipSyncTargetId || null
+      : null;
+    const speakerLabel = speakerId
+      ? this.storyboard?.cast?.find((character) => character.id === speakerId)?.name || speakerId
+      : null;
+    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel);
     return words.join(' ');
   }
 

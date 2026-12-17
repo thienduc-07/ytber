@@ -2,9 +2,8 @@
 End-to-End Export, Preview, Download & Visual Isolation Verification Suite
 (`backend/tests/test_video_export_e2e.py`).
 
-Tests BOTH:
-  1. Engine V7 3D Async MP4 Export (`/api/v1/director/v7/render-mp4/start` -> poll `/status/{job_id}`)
-  2. Engine V6 2D Legacy Async MP4 Export (`/api/v1/director/v2/render-mp4/start` -> poll `/status/{job_id}`)
+Tests the Master Studio 3D Async MP4 Export and verifies the legacy V6 import route forwards
+into the same Universal importer.
 And verifies:
   - Output MP4 is stored strictly OUTSIDE source repo (immune to `uvicorn --reload`).
   - `ffprobe` confirms valid H.264 (`yuv420p`) video stream + AAC audio stream + size > 10KB.
@@ -28,7 +27,7 @@ from typing import Any, Dict
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.shared.video_export_jobs import EXPORT_ROOT_DIR, EXPORT_V6_DIR, EXPORT_V7_DIR
+from backend.shared.video_export_jobs import EXPORT_ROOT_DIR, EXPORT_V7_DIR
 
 
 def _ffprobe_streams(mp4_path: Path) -> Dict[str, Any]:
@@ -182,12 +181,14 @@ def test_v7_3d_async_mp4_export_ffprobe_preview_and_download():
         _verify_preview_and_download_http(client, final_job["preview_url"], final_job["download_url"])
 
 
-def test_v6_2d_legacy_async_mp4_export_ffprobe_preview_and_download():
-    """Real V6 2D Legacy Async Export -> poll -> ffprobe (h264/yuv420p + aac) -> HTTP 200/206 preview & attachment download."""
+def test_legacy_v6_import_route_forwards_into_master_studio(monkeypatch):
+    """Old V6 JSON import remains available as an adapter to the unified StoryboardV7 contract."""
+    from backend.routers import director_v7 as master
+    monkeypatch.setattr(master, "_resolve_gemini_api_key", lambda: "")
     with TestClient(app) as client:
         sample_2d_json = {
             "schemaVersion": "UniversalShortsV1",
-            "meta": {"title": "Test V6 Legacy Export", "aspectRatio": "9:16", "fps": 15},
+            "meta": {"title": "Test Legacy Import Adapter", "aspectRatio": "9:16", "fps": 15},
             "cast": [{"id": "minh", "name": "Minh", "gender": "male"}],
             "world": {
                 "zones": [
@@ -223,33 +224,10 @@ def test_v6_2d_legacy_async_mp4_export_ffprobe_preview_and_download():
             json={"raw_json_text": json.dumps(sample_2d_json, ensure_ascii=False), "auto_director": True, "enable_explainer": True},
         )
         assert imp_r.status_code == 200, imp_r.text
-        sb_v6 = imp_r.json()["storyboard"]
-
-        t0 = time.monotonic()
-        start_r = client.post(
-            "/api/v1/director/v2/render-mp4/start",
-            json={
-                "storyboard": sb_v6,
-                "width": 360,
-                "height": 640,
-                "fps": 15,
-                "skipAudioSynthesis": True,
-            },
-        )
-        start_elapsed = time.monotonic() - t0
-        assert start_r.status_code == 200, start_r.text
-        assert start_elapsed < 3.0, f"V6 /render-mp4/start should return immediately, took {start_elapsed:.2f}s"
-        job_id = start_r.json()["job_id"]
-        assert job_id.startswith("v6_")
-
-        final_job = _poll_until_done(client, f"/api/v1/director/v2/render-mp4/status/{job_id}")
-        assert final_job["status"] == "completed", f"V6 export failed: {final_job.get('error')} | {final_job}"
-        assert final_job["progress"] == 100
-        assert final_job["fileSizeBytes"] > 10240
-
-        mp4_path = EXPORT_V6_DIR / final_job["filename"]
-        _assert_ffprobe_browser_standard(mp4_path)
-        _verify_preview_and_download_http(client, final_job["preview_url"], final_job["download_url"])
+        adapted = imp_r.json()
+        assert adapted["storyboard"]["engine"] == "v7_3d_hybrid"
+        assert adapted["storyboard"]["beats"]
+        assert adapted["importReport"]["targetMode"] == "3d"
 
 
 def test_v7_zone_prop_isolation_and_pose_synonym_normalization():

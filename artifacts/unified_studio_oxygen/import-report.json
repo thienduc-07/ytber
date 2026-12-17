@@ -4,7 +4,7 @@
   "sourceSceneCount": 10,
   "outputBeatCount": 10,
   "splitOccurred": false,
-  "shotAdjustments": 0,
+  "shotAdjustments": 1,
   "proceduralCompiledZones": 3,
   "summary": "Đã tự động chuẩn hóa cấu trúc JSON sang chuẩn V7 (10 beats · 3 zones)",
   "actions": [
@@ -12,7 +12,8 @@
     "Mở rộng `topology` dạng chuỗi của zone 'z_beach' thành object `open_horizon` chuẩn V7.",
     "Mở rộng `topology` dạng chuỗi của zone 'z_city' thành object `open_horizon` chuẩn V7.",
     "Mở rộng `topology` dạng chuỗi của zone 'z_space' thành object `aerial_void` chuẩn V7.",
-    "Asset & Scene Compiler: đã dựng bối cảnh thật, vật dụng 3D/SVG & nền parallax cho 3 zone."
+    "Asset & Scene Compiler: đã dựng bối cảnh thật, vật dụng 3D/SVG & nền parallax cho 3 zone.",
+    "Luân phiên 1 góc máy 3D để đạt chuẩn >= 60% Spatial/Mechanism và không lặp góc."
   ],
   "usedAiAutoAdapt": false,
   "targetMode": "3d",

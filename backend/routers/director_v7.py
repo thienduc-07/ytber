@@ -671,8 +671,8 @@ async def _execute_v7_export_job(
             out_mp4.unlink(missing_ok=True)
             raise RuntimeError(str(qa.get("summary") or "Kiểm tra chất lượng MP4/âm thanh V7 không đạt."))
         file_size = verify_valid_mp4_file(out_mp4)
-        preview_url = f"/api/v1/director/v7/videos/preview/{out_fname}"
-        download_url = f"/api/v1/director/v7/videos/download/{out_fname}"
+        preview_url = f"/api/studio/videos/preview/{out_fname}"
+        download_url = f"/api/studio/videos/download/{out_fname}"
 
         export_job_store.update_job(
             job_id,
@@ -743,7 +743,7 @@ async def api_v7_render_mp4_start(req: RenderV7Request):
         "job_id": job["job_id"],
         "status": "queued",
         "progress": 0,
-        "status_url": f"/api/v1/director/v7/render-mp4/status/{job['job_id']}",
+        "status_url": f"/api/studio/render-mp4/status/{job['job_id']}",
     }
 
 
@@ -845,8 +845,8 @@ async def api_v7_render_mp4(req: RenderV7Request):
         req.fps,
     )
     file_size = verify_valid_mp4_file(out_mp4)
-    preview_url = f"/api/v1/director/v7/videos/preview/{out_fname}"
-    download_url = f"/api/v1/director/v7/videos/download/{out_fname}"
+    preview_url = f"/api/studio/videos/preview/{out_fname}"
+    download_url = f"/api/studio/videos/download/{out_fname}"
 
     return {
         "filename": out_fname,

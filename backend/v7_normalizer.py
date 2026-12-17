@@ -699,7 +699,7 @@ def _compile_procedural_3d_zone(
             "durationNorm": 1.0,
             "mode": "visual_feed",
             "displayMode": display_mode,
-            "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else "",
+            "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else ("SƠ ĐỒ KHOA HỌC" if display_mode == "scientific_diagram" else ""),
             "beaconAlarm": display_mode == "tv_news",
         })
         existing_modifier_ids.add(modifier_id)
@@ -741,7 +741,12 @@ def _extract_cutaway_fields(beat: Dict[str, Any]) -> Optional[Dict[str, str]]:
     ).strip().lower()
     if not raw_theme and cut is None:
         return None
-    display = "polaroid" if "polaroid" in raw_theme or "photo" in raw_theme or "ảnh" in raw_theme else "tv_news"
+    if any(token in raw_theme for token in ("diagram", "cross_section", "cross-section", "blueprint", "sơ đồ", "mặt cắt")):
+        display = "scientific_diagram"
+    elif "polaroid" in raw_theme or "photo" in raw_theme or "ảnh" in raw_theme:
+        display = "polaroid"
+    else:
+        display = "tv_news"
 
     description: Any = cut if isinstance(cut, str) else None
     if isinstance(cut, dict):
@@ -1813,7 +1818,8 @@ def normalize_external_v7_json(
             scene_captions.append({"text": raw_caps.strip()})
 
         # Safely normalize `vfx` (dict OR list[dict] OR list[str]) + Real Dynamic VFX Engine effects!
-        raw_vfx = sc.get("vfx")
+        # V6 called this payload `moodVfx`; lift it directly into the Master/V7 renderer contract.
+        raw_vfx = sc.get("vfx") if sc.get("vfx") is not None else sc.get("moodVfx") or sc.get("mood_vfx")
         scene_vfx: Dict[str, Any] = {}
         if isinstance(raw_vfx, dict):
             scene_vfx = copy.deepcopy(raw_vfx)
@@ -1825,11 +1831,27 @@ def normalize_external_v7_json(
                     else:
                         scene_vfx.update(vi)
 
+        shot_style = str(as_dict(sc.get("camera")).get("shotStyle") or sc.get("shotStyle") or "").strip().lower()
+        def add_scene_effect(effect: str) -> None:
+            effects = [str(x) for x in as_list(scene_vfx.get("effects")) if x]
+            if effect not in effects:
+                effects.append(effect)
+            scene_vfx["effects"] = effects
+
+        if shot_style in {"spotlight_dramatic", "spotlight", "dramatic_spotlight"}:
+            add_scene_effect("spotlight_dramatic")
+        elif shot_style in {"crash_zoom", "zoom_crash"}:
+            add_scene_effect("crash_zoom")
+            scene_vfx.setdefault("kenBurns", 0.06)
+            scene_vfx.setdefault("microShakeSec", 0.22)
+
         raw_tr_val = sc.get("transition")
         beat_entry_transition = str(
             sc.get("entryTransition")
             or sc.get("transitionIn")
             or (raw_tr_val if isinstance(raw_tr_val, str) else as_dict(raw_tr_val).get("type"))
+            or as_dict(sc.get("camera")).get("entryTransition")
+            or as_dict(sc.get("camera")).get("transitionType")
             or sc.get("transitionType")
             or "hard_cut"
         ).strip().lower()
@@ -1974,7 +1996,7 @@ def normalize_external_v7_json(
                     "mode": "visual_feed",
                     "displayMode": display_mode,
                     "screenSvg": cached_cutaway,
-                    "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else "",
+                    "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else ("SƠ ĐỒ KHOA HỌC" if display_mode == "scientific_diagram" else ""),
                     "tickerText": cutaway_info["tickerText"],
                     "captionText": cutaway_info["captionText"],
                 })

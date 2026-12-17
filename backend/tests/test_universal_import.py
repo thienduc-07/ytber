@@ -874,14 +874,18 @@ def test_8_five_seconds_no_oxygen_assets_vfx_rig_and_overlays():
 
     client = TestClient(app)
 
-    # 1. Verify BOTH 2D and 3D V7 accept the Oxygen payload cleanly
+    # 1. Verify the legacy import URL and canonical V7 validator both accept the
+    #    payload through the shared Master Studio contract. Keep Gemini auto-repair
+    #    disabled here so this regression check remains deterministic.
     r2d = client.post(
         "/api/v1/director/v2/import-json",
-        json={"raw_json_text": json.dumps(oxygen_payload, ensure_ascii=False), "auto_director": True, "enable_explainer": True},
+        json={"raw_json_text": json.dumps(oxygen_payload, ensure_ascii=False), "auto_director": True, "enable_explainer": True, "enable_ai_auto_adapt": False},
     )
-    assert r2d.status_code == 200, f"2D Oxygen import failed: {r2d.status_code} {r2d.text}"
+    assert r2d.status_code == 200, f"Legacy alias Oxygen import failed: {r2d.status_code} {r2d.text}"
     sb2 = r2d.json()["storyboard"]
-    assert sb2["beats"][0]["explainerOverlays"] == [], "2D beat with enabled=False MUST emit []!"
+    assert sb2["engine"] == "v7_3d_hybrid", "Legacy import must return the shared Master Studio contract!"
+    assert sb2["beats"][0]["explainerDisabled"] is True
+    assert sb2["beats"][0]["explainerOverlays"] == [], "Disabled overlay MUST remain absent in the Master pipeline!"
     assert "ĐIỂM NỔI BẬT" not in json.dumps(sb2, ensure_ascii=False)
 
     r3d = client.post(

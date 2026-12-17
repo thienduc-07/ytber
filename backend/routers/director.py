@@ -1,13 +1,13 @@
-"""AI Director Router for 2.5D Story Studio (Engine V1 /story-25d/* and Engine V2 /v2/*)."""
+"""Master Studio router plus backwards-compatible legacy planning/import aliases."""
 
-import asyncio
+from __future__ import annotations
+
 import base64
 import hashlib
+import json
 import logging
 import os
 import re
-import traceback
-import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -17,17 +17,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.config import settings
 from backend.providers.story_art_director import LLMConfig, StoryArtDirector
-from backend.shared.video_export_jobs import (
-    EXPORT_TMP_DIR,
-    EXPORT_V6_DIR,
-    ensure_export_dirs,
-    export_job_store,
-    serve_mp4_download_response,
-    serve_mp4_preview_response,
-    validate_safe_mp4_name,
-    verify_valid_mp4_file,
-)
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/director", tags=["AI Director 2.5D Studio"])
@@ -317,111 +306,88 @@ async def create_v2_beats_batch(req: DirectorV2BeatsBatchRequest):
 
 @router.post("/v2/import-json")
 async def import_v2_json(req: DirectorV2ImportRequest):
-    """Isolated 2D/2.5D Universal Import: extracts messy AI JSON, adapts cleanly to StoryboardV2 + Auto-Director + Explainer."""
-    from fastapi.responses import JSONResponse
-    from backend.providers.director_v2 import DirectorV2Engine
+    """Legacy V6 import alias forwarding old JSON to the Master Studio importer."""
+    from backend.routers import director_v7 as master
 
     payload = req.storyboard if req.storyboard is not None else (req.raw_json_text or "")
-    try:
-        engine = DirectorV2Engine()
-        storyboard, warnings, import_report = engine.import_v2_universal(
-            raw_text=payload,
-            pacing_mode_override=req.pacing_mode,
-            auto_director=req.auto_director,
-            enable_explainer=req.enable_explainer,
-        )
-        return {
-            "storyboard": storyboard,
-            "warnings": warnings,
-            "importReport": import_report,
-        }
-    except ValueError as ve:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": str(ve),
-                "errors": [{"field": "raw_json_text", "message": str(ve)}],
-            },
-        )
-    except Exception as exc:
-        logger.error("Director V2 import-json failed: %s", exc, exc_info=True)
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": f"Không thể chuẩn hóa JSON 2D ({type(exc).__name__}): {exc}",
-                "errors": [{"field": "root", "message": str(exc)}],
-            },
-        )
+    result = await master._run_universal_v7_import(
+        raw_payload=payload,
+        enable_ai_auto_adapt=req.enable_ai_auto_adapt,
+        auto_director=req.auto_director,
+        enable_explainer=req.enable_explainer,
+        compile_ai_assets=True,
+    )
+    if isinstance(result, JSONResponse):
+        return result
+    return {**result, "importReport": result.get("normalization")}
+
+
+async def _normalize_legacy_storyboard_for_master(storyboard: Dict[str, Any]):
+    from backend.routers import director_v7 as master
+
+    return await master._run_universal_v7_import(
+        raw_payload=storyboard,
+        enable_ai_auto_adapt=False,
+        auto_director=True,
+        enable_explainer=True,
+        compile_ai_assets=False,
+    )
+
+
+async def _consume_master_audio_stream(req: DirectorV2AudioRequest) -> Dict[str, Any] | JSONResponse:
+    from backend.routers import director_v7 as master
+
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    response = await master.api_v7_audio_stream(master.AudioV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narrator_voice,
+        personaId=req.persona_id,
+        bgmPack=req.bgm_pack,
+    ))
+    final_payload: Optional[Dict[str, Any]] = None
+    async for chunk in response.body_iterator:
+        raw = chunk.decode("utf-8") if isinstance(chunk, bytes) else str(chunk)
+        for line in raw.splitlines():
+            if not line.startswith("data: "):
+                continue
+            try:
+                final_payload = json.loads(line[6:])
+            except json.JSONDecodeError:
+                continue
+    if not final_payload or final_payload.get("event") == "error":
+        raise HTTPException(status_code=500, detail=(final_payload or {}).get("detail", "Không thể tổng hợp audio Master Studio."))
+    return final_payload
 
 
 @router.post("/v2/audio/stream")
 async def synthesize_v2_audio_sse(req: DirectorV2AudioRequest):
-    """
-    Synthesizes V2 audio sequentially (locked single narrator + separate dialogue voices + RMS envelope),
-    streaming progress events via SSE (`text/event-stream`) so 20-32 beats never hit browser fetch timeout.
-    """
-    import json as _json
-    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
+    """Legacy V6 audio route forwarding to the Master Studio audio pipeline."""
+    from backend.routers import director_v7 as master
 
-    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
-    os.makedirs(audio_dir, exist_ok=True)
-    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or "storyv2"))
-    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
-
-    async def event_gen():
-        try:
-            async for item in synthesize_v2_storyboard_audio_stream(
-                storyboard=req.storyboard,
-                output_m4a_path=out_path,
-                narrator_voice=req.narrator_voice,
-                persona_id=req.persona_id,
-                bgm_pack=req.bgm_pack,
-                target_lufs=req.target_lufs,
-            ):
-                if item.get("event") in ("done", "complete") and isinstance(item.get("storyboard"), dict):
-                    item["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
-                yield f"data: {_json.dumps(item, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            logger.error("V2 audio SSE error: %s", exc, exc_info=True)
-            yield f"data: {_json.dumps({'event': 'error', 'detail': str(exc)}, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        event_gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    return await master.api_v7_audio_stream(master.AudioV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narrator_voice,
+        personaId=req.persona_id,
+        bgmPack=req.bgm_pack,
+    ))
 
 
 @router.post("/v2/audio")
 async def synthesize_v2_audio_json(req: DirectorV2AudioRequest):
-    """Non-streaming variant returning final storyboard + audio metadata once synthesis completes."""
-    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
-
-    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
-    os.makedirs(audio_dir, exist_ok=True)
-    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or "storyv2"))
-    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
-
-    final_payload: Optional[Dict[str, Any]] = None
-    async for item in synthesize_v2_storyboard_audio_stream(
-        storyboard=req.storyboard,
-        output_m4a_path=out_path,
-        narrator_voice=req.narrator_voice,
-        persona_id=req.persona_id,
-        bgm_pack=req.bgm_pack,
-        target_lufs=req.target_lufs,
-    ):
-        if item.get("event") in ("done", "complete"):
-            final_payload = item
-
-    if not final_payload:
-        raise HTTPException(status_code=500, detail="Không thể tổng hợp audio Engine V2")
-    if isinstance(final_payload.get("storyboard"), dict):
-        final_payload["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
+    """Legacy JSON audio route consuming the same Master Studio SSE job."""
+    final_payload = await _consume_master_audio_stream(req)
+    if isinstance(final_payload, JSONResponse):
+        return final_payload
+    audio_meta = final_payload.get("audio_meta") or final_payload.get("audioMeta") or {}
     return {
         "storyboard": final_payload["storyboard"],
-        "audio_meta": final_payload["audio_meta"],
-        "tts_engine_used": final_payload["audio_meta"].get("tts_engine_used", "edge_tts_neural"),
+        "audio_meta": audio_meta,
+        "tts_engine_used": final_payload.get("ttsEngineUsed") or audio_meta.get("tts_engine_used", "none"),
     }
 
 
@@ -515,228 +481,49 @@ class RenderV6Request(BaseModel):
     watermark: Optional[Dict[str, Any]] = None
 
 
-def _resolve_existing_v6_audio_path(audio_url: Optional[str]) -> Optional[str]:
-    """Resolves ONLY an explicit `storyboard.audioUrl` file — NEVER guesses stale audio by generic `storyId`!"""
-    if not audio_url:
-        return None
-    raw_clean = str(audio_url).split("?", 1)[0]
-    leaf = Path(raw_clean).name
-    if not leaf:
-        return None
-    candidates = [leaf]
-    if not leaf.endswith(".m4a"):
-        candidates.append(f"{leaf}.m4a")
-    search_dirs = (
-        EXPORT_TMP_DIR,
-        EXPORT_V6_DIR,
-        Path(settings.AUDIO_STORAGE_PATH) / "story25d",
-        Path(settings.AUDIO_STORAGE_PATH),
-    )
-    for d in search_dirs:
-        for name in candidates:
-            cand = (d / name).resolve()
-            if cand.is_file():
-                return str(cand)
-    return None
-
-
-async def _execute_v6_export_job(job_id: str, sb: Dict[str, Any], req: RenderV6Request) -> None:
-    """Background worker executing V6 2D Legacy Audio + Playwright `/render-v6` -> FFmpeg standard MP4."""
-    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
-    from backend.providers.v6_renderer import render_v6_mp4
-
-    try:
-        if _v6_export_cancel_requested(job_id):
-            raise RuntimeError("EXPORT_CANCELLED")
-        ensure_export_dirs()
-        export_job_store.update_job(
-            job_id,
-            status="running",
-            progress=5,
-            stage="preparing",
-            message="Đang chuẩn bị kết xuất MP4 2D Legacy (Engine V6)...",
-        )
-        story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v6_{uuid.uuid4().hex[:8]}"))
-        run_id = job_id.split("_")[-1][:8]
-
-        audio_m4a_path = _resolve_existing_v6_audio_path(sb.get("audioUrl"))
-        if not req.skipAudioSynthesis and not audio_m4a_path:
-            export_job_store.update_job(
-                job_id,
-                progress=12,
-                stage="audio",
-                message="Đang tổng hợp giọng đọc & nhạc nền 2D V6 (-14 LUFS)...",
-            )
-            audio_m4a_path = str(EXPORT_TMP_DIR / f"v6_{story_id}_{run_id}.m4a")
-            last_done: Optional[Dict[str, Any]] = None
-            async for evt in synthesize_v2_storyboard_audio_stream(
-                storyboard=sb,
-                output_m4a_path=audio_m4a_path,
-                narrator_voice=req.narratorVoice,
-                persona_id=req.personaId,
-                bgm_pack=req.bgmPack,
-            ):
-                if _v6_export_cancel_requested(job_id):
-                    raise RuntimeError("EXPORT_CANCELLED")
-                if evt.get("event") == "progress":
-                    p = int(evt.get("percent") or 0)
-                    export_job_store.update_job(
-                        job_id,
-                        progress=min(32, 12 + int(p * 0.2)),
-                        stage="audio",
-                        message=str(evt.get("message") or "Đang tạo giọng đọc 2D V6..."),
-                    )
-                elif evt.get("event") in ("done", "complete"):
-                    last_done = evt
-            if last_done and isinstance(last_done.get("storyboard"), dict):
-                sb = last_done["storyboard"]
-
-        out_fname = f"story25d_v6_{story_id}_{run_id}.mp4"
-        out_mp4 = EXPORT_V6_DIR / out_fname
-
-        def _on_frame_progress(frame_idx: int, total_frames: int, msg: str) -> None:
-            pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
-            export_job_store.update_job(
-                job_id,
-                progress=min(96, pct),
-                stage="rendering",
-                message=msg,
-            )
-
-        export_job_store.update_job(
-            job_id,
-            progress=35,
-            stage="rendering",
-            message="Đang render 2D Legacy & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
-        )
-        render_res = await asyncio.to_thread(
-            render_v6_mp4,
-            sb,
-            str(out_mp4),
-            audio_m4a_path,
-            req.width,
-            req.height,
-            req.fps,
-            req.watermark,
-            _on_frame_progress,
-            lambda: _v6_export_cancel_requested(job_id),
-        )
-        if _v6_export_cancel_requested(job_id):
-            raise RuntimeError("EXPORT_CANCELLED")
-        file_size = verify_valid_mp4_file(out_mp4)
-        preview_url = f"/api/v1/director/v2/videos/preview/{out_fname}"
-        download_url = f"/api/v1/director/v2/videos/download/{out_fname}"
-
-        export_job_store.update_job(
-            job_id,
-            status="completed",
-            progress=100,
-            stage="completed",
-            message=f"Xuất MP4 2D Legacy thành công ({render_res['durationSec']}s · {round(file_size / (1024 * 1024), 2)} MB)!",
-            error=None,
-            filename=out_fname,
-            preview_url=preview_url,
-            download_url=download_url,
-            videoUrl=preview_url,
-            durationSec=render_res["durationSec"],
-            totalFrames=render_res["totalFrames"],
-            width=render_res["width"],
-            height=render_res["height"],
-            fileSizeBytes=file_size,
-            qa=render_res["qa"],
-            consoleErrors=render_res["consoleErrors"],
-            storyboard=sb,
-        )
-    except Exception as exc:
-        cancelled = _v6_export_cancel_requested(job_id) or str(exc) == "EXPORT_CANCELLED"
-        if not cancelled:
-            traceback.print_exc()
-        export_job_store.update_job(
-            job_id,
-            status="cancelled" if cancelled else "failed",
-            stage="cancelled" if cancelled else "failed",
-            error=None if cancelled else f"{type(exc).__name__}: {exc}",
-            message="Đã hủy tác vụ xuất MP4 V6." if cancelled else f"Lỗi xuất MP4 2D Legacy: {exc}",
-        )
-
-
-def _v6_export_cancel_requested(job_id: str) -> bool:
-    job = export_job_store.get_job(job_id)
-    return bool(job and job.get("cancelRequested"))
-
-
 @router.post("/v2/render-mp4/start")
 async def api_v6_render_mp4_start(req: RenderV6Request):
-    """Starts an isolated Async V6 2D Legacy MP4 Export Job and immediately returns `{job_id}` (<1s, HTTP 200)."""
-    from backend.providers.director_v2 import DirectorV2Engine
+    """Legacy V6 export alias forwarding the storyboard to the Master Studio renderer."""
+    from backend.routers import director_v7 as master
 
-    try:
-        sb = dict(req.storyboard or {})
-        if not isinstance(sb.get("beats"), list) or len(sb["beats"]) == 0:
-            engine = DirectorV2Engine()
-            sb, _warnings, _rep = engine.import_v2_universal(raw_text=sb, auto_director=True, enable_explainer=True)
-    except Exception as exc:
-        return JSONResponse(status_code=422, content={"detail": f"Storyboard 2D V6 không hợp lệ: {exc}"})
-
-    ensure_export_dirs()
-    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v6_{uuid.uuid4().hex[:8]}"))
-    w = int(req.width or sb.get("width") or 1080)
-    h = int(req.height or sb.get("height") or 1920)
-    fps = int(req.fps or sb.get("fps") or 30)
-    job = export_job_store.create_job(engine="v6", story_id=story_id, width=w, height=h, fps=fps)
-    asyncio.create_task(_execute_v6_export_job(job["job_id"], sb, req))
-    return {
-        "job_id": job["job_id"],
-        "status": "queued",
-        "progress": 0,
-        "status_url": f"/api/v1/director/v2/render-mp4/status/{job['job_id']}",
-    }
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    return await master.api_v7_render_mp4_start(master.RenderV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narratorVoice,
+        personaId=req.personaId,
+        bgmPack=req.bgmPack,
+        width=req.width,
+        height=req.height,
+        fps=req.fps,
+        skipAudioSynthesis=req.skipAudioSynthesis,
+    ))
 
 
 @router.get("/v2/render-mp4/status/{job_id}")
 async def api_v6_render_mp4_status(job_id: str):
-    """Polls status, progress, error details, and final `preview_url` + `download_url` of a V6 2D export job."""
-    job = export_job_store.get_job(job_id)
-    if not job or job.get("engine") != "v6":
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video 2D V6 ({job_id}).")
-    return job
+    """Legacy polling alias for Master Studio export jobs."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_render_mp4_status(job_id)
 
 
 @router.post("/v2/render-mp4/cancel/{job_id}")
 async def api_v6_render_mp4_cancel(job_id: str):
-    """Requests cancellation; the Playwright/FFmpeg worker stops at the next frame boundary."""
-    job = export_job_store.get_job(job_id)
-    if not job or job.get("engine") != "v6":
-        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video V6 ({job_id}).")
-    if job.get("status") in ("completed", "failed", "cancelled"):
-        return job
-    updated = export_job_store.update_job(
-        job_id,
-        cancelRequested=True,
-        message="Đang dừng tác vụ xuất V6 sau frame hiện tại...",
-    )
-    return updated or job
+    """Legacy cancel alias for Master Studio export jobs."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_render_mp4_cancel(job_id)
 
 
 @router.get("/v2/videos/preview/{filename}")
 async def api_v6_preview_video(filename: str):
-    """Inline HTTP Range-compatible MP4 streaming for V6 2D `<video>` preview on Chrome/Safari."""
-    clean = validate_safe_mp4_name(filename)
-    for d in (EXPORT_V6_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
-        base = d.resolve()
-        cand = (base / clean).resolve()
-        if cand.is_file() and cand.is_relative_to(base):
-            return serve_mp4_preview_response(cand)
-    raise HTTPException(status_code=404, detail="Không tìm thấy video 2D V6 để xem trước.")
+    """Legacy Range-preview alias for Master Studio MP4 files."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_preview_video(filename)
 
 
 @router.get("/v2/videos/download/{filename}")
 async def api_v6_download_video(filename: str):
-    """Dedicated attachment download route (`Content-Disposition: attachment`) for V6 2D MP4."""
-    clean = validate_safe_mp4_name(filename)
-    for d in (EXPORT_V6_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
-        base = d.resolve()
-        cand = (base / clean).resolve()
-        if cand.is_file() and cand.is_relative_to(base):
-            return serve_mp4_download_response(cand, clean)
-    raise HTTPException(status_code=404, detail="Không tìm thấy video 2D V6 để tải xuống.")
+    """Legacy download alias for Master Studio MP4 files."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_download_video(filename)

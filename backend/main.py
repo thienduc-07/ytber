@@ -16,6 +16,7 @@ from backend.core.database import init_db
 from backend.routers.dashboard import router as dashboard_router
 from backend.routers.director import router as director_router
 from backend.routers.director_v7 import blueprint_router, router as director_v7_router, v7_short_router
+from backend.routers.studio import router as studio_router, v6_compat_router
 from backend.routers.threads import router as threads_router
 from backend.routers.voice import router as voice_router
 from backend.threads_studio.paths import STATIC_DIR, ensure_threads_directories
@@ -40,6 +41,8 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             or path.startswith("/api/v1/threads/")
             or path.startswith("/api/v1/director/")
             or path.startswith("/api/v7/")
+            or path.startswith("/api/studio/")
+            or path.startswith("/api/v6/")
             or path.startswith("/api/prompt-blueprint")
             or path.startswith("/api/v1/voice/")
             or path.startswith("/api/v1/dashboard/")
@@ -146,6 +149,8 @@ app.add_middleware(
 app.include_router(director_router)
 app.include_router(director_v7_router)
 app.include_router(v7_short_router)
+app.include_router(studio_router)
+app.include_router(v6_compat_router)
 app.include_router(blueprint_router)
 app.include_router(threads_router)
 app.include_router(voice_router)

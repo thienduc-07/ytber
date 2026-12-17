@@ -245,7 +245,7 @@ export interface ModifierSpecV7 {
   rulerOrientation?: 'vertical' | 'horizontal';
   rulerOffset?: [number, number, number];
   screenTitle?: string;
-  displayMode?: 'screen' | 'tv_news' | 'polaroid';
+  displayMode?: 'screen' | 'tv_news' | 'polaroid' | 'scientific_diagram';
   screenSvg?: string | null;
   tickerText?: string;
   captionText?: string;

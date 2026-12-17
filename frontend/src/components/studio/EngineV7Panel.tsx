@@ -1,13 +1,13 @@
 /**
- * Engine V7 ("INFINITE 3D HYBRID STUDIO") Interactive Studio Workspace
+ * Master Studio Engine interactive workspace
  * (`frontend/src/components/studio/EngineV7Panel.tsx`).
  *
  * Features:
  *   - 3 Infinite 3D JSON Demo Loaders (Wing Test, Deep Ocean, Saigon Alley)
- *   - Copy AI Director V7 Prompt (0đ) + Paste V7 / Legacy V6 JSON Import & Validation
- *   - Live Three.js WebGL 3D Hybrid Preview (`EngineV7Runtime`) with Play/Pause & Scrub
+ *   - Copy the unified prompt + import Universal, legacy, or external AI JSON
+ *   - Live Three.js WebGL 2.5D/3D preview with Play/Pause & Scrub
  *   - Shot Variety Meter (`>= 60%` 3D Spatial/Mechanism Rule)
- *   - SSE V7 Audio Synthesis + Headless WebGL -> FFmpeg VideoToolbox MP4 Export + QA Gate
+ *   - SSE audio synthesis + headless WebGL -> FFmpeg MP4 export + QA gate
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -94,7 +94,7 @@ function buildScriptTextFromV7Storyboard(sb: StoryboardV7): string {
   return lines.join('\n');
 }
 
-export const EngineV7Panel: React.FC = () => {
+export const MasterStudioPanel: React.FC = () => {
   const [demos, setDemos] = useState<V7DemoMeta[]>([]);
   const [activeDemoId, setActiveDemoId] = useState<string | null>(null);
   const [channelBrand, setChannelBrand] = useState('YTBER');
@@ -110,7 +110,7 @@ export const EngineV7Panel: React.FC = () => {
   const [fieldErrors, setFieldErrors] = useState<FieldValidationError[]>([]);
   const [shotVariety, setShotVariety] = useState<ShotVarietyReport | null>(null);
   const [debugState, setDebugState] = useState<DebugStateV7 | null>(null);
-  const [statusMsg, setStatusMsg] = useState('Chọn 1 trong 3 Demo 3D Vô Hạn hoặc dán JSON V7 để xem trước 3D.');
+  const [statusMsg, setStatusMsg] = useState('Chọn một mẫu hoặc dán JSON để mở dự án trong Master Studio Engine.');
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -158,7 +158,7 @@ export const EngineV7Panel: React.FC = () => {
     let alive = true;
     (async () => {
       try {
-        const res = await safeReadJson(await fetch('/api/v1/director/v7/demos'));
+        const res = await safeReadJson(await fetch('/api/studio/demos'));
         if (!alive) return;
         if (!res.ok) {
           if (res.status >= 500 || res.status === 0) setBackendOffline(true);
@@ -213,8 +213,8 @@ export const EngineV7Panel: React.FC = () => {
     clearStaleAudioAndExports();
     setStatusMsg(`Đang nạp Demo 3D "${demoId}"...`);
     try {
-      const res = await safeReadJson(await fetch(`/api/v1/director/v7/demos/${demoId}`));
-      if (!res.ok) throw new Error(res.errorMessage || 'Không tải được demo V7');
+      const res = await safeReadJson(await fetch(`/api/studio/demos/${demoId}`));
+      if (!res.ok) throw new Error(res.errorMessage || 'Không tải được mẫu dự án');
       const sb = { ...(res.data.storyboard as StoryboardV7), audioUrl: undefined };
       setActiveDemoId(demoId);
       setWarnings(res.data.warnings || []);
@@ -239,7 +239,7 @@ export const EngineV7Panel: React.FC = () => {
       const params = new URLSearchParams({ mode: '3d' });
       if (scriptText.trim()) params.set('topic', scriptText.trim());
       if (channelBrand) params.set('channelBrand', channelBrand);
-      const res = await safeReadJson(await fetch(`/api/prompt-blueprint?${params.toString()}`));
+      const res = await safeReadJson(await fetch(`/api/studio/prompt-blueprint?${params.toString()}`));
       if (res.ok && typeof res.data?.prompt === 'string' && res.data.prompt.length > 80) {
         prompt = res.data.prompt;
         setBackendOffline(false);
@@ -252,13 +252,13 @@ export const EngineV7Panel: React.FC = () => {
     }
     await navigator.clipboard.writeText(prompt);
     setCopiedPrompt(true);
-    setStatusMsg('Đã copy Prompt Chuẩn 3D V7 (đồng bộ từ /api/prompt-blueprint?mode=3d) — dán sang AI để tạo JSON!');
+    setStatusMsg('Đã copy Prompt Chuẩn của Master Studio — dán vào AI để tạo JSON!');
     setTimeout(() => setCopiedPrompt(false), 2400);
   };
 
   const handleImportV7Json = async () => {
     if (!pastedJson.trim()) {
-      setStatusMsg('Vui lòng dán JSON V7 (hoặc JSON từ AI bên ngoài / V2–V6 cũ) trước khi nạp.');
+      setStatusMsg('Vui lòng dán JSON Universal, storyboard cũ hoặc JSON do AI tạo trước khi nạp.');
       return;
     }
     setIsBusy(true);
@@ -275,7 +275,7 @@ export const EngineV7Panel: React.FC = () => {
       let res: SafeJsonResult<V7ImportResult> | null = null;
       let startRes: SafeJsonResult<{ job_id?: string }>;
       try {
-        startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/v1/director/v7/validate/start', {
+        startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/studio/import/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -308,7 +308,7 @@ export const EngineV7Panel: React.FC = () => {
         let finalResult: any = null;
         while (Date.now() < deadline) {
           const statusRes = await safeReadJson<any>(await fetch(
-            `/api/v1/director/v7/validate/status/${encodeURIComponent(jobId)}`,
+            `/api/studio/import/status/${encodeURIComponent(jobId)}`,
             { cache: 'no-store' },
           ));
           if (!statusRes.ok || !statusRes.data) {
@@ -344,7 +344,7 @@ export const EngineV7Panel: React.FC = () => {
       if (!res.ok) {
         if (res.status === 422 && Array.isArray(res.data?.errors)) {
           setFieldErrors(res.data.errors as FieldValidationError[]);
-          setStatusMsg(`JSON chưa khớp chuẩn V7: ${res.errorMessage || 'Vui lòng kiểm tra các trường báo đỏ bên dưới.'}`);
+          setStatusMsg(`JSON chưa hợp lệ: ${res.errorMessage || 'Vui lòng kiểm tra các trường báo đỏ bên dưới.'}`);
           return;
         }
         // Offline client-side fallback when Backend port 8000 is down
@@ -466,7 +466,7 @@ export const EngineV7Panel: React.FC = () => {
         await synthesizeAudioForStoryboard(sb);
       }
     } catch (err: any) {
-      setStatusMsg(`Lỗi Import JSON V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi Import JSON: ${err?.message || String(err)}`);
     } finally {
       setImportProgress(null);
       setIsBusy(false);
@@ -474,8 +474,8 @@ export const EngineV7Panel: React.FC = () => {
   };
 
   const synthesizeAudioForStoryboard = async (targetSb: StoryboardV7) => {
-    setStatusMsg('Đang tổng hợp giọng đọc đa vai V7 + Auto-Ducking (-11dB) + -14 LUFS...');
-    const resp = await fetch('/api/v1/director/v7/audio-stream', {
+    setStatusMsg('Đang tổng hợp giọng đọc đa vai, auto-ducking và mastering âm thanh...');
+    const resp = await fetch('/api/studio/audio-stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -506,7 +506,7 @@ export const EngineV7Panel: React.FC = () => {
           setShotVariety(payload.shotVariety || null);
           await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
           setStatusMsg(
-            `Hoàn tất âm thanh V7 (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng phát hoặc xuất MP4!`
+            `Hoàn tất âm thanh (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng xem trước hoặc xuất MP4!`
           );
         } else if (payload.event === 'error') {
           throw new Error(payload.detail || 'Lỗi audio stream');
@@ -518,9 +518,9 @@ export const EngineV7Panel: React.FC = () => {
   const handleSynthesizeAudio = async () => {
     if (!storyboard) return;
     setIsBusy(true);
-    setStatusMsg('Đang tổng hợp giọng đọc V7 (Khóa giọng nam/nữ + SFX vật lý + BGM)...');
+    setStatusMsg('Đang tổng hợp giọng đọc, hiệu ứng âm thanh và nhạc nền...');
     try {
-      const resp = await fetch('/api/v1/director/v7/audio-stream', {
+      const resp = await fetch('/api/studio/audio-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -551,7 +551,7 @@ export const EngineV7Panel: React.FC = () => {
             setShotVariety(payload.shotVariety || null);
             await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
             setStatusMsg(
-              `Hoàn tất âm thanh V7 (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng phát hoặc xuất MP4!`
+              `Hoàn tất âm thanh (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng xem trước hoặc xuất MP4!`
             );
           } else if (payload.event === 'error') {
             throw new Error(payload.detail || 'Lỗi audio stream');
@@ -559,7 +559,7 @@ export const EngineV7Panel: React.FC = () => {
         }
       }
     } catch (err: any) {
-      setStatusMsg(`Lỗi tạo âm thanh V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi tạo âm thanh: ${err?.message || String(err)}`);
     } finally {
       setIsBusy(false);
     }
@@ -582,10 +582,10 @@ export const EngineV7Panel: React.FC = () => {
     const jobId = activeExportJobIdRef.current;
     if (!jobId || cancelExportRequestedRef.current) return;
     cancelExportRequestedRef.current = true;
-    setStatusMsg('Đang gửi yêu cầu hủy xuất MP4 V7...');
+    setStatusMsg('Đang gửi yêu cầu hủy xuất MP4...');
     try {
       const response = await safeReadJson(await fetch(
-        resolveApiUrl(`/api/v1/director/v7/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+        resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`),
         { method: 'POST' },
       ));
       if (!response.ok) throw new Error(response.errorMessage || 'Không gửi được yêu cầu hủy.');
@@ -602,11 +602,11 @@ export const EngineV7Panel: React.FC = () => {
     setExportResult(null);
     activeExportJobIdRef.current = null;
     cancelExportRequestedRef.current = false;
-    setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4 3D V7...' });
-    setStatusMsg('Đang khởi chạy tác vụ xuất MP4 3D V7 (Async Job + FFmpeg libx264/yuv420p/AAC)...');
+    setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4...' });
+    setStatusMsg('Đang khởi chạy tác vụ xuất MP4 bất đồng bộ với FFmpeg...');
     try {
       const startRes = await safeReadJson<{ job_id?: string; status?: string; detail?: string }>(
-        await fetch(resolveApiUrl('/api/v1/director/v7/render-mp4/start'), {
+        await fetch(resolveApiUrl('/api/studio/render-mp4/start'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -620,7 +620,7 @@ export const EngineV7Panel: React.FC = () => {
         })
       );
       if (!startRes.ok || !startRes.data?.job_id) {
-        throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4 V7');
+        throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4');
       }
 
       const jobId = startRes.data.job_id;
@@ -630,12 +630,12 @@ export const EngineV7Panel: React.FC = () => {
       while (Date.now() - pollStart < 600_000) {
         await new Promise((r) => setTimeout(r, 1200));
         const stRes = await safeReadJson<any>(
-          await fetch(resolveApiUrl(`/api/v1/director/v7/render-mp4/status/${encodeURIComponent(jobId)}`), {
+          await fetch(resolveApiUrl(`/api/studio/render-mp4/status/${encodeURIComponent(jobId)}`), {
             cache: 'no-store',
           })
         );
         if (!stRes.ok || !stRes.data) {
-          throw new Error(stRes.errorMessage || 'Mất kết nối khi theo dõi tiến trình xuất MP4 V7');
+          throw new Error(stRes.errorMessage || 'Mất kết nối khi theo dõi tiến trình xuất MP4');
         }
         const job = stRes.data;
         const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
@@ -648,15 +648,15 @@ export const EngineV7Panel: React.FC = () => {
           break;
         }
         if (job.status === 'cancelled') {
-          setStatusMsg(job.message || 'Đã hủy tác vụ xuất MP4 V7.');
+          setStatusMsg(job.message || 'Đã hủy tác vụ xuất MP4.');
           return;
         }
         if (job.status === 'failed') {
-          throw new Error(job.error || job.message || 'Render V7 thất bại');
+          throw new Error(job.error || job.message || 'Render thất bại');
         }
       }
       if (!finalJob) {
-        throw new Error('Hết thời gian chờ xuất MP4 V7 (timeout 10 phút).');
+        throw new Error('Hết thời gian chờ xuất MP4 (timeout 10 phút).');
       }
 
       const previewUrl = resolveApiUrl(finalJob.preview_url || finalJob.videoUrl, true);
@@ -672,12 +672,12 @@ export const EngineV7Panel: React.FC = () => {
         await mountStoryboardIntoRuntime(finalJob.storyboard as StoryboardV7);
       }
       setStatusMsg(
-        `Xuất MP4 V7 3D thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
+        `Xuất MP4 thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
           finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
         })!`
       );
     } catch (err: any) {
-      setStatusMsg(`Lỗi xuất MP4 V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi xuất MP4: ${err?.message || String(err)}`);
     } finally {
       activeExportJobIdRef.current = null;
       cancelExportRequestedRef.current = false;
@@ -691,7 +691,7 @@ export const EngineV7Panel: React.FC = () => {
     try {
       await downloadVideoViaBlob(exportResult.downloadUrl, exportResult.filename);
     } catch (err: any) {
-      setStatusMsg(`Lỗi tải xuống MP4 V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi tải xuống MP4: ${err?.message || String(err)}`);
     } finally {
       setIsDownloadingMp4(false);
     }
@@ -753,7 +753,7 @@ export const EngineV7Panel: React.FC = () => {
         <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
       )}
 
-      {/* LEFT COLUMN: Infinite 3D Controls, 3 Demos & AI Bridge V7 */}
+      {/* Unified Master Studio controls, samples, import, and preview actions */}
       <section className="xl:col-span-7 space-y-4">
         <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-5 space-y-4 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -761,7 +761,7 @@ export const EngineV7Panel: React.FC = () => {
               <Box className="w-5 h-5 text-amber-400" />
               <div>
                 <h2 className="text-sm font-extrabold text-white">
-                  Engine V7 · Infinite 3D Hybrid Studio (Three.js Cel-Shaded)
+                  Master Studio Engine · WebGL 2.5D/3D Cinematic
                 </h2>
                 <p className="text-[11px] text-[#b8aed0]">
                   5 Topology · 15 Họa tiết · Đùn khối `extrude_svg` · 5 Modifier vật lý · Khóa 60%+ góc máy 3D
@@ -816,10 +816,10 @@ export const EngineV7Panel: React.FC = () => {
             </div>
           </div>
 
-          {/* Script + Copy V7 Director Prompt */}
+          {/* Script prompt helper */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-white">Ý tưởng / Kịch bản bất kỳ (Free AI Bridge V7)</label>
+              <label className="text-xs font-bold text-white">Ý tưởng / Kịch bản bất kỳ</label>
               <button
                 type="button"
                 data-testid="btn-copy-v7-prompt"
@@ -827,7 +827,7 @@ export const EngineV7Panel: React.FC = () => {
                 className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition"
               >
                 {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedPrompt ? 'Đã Copy Prompt V7!' : 'Copy Prompt Đạo diễn AI V7 (0đ)'}
+                {copiedPrompt ? 'Đã Copy Prompt!' : 'Copy Prompt Chuẩn (0đ)'}
               </button>
             </div>
             <textarea
@@ -842,12 +842,12 @@ export const EngineV7Panel: React.FC = () => {
             />
           </div>
 
-          {/* Paste & Validate V7 / External AI / Legacy V6 JSON */}
+          {/* One universal JSON import field */}
           <div className="bg-[#120f1e] border border-[#372d58] rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
                 <FileJson className="w-3.5 h-3.5 text-amber-300" />
-                Import JSON V7 (nhận mọi JSON AI ngoài: scenes, actors, audio.tracks, V2–V6)
+                Import JSON (nhận UniversalShortsV1, storyboard cũ và JSON AI ngoài)
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -857,7 +857,7 @@ export const EngineV7Panel: React.FC = () => {
                   className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition"
                 >
                   {copiedPrompt ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn cho AI'}
+                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn'}
                 </button>
                 <button
                   type="button"
@@ -916,7 +916,7 @@ export const EngineV7Panel: React.FC = () => {
               value={pastedJson}
               onChange={(e) => setPastedJson(e.target.value)}
               className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-[11px] font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
-              placeholder="Dán JSON V7 hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây (tự chuẩn hóa scenes -> beats, topology string, tách beat 1.5–2.8s)..."
+              placeholder="Dán JSON Universal, storyboard V6/V7 cũ hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây..."
             />
 
             {importProgress && isBusy && (
@@ -941,7 +941,7 @@ export const EngineV7Panel: React.FC = () => {
               >
                 <div className="flex flex-wrap items-center gap-2 font-bold text-sky-200">
                   <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{normalization.summary || `Đã nạp ${normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} beats chuẩn V7`}</span>
+                  <span>{normalization.summary || `Đã nạp ${normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} cảnh vào Master Studio`}</span>
                   {normalization.usedAiAutoAdapt && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-mono">
                       Gemini AI Auto-Adapt
@@ -1016,7 +1016,7 @@ export const EngineV7Panel: React.FC = () => {
               className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
             >
               <Volume2 className="w-4 h-4 text-amber-300" />
-              1. Tạo Giọng Đọc + SFX Vật Lý V7
+              Tạo Giọng Đọc + SFX
             </button>
             <button
               type="button"

@@ -286,7 +286,12 @@
       "visual": {
         "shotType": "explainer_diagram_3d",
         "focusObject": "Phân tử bê tông mặt cắt vỏ Trái Đất",
-        "actionDescription": "Các liên kết phân tử hiện rõ giữa nền không gian đầy sao."
+        "actionDescription": "Các liên kết phân tử hiện rõ giữa nền không gian đầy sao.",
+        "cutawayVisual": {
+          "theme": "scientific_diagram",
+          "visual": "Phân tử bê tông trong mặt cắt địa chất giữa không gian đầy sao",
+          "captionText": "LIÊN KẾT PHÂN TỬ"
+        }
       },
       "explainerOverlay": {
         "enabled": true,

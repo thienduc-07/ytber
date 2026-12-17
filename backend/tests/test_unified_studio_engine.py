@@ -146,6 +146,63 @@ def test_unified_import_builds_isolated_tv_and_polaroid_cutaways():
     assert polaroid["id"] in beats["b10"]["activeModifiers"]
 
 
+def test_v6_cinematic_fields_are_lifted_into_master_v7_contract():
+    payload = {
+        "version": "2.0",
+        "title": "V6 FX bridge",
+        "world": {"zones": [{"id": "z_lab", "name": "Phòng thí nghiệm", "description": "Không gian khoa học"}]},
+        "cast": [{"id": "minh", "name": "Minh", "gender": "male"}],
+        "beats": [{
+            "beatId": "b01",
+            "zoneId": "z_lab",
+            "durationSec": 2.2,
+            "speech": {"mode": "narrator", "text": "Mẫu vật phát sáng trong bóng tối."},
+            "camera": {"shotStyle": "spotlight_dramatic", "entryTransition": "match_cut"},
+            "moodVfx": {"effects": ["pressure_wave"], "microShakeSec": 0.22, "vignette": 0.2},
+            "explainerOverlays": [{"type": "definition_card", "headline": "MẪU VẬT", "subtext": "Phát sáng trong bóng tối"}],
+            "highlightWords": ["phát sáng"],
+            "transitionType": "iris_wipe",
+        }],
+    }
+
+    sb, _warnings, _variety, _report = adapt_to_v7(payload, auto_director=False, enable_explainer=True)
+    beat = sb["beats"][0]
+    assert beat["entryTransition"] == "match_cut"
+    assert beat["transitionType"] == "iris_wipe"
+    assert {"pressure_wave", "spotlight_dramatic"} <= set(beat["vfx"]["effects"])
+    assert beat["vfx"]["microShakeSec"] == 0.22
+    assert beat["highlightWords"] == ["phát sáng"]
+    assert beat["explainerOverlays"][0]["headline"] == "MẪU VẬT"
+
+
+def test_v6_render_aliases_forward_to_the_master_export_handler(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.routers import director_v7 as master
+
+    forwarded = []
+
+    async def fake_import(*, raw_payload, **_kwargs):
+        return {"storyboard": {"version": "7.0", "engine": "v7_3d_hybrid", "storyId": "alias", "beats": []}}
+
+    async def fake_export(req):
+        forwarded.append(req)
+        return {"job_id": f"v7_alias_{len(forwarded)}", "status": "queued"}
+
+    monkeypatch.setattr(master, "_run_universal_v7_import", fake_import)
+    monkeypatch.setattr(master, "api_v7_render_mp4_start", fake_export)
+
+    payload = {"storyboard": {"version": "2.0", "beats": [{"speech": "legacy"}]}, "width": 360, "height": 640, "fps": 15}
+    with TestClient(app) as client:
+        for path in ("/api/v1/director/v2/render-mp4/start", "/api/v6/render-mp4/start"):
+            response = client.post(path, json=payload)
+            assert response.status_code == 200, response.text
+            assert response.json()["status"] == "queued"
+
+    assert len(forwarded) == 2
+    assert all(req.storyboard["engine"] == "v7_3d_hybrid" for req in forwarded)
+    assert all(req.width == 360 and req.height == 640 and req.fps == 15 for req in forwarded)
+
+
 def test_v7_async_export_can_be_cancelled_before_audio_render():
     from fastapi.testclient import TestClient
 

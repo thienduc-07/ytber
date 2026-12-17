@@ -302,7 +302,7 @@ class ModifierSpecV7(BaseModel):
     mode: Literal["gauge", "line_chart", "status_card", "visual_feed"] = "gauge"
     fromStatus: Optional[str] = None
     toStatus: Optional[str] = None
-    displayMode: Literal["screen", "tv_news", "polaroid"] = "screen"
+    displayMode: Literal["screen", "tv_news", "polaroid", "scientific_diagram"] = "screen"
     screenSvg: Optional[str] = None
     tickerText: Optional[str] = None
     captionText: Optional[str] = None
@@ -770,6 +770,13 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                     "toTarget": [0.0, 1.6, 0.0],
                     "fov": 44.0,
                     "focusTargetId": cam.get("focusTargetId"),
+                    # Preserve V6 camera language so the shared Master normalizer
+                    # can lift its shot treatment and cutaway into the V7 renderer.
+                    "shotStyle": cam.get("shotStyle"),
+                    "framing": cam.get("framing"),
+                    "entryTransition": cam.get("entryTransition") or cam.get("transitionType"),
+                    "cutawayTheme": cam.get("cutawayTheme"),
+                    "cutawayLabel": cam.get("cutawayLabel"),
                 },
                 "staging": st_out,
                 "crowdGroups": b.get("crowdGroups") or [],
@@ -780,6 +787,16 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                 "bgmMood": str(b.get("bgmMood") or "explainer_bright"),
                 "energy": str(b.get("energy") or "normal"),
                 "transitionType": str(b.get("transitionType") or "none"),
+                # V6 cinematic and Shorts typography fields must survive the
+                # schema upgrade before entering the single V7 render pipeline.
+                "entryTransition": b.get("entryTransition") or cam.get("entryTransition") or cam.get("transitionType") or "hard_cut",
+                "vfx": b.get("vfx") if b.get("vfx") is not None else b.get("moodVfx"),
+                "moodPreset": b.get("moodPreset"),
+                "explainerDisabled": bool(b.get("explainerDisabled", False)),
+                "explainerOverlays": b.get("explainerOverlays") or b.get("explainerOverlay") or [],
+                "highlightWords": b.get("highlightWords") or [],
+                "topPillLabel": b.get("topPillLabel"),
+                "cutawayVisual": b.get("cutawayVisual") or as_dict(b.get("visual")).get("cutawayVisual"),
                 "captions": b.get("captions") or [],
                 "rmsEnvelope": b.get("rmsEnvelope") or [],
             }

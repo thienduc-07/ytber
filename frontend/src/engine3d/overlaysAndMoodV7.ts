@@ -337,7 +337,7 @@ export function drawSubtleMoodVfxLayer(
   }
 
   // 5. `speed_lines_soft`: crisp cartoon falling speed lines framing all 4 corners!
-  if (effSet.has('speed_lines_soft')) {
+  if (effSet.has('speed_lines_soft') || effSet.has('crash_zoom')) {
     ctx.save();
     const cx = W * 0.5;
     const cy = H * 0.48;
@@ -354,6 +354,19 @@ export function drawSubtleMoodVfxLayer(
       ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  // V6 spotlight dramatic shot carried into the unified WebGL compositor.
+  if (effSet.has('spotlight_dramatic')) {
+    ctx.save();
+    const spotlight = ctx.createRadialGradient(W * 0.5, H * 0.43, W * 0.06, W * 0.5, H * 0.43, H * 0.62);
+    spotlight.addColorStop(0, 'rgba(4, 8, 20, 0)');
+    spotlight.addColorStop(0.34, 'rgba(4, 8, 20, 0.02)');
+    spotlight.addColorStop(0.72, 'rgba(4, 8, 20, 0.24)');
+    spotlight.addColorStop(1, 'rgba(4, 8, 20, 0.52)');
+    ctx.fillStyle = spotlight;
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
 
@@ -409,8 +422,33 @@ export function drawSubtleMoodVfxLayer(
   }
 }
 
+/** Mood matched color grade ported from the V6 cinema post pass. */
+export function drawCinematicColorGradeLayer(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  bgmMood: string | undefined,
+  moodPreset: string | undefined
+): void {
+  const mood = `${String(bgmMood || '')} ${String(moodPreset || '')}`.toLowerCase();
+  const tint = mood.includes('horror') || mood.includes('dread')
+    ? 'rgba(18, 34, 62, 0.085)'
+    : mood.includes('tension') || mood.includes('drama') || mood.includes('impact')
+      ? 'rgba(38, 62, 108, 0.055)'
+      : mood.includes('reflect') || mood.includes('warm') || mood.includes('relief')
+        ? 'rgba(255, 198, 132, 0.055)'
+        : mood.includes('awe') || mood.includes('wonder')
+          ? 'rgba(82, 132, 214, 0.035)'
+          : '';
+  if (!tint) return;
+  ctx.save();
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
 /**
- * Real Beat Entry Transitions (`whip_pan`, `light_flash`, `zoom_through`, `hard_cut`):
+ * Beat Entry Transitions (`whip_pan`, `light_flash`, `zoom_through`, `diagonal_wipe`, `hard_cut`):
  * Applies directional motion streaks, bloom flashes, or zoom lines across the opening `0.24s`.
  */
 export function drawBeatEntryTransitionOverlay(
@@ -446,7 +484,7 @@ export function drawBeatEntryTransitionOverlay(
       }
       ctx.restore();
     }
-  } else if (tr === 'zoom_through') {
+  } else if (tr === 'zoom_through' || tr === 'zoom_blur_transition') {
     const p = Math.min(1, beatLocalSec / 0.24);
     const strength = 1 - easeOutCubic(p);
     if (strength > 0.04) {
@@ -458,6 +496,19 @@ export function drawBeatEntryTransitionOverlay(
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }
+  } else if (tr === 'diagonal_wipe') {
+    const p = Math.min(1, beatLocalSec / 0.22);
+    const edge = W * (1 - p) * 1.35;
+    ctx.save();
+    ctx.fillStyle = `rgba(15, 23, 42, ${(1 - p) * 0.76})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(edge, 0);
+    ctx.lineTo(edge - H * 0.32, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -763,7 +814,8 @@ export function drawKineticSubtitlesLayer(
   words: string[],
   activeWordIdx: number,
   highlightWords: string[] | null | undefined,
-  isDialogue: boolean
+  isDialogue: boolean,
+  speakerLabel?: string | null,
 ): void {
   if (!words || words.length === 0) return;
 
@@ -775,6 +827,27 @@ export function drawKineticSubtitlesLayer(
   const maxLineW = W * 0.86;
 
   ctx.save();
+  // Dialogue speaker pill stays above the karaoke line, inside the 9:16 subtitle safe zone.
+  if (isDialogue && speakerLabel?.trim()) {
+    const label = speakerLabel.trim().slice(0, 28).toLocaleUpperCase();
+    const badgeFontSize = Math.max(12, Math.round(baseFontSize * 0.48));
+    const badgePadX = Math.round(badgeFontSize * 0.8);
+    const badgeH = Math.round(badgeFontSize * 1.65);
+    ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+    const badgeW = Math.min(W * 0.62, ctx.measureText(label).width + badgePadX * 2);
+    const badgeX = (W - badgeW) / 2;
+    const badgeY = Math.round(H * 0.705 - badgeH / 2);
+    ctx.beginPath();
+    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.96)';
+    ctx.fill();
+    ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+    ctx.fillStyle = '#17151C';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, W / 2, badgeY + badgeH / 2, badgeW - badgePadX);
+  }
+
   ctx.font = `900 ${baseFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';

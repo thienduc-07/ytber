@@ -1,23 +1,23 @@
 {
   "job": {
-    "job_id": "v7_eddd9b6ab39b",
+    "job_id": "v7_cad9a64647ac",
     "engine": "v7",
     "storyId": "story_v7_imported",
     "status": "completed",
     "progress": 100,
     "stage": "completed",
-    "message": "Xuất MP4 3D V7 thành công (34.433s · 3.76 MB)!",
+    "message": "Xuất MP4 3D V7 thành công (34.433s · 4.35 MB)!",
     "error": null,
-    "filename": "story25d_v7_story_v7_imported_eddd9b6a.mp4",
-    "preview_url": "/api/v1/director/v7/videos/preview/story25d_v7_story_v7_imported_eddd9b6a.mp4",
-    "download_url": "/api/v1/director/v7/videos/download/story25d_v7_story_v7_imported_eddd9b6a.mp4",
-    "videoUrl": "/api/v1/director/v7/videos/preview/story25d_v7_story_v7_imported_eddd9b6a.mp4",
+    "filename": "story25d_v7_story_v7_imported_cad9a646.mp4",
+    "preview_url": "/api/studio/videos/preview/story25d_v7_story_v7_imported_cad9a646.mp4",
+    "download_url": "/api/studio/videos/download/story25d_v7_story_v7_imported_cad9a646.mp4",
+    "videoUrl": "/api/studio/videos/preview/story25d_v7_story_v7_imported_cad9a646.mp4",
     "durationSec": 34.433,
     "totalFrames": 516,
     "width": 360,
     "height": 640,
     "fps": 15,
-    "fileSizeBytes": 3940244,
+    "fileSizeBytes": 4565716,
     "qa": {
       "passed": true,
       "hasVideoStream": true,
@@ -26,10 +26,10 @@
       "audioDurationSec": 34.5,
       "driftSec": 0.1,
       "expectedVoiceEndSec": 33.353,
-      "maxVolumeDb": -0.6,
+      "maxVolumeDb": -0.5,
       "meanVolumeDb": -15.8,
       "errors": [],
-      "summary": "Thời lượng khớp 100% (34.40s · drift 0.10s) · Không cắt cụt · Audio OK (-0.6 dB)"
+      "summary": "Thời lượng khớp 100% (34.40s · drift 0.10s) · Không cắt cụt · Audio OK (-0.5 dB)"
     },
     "warnings": [],
     "shotVariety": {
@@ -1152,6 +1152,50 @@
                 "fromStatus": null,
                 "toStatus": null,
                 "displayMode": "polaroid",
+                "screenSvg": null,
+                "tickerText": "",
+                "captionText": ""
+              },
+              {
+                "id": "cutaway_2_scientific_diagram",
+                "kind": "diegetic_screen",
+                "targetObjectId": "cutaway_target_2",
+                "triggerNorm": 0.0,
+                "durationNorm": 1.0,
+                "maxBendY": 2.4,
+                "axis": "x",
+                "snapBack": false,
+                "crackColor": "#18181D",
+                "crackLength": 1.6,
+                "crackOffset": [
+                  0.0,
+                  0.35,
+                  0.0
+                ],
+                "arrowPoints": null,
+                "arrowColor": "#FACC15",
+                "arrowCount": 6,
+                "arrowLabel": null,
+                "rulerHeight": 4.2,
+                "rulerLabel": "7 m",
+                "rulerOrientation": "vertical",
+                "rulerOffset": [
+                  2.2,
+                  0.0,
+                  0.0
+                ],
+                "screenTitle": "SƠ ĐỒ KHOA HỌC",
+                "fromValue": 0.0,
+                "toValue": 100.0,
+                "unit": "%",
+                "maxGauge": 100.0,
+                "statusLabel": null,
+                "countdownDots": 0,
+                "beaconAlarm": false,
+                "mode": "visual_feed",
+                "fromStatus": null,
+                "toStatus": null,
+                "displayMode": "screen",
                 "screenSvg": null,
                 "tickerText": "",
                 "captionText": ""
@@ -3837,28 +3881,28 @@
             "endSec": 29.81
           },
           "camera": {
-            "shotType": "explainer_diagram_3d",
+            "shotType": "crane_wide_3d",
             "fromPos": [
-              -1.85,
-              1.95,
-              6.8
+              4.2,
+              4.8,
+              10.6
             ],
             "toPos": [
-              -0.85,
-              1.85,
-              5.8
+              1.8,
+              4.0,
+              9.0
             ],
             "fromTarget": [
-              -1.85,
-              4.2,
-              -2.0
+              0.0,
+              1.8,
+              -1.2
             ],
             "toTarget": [
-              -1.85,
-              4.2,
-              -2.0
+              0.0,
+              1.9,
+              -1.2
             ],
-            "fov": 48.0,
+            "fov": 45.0,
             "ease": "cubic",
             "focusTargetId": null,
             "microDrift": 0.04,
@@ -3880,8 +3924,20 @@
           "staging": [],
           "crowdGroups": [],
           "groupReaction": "none",
-          "activeModifiers": [],
-          "modifierOverrides": [],
+          "activeModifiers": [
+            "cutaway_2_scientific_diagram"
+          ],
+          "modifierOverrides": [
+            {
+              "id": "cutaway_2_scientific_diagram",
+              "mode": "visual_feed",
+              "displayMode": "scientific_diagram",
+              "screenSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path d=\"M22 68 L128 34 L234 70 L234 203 L128 235 L22 201 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"9\" stroke-linejoin=\"round\"/><path d=\"M22 112 L128 145 L234 112 M128 145 L128 235\" fill=\"none\" stroke=\"#64748B\" stroke-width=\"8\"/><path d=\"M128 74 L78 104 L128 134 L178 104 Z M78 104 L78 164 L128 194 L178 164 L178 104\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linejoin=\"round\"/><circle cx=\"128\" cy=\"74\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"134\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"194\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+              "screenTitle": "SƠ ĐỒ KHOA HỌC",
+              "tickerText": "Ở cấp độ phân tử, oxy liên kết trong cấu trúc…",
+              "captionText": "LIÊN KẾT PHÂN TỬ"
+            }
+          ],
           "propOverrides": [],
           "topPillLabel": null,
           "highlightWords": [
@@ -4659,8 +4715,8 @@
         }
       ]
     },
-    "createdAt": 1797496148.0631108,
-    "updatedAt": 1797496330.7881012
+    "createdAt": 1797520336.3439171,
+    "updatedAt": 1797520474.468436
   },
   "previewStatus": 200,
   "rangePreviewStatus": 206,
@@ -4671,20 +4727,20 @@
     "ready": 1,
     "source": "gemini+procedural-cache"
   },
-  "mp4Path": "/Users/thienduc/Desktop/Code/ytbshorts/artifacts/unified_studio_oxygen/5-giay-khong-co-oxy.mp4",
-  "integratedLufs": -13.1,
   "visualAudit": {
-    "passed": true,
-    "svgGeometryValidated": 12,
+    "svgArtworkValidated": 13,
     "placeholderTextSvgCount": 0,
-    "cutoffTickerCount": 0,
+    "truncatedTvTickerCount": 0,
     "wrongZoneBackgroundCount": 0,
-    "faceSafeStagingChecks": {
-      "b01": true,
-      "b04": true,
-      "b05": true,
-      "b06": true
-    },
-    "notes": "Frame pixels also visually inspected; character/screen shot framings have no actor inside the TV or Polaroid plane."
+    "faceOcclusionChecksPassed": [
+      "b01",
+      "b04",
+      "b05",
+      "b06",
+      "b07",
+      "b08",
+      "b09",
+      "b10"
+    ]
   }
 }

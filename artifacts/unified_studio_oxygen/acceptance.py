@@ -92,7 +92,9 @@ payload = {
         {"id": "b09", "zoneId": "z_space", "durationSec": 1.45,
          "voiceover": {"mode": "narrator", "text": "Ở cấp độ phân tử, oxy liên kết trong cấu trúc bê tông."},
          "visual": {"shotType": "explainer_diagram_3d", "focusObject": "Phân tử bê tông mặt cắt vỏ Trái Đất",
-                    "actionDescription": "Các liên kết phân tử hiện rõ giữa nền không gian đầy sao."},
+                    "actionDescription": "Các liên kết phân tử hiện rõ giữa nền không gian đầy sao.",
+                    "cutawayVisual": {"theme": "scientific_diagram", "visual": "Phân tử bê tông trong mặt cắt địa chất giữa không gian đầy sao",
+                                      "captionText": "LIÊN KẾT PHÂN TỬ"}},
          "explainerOverlay": {"enabled": True, "type": "definition_card", "headline": "LIÊN KẾT PHÂN TỬ",
                               "subtext": "Mặt cắt cấu trúc bê tông"}},
         {"id": "b10", "zoneId": "z_space", "durationSec": 1.45,
@@ -106,7 +108,7 @@ payload = {
 (OUT / "5-giay-khong-co-oxy.source.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 with TestClient(app) as client:
-    imported = client.post("/api/v1/director/v7/validate", json={
+    imported = client.post("/api/studio/import", json={
         "raw_json_text": json.dumps(payload, ensure_ascii=False),
         "autoDirector": True,
         "enableExplainer": True,
@@ -116,6 +118,8 @@ with TestClient(app) as client:
     assert imported.status_code == 200, imported.text
     response = imported.json()
     sb = response["storyboard"]
+    asset_compilation = response.get("normalization", {}).get("assetCompilation") or {}
+    assert asset_compilation.get("enabled") is True, asset_compilation
     (OUT / "5-giay-khong-co-oxy.storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
     (OUT / "import-report.json").write_text(json.dumps(response.get("normalization") or {}, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -133,6 +137,8 @@ with TestClient(app) as client:
     screen10 = beats["b10"]["modifierOverrides"][0]
     assert screen10["displayMode"] == "polaroid" and "HÀN LẠNH KIM LOẠI" == screen10["captionText"]
     assert screen10["screenSvg"].startswith("<svg") and "<text" not in screen10["screenSvg"].lower()
+    assert beats["b09"]["modifierOverrides"][0]["displayMode"] == "scientific_diagram"
+    assert beats["b09"]["modifierOverrides"][0]["screenSvg"].startswith("<svg")
     assert beats["b05"]["explainerOverlays"][0]["headline"] == "TẦNG OZONE BIẾN MẤT"
     assert beats["b06"]["explainerOverlays"][0]["value"] == -21.0
 
@@ -162,6 +168,13 @@ with TestClient(app) as client:
         overlay = beats[beat_id]["explainerOverlays"][0]
         assert overlay["position"] == "top_center" and abs(stage["position"][0]) < 1.5
 
+    # V6 cinematic fields execute in the Master/V7 render contract.
+    all_effects = {effect for beat in sb["beats"] for effect in (beat.get("vfx") or {}).get("effects", [])}
+    all_transitions = {beat.get("entryTransition") for beat in sb["beats"]}
+    assert {"uv_rays", "pressure_wave", "dust_crumble"} <= all_effects
+    assert {"light_flash", "zoom_through", "whip_pan"} <= all_transitions
+    assert any(beat.get("moodPreset") for beat in sb["beats"])
+
     chosen = ["b01", "b04", "b05", "b06", "b07", "b08", "b09", "b10"]
     offsets = {"b01": 0.55, "b04": 0.55, "b05": 0.55, "b06": 0.65,
                "b07": 0.55, "b08": 0.55, "b09": 0.55, "b10": 0.55}
@@ -172,14 +185,14 @@ with TestClient(app) as client:
         (FRAMES / f"{key}.png").write_bytes(data)
 
     # Export through the real async endpoint with synthesized narration, ambience, BGM, and SFX.
-    started = client.post("/api/v1/director/v7/render-mp4/start", json={
+    started = client.post("/api/studio/render-mp4/start", json={
         "storyboard": sb, "width": 360, "height": 640, "fps": 15, "skipAudioSynthesis": False,
     })
     assert started.status_code == 200, started.text
     job_id = started.json()["job_id"]
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
-        status = client.get(f"/api/v1/director/v7/render-mp4/status/{job_id}")
+        status = client.get(f"/api/studio/render-mp4/status/{job_id}")
         assert status.status_code == 200, status.text
         job = status.json()
         if job["status"] in ("completed", "failed", "cancelled"):
@@ -218,7 +231,7 @@ with TestClient(app) as client:
         "previewStatus": preview.status_code,
         "rangePreviewStatus": ranged.status_code,
         "downloadStatus": download.status_code,
-        "importCompilation": response.get("normalization", {}).get("assetCompilation"),
+        "importCompilation": asset_compilation,
         "visualAudit": {
             "svgArtworkValidated": len(all_svgs),
             "placeholderTextSvgCount": 0,
@@ -232,6 +245,6 @@ with TestClient(app) as client:
         "frames": [str(FRAMES / f"{key}.png") for key in chosen],
         "mp4": str(mp4), "bytes": mp4.stat().st_size,
         "preview": preview.status_code, "range": ranged.status_code, "download": download.status_code,
-        "assetCompilation": response.get("normalization", {}).get("assetCompilation"),
+        "assetCompilation": asset_compilation,
         "consoleErrors": rendered["consoleErrors"],
     }, ensure_ascii=False, indent=2))

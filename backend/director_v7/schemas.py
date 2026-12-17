@@ -479,13 +479,18 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
 
         objs: List[Dict[str, Any]] = []
         for pi, p in enumerate(z.get("props") or []):
-            lp = p.get("localPos") or [0.0, 0.0, -2.0]
+            if not isinstance(p, dict):
+                continue
+            lp_raw = p.get("localPos") or p.get("position") or [0.0, 0.0, -2.0]
+            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, -2.0]
+            while len(lp) < 3:
+                lp.append(0.0)
             svg_m = p.get("svgMarkup") or p.get("customSvg")
             objs.append(
                 {
                     "id": str(p.get("id") or f"prop_{zi}_{pi}"),
                     "label": str(p.get("label") or p.get("kind") or "Prop"),
-                    "position": [float(lp[0]), max(0.0, float(lp[1])), float(lp[2])],
+                    "position": [float(lp[0] or 0.0), max(0.0, float(lp[1] or 0.0)), float(lp[2] or 0.0)],
                     "rotation": [0.0, float(p.get("rotationY") or 0.0), 0.0],
                     "scale": [float(p.get("scale") or 1.0)] * 3,
                     "visible": p.get("visible", True),
@@ -590,12 +595,17 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
 
         st_out = []
         for s in b.get("staging") or []:
-            lp = s.get("localPos") or [0.0, 0.0, 0.8]
+            if not isinstance(s, dict):
+                continue
+            lp_raw = s.get("localPos") or s.get("position") or [0.0, 0.0, 0.8]
+            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, 0.8]
+            while len(lp) < 3:
+                lp.append(0.0)
             ov = s.get("appearanceOverride") or {}
             st_out.append(
                 {
                     "characterId": str(s.get("characterId") or (v7_cast[0]["id"] if v7_cast else "char_1")),
-                    "position": [float(lp[0]), float(lp[1]), float(lp[2])],
+                    "position": [float(lp[0] or 0.0), float(lp[1] or 0.0), float(lp[2] or 0.0)],
                     "endPosition": s.get("endLocalPos"),
                     "rotationY": float(s.get("facingYaw") or 0.0),
                     "action": str(s.get("action") or "idle"),
@@ -621,7 +631,16 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                 "startSec": float(b.get("startSec") or 0.0),
                 "endSec": float(b.get("endSec") or 2.2),
                 "audioEndSec": b.get("audioEndSec"),
-                "speech": dict(b.get("speech") or {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}),
+                "speech": (
+                    dict(b["speech"])
+                    if isinstance(b.get("speech"), dict)
+                    else {
+                        "mode": "narrator",
+                        "speakerId": None,
+                        "lipSyncTargetId": None,
+                        "text": str(b.get("speech") or b.get("narrationText") or ""),
+                    }
+                ),
                 "camera": {
                     "shotType": st_type,
                     "fromPos": [0.0, 3.6 if st_type == "crane_wide_3d" else 2.2, 9.2 if st_type == "crane_wide_3d" else 4.8],

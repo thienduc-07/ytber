@@ -235,3 +235,98 @@ def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
     assert qa["passed"] is True, f"MP4 QA Gate failed: {qa}"
     assert abs(float(qa["videoDurationSec"]) - float(qa["audioDurationSec"])) <= 0.35
     assert float(qa["maxVolumeDb"]) > -35.0
+
+
+def test_v7_validate_handles_messy_llm_json_without_http_500():
+    """Real-world messy AI JSON (enum synonyms, out-of-range bounds, {x,y,z} dicts, nulls, strings) MUST return HTTP 200."""
+    client = TestClient(app)
+    messy_llm_json = {
+        "version": "7.0",
+        "engine": "v7_3d_hybrid",
+        "title": "Messy Gemini Output",
+        "pacingMode": "fast",
+        "zones": [
+            {
+                "id": "z_messy",
+                "topology": {
+                    "type": "hospital_room",
+                    "dimensions": {"x": 14, "y": 6, "z": 14},
+                    "ceilingStyle": "industrial",
+                    "floorSurface": "asphalt",
+                    "wallSurface": {"pattern": "brick", "color": "#E2E8F0", "scale": 99},
+                    "openings": [
+                        {"wall": "rear", "shape": "rectangle", "position": [0, 2], "size": [3, 2], "mullions": 25}
+                    ],
+                    "floatingElements": [{"kind": "clouds", "count": 500}],
+                },
+                "atmosphere": {
+                    "fogDensity": 0.9,
+                    "sunIntensity": 12.0,
+                    "ambientParticles": "sparks",
+                    "particleOpacity": 1.5,
+                },
+                "objects3D": [
+                    {
+                        "name": "Monitor",
+                        "position": {"x": 1, "y": 0, "z": -2},
+                        "scale": 1.5,
+                        "parts": [
+                            {"shape": "cube", "scale": 2.0, "color": "#38BDF8", "flexRole": None},
+                            {"shape": "plane", "scale": [2, 1, 0.1]},
+                        ],
+                    }
+                ],
+                "modifiers": [
+                    {"kind": "led_screen", "mode": "counter", "countdownDots": 99}
+                ],
+            }
+        ],
+        "cast": [
+            {"characterId": "c_linh", "name": "Linh", "gender": "nữ", "headgear": None}
+        ],
+        "beats": [
+            {
+                "zone": "z_messy",
+                "durationSec": 25.0,
+                "speech": "Lời dẫn chuyện dạng chuỗi thuần.",
+                "camera": {
+                    "shotType": "wide",
+                    "position": {"x": 0, "y": 3, "z": 8},
+                    "target": [0, 1.5, 0],
+                    "fov": 95,
+                    "ease": "easeInOut",
+                },
+                "staging": [
+                    {
+                        "id": "c_linh",
+                        "localPos": [0, 0, 1],
+                        "expression": "shocked",
+                        "gazeTarget": "forward",
+                        "faceTint": "none",
+                        "attachSlot": "sitting",
+                        "twoHandAction": "snap_in_half",
+                    }
+                ],
+                "sfx": ["whoosh", "snap"],
+                "actionOverlays": ["CẢNH BÁO!"],
+                "energy": "high",
+                "transitionType": None,
+            }
+        ],
+    }
+
+    r = client.post("/api/v1/director/v7/validate", json={"storyboard": messy_llm_json})
+    assert r.status_code == 200, f"Expected 200 on messy LLM JSON, got {r.status_code}: {r.text}"
+    body = r.json()
+    sb = body["storyboard"]
+    assert sb["world"]["zones"][0]["topology"]["type"] == "enclosed_box"
+    assert sb["world"]["zones"][0]["topology"]["floorSurface"]["pattern"] == "road_asphalt"
+    assert sb["cast"][0]["id"] == "c_linh"
+    assert sb["cast"][0]["gender"] == "female"
+    assert sb["cast"][0]["voiceId"] == "vi-VN-HoaiMyNeural"
+    assert sb["beats"][0]["camera"]["shotType"] == "crane_wide_3d"
+    assert sb["beats"][0]["camera"]["fov"] == 72.0
+    assert sb["beats"][0]["staging"][0]["expression"] == "wide_shock"
+    assert sb["beats"][0]["staging"][0]["attachSlot"] == "seated"
+    assert sb["beats"][0]["staging"][0]["twoHandAction"]["kind"] == "snap_in_half"
+

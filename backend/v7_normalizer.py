@@ -26,6 +26,12 @@ import httpx
 from pydantic import ValidationError
 
 from backend.core.config import settings
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    normalize_named_collection_to_list,
+    normalize_palette_to_dict,
+)
 from backend.director_v7.schemas import (
     AmbientParticleV7,
     CeilingStyleV7,
@@ -196,17 +202,16 @@ def _resolve_topology_type_str(raw_val: Any) -> str:
 
 def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
     """Converts string topology (e.g. `"enclosed_box"` / `"aerial_void"`) into a full TopologySpecV7 dict."""
+    pal = normalize_palette_to_dict(zone_hint.get("palette"))
     if isinstance(raw_topo, str):
         t_type = _resolve_topology_type_str(raw_topo)
         expanded = copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type])
-        # Respect optional sibling palette/surface hints on the zone object
-        pal = zone_hint.get("palette") if isinstance(zone_hint.get("palette"), dict) else {}
         if pal.get("floor") and "floorSurface" in expanded:
-            expanded["floorSurface"]["baseColor"] = str(pal["floor"])
+            expanded["floorSurface"]["baseColor"] = pal["floor"]
         if pal.get("wall") and "wallSurface" in expanded:
-            expanded["wallSurface"]["baseColor"] = str(pal["wall"])
+            expanded["wallSurface"]["baseColor"] = pal["wall"]
         if pal.get("accent") and "floorSurface" in expanded:
-            expanded["floorSurface"]["accentColor"] = str(pal["accent"])
+            expanded["floorSurface"]["accentColor"] = pal["accent"]
         return expanded, True
 
     if isinstance(raw_topo, dict):
@@ -220,7 +225,14 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
         return topo, False
 
     t_type = _resolve_topology_type_str(zone_hint.get("topologyType") or zone_hint.get("shellType") or zone_hint.get("theme"))
-    return copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type]), True
+    expanded = copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type])
+    if pal.get("floor") and "floorSurface" in expanded:
+        expanded["floorSurface"]["baseColor"] = pal["floor"]
+    if pal.get("wall") and "wallSurface" in expanded:
+        expanded["wallSurface"]["baseColor"] = pal["wall"]
+    if pal.get("accent") and "floorSurface" in expanded:
+        expanded["floorSurface"]["accentColor"] = pal["accent"]
+    return expanded, True
 
 
 def _convert_custom_3d_blocks_to_objects3d(blocks: Any, zone_idx: int) -> List[Dict[str, Any]]:
@@ -393,18 +405,22 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
     sfx_cues: List[Dict[str, Any]] = []
     bgm_mood: Optional[str] = None
 
-    # 1. Existing scene-level SFX
-    if isinstance(scene.get("sfx"), list):
-        for s in scene["sfx"]:
-            sfx_cues.append(s if isinstance(s, dict) else {"kind": str(s), "atNorm": 0.15})
+    # 1. Existing scene-level SFX (supports `list[dict]`, `dict`, `list[str]`, `str`)
+    for s in as_list(scene.get("sfx")):
+        if isinstance(s, dict):
+            sfx_cues.append(dict(s))
+        elif isinstance(s, str) and s.strip():
+            sfx_cues.append({"kind": s.strip(), "atNorm": 0.15})
 
-    # 2. Check `audio.tracks` or `audioTracks`
+    # 2. Check `audio.tracks`, `audio` as list directly, or `audioTracks`
     audio_obj = scene.get("audio")
     tracks = None
     if isinstance(audio_obj, dict) and isinstance(audio_obj.get("tracks"), list):
         tracks = audio_obj["tracks"]
         if audio_obj.get("bgmMood"):
             bgm_mood = str(audio_obj["bgmMood"])
+    elif isinstance(audio_obj, list):
+        tracks = audio_obj
     elif isinstance(scene.get("audioTracks"), list):
         tracks = scene["audioTracks"]
 
@@ -464,30 +480,42 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
                 "durationSec": float(seg["endSec"] - seg["startSec"]) if (isinstance(seg.get("startSec"), (int, float)) and isinstance(seg.get("endSec"), (int, float)) and seg["endSec"] > seg["startSec"]) else None,
             })
 
-    # 4. Standard `speech` field (dict or string)
-    if not speech_items and scene.get("speech") is not None:
-        raw_sp = scene["speech"]
-        if isinstance(raw_sp, str) and raw_sp.strip():
+    # 4. Standard `speech` OR `voiceover` field (dict, list[dict], or string — UniversalShortsV1!)
+    if not speech_items:
+        raw_sp = scene.get("speech") if scene.get("speech") is not None else scene.get("voiceover")
+        if isinstance(raw_sp, list) and raw_sp:
+            for item in raw_sp:
+                if isinstance(item, dict):
+                    txt = str(item.get("text") or item.get("line") or "").strip()
+                    if not txt:
+                        continue
+                    mode = str(item.get("mode") or "narrator").lower()
+                    spk = str(item.get("speakerId") or item.get("characterId") or "").strip() or None
+                    is_dlg = mode == "dialogue" and bool(spk)
+                    speech_items.append({"mode": "dialogue" if is_dlg else "narrator", "speakerId": spk if is_dlg else None, "lipSyncTargetId": spk if is_dlg else None, "text": txt, "durationSec": None})
+                elif isinstance(item, str) and item.strip():
+                    speech_items.append({"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": item.strip(), "durationSec": None})
+        elif isinstance(raw_sp, str) and raw_sp.strip():
             speech_items.append({"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": raw_sp.strip(), "durationSec": None})
         elif isinstance(raw_sp, dict):
-            txt = str(raw_sp.get("text") or raw_sp.get("line") or "").strip()
-            mode = str(raw_sp.get("mode") or "narrator").lower()
-            spk = str(raw_sp.get("speakerId") or raw_sp.get("characterId") or "").strip() or None
+            txt = str(raw_sp.get("text") or raw_sp.get("line") or raw_sp.get("transcript") or "").strip()
+            mode = str(raw_sp.get("mode") or raw_sp.get("role") or "narrator").lower()
+            spk = str(raw_sp.get("speakerId") or raw_sp.get("characterId") or raw_sp.get("actorId") or "").strip() or None
             is_dlg = mode == "dialogue" and bool(spk)
-            speech_items.append({
-                "mode": "dialogue" if is_dlg else "narrator",
-                "speakerId": spk if is_dlg else None,
-                "lipSyncTargetId": spk if is_dlg else None,
-                "text": txt,
-                "durationSec": None,
-            })
+            if txt:
+                speech_items.append({
+                    "mode": "dialogue" if is_dlg else "narrator",
+                    "speakerId": spk if is_dlg else None,
+                    "lipSyncTargetId": spk if is_dlg else None,
+                    "text": txt,
+                    "durationSec": None,
+                })
 
-    # 5. Fallback plain keys (`narration`, `narrationText`, `voiceover`, `dialogue`, `text`)
+    # 5. Fallback plain keys (`narration`, `narrationText`, `dialogue`, `text`)
     if not speech_items:
         fallback_txt = str(
             scene.get("narration")
             or scene.get("narrationText")
-            or scene.get("voiceover")
             or scene.get("text")
             or scene.get("description")
             or scene.get("title")
@@ -506,23 +534,20 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
 
 
 def _extract_scene_staging(scene: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Extracts `staging[]` from `staging`, `actors`, `characters`, or `characterStates`."""
+    """Extracts `staging[]` from `staging`, `actors`, `characters`, `characterStates`, or `visual.characters` (list or dict)."""
+    visual_obj = as_dict(scene.get("visual"))
     raw = (
         scene.get("staging")
         or scene.get("actors")
         or scene.get("characters")
         or scene.get("characterStates")
+        or visual_obj.get("characters")
+        or visual_obj.get("actors")
         or []
     )
-    if not isinstance(raw, list):
-        return []
+    items = normalize_named_collection_to_list(raw, id_key="characterId")
     out: List[Dict[str, Any]] = []
-    for idx, item in enumerate(raw):
-        if isinstance(item, str) and item.strip():
-            out.append({"characterId": item.strip(), "position": [(idx - 0.5) * 1.2, 0.0, 1.4]})
-            continue
-        if not isinstance(item, dict):
-            continue
+    for idx, item in enumerate(items):
         st = copy.deepcopy(item)
         cid = str(st.get("characterId") or st.get("actorId") or st.get("id") or "").strip()
         if not cid:
@@ -567,10 +592,11 @@ def _enforce_shot_variety_and_anti_streak(beats: List[Dict[str, Any]]) -> Tuple[
 
     # Pass 1: Break any consecutive streak >= 3 (max allowed = 2)
     for i in range(len(beats)):
-        cam = beats[i].setdefault("camera", {})
+        cam = as_dict(beats[i].get("camera"))
+        beats[i]["camera"] = cam
         cur = str(cam.get("shotType") or "crane_wide_3d")
-        prev1 = str((beats[i - 1].get("camera") or {}).get("shotType") or "") if i >= 1 else ""
-        prev2 = str((beats[i - 2].get("camera") or {}).get("shotType") or "") if i >= 2 else ""
+        prev1 = str(as_dict(beats[i - 1].get("camera")).get("shotType") or "") if i >= 1 else ""
+        prev2 = str(as_dict(beats[i - 2].get("camera")).get("shotType") or "") if i >= 2 else ""
         if cur == prev1 and cur == prev2:
             nxt = _SPATIAL_SHOT_ROTATION[rot_i % len(_SPATIAL_SHOT_ROTATION)]
             while nxt == prev1:
@@ -585,32 +611,31 @@ def _enforce_shot_variety_and_anti_streak(beats: List[Dict[str, Any]]) -> Tuple[
     max_pure_char = int(math.floor(total * 0.40 + 1e-9))
     pure_indices = [
         i for i, b in enumerate(beats)
-        if str((b.get("camera") or {}).get("shotType") or "") in PURE_CHARACTER_SHOT_TYPES
+        if str(as_dict(b.get("camera")).get("shotType") or "") in PURE_CHARACTER_SHOT_TYPES
     ]
     if len(pure_indices) > max_pure_char:
-        # Prefer converting narrator beats first so genuine dialogue close-ups remain intact
-        narrator_pure = [i for i in pure_indices if (beats[i].get("speech") or {}).get("mode") != "dialogue"]
-        dialogue_pure = [i for i in pure_indices if (beats[i].get("speech") or {}).get("mode") == "dialogue"]
+        narrator_pure = [i for i in pure_indices if as_dict(beats[i].get("speech")).get("mode") != "dialogue"]
+        dialogue_pure = [i for i in pure_indices if as_dict(beats[i].get("speech")).get("mode") == "dialogue"]
         convert_order = narrator_pure + dialogue_pure
         need_convert = len(pure_indices) - max_pure_char
         for idx in convert_order[:need_convert]:
-            prev_st = str((beats[idx - 1].get("camera") or {}).get("shotType") or "") if idx >= 1 else ""
-            next_st = str((beats[idx + 1].get("camera") or {}).get("shotType") or "") if idx + 1 < total else ""
+            prev_st = str(as_dict(beats[idx - 1].get("camera")).get("shotType") or "") if idx >= 1 else ""
+            next_st = str(as_dict(beats[idx + 1].get("camera")).get("shotType") or "") if idx + 1 < total else ""
             cand = _SPATIAL_SHOT_ROTATION[rot_i % len(_SPATIAL_SHOT_ROTATION)]
             for _ in range(len(_SPATIAL_SHOT_ROTATION)):
                 if cand != prev_st and cand != next_st:
                     break
                 rot_i += 1
                 cand = _SPATIAL_SHOT_ROTATION[rot_i % len(_SPATIAL_SHOT_ROTATION)]
-            beats[idx]["camera"] = _apply_camera_for_shot(beats[idx].get("camera"), cand, idx + 1)
+            beats[idx]["camera"] = _apply_camera_for_shot(as_dict(beats[idx].get("camera")), cand, idx + 1)
             rot_i += 1
             adjusted += 1
 
     # Pass 3: Re-check no streak > 2 after spatial conversions
     for i in range(2, len(beats)):
-        cur = str((beats[i].get("camera") or {}).get("shotType") or "")
-        p1 = str((beats[i - 1].get("camera") or {}).get("shotType") or "")
-        p2 = str((beats[i - 2].get("camera") or {}).get("shotType") or "")
+        cur = str(as_dict(beats[i].get("camera")).get("shotType") or "")
+        p1 = str(as_dict(beats[i - 1].get("camera")).get("shotType") or "")
+        p2 = str(as_dict(beats[i - 2].get("camera")).get("shotType") or "")
         if cur == p1 and cur == p2:
             cand = _SPATIAL_SHOT_ROTATION[(rot_i + 1) % len(_SPATIAL_SHOT_ROTATION)]
             if cand == p1:
@@ -661,27 +686,29 @@ def normalize_external_v7_json(
     elif not data.get("channelBrand"):
         data["channelBrand"] = "YTBER"
 
-    # 2. Extract & Normalize Zones (`world.zones` / `zones` / `locations` / `sets` / `environments`)
+    # 2. Extract & Normalize Zones (`world.zones` as list OR dict[id, dict] / `zones` / `locations` / `environments`)
     raw_world = data.get("world")
     if isinstance(raw_world, list):
-        raw_zones = raw_world
+        raw_zones = normalize_named_collection_to_list(raw_world, id_key="id")
         normalized = True
-    elif isinstance(raw_world, dict) and isinstance(raw_world.get("zones"), list):
-        raw_zones = raw_world["zones"]
-    elif isinstance(raw_world, dict) and isinstance(raw_world.get("locations"), list):
-        raw_zones = raw_world["locations"]
+    elif isinstance(raw_world, dict) and raw_world.get("zones") is not None:
+        if isinstance(raw_world.get("zones"), dict):
+            normalized = True
+        raw_zones = normalize_named_collection_to_list(raw_world.get("zones"), id_key="id", wrapper_keys=("zones",))
+    elif isinstance(raw_world, dict) and raw_world.get("locations") is not None:
+        raw_zones = normalize_named_collection_to_list(raw_world.get("locations"), id_key="id", wrapper_keys=("locations",))
         actions.append("Chuyển đổi `world.locations` -> `world.zones`.")
         normalized = True
-    elif isinstance(data.get("zones"), list):
-        raw_zones = data["zones"]
+    elif data.get("zones") is not None:
+        raw_zones = normalize_named_collection_to_list(data.get("zones"), id_key="id", wrapper_keys=("zones",))
         actions.append("Đưa `zones` ở cấp gốc vào `world.zones`.")
         normalized = True
-    elif isinstance(data.get("locations"), list):
-        raw_zones = data["locations"]
+    elif data.get("locations") is not None:
+        raw_zones = normalize_named_collection_to_list(data.get("locations"), id_key="id", wrapper_keys=("locations",))
         actions.append("Chuyển đổi `locations` -> `world.zones`.")
         normalized = True
-    elif isinstance(data.get("environments"), list):
-        raw_zones = data["environments"]
+    elif data.get("environments") is not None:
+        raw_zones = normalize_named_collection_to_list(data.get("environments"), id_key="id", wrapper_keys=("environments",))
         actions.append("Chuyển đổi `environments` -> `world.zones`.")
         normalized = True
     else:
@@ -698,14 +725,17 @@ def normalize_external_v7_json(
         z["name"] = str(z.get("name") or z.get("title") or zid)
         zone_ids_seen.add(zid)
 
+        if z.get("palette") is not None:
+            z["palette"] = normalize_palette_to_dict(z.get("palette"))
+
         topo_obj, topo_was_expanded = _expand_topology_from_string_or_dict(z.get("topology"), z)
         z["topology"] = topo_obj
         if topo_was_expanded:
             actions.append(f"Mở rộng `topology` dạng chuỗi của zone '{zid}' thành object `{topo_obj['type']}` chuẩn V7.")
             normalized = True
 
-        # Merge `objects3D` + `custom3DBlocks` + `props3D`
-        objs = list(z.get("objects3D") or []) if isinstance(z.get("objects3D"), list) else []
+        # Merge `objects3D` (list OR dict[id, dict]) + `custom3DBlocks` + `props3D`
+        objs = normalize_named_collection_to_list(z.get("objects3D"), id_key="id")
         for extra_key in ("custom3DBlocks", "blocks3D", "props3D"):
             if isinstance(z.get(extra_key), list) and z[extra_key]:
                 converted = _convert_custom_3d_blocks_to_objects3d(z[extra_key], zi)
@@ -723,20 +753,20 @@ def normalize_external_v7_json(
                 normalized = True
 
         z["objects3D"] = objs
-        z["modifiers"] = list(z.get("modifiers") or []) if isinstance(z.get("modifiers"), list) else []
-        z["atmosphere"] = dict(z.get("atmosphere")) if isinstance(z.get("atmosphere"), dict) else {}
+        z["modifiers"] = normalize_named_collection_to_list(z.get("modifiers"), id_key="id")
+        z["atmosphere"] = as_dict(z.get("atmosphere"))
         norm_zones.append(z)
 
-    # 3. Extract & Normalize Cast (`cast` / `characters` / `actors`)
-    raw_cast = data.get("cast")
-    if not isinstance(raw_cast, list) or not raw_cast:
+    # 3. Extract & Normalize Cast (`list[dict]`, `dict[id, dict]`, or `{"characters": [...]}`!)
+    raw_cast = normalize_named_collection_to_list(data.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors"))
+    if not raw_cast:
         for alt_cast_key in ("characters", "actors"):
-            if isinstance(data.get(alt_cast_key), list) and data[alt_cast_key]:
-                raw_cast = data[alt_cast_key]
+            cand_cast = normalize_named_collection_to_list(data.get(alt_cast_key), id_key="id", wrapper_keys=("characters", "actors"))
+            if cand_cast:
+                raw_cast = cand_cast
                 actions.append(f"Chuyển đổi `{alt_cast_key}` -> `cast`.")
                 normalized = True
                 break
-    raw_cast = raw_cast if isinstance(raw_cast, list) else []
     norm_cast: List[Dict[str, Any]] = []
     cast_ids_seen: set[str] = set()
     for ci, c_raw in enumerate(raw_cast):
@@ -889,8 +919,54 @@ def normalize_external_v7_json(
                 cast_ids_seen.add(cid)
                 norm_cast.append({"id": cid, "name": cid.replace("_", " ").title()})
 
-        base_cam = sc.get("camera") if isinstance(sc.get("camera"), dict) else {}
-        base_shot = str(base_cam.get("shotType") or base_cam.get("framing") or "").strip()
+        visual_obj = as_dict(sc.get("visual"))
+        base_cam = as_dict(sc.get("camera")) or as_dict(visual_obj.get("camera"))
+        base_shot = str(
+            base_cam.get("shotType")
+            or base_cam.get("framing")
+            or visual_obj.get("shotType")
+            or visual_obj.get("framing")
+            or ""
+        ).strip()
+
+        # Extract UniversalShortsV1 `explainerOverlay` (singular dict OR list) + `explainerOverlays`
+        raw_expl = sc.get("explainerOverlays") if sc.get("explainerOverlays") is not None else sc.get("explainerOverlay")
+        scene_explainers = [x for x in as_list(raw_expl) if isinstance(x, dict)]
+
+        # Extract UniversalShortsV1 `captions` (dict `{text, highlightWords}`, list[dict], list[str], or str)
+        raw_caps = sc.get("captions")
+        scene_hl_words = [str(w) for w in as_list(sc.get("highlightWords")) if isinstance(w, str) and w.strip()]
+        scene_captions: List[Dict[str, Any]] = []
+        if isinstance(raw_caps, dict):
+            if raw_caps.get("highlightWords"):
+                scene_hl_words.extend(
+                    str(w) for w in as_list(raw_caps.get("highlightWords")) if isinstance(w, str) and w.strip()
+                )
+            if raw_caps.get("text"):
+                scene_captions.append({"text": str(raw_caps["text"])})
+        elif isinstance(raw_caps, list):
+            for c_item in raw_caps:
+                if isinstance(c_item, dict):
+                    scene_captions.append(copy.deepcopy(c_item))
+                elif isinstance(c_item, str) and c_item.strip():
+                    scene_captions.append({"text": c_item.strip()})
+        elif isinstance(raw_caps, str) and raw_caps.strip():
+            scene_captions.append({"text": raw_caps.strip()})
+
+        # Safely normalize `vfx` (dict OR list[dict] -> dict)
+        raw_vfx = sc.get("vfx")
+        scene_vfx: Optional[Dict[str, Any]] = None
+        if isinstance(raw_vfx, dict):
+            scene_vfx = copy.deepcopy(raw_vfx)
+        elif isinstance(raw_vfx, list):
+            merged_vfx: Dict[str, Any] = {}
+            for vi in raw_vfx:
+                if isinstance(vi, dict):
+                    if vi.get("type") == "vignette" and vi.get("strength") is not None:
+                        merged_vfx["vignette"] = float(vi["strength"])
+                    else:
+                        merged_vfx.update(vi)
+            scene_vfx = merged_vfx or None
 
         for sub_i, sub_sp in enumerate(expanded_sub_speeches):
             beat_id = base_id if len(expanded_sub_speeches) == 1 else f"{base_id}_{sub_i + 1}"
@@ -932,19 +1008,23 @@ def normalize_external_v7_json(
                 "speech": speech_clean,
                 "camera": cam_out,
                 "staging": copy.deepcopy(scene_staging),
-                "crowdGroups": copy.deepcopy(sc.get("crowdGroups") or []) if isinstance(sc.get("crowdGroups"), list) else [],
+                "crowdGroups": [g for g in as_list(sc.get("crowdGroups")) if isinstance(g, dict)],
                 "groupReaction": sc.get("groupReaction") or "none",
-                "activeModifiers": list(sc.get("activeModifiers") or []) if isinstance(sc.get("activeModifiers"), list) else [],
-                "modifierOverrides": copy.deepcopy(sc.get("modifierOverrides") or []) if isinstance(sc.get("modifierOverrides"), list) else [],
-                "propOverrides": copy.deepcopy(sc.get("propOverrides") or []) if isinstance(sc.get("propOverrides"), list) else [],
+                "activeModifiers": [str(x) for x in as_list(sc.get("activeModifiers")) if x],
+                "modifierOverrides": [m for m in as_list(sc.get("modifierOverrides")) if isinstance(m, dict)],
+                "propOverrides": [p for p in as_list(sc.get("propOverrides")) if isinstance(p, dict)],
                 "topPillLabel": sc.get("topPillLabel") if sub_i == 0 else None,
-                "actionOverlays": copy.deepcopy(sc.get("actionOverlays") or []) if (sub_i == 0 and isinstance(sc.get("actionOverlays"), list)) else [],
-                "customParticles": copy.deepcopy(sc.get("customParticles") or []) if isinstance(sc.get("customParticles"), list) else [],
+                "highlightWords": list(scene_hl_words) if sub_i == 0 else [],
+                "explainerOverlays": copy.deepcopy(scene_explainers) if sub_i == 0 else [],
+                "moodPreset": sc.get("moodPreset"),
+                "vfx": copy.deepcopy(scene_vfx),
+                "actionOverlays": [ov for ov in as_list(sc.get("actionOverlays")) if ov is not None] if sub_i == 0 else [],
+                "customParticles": [p for p in as_list(sc.get("customParticles")) if isinstance(p, dict)],
                 "sfx": copy.deepcopy(scene_sfx) if sub_i == 0 else [],
                 "bgmMood": str(scene_bgm or sc.get("bgmMood") or "explainer_bright"),
                 "energy": sc.get("energy") or "normal",
                 "transitionType": str(sc.get("transitionType") or "none") if sub_i == len(expanded_sub_speeches) - 1 else "none",
-                "captions": copy.deepcopy(sc.get("captions") or []) if (len(expanded_sub_speeches) == 1 and isinstance(sc.get("captions"), list)) else [],
+                "captions": copy.deepcopy(scene_captions) if len(expanded_sub_speeches) == 1 else [],
                 "rmsEnvelope": list(sc.get("rmsEnvelope") or []) if (len(expanded_sub_speeches) == 1 and isinstance(sc.get("rmsEnvelope"), list)) else [],
             }
             norm_beats.append(beat_obj)

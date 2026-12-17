@@ -24,6 +24,138 @@ from typing import Any, Dict, List, Optional, Tuple
 _FENCE_RE = re.compile(r"```(?:json|jsonc|javascript|js|ts)?\s*([\s\S]*?)```", flags=re.IGNORECASE)
 
 
+# ---------------------------------------------------------------------------
+# Universal Safe Type-Coercion Helpers (Zero `'list' object has no attribute 'get'`)
+# ---------------------------------------------------------------------------
+
+
+def as_dict(val: Any, default: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    Guarantees a `dict` return value:
+      - `dict` -> returned as-is
+      - non-empty `list` whose first item is a `dict` -> returns that first `dict`
+      - anything else (`None`, `str`, `list[str]`, `int`) -> returns `default` or `{}`
+    """
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, list) and val and isinstance(val[0], dict):
+        return val[0]
+    return dict(default) if isinstance(default, dict) else {}
+
+
+def as_list(val: Any) -> List[Any]:
+    """
+    Guarantees a `list` return value:
+      - `list` -> returned as-is
+      - `tuple` -> `list(val)`
+      - `None` -> `[]`
+      - single `dict` or `str` -> `[val]`
+    """
+    if isinstance(val, list):
+        return val
+    if isinstance(val, tuple):
+        return list(val)
+    if val is None:
+        return []
+    return [val]
+
+
+def normalize_palette_to_dict(pal: Any) -> Dict[str, str]:
+    """
+    Two-way normalizer converting `palette` whether it's:
+      - `dict`: preserves `wall`, `floor`, `accent`, `trim`, mapping aliases (`bg`/`background` -> `wall`, `primary` -> `floor`)
+      - `list[str]`: maps `[0] -> wall/bg`, `[1] -> floor/primary`, `[2] -> accent`, `[3] -> trim`
+      - `str`: single hex -> `{"accent": pal}`
+      - anything else -> `{}`
+    """
+    hex_re = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+    def _clean_hex(v: Any) -> Optional[str]:
+        s = str(v or "").strip()
+        if hex_re.match(s):
+            if len(s) == 4:
+                return f"#{s[1]*2}{s[2]*2}{s[3]*2}"
+            return s[:7]
+        return None
+
+    if isinstance(pal, dict):
+        out: Dict[str, str] = {}
+        wall = _clean_hex(pal.get("wall") or pal.get("bg") or pal.get("background"))
+        floor = _clean_hex(pal.get("floor") or pal.get("primary") or pal.get("base"))
+        accent = _clean_hex(pal.get("accent") or pal.get("highlight") or pal.get("secondary"))
+        trim = _clean_hex(pal.get("trim") or pal.get("border") or pal.get("ink"))
+        if wall:
+            out["wall"] = wall
+            out["bg"] = wall
+        if floor:
+            out["floor"] = floor
+            out["primary"] = floor
+        if accent:
+            out["accent"] = accent
+        if trim:
+            out["trim"] = trim
+        return out
+
+    if isinstance(pal, (list, tuple)):
+        colors = [c for c in (_clean_hex(x) for x in pal) if c]
+        if not colors:
+            return {}
+        out = {}
+        out["wall"] = colors[0]
+        out["bg"] = colors[0]
+        out["floor"] = colors[1] if len(colors) > 1 else colors[0]
+        out["primary"] = out["floor"]
+        out["accent"] = colors[2] if len(colors) > 2 else colors[-1]
+        if len(colors) > 3:
+            out["trim"] = colors[3]
+        return out
+
+    if isinstance(pal, str):
+        c = _clean_hex(pal)
+        return {"accent": c} if c else {}
+    return {}
+
+
+def normalize_named_collection_to_list(
+    val: Any,
+    id_key: str = "id",
+    wrapper_keys: Tuple[str, ...] = (),
+) -> List[Dict[str, Any]]:
+    """
+    Normalizes flexible AI collections into `List[Dict[str, Any]]`:
+      - `list[dict]` -> returns dicts (also wraps `str` items into `{id_key: s}`)
+      - `dict` containing any `wrapper_keys` (e.g. `{"characters": [...]}` or `{"zones": [...]}`) -> unpacks it
+      - `dict[item_id, dict]` -> converts `{k: v}` into `[{id_key: k, **v}, ...]`
+    """
+    if isinstance(val, list):
+        out: List[Dict[str, Any]] = []
+        for item in val:
+            if isinstance(item, dict):
+                out.append(dict(item))
+            elif isinstance(item, str) and item.strip():
+                out.append({id_key: item.strip()})
+        return out
+
+    if isinstance(val, dict):
+        for wk in wrapper_keys:
+            if isinstance(val.get(wk), (list, dict)):
+                return normalize_named_collection_to_list(val[wk], id_key=id_key)
+        # Single object vs mapping of `{id: {...}}`
+        if id_key in val or "characterId" in val or "zoneId" in val or "beatId" in val:
+            return [dict(val)]
+        out = []
+        for k, v in val.items():
+            if isinstance(v, dict):
+                entry = dict(v)
+                entry.setdefault(id_key, str(k))
+                out.append(entry)
+            elif isinstance(v, str) and v.strip():
+                out.append({id_key: str(k), "name": v.strip()})
+        return out
+
+    return []
+
+
 def _strip_comments_and_fix_strings(text: str) -> str:
     """
     String-aware sanitizer:

@@ -1282,19 +1282,21 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         z["lightingMood"] = _clamp(z.get("lightingMood"), VALID_LIGHTING_MOODS_V2, "oil_lamp_flicker" if is_horror else "golden_daylight")
         z["skyStyle"] = _clamp(z.get("skyStyle"), VALID_SKY_STYLES_V2, "horror_indigo" if is_horror else "day_gradient")
 
+        from backend.core.json_extractor import as_dict, normalize_palette_to_dict
+
         # Engine V3: Infer & lock `shellType` (HARD LAW: interior_enclosed <-> enclosed_room!)
         resolved_shell = resolve_zone_shell_type(z)
         z["shellType"] = resolved_shell
         if resolved_shell == "enclosed_room":
             z["skyStyle"] = "interior_enclosed"
-        if isinstance(z.get("palette"), dict):
-            pal = z["palette"]
-            clean_pal = {}
-            for pk in ("wall", "floor", "trim", "accent"):
-                if pal.get(pk) and re.match(r"^#[0-9a-fA-F]{6}$", str(pal[pk]).strip()):
-                    clean_pal[pk] = str(pal[pk]).strip()
+        raw_pal = z.get("palette")
+        if raw_pal is not None:
+            norm_pal = normalize_palette_to_dict(raw_pal)
+            clean_pal = {pk: norm_pal[pk] for pk in ("wall", "floor", "trim", "accent") if norm_pal.get(pk)}
             if clean_pal:
                 z["palette"] = clean_pal
+            else:
+                z.pop("palette", None)
 
         if is_horror and z["theme"] in ("office_balcony", "science_lab", "highway_traffic"):
             warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'village_wooden_house' (cấm bối cảnh hiện đại trong truyện ma).")
@@ -1306,8 +1308,9 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
         # Sanitize all Zone Interactive Props (V3 infinite free-form `kind`, `svgMarkup`, `svgStates`, fallback)
         clean_props: List[Dict[str, Any]] = []
-        z_accent = (z.get("palette") or {}).get("accent") or z.get("accentHex") or "#FFB84D"
-        z_wall = (z.get("palette") or {}).get("wall") or "#243044"
+        pal_dict = as_dict(z.get("palette"))
+        z_accent = pal_dict.get("accent") or z.get("accentHex") or "#FFB84D"
+        z_wall = pal_dict.get("wall") or "#243044"
         _builtin_3d_kinds = {
             "wooden_door", "ancestral_altar_table", "oil_lamp", "framed_altar_portrait",
             "flip_counter_board", "speedometer", "highway_sign", "sedan_car",
@@ -1591,10 +1594,11 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         # V5.1 Auto-Hide Logic for legacy scripts:
         # If narration mentions fleeing/disappearing ("chạy mất" / "biến mất" / "rút lui" / "bỏ chạy" / "vụt mất")
         # and an animal/vehicle prop in this zone is NOT the focusTargetId, inject `exit_offscreen` automatically!
-        sp_low_v51 = str((b.get("speech") or {}).get("text") or "").lower()
+        from backend.core.json_extractor import as_dict as _as_dict_v51
+        sp_low_v51 = str(_as_dict_v51(b.get("speech")).get("text") or "").lower()
         if re.search(r"chạy mất|chạy thoát|biến mất|rút lui|bỏ chạy|vụt mất|chạy vụt|tẩu thoát", sp_low_v51):
             cur_zone_obj = next((z for z in zones if z.get("id") == b.get("zoneId")), None)
-            focus_id_v51 = str((b.get("camera") or {}).get("focusTargetId") or "")
+            focus_id_v51 = str(_as_dict_v51(b.get("camera")).get("focusTargetId") or "")
             existing_exit_ids = {
                 str(pa.get("propId") or "")
                 for pa in b["propAnimations"]

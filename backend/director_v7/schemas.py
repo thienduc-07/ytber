@@ -19,7 +19,14 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    normalize_named_collection_to_list,
+    normalize_palette_to_dict,
+)
 
 Vec3 = Tuple[float, float, float]
 
@@ -353,6 +360,22 @@ class TwoHandActionSpecV7(BaseModel):
 
 class CharacterStagingV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_staging_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return {"characterId": str(data or "char_1")}
+        d = dict(data)
+        if d.get("appearanceOverride") is not None and not isinstance(d.get("appearanceOverride"), dict):
+            d["appearanceOverride"] = None
+        if isinstance(d.get("twoHandAction"), list):
+            first = d["twoHandAction"][0] if d["twoHandAction"] else None
+            d["twoHandAction"] = first if isinstance(first, dict) else ({"kind": str(first)} if isinstance(first, str) else None)
+        elif isinstance(d.get("twoHandAction"), str):
+            d["twoHandAction"] = {"kind": d["twoHandAction"]}
+        return d
+
     characterId: str
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     endPosition: Optional[List[float]] = None
@@ -400,6 +423,36 @@ class PropOverrideV7(BaseModel):
 
 class BeatV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_beat_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if not isinstance(d.get("speech"), dict):
+            sp = as_dict(d.get("speech"))
+            if not sp:
+                sp = {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": str(d.get("speech") or "")}
+            d["speech"] = sp
+        if not isinstance(d.get("camera"), dict):
+            d["camera"] = as_dict(d.get("camera"))
+        if d.get("vfx") is not None and not isinstance(d.get("vfx"), dict):
+            merged_vfx: Dict[str, Any] = {}
+            for item in as_list(d.get("vfx")):
+                if isinstance(item, dict):
+                    merged_vfx.update(item)
+            d["vfx"] = merged_vfx or None
+        if d.get("sfx") is not None and not isinstance(d.get("sfx"), list):
+            d["sfx"] = [x if isinstance(x, dict) else {"kind": str(x), "atNorm": 0.1} for x in as_list(d.get("sfx"))]
+        if d.get("captions") is not None and not isinstance(d.get("captions"), list):
+            d["captions"] = [x if isinstance(x, dict) else {"text": str(x)} for x in as_list(d.get("captions"))]
+        if d.get("explainerOverlay") is not None and not d.get("explainerOverlays"):
+            d["explainerOverlays"] = [x for x in as_list(d.get("explainerOverlay")) if isinstance(x, dict)]
+        elif d.get("explainerOverlays") is not None and not isinstance(d.get("explainerOverlays"), list):
+            d["explainerOverlays"] = [x for x in as_list(d.get("explainerOverlays")) if isinstance(x, dict)]
+        return d
+
     beatId: str
     beatIndex: int = 0
     title: str = ""
@@ -438,6 +491,24 @@ class BeatV7(BaseModel):
 
 class StoryboardV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_root_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if isinstance(d.get("world"), list):
+            d["world"] = {"zones": d["world"]}
+        elif isinstance(d.get("world"), dict):
+            w = dict(d["world"])
+            if not isinstance(w.get("zones"), list):
+                w["zones"] = normalize_named_collection_to_list(w.get("zones"), id_key="id", wrapper_keys=("zones",))
+            d["world"] = w
+        if d.get("cast") is not None and not isinstance(d.get("cast"), list):
+            d["cast"] = normalize_named_collection_to_list(d.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors"))
+        return d
+
     version: str = "7.0"
     engine: Literal["v7_3d_hybrid"] = "v7_3d_hybrid"
     storyId: str = Field(default_factory=lambda: f"v7_{uuid.uuid4().hex[:10]}")
@@ -466,13 +537,23 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
     Backward-compatibility adapter upgrading legacy Storyboard V2–V6 JSON into valid
     Infinite 3D Hybrid V7 JSON (`5 topologies + cel-shaded 3D objects + 7 shotTypes`).
     """
-    raw_zones = (v6.get("world") or {}).get("zones") or []
+    world_obj = v6.get("world")
+    if isinstance(world_obj, list):
+        raw_zones = normalize_named_collection_to_list(world_obj, id_key="id")
+    else:
+        raw_zones = normalize_named_collection_to_list(
+            as_dict(world_obj).get("zones") or v6.get("zones"),
+            id_key="id",
+            wrapper_keys=("zones",),
+        )
     v7_zones: List[Dict[str, Any]] = []
     for zi, z in enumerate(raw_zones):
+        if not isinstance(z, dict):
+            continue
         shell = str(z.get("shellType") or "").lower()
         theme = str(z.get("theme") or "").lower()
         sky = str(z.get("skyStyle") or "").lower()
-        pal = z.get("palette") or {}
+        pal = normalize_palette_to_dict(z.get("palette"))
         if shell == "vehicle_interior" or theme == "car_interior":
             topo_type = "windowed_interior"
         elif shell == "open_water" or theme == "ocean_ship" or sky == "cosmos_nebula":
@@ -551,7 +632,7 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     v7_cast: List[Dict[str, Any]] = []
-    for c in v6.get("cast") or []:
+    for c in normalize_named_collection_to_list(v6.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors")):
         vid = str(c.get("voiceId") or "vi-VN-NamMinhNeural")
         gender = "female" if "HoaiMy" in vid else "male"
         v7_cast.append(
@@ -585,8 +666,10 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         "scale_compare_3d",
     ]
     v7_beats: List[Dict[str, Any]] = []
-    for idx, b in enumerate(v6.get("beats") or []):
-        cam = b.get("camera") or {}
+    for idx, b in enumerate(as_list(v6.get("beats"))):
+        if not isinstance(b, dict):
+            continue
+        cam = as_dict(b.get("camera"))
         old_style = str(cam.get("shotStyle") or "standard")
         old_frame = str(cam.get("framing") or "medium_chest")
         if old_style == "split_screen_vs":
@@ -599,14 +682,12 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
             st_type = shot_cycle[idx % len(shot_cycle)]
 
         st_out = []
-        for s in b.get("staging") or []:
-            if not isinstance(s, dict):
-                continue
+        for s in normalize_named_collection_to_list(b.get("staging"), id_key="characterId"):
             lp_raw = s.get("localPos") or s.get("position") or [0.0, 0.0, 0.8]
             lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, 0.8]
             while len(lp) < 3:
                 lp.append(0.0)
-            ov = s.get("appearanceOverride") or {}
+            ov = as_dict(s.get("appearanceOverride"))
             st_out.append(
                 {
                     "characterId": str(s.get("characterId") or (v7_cast[0]["id"] if v7_cast else "char_1")),

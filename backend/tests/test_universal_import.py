@@ -299,3 +299,160 @@ def test_4_top_level_array_blueprint_api_and_clean_422_errors():
     r_bad_3d = client.post("/api/v1/director/v7/validate", json={"raw_json_text": "không hề có json nào cả", "enableAiAutoAdapt": False})
     assert r_bad_3d.status_code == 422
     assert "Không tìm thấy" in r_bad_3d.json()["detail"]
+
+
+def test_5_universal_shorts_v1_payload_and_list_dict_variants_never_crash():
+    """
+    Regression test for `'list' object has no attribute 'get'`:
+    Tests full `UniversalShortsV1` JSON (`cast: [...]`, `world.zones: [...]`, `zones[].palette: [...]`,
+    `beats[].voiceover`, `beats[].captions`, `beats[].explainerOverlay`, `beats[].visual.characters`,
+    `beats[].vfx`, `beats[].sfx`) + dict-shaped `cast`/`zones` + list-shaped `palette` on legacy V2
+    through BOTH Import 2D and Import 3D V7 -> 100% HTTP 200!
+    """
+    client = TestClient(app)
+
+    universal_shorts_v1 = {
+        "schemaVersion": "UniversalShortsV1",
+        "title": "Hiệu Ứng Áp Suất 380 ATM",
+        "world": {
+            "zones": [
+                {
+                    "id": "z_lab",
+                    "name": "Phòng Thí Nghiệm Đáy Biển",
+                    "topology": "enclosed_box",
+                    "palette": ["#0F172A", "#1E3A5F", "#FACC15", "#F8FAFC"],  # list[str] palette!
+                },
+                {
+                    "id": "z_ocean",
+                    "name": "Đáy Đại Dương",
+                    "topology": "aerial_void",
+                    "palette": ["#082F49", "#0C4A6E", "#38BDF8"],
+                },
+            ]
+        },
+        "cast": [
+            {"id": "c_hero", "name": "Kỹ sư Minh", "gender": "male", "role": "protagonist"},
+            {"id": "c_doc", "name": "Tiến sĩ Lan", "gender": "female", "role": "secondary"},
+        ],
+        "beats": [
+            {
+                "beatId": "b1",
+                "zoneId": "z_lab",
+                "durationSec": 2.4,
+                "voiceover": {"mode": "narrator", "text": "Áp suất dưới đáy biển đạt mốc 380 ATM chỉ trong tích tắc!"},
+                "captions": {"text": "Áp suất 380 ATM", "highlightWords": ["380", "ATM"]},
+                "explainerOverlay": {"type": "stat_counter", "label": "ÁP SUẤT", "value": 380, "unit": "ATM"},
+                "visual": {
+                    "shotType": "crane_wide_3d",
+                    "characters": [{"id": "c_hero", "position": [0, 0, 1.5], "expression": "shocked"}],
+                },
+                "vfx": [{"type": "vignette", "strength": 0.22}],
+                "sfx": [{"kind": "hydraulic_tension", "atNorm": 0.1}],
+            },
+            {
+                "beatId": "b2",
+                "zoneId": "z_ocean",
+                "durationSec": 2.3,
+                "voiceover": {"mode": "dialogue", "speakerId": "c_doc", "text": "Vỏ tàu phải chịu lực nén gấp 380 lần mặt biển!"},
+                "captions": ["Vỏ tàu chịu lực nén", "gấp 380 lần!"],
+                "explainerOverlay": [{"type": "definition_card", "term": "ÁP SUẤT ĐÁY BIỂN", "description": "Cứ sâu 10m áp suất tăng thêm 1 ATM."}],
+                "visual": {
+                    "camera": {"shotType": "macro_detail_3d"},
+                    "characters": ["c_doc"],
+                },
+                "vfx": {"vignette": 0.18, "bokehOpacity": 0.15},
+                "sfx": "water_bubble_deep",
+            },
+            {
+                "beatId": "b3",
+                "zoneId": "z_lab",
+                "durationSec": 2.2,
+                "voiceover": "Bất ngờ hơn, chính hình cầu titan giúp tàu lặn đứng vững giữa vực thẳm.",
+                "visual": {"shotType": "scale_compare_3d", "characters": {"c_hero": {"position": [0, 0, 1.4]}}},
+                "sfx": {"kind": "stamp_thud", "atNorm": 0.2},
+            },
+        ],
+    }
+
+    # 1. Import UniversalShortsV1 into 2D -> HTTP 200
+    r2d = client.post(
+        "/api/v1/director/v2/import-json",
+        json={"raw_json_text": json.dumps(universal_shorts_v1, ensure_ascii=False)},
+    )
+    assert r2d.status_code == 200, f"2D UniversalShortsV1 failed: {r2d.status_code} {r2d.text}"
+    sb2 = r2d.json()["storyboard"]
+    assert len(sb2["beats"]) == 3
+    assert isinstance(sb2["world"]["zones"][0]["palette"], dict)
+    assert sb2["world"]["zones"][0]["palette"]["accent"] == "#FACC15"
+    assert sb2["beats"][0]["speech"]["lipSyncTargetId"] is None
+    assert sb2["beats"][1]["speech"]["lipSyncTargetId"] == "c_doc"
+    assert "380" in (sb2["beats"][0].get("highlightWords") or [])
+    assert sb2["beats"][0]["explainerOverlays"][0]["type"] == "stat_counter"
+
+    # 2. Import UniversalShortsV1 into 3D V7 -> HTTP 200
+    r3d = client.post(
+        "/api/v1/director/v7/validate",
+        json={"storyboard": universal_shorts_v1},
+    )
+    assert r3d.status_code == 200, f"3D UniversalShortsV1 failed: {r3d.status_code} {r3d.text}"
+    sb3 = r3d.json()["storyboard"]
+    assert len(sb3["beats"]) == 3
+    assert r3d.json()["shotVariety"]["passed"] is True
+    assert sb3["beats"][0]["speech"]["lipSyncTargetId"] is None
+    assert sb3["beats"][1]["speech"]["lipSyncTargetId"] == "c_doc"
+    assert sb3["beats"][0]["explainerOverlays"][0]["type"] == "stat_counter"
+
+    # 3. Direct regression check for `palette: [...]` inside legacy V2 (exact bug in director_v2.py:1309 & schemas.py:530!)
+    legacy_with_list_palette = {
+        "version": "2.0",
+        "title": "List Palette Legacy Repro",
+        "world": {
+            "zones": [
+                {
+                    "id": "z1",
+                    "name": "Street",
+                    "theme": "city_street",
+                    "palette": ["#1E293B", "#475569", "#FACC15"],
+                    "props": [],
+                }
+            ]
+        },
+        "cast": {"characters": [{"id": "c1", "name": "Minh"}]},
+        "beats": [
+            {
+                "beatId": "b1",
+                "zoneId": "z1",
+                "durationSec": 2.2,
+                "speech": {"mode": "narrator", "text": "Thử nghiệm bảng màu dạng danh sách."},
+                "camera": {"moveType": "dolly_in", "framing": "wide_establishing"},
+                "staging": [{"characterId": "c1", "localPos": [0, 0, 1.2], "appearanceOverride": ["hat"]}],
+            }
+        ],
+    }
+    assert client.post("/api/v1/director/v2/import-json", json={"raw_json_text": json.dumps(legacy_with_list_palette)}).status_code == 200
+    assert client.post("/api/v1/director/v7/validate", json={"storyboard": legacy_with_list_palette}).status_code == 200
+
+
+def test_6_prompt_blueprint_sample_json_roundtrips_100_percent():
+    """`GET /api/prompt-blueprint?mode=2d|3d` sampleJson MUST import cleanly back into BOTH 2D & 3D endpoints."""
+    client = TestClient(app)
+
+    bp_2d = client.get("/api/prompt-blueprint?mode=2d").json()
+    r_2d_back = client.post(
+        "/api/v1/director/v2/import-json",
+        json={"raw_json_text": json.dumps(bp_2d["sampleJson"], ensure_ascii=False)},
+    )
+    assert r_2d_back.status_code == 200, f"2D blueprint round-trip failed: {r_2d_back.text}"
+
+    bp_3d = client.get("/api/prompt-blueprint?mode=3d").json()
+    r_3d_back = client.post(
+        "/api/v1/director/v7/validate",
+        json={"storyboard": bp_3d["sampleJson"]},
+    )
+    assert r_3d_back.status_code == 200, f"3D blueprint round-trip failed: {r_3d_back.text}"
+    assert r_3d_back.json()["shotVariety"]["passed"] is True
+
+    # Cross-mode round-trip: 3D sampleJson into 2D & 2D sampleJson into 3D!
+    assert client.post("/api/v1/director/v2/import-json", json={"raw_json_text": json.dumps(bp_3d["sampleJson"], ensure_ascii=False)}).status_code == 200
+    assert client.post("/api/v1/director/v7/validate", json={"storyboard": bp_2d["sampleJson"]}).status_code == 200
+

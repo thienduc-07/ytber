@@ -29,7 +29,13 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.core.json_extractor import extract_json_from_text
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    extract_json_from_text,
+    normalize_named_collection_to_list,
+    normalize_palette_to_dict,
+)
 from backend.v7_normalizer import (
     _resolve_gemini_api_key,
     _split_vietnamese_clauses,
@@ -205,11 +211,12 @@ def detect_and_build_explainer_overlays(
     safe-zone Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
     when narration introduces compelling stats, terms, or chapter beats.
     """
-    existing = beat.get("explainerOverlays")
+    existing = beat.get("explainerOverlays") if beat.get("explainerOverlays") is not None else beat.get("explainerOverlay")
     normalized_existing: List[Dict[str, Any]] = []
     valid_types = ("stat_counter", "callout_badge", "definition_card", "chapter_stamp")
-    if isinstance(existing, list) and existing:
-        for ov in existing[:2]:
+    existing_items = as_list(existing)
+    if existing_items:
+        for ov in existing_items[:2]:
             if not isinstance(ov, dict):
                 continue
             ov_type = str(ov.get("type") or "callout_badge").strip().lower()
@@ -230,7 +237,7 @@ def detect_and_build_explainer_overlays(
         if normalized_existing:
             return normalized_existing
 
-    text = str((beat.get("speech") or {}).get("text") or "").strip()
+    text = str(as_dict(beat.get("speech")).get("text") or "").strip()
     if not text:
         return []
 
@@ -336,7 +343,7 @@ def _apply_auto_director_enrichment(
     prev_v2_move = ""
 
     for idx, b in enumerate(beats):
-        sp = b.get("speech") or {}
+        sp = as_dict(b.get("speech"))
         text = str(sp.get("text") or "")
 
         # Hard Narrator Lip-Sync Lock across BOTH 2D and 3D!
@@ -382,7 +389,7 @@ def _apply_auto_director_enrichment(
             b["ttsRateOffset"] = b.get("ttsRateOffset") or preset["ttsRateOffset"]
 
             # Add subtle layered transition SFX if none explicitly set on beat
-            sfx_list = list(b.get("sfx") or []) if isinstance(b.get("sfx"), list) else []
+            sfx_list = [c for c in as_list(b.get("sfx")) if c is not None]
             if not sfx_list and idx > 0 and idx % 2 == 0:
                 if mode == "2d":
                     sfx_list.append({"type": preset["sfx"]["transition"], "offsetSec": 0.08, "volume": 0.35})
@@ -392,7 +399,8 @@ def _apply_auto_director_enrichment(
 
             # In 2D mode, diversify static/missing camera moves cleanly
             if mode == "2d":
-                cam = b.setdefault("camera", {})
+                cam = as_dict(b.get("camera"))
+                b["camera"] = cam
                 cur_move = str(cam.get("moveType") or "")
                 if not cur_move or cur_move == prev_v2_move:
                     cand = preset["v2CameraMove"]
@@ -495,12 +503,25 @@ def adapt_to_2d(
     obj, extract_notes = extract_json_from_text(raw_input)
     warnings: List[str] = list(extract_notes)
 
+    world_dict = as_dict(obj.get("world"))
+    world_zones_raw = world_dict.get("zones")
+    has_universal_v1_fields = (
+        str(obj.get("schemaVersion") or "").lower().startswith("universal")
+        or any(
+            isinstance(b, dict) and any(k in b for k in ("voiceover", "visual", "explainerOverlay"))
+            for b in as_list(obj.get("beats"))
+        )
+        or any(
+            isinstance(z, dict) and (isinstance(z.get("palette"), list) or "topology" in z)
+            for z in as_list(world_zones_raw)
+        )
+    )
     is_native_v2 = (
         isinstance(obj.get("beats"), list)
         and len(obj["beats"]) > 0
-        and isinstance((obj.get("world") or {}).get("zones"), list)
+        and isinstance(world_zones_raw, list)
         and obj.get("engine") != "v7_3d_hybrid"
-        and not any(isinstance(z, dict) and "topology" in z for z in ((obj.get("world") or {}).get("zones") or []))
+        and not has_universal_v1_fields
     )
 
     source_count = 0
@@ -535,19 +556,23 @@ def adapt_to_2d(
 
         # Convert zones into V2 WorldZoneV2 format
         v2_zones: List[Dict[str, Any]] = []
-        for zi, z in enumerate((v7_mid.get("world") or {}).get("zones") or []):
-            topo = z.get("topology") if isinstance(z.get("topology"), dict) else {}
+        for zi, z in enumerate(as_list(as_dict(v7_mid.get("world")).get("zones"))):
+            if not isinstance(z, dict):
+                continue
+            topo = as_dict(z.get("topology"))
             topo_type = str(topo.get("type") or "enclosed_box")
             theme, shell_type, light_mood, sky_style = _map_topology_to_2d_theme_and_shell(
                 topo_type,
                 f"{z.get('name', '')} {v7_mid.get('title', '')}",
             )
             props_v2: List[Dict[str, Any]] = []
-            for pi, o3d in enumerate(z.get("objects3D") or []):
+            for pi, o3d in enumerate(as_list(z.get("objects3D"))):
+                if not isinstance(o3d, dict):
+                    continue
                 pos = o3d.get("position") or [0.0, 0.0, -2.0]
                 svg_m = o3d.get("svgMarkup")
                 if not svg_m:
-                    for p in o3d.get("parts") or []:
+                    for p in as_list(o3d.get("parts")):
                         if isinstance(p, dict) and p.get("svgMarkup"):
                             svg_m = p["svgMarkup"]
                             break
@@ -559,8 +584,9 @@ def adapt_to_2d(
                     "scale": 1.0,
                     "svgMarkup": sanitize_svg_markup(svg_m) if svg_m else None,
                 })
-            floor_surf = topo.get("floorSurface") if isinstance(topo.get("floorSurface"), dict) else {}
-            wall_surf = topo.get("wallSurface") if isinstance(topo.get("wallSurface"), dict) else {}
+            floor_surf = as_dict(topo.get("floorSurface"))
+            wall_surf = as_dict(topo.get("wallSurface"))
+            pal_norm = normalize_palette_to_dict(z.get("palette"))
             v2_zones.append({
                 "id": str(z.get("id") or f"zone_{zi + 1}"),
                 "name": str(z.get("name") or f"Khu vực {zi + 1}"),
@@ -571,9 +597,9 @@ def adapt_to_2d(
                 "skyStyle": sky_style,
                 "ambienceBed": str(z.get("ambienceBed") or "warm_hearth"),
                 "palette": {
-                    "floor": str(floor_surf.get("baseColor") or "#5B7B8C"),
-                    "wall": str(wall_surf.get("baseColor") or "#234876"),
-                    "accent": str(floor_surf.get("accentColor") or "#FACC15"),
+                    "floor": pal_norm.get("floor") or str(floor_surf.get("baseColor") or "#5B7B8C"),
+                    "wall": pal_norm.get("wall") or str(wall_surf.get("baseColor") or "#234876"),
+                    "accent": pal_norm.get("accent") or str(floor_surf.get("accentColor") or "#FACC15"),
                 },
                 "props": props_v2,
             })
@@ -683,9 +709,15 @@ def adapt_to_2d(
     v2_candidate.setdefault("sourceEngine", "free_ai_bridge_v2")
     v2_candidate.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
 
-    # Sanitize SVGs inside V2 zone props
-    for z in (v2_candidate.get("world") or {}).get("zones") or []:
-        for p in z.get("props") or []:
+    # Sanitize SVGs & normalize any list-shaped `palette` inside V2 zones
+    for z in as_list(as_dict(v2_candidate.get("world")).get("zones")):
+        if not isinstance(z, dict):
+            continue
+        if z.get("palette") is not None:
+            z["palette"] = normalize_palette_to_dict(z.get("palette"))
+        for p in as_list(z.get("props")):
+            if not isinstance(p, dict):
+                continue
             if p.get("customSvg"):
                 p["customSvg"] = sanitize_svg_markup(p["customSvg"])
             if p.get("svgMarkup"):

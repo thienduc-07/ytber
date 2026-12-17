@@ -27,6 +27,7 @@ import copy
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.core.json_extractor import as_dict, as_list
 from backend.providers.director_v2 import (
     _auto_sync_beat_headcount,
     resolve_non_overlapping_crowd_positions,
@@ -656,6 +657,8 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             st["entryDirection"] = "right" if str(st.get("entryDirection") or "left").lower().startswith("r") else "left"
 
             raw_tha = st.get("twoHandAction")
+            if isinstance(raw_tha, list):
+                raw_tha = raw_tha[0] if raw_tha else None
             if isinstance(raw_tha, str):
                 st["twoHandAction"] = {
                     "kind": _match_enum(raw_tha, _TWOHAND_VALID, _TWOHAND_ALIASES, "none"),
@@ -674,6 +677,9 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 st["twoHandAction"] = tha
             else:
                 st["twoHandAction"] = None
+            # Guard `appearanceOverride`: MUST be dict or None (never list/str!)
+            if st.get("appearanceOverride") is not None and not isinstance(st.get("appearanceOverride"), dict):
+                st["appearanceOverride"] = None
             clean_staging.append(st)
         b["staging"] = clean_staging
 
@@ -727,9 +733,19 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
         b["customParticles"] = [p for p in (b.get("customParticles") or []) if isinstance(p, dict)] if isinstance(b.get("customParticles"), list) else []
         b["sfx"] = [
             s if isinstance(s, dict) else {"kind": str(s), "atNorm": 0.1}
-            for s in (b.get("sfx") or [])
+            for s in as_list(b.get("sfx"))
             if s is not None
-        ] if isinstance(b.get("sfx"), list) else []
+        ]
+        if b.get("vfx") is not None and not isinstance(b.get("vfx"), dict):
+            merged_vfx: Dict[str, Any] = {}
+            for vi in as_list(b.get("vfx")):
+                if isinstance(vi, dict):
+                    merged_vfx.update(vi)
+            b["vfx"] = merged_vfx or None
+        if b.get("explainerOverlay") is not None and not b.get("explainerOverlays"):
+            b["explainerOverlays"] = [x for x in as_list(b.get("explainerOverlay")) if isinstance(x, dict)]
+        elif b.get("explainerOverlays") is not None and not isinstance(b.get("explainerOverlays"), list):
+            b["explainerOverlays"] = [x for x in as_list(b.get("explainerOverlays")) if isinstance(x, dict)]
         b["bgmMood"] = str(b.get("bgmMood") or "explainer_bright")
         b["energy"] = _match_enum(
             b.get("energy"),
@@ -782,7 +798,7 @@ def evaluate_shot_variety(beats: List[Dict[str, Any]]) -> Dict[str, Any]:
     streak_violations: List[Tuple[int, str]] = []
 
     for i, b in enumerate(beats):
-        st = str((b.get("camera") or {}).get("shotType") or "crane_wide_3d")
+        st = str(as_dict(b.get("camera")).get("shotType") or "crane_wide_3d")
         if st in PURE_CHARACTER_SHOT_TYPES:
             pure_char += 1
         elif st in SPATIAL_MECHANISM_SHOT_TYPES:
@@ -1008,7 +1024,7 @@ def validate_v7_with_normalization(
     sb = model.model_dump()
     warnings: List[str] = list(coerce_notes)
 
-    zones = (sb.get("world") or {}).get("zones") or []
+    zones = as_list(as_dict(sb.get("world")).get("zones"))
     if not zones:
         zones = [
             {
@@ -1150,7 +1166,7 @@ def validate_v7_with_normalization(
         sp_txt = str(sp.get("text") or "")
         if _FLEEING_RE.search(sp_txt):
             cur_z = zones_by_id.get(b["zoneId"])
-            focus_id = str((b.get("camera") or {}).get("focusTargetId") or "")
+            focus_id = str(as_dict(b.get("camera")).get("focusTargetId") or "")
             existing_po_ids = {str(po.get("propId") or "") for po in (b.get("propOverrides") or [])}
             if cur_z:
                 for obj in cur_z.get("objects3D") or []:

@@ -632,7 +632,9 @@ export const EngineV7Panel: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
+      {storyboard?.audioUrl && (
+        <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
+      )}
 
       {/* LEFT COLUMN: Infinite 3D Controls, 3 Demos & AI Bridge V7 */}
       <section className="xl:col-span-7 space-y-4">

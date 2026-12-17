@@ -595,12 +595,31 @@ export const StoryStudio25DPage: React.FC = () => {
     engine.renderGlobalFrame(sb, 0);
   };
 
-  // Mount single reusable RickClipsEngineV2 instance (M3 8GB RAM discipline)
+  // Mount single reusable RickClipsEngineV2 instance whenever V6 2D Legacy canvas is active!
+  // (CRITICAL: `engineMode` defaults to `'v7_3d'`, so `<canvas ref={previewCanvasRef}>` only mounts
+  // AFTER switching to `'v6_legacy'` — depending on `[engineMode]` fixes the black canvas / dead Play bug!)
   useEffect(() => {
+    if (engineMode !== 'v6_legacy') return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
+    let cancelled = false;
     const engine = new RickClipsEngineV2(canvas, 1080, 1920);
     engineRef.current = engine;
+
+    // If a V6 storyboard is already loaded (e.g., user switched V6 -> V7 -> V6), immediately draw it!
+    const existingSb = latestStoryboardRef.current;
+    if (existingSb) {
+      void (async () => {
+        try {
+          await engine.loadStoryboard(existingSb);
+          if (cancelled) return;
+          engine.setShowCaptions(showCaptions);
+          engine.renderGlobalFrame(existingSb, 0);
+        } catch {
+          // ignore if disposed mid-load
+        }
+      })();
+    }
 
     window.__STORY_25D_HARNESS__ = {
       loadStoryboardV2: async (raw: unknown) => {
@@ -656,13 +675,18 @@ export const StoryStudio25DPage: React.FC = () => {
     };
 
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      cancelled = true;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      setIsPlaying(false);
       delete window.__STORY_25D_HARNESS__;
       window.__E2E_V2_STORYBOARD__ = null;
       engine.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [engineMode]);
 
   const applyPipelineResult = async (
     nextSb: StoryboardV2,
@@ -1016,6 +1040,38 @@ export const StoryStudio25DPage: React.FC = () => {
       });
       const startRes = await safeReadJson<{ job_id?: string; detail?: string }>(startResp);
       if (!startRes.ok || !startRes.data?.job_id) {
+        // Fallback: if local WebCodecs engine is mounted and backend hasn't restarted yet (404), render locally + transcode via save-25d
+        if (startRes.status === 404 && engineRef.current) {
+          engineRef.current.setShowCaptions(showCaptions);
+          engineRef.current.setWatermark(effectiveWm);
+          const localRes = await engineRef.current.exportMP4(exportSb, (ev) => setExportProgress(ev));
+          const fallbackFname = `${storyboard.storyId || 'story_25d'}_v6.mp4`;
+          let finalPreview = URL.createObjectURL(localRes.blob);
+          let finalDownload = finalPreview;
+          try {
+            const fd = new FormData();
+            fd.append('file', localRes.blob, fallbackFname);
+            fd.append('storyId', storyboard.storyId || 'story_25d');
+            const saveRes = await safeReadJson<{ videoUrl?: string; previewUrl?: string; downloadUrl?: string; filename?: string; qa?: ExportQaReport }>(
+              await fetch(resolveApiUrl('/api/v1/dashboard/videos/save-25d'), { method: 'POST', body: fd })
+            );
+            if (saveRes.ok && saveRes.data?.videoUrl) {
+              URL.revokeObjectURL(finalPreview);
+              finalPreview = resolveApiUrl(saveRes.data.previewUrl || saveRes.data.videoUrl, true);
+              finalDownload = resolveApiUrl(saveRes.data.downloadUrl || saveRes.data.videoUrl, false);
+              if (saveRes.data.qa) setExportQaReport(saveRes.data.qa);
+            }
+          } catch {
+            // Keep local blob URL if backend save fails
+          }
+          setExportedVideoUrl(finalPreview);
+          setExportedDownloadUrl(finalDownload);
+          setExportedFilename(fallbackFname);
+          setLastExportInfo(
+            `Xuất MP4 2D Legacy thành công ${(localRes.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB (${localRes.totalFrames} frames · ${localRes.durationSec.toFixed(1)}s)!`
+          );
+          return;
+        }
         throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4 2D Legacy');
       }
 
@@ -1096,7 +1152,9 @@ export const StoryStudio25DPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#110f1a] text-[#f5efe6] font-sans flex flex-col">
       <Header />
-      {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
+      {storyboard?.audioUrl && (
+        <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
+      )}
 
       {/* Engine Version Switcher: V7 Infinite 3D Hybrid (Default) vs V6 2D Legacy */}
       <div className="max-w-[1520px] w-full mx-auto px-4 sm:px-6 pt-4">
@@ -2042,6 +2100,18 @@ export const StoryStudio25DPage: React.FC = () => {
                         <Cpu className="w-3 h-3" /> {exportProgress.memoryMb || 'N/A'} MB
                       </span>
                     </div>
+                  </div>
+                )}
+
+                {lastExportInfo && (
+                  <div
+                    className={`text-[11px] font-mono rounded-xl p-2.5 border ${
+                      lastExportInfo.startsWith('Lỗi')
+                        ? 'text-rose-200 bg-rose-950/45 border-rose-500/45'
+                        : 'text-emerald-200 bg-emerald-950/35 border-emerald-500/35'
+                    }`}
+                  >
+                    {lastExportInfo}
                   </div>
                 )}
 

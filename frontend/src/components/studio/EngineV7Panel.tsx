@@ -65,8 +65,29 @@ interface FieldValidationError {
   message: string;
 }
 
+function buildScriptTextFromV7Storyboard(sb: StoryboardV7): string {
+  const castNameById = new Map<string, string>();
+  for (const cm of sb.cast || []) {
+    if (cm?.id) castNameById.set(cm.id, cm.name || cm.id);
+  }
+  const lines: string[] = [];
+  for (const beat of sb.beats || []) {
+    const txt = String(beat.speech?.text || '').trim();
+    if (!txt) continue;
+    if (beat.speech?.mode === 'dialogue' && (beat.speech.speakerId || beat.speech.lipSyncTargetId)) {
+      const spkId = beat.speech.speakerId || beat.speech.lipSyncTargetId || '';
+      const spkName = castNameById.get(spkId) || spkId;
+      lines.push(`[THOẠI - ${spkName}]: "${txt}"`);
+    } else {
+      lines.push(`[KỂ]: ${txt}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export const EngineV7Panel: React.FC = () => {
   const [demos, setDemos] = useState<V7DemoMeta[]>([]);
+  const [activeDemoId, setActiveDemoId] = useState<string | null>(null);
   const [channelBrand, setChannelBrand] = useState('YTBER');
   const [scriptText, setScriptText] = useState(
     'Vì sao đôi cánh máy bay có thể uốn cong hơn 7 mét mà không hề gãy trong cơn giông bão?'
@@ -143,6 +164,23 @@ export const EngineV7Panel: React.FC = () => {
     };
   }, []);
 
+  const clearStaleAudioAndExports = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setExportResult(null);
+    const aud = audioRef.current;
+    if (aud) {
+      aud.pause();
+      aud.currentTime = 0;
+      aud.removeAttribute('src');
+      aud.load();
+    }
+  };
+
   const mountStoryboardIntoRuntime = async (sb: StoryboardV7) => {
     setStoryboard(sb);
     setCurrentTime(0);
@@ -156,15 +194,19 @@ export const EngineV7Panel: React.FC = () => {
 
   const loadDemo = async (demoId: string) => {
     setIsBusy(true);
+    clearStaleAudioAndExports();
     setStatusMsg(`Đang nạp Demo 3D "${demoId}"...`);
     try {
       const res = await safeReadJson(await fetch(`/api/v1/director/v7/demos/${demoId}`));
       if (!res.ok) throw new Error(res.errorMessage || 'Không tải được demo V7');
-      const sb = res.data.storyboard as StoryboardV7;
+      const sb = { ...(res.data.storyboard as StoryboardV7), audioUrl: undefined };
+      setActiveDemoId(demoId);
       setWarnings(res.data.warnings || []);
       setNormalization(res.data.normalization || null);
       setFieldErrors([]);
       setShotVariety(res.data.shotVariety || null);
+      const joinedScript = buildScriptTextFromV7Storyboard(sb);
+      if (joinedScript) setScriptText(joinedScript);
       setPastedJson(JSON.stringify(sb, null, 2));
       await mountStoryboardIntoRuntime(sb);
       setStatusMsg(`Đã nạp "${sb.title}" (${sb.world.zones.length} zone 3D · ${sb.beats.length} beats).`);
@@ -257,27 +299,56 @@ export const EngineV7Panel: React.FC = () => {
                 modifiers: z.modifiers || [],
               }))
             : [{ id: 'zone_default', name: 'Stage 3D', topology: { type: 'enclosed_box' }, atmosphere: {}, objects3D: [], modifiers: [] }];
-          const normBeats = rawSeq.map((b: any, bi: number) => ({
-            beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
-            beatIndex: bi,
-            zoneId: b.zoneId || b.locationId || normZones[0].id,
-            durationSec: Number(b.durationSec || 2.4),
-            startSec: bi * 2.4,
-            endSec: (bi + 1) * 2.4,
-            speech: typeof b.speech === 'object' && b.speech ? b.speech : { mode: 'narrator', speakerId: null, lipSyncTargetId: null, text: String(b.narration || b.text || b.title || '') },
-            camera: b.camera || { shotType: 'crane_wide_3d' },
-            staging: b.staging || b.actors || [],
-          }));
+          const normBeats = rawSeq.map((b: any, bi: number) => {
+            const vo = b.voiceover;
+            const rawSp = b.speech && typeof b.speech === 'object' && b.speech.text ? b.speech : vo;
+            const speechObj =
+              rawSp && typeof rawSp === 'object' && rawSp.text
+                ? {
+                    mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
+                    speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
+                    lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
+                    text: String(rawSp.text),
+                  }
+                : {
+                    mode: 'narrator' as const,
+                    speakerId: null,
+                    lipSyncTargetId: null,
+                    text: String(
+                      (typeof rawSp === 'string' ? rawSp : '') ||
+                        b.narration ||
+                        b.text ||
+                        (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
+                        ''
+                    ),
+                  };
+            return {
+              beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
+              beatIndex: bi,
+              zoneId: b.zoneId || b.locationId || normZones[0].id,
+              durationSec: Number(b.durationSec || 2.4),
+              startSec: bi * 2.4,
+              endSec: (bi + 1) * 2.4,
+              speech: speechObj,
+              camera: b.camera || { shotType: 'crane_wide_3d' },
+              staging: b.staging || b.actors || [],
+            };
+          });
           const localSb: StoryboardV7 = {
             version: '7.0',
             engine: 'v7_3d_hybrid',
             storyId: parsed.storyId || 'local_preview_v7',
             title: parsed.title || 'Local 3D Preview',
             channelBrand: parsed.channelBrand || channelBrand,
+            audioUrl: undefined,
             world: { zones: normZones },
             cast: parsed.cast || parsed.characters || [],
             beats: normBeats,
           };
+          clearStaleAudioAndExports();
+          setActiveDemoId(null);
+          const importedScriptOffline = buildScriptTextFromV7Storyboard(localSb);
+          if (importedScriptOffline) setScriptText(importedScriptOffline);
           setWarnings([
             'Backend API (cổng 8000) hiện đang tắt — đã dựng xem trước 3D trực tiếp trên trình duyệt. Hãy chạy Backend để chuẩn hóa đầy đủ, tạo giọng đọc TTS & xuất MP4.',
           ]);
@@ -290,12 +361,22 @@ export const EngineV7Panel: React.FC = () => {
         throw new Error(res.errorMessage || 'JSON không hợp lệ');
       }
       setBackendOffline(false);
-      const sb = res.data.storyboard as StoryboardV7;
+      clearStaleAudioAndExports();
+      setActiveDemoId(null);
+      const sb: StoryboardV7 = {
+        ...(res.data.storyboard as StoryboardV7),
+        audioUrl: undefined,
+      };
       const norm = (res.data.normalization || null) as NormalizationReport | null;
       setWarnings(res.data.warnings || []);
       setNormalization(norm);
       setFieldErrors([]);
       setShotVariety(res.data.shotVariety || null);
+      // Immediately overwrite Vietnamese script textarea with ALL imported beats' text!
+      const importedScript = buildScriptTextFromV7Storyboard(sb);
+      if (importedScript) {
+        setScriptText(importedScript);
+      }
       await mountStoryboardIntoRuntime(sb);
       setStatusMsg(
         norm?.summary
@@ -549,7 +630,7 @@ export const EngineV7Panel: React.FC = () => {
                   data-testid={`btn-v7-demo-${d.id}`}
                   onClick={() => loadDemo(d.id)}
                   className={`text-left p-2.5 rounded-xl border transition ${
-                    storyboard?.storyId === d.id
+                    activeDemoId === d.id
                       ? 'bg-amber-400/15 border-amber-400/60 text-white'
                       : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
                   }`}
@@ -580,7 +661,10 @@ export const EngineV7Panel: React.FC = () => {
             <textarea
               rows={3}
               value={scriptText}
-              onChange={(e) => setScriptText(e.target.value)}
+              onChange={(e) => {
+                setScriptText(e.target.value);
+                setActiveDemoId(null);
+              }}
               className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-xs text-[#f4eee5] focus:outline-none focus:border-amber-400"
               placeholder="Nhập bất kỳ chủ đề nào (khoa học, đại dương, hẻm phố, y học, vũ trụ, lịch sử)..."
             />

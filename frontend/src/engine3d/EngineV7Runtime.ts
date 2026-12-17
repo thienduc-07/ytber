@@ -25,6 +25,7 @@ import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
 import {
+  drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
   drawKineticSubtitlesLayer,
   drawSubtleMoodVfxLayer,
@@ -234,7 +235,7 @@ export class EngineV7Runtime {
     };
   }
 
-  private findBeatAtTime(timeSec: number): { beat: BeatV7; beatNorm: number; isLastBeat: boolean } {
+  private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
     const beats = this.storyboard?.beats || [];
     if (beats.length === 0) {
       throw new Error('Storyboard V7 has no beats');
@@ -246,13 +247,14 @@ export class EngineV7Runtime {
         const dur = Math.max(0.05, b.endSec - b.startSec);
         return {
           beat: b,
+          prevBeat: i > 0 ? beats[i - 1] : null,
           beatNorm: Math.max(0, Math.min(1, (clampedT - b.startSec) / dur)),
           isLastBeat: i === beats.length - 1,
         };
       }
     }
     const last = beats[beats.length - 1];
-    return { beat: last, beatNorm: 1.0, isLastBeat: true };
+    return { beat: last, prevBeat: beats.length > 1 ? beats[beats.length - 2] : null, beatNorm: 1.0, isLastBeat: true };
   }
 
   /**
@@ -265,7 +267,7 @@ export class EngineV7Runtime {
     }
 
     const sb = this.storyboard;
-    const { beat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
+    const { beat, prevBeat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
     const channelBrand = sb.channelBrand || 'YTBER';
 
     // 1. ACTIVE ZONE ISOLATION 100% — ONLY `beat.zoneId` is visible!
@@ -288,22 +290,33 @@ export class EngineV7Runtime {
       }
     }
 
-    // 2. Update active zone fog, topology animation, object overrides & universal modifiers
+    // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
-      const atmo = activeZone.spec.atmosphere || {};
-      this.scene.background = new THREE.Color(atmo.skyHorizon || '#7DD3FC');
-      const fogDensity = atmo.fogDensity ?? 0.005;
+      const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
+      const envLerpT = sameZonePrev ? Math.min(1, beatNorm / 0.32) : 1.0;
+      const appliedEnv = activeZone.topology.applyEnvironment(
+        beat.environment || activeZone.spec.environment,
+        sameZonePrev || activeZone.spec.environment,
+        envLerpT,
+        timeSec
+      );
+      this.scene.background = new THREE.Color(appliedEnv.bgColor || '#7DD3FC');
       this.scene.fog =
-        fogDensity > 0.0005
-          ? new THREE.FogExp2(new THREE.Color(atmo.fogColor || '#93C5FD'), fogDensity)
+        appliedEnv.fogDensity > 0.0005
+          ? new THREE.FogExp2(new THREE.Color(appliedEnv.fogColor || '#93C5FD'), appliedEnv.fogDensity)
           : null;
 
       activeZone.topology.update(timeSec, beatNorm);
 
-      // Reset all objects to base before applying current beat overrides
+      // Reset all objects to base, enforce per-beat `visibleBeatIds`, run real object animations, then apply beat overrides
       for (const obj of activeZone.objects.values()) {
         obj.resetToBase();
+        const allowedBeats = obj.spec.visibleBeatIds;
+        if (allowedBeats && allowedBeats.length > 0 && !allowedBeats.includes(beat.beatId)) {
+          obj.root.visible = false;
+        }
+        obj.updateAnimation(timeSec, beatNorm);
       }
       for (const ov of beat.propOverrides || []) {
         const target = activeZone.objects.get(ov.propId);
@@ -463,20 +476,39 @@ export class EngineV7Runtime {
       ctx.fillText('VS', W * 0.5, H * 0.48 + 4);
     } else {
       this.renderer.render(this.scene, this.camera);
-      ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      // Apply real geometric beat entry transitions (`whip_pan` slide, `zoom_through` punch!)
+      const beatLocalSecDraw = Math.max(0, timeSec - (beat.startSec ?? 0));
+      const trIn = String(beat.entryTransition || 'hard_cut').toLowerCase();
+      if (trIn === 'whip_pan' && beatLocalSecDraw < 0.22) {
+        const p = Math.min(1, beatLocalSecDraw / 0.22);
+        const rem = 1 - (1 - Math.pow(1 - p, 3));
+        const dx = Math.round(W * 0.22 * rem);
+        ctx.drawImage(this.webglCanvas, dx, 0, W, H);
+      } else if (trIn === 'zoom_through' && beatLocalSecDraw < 0.24) {
+        const p = Math.min(1, beatLocalSecDraw / 0.24);
+        const sc = 1.0 + 0.16 * (1 - (1 - Math.pow(1 - p, 3)));
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.scale(sc, sc);
+        ctx.drawImage(this.webglCanvas, -W * 0.5, -H * 0.5, W, H);
+        ctx.restore();
+      } else {
+        ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      }
     }
 
-    // 4.5 Subtle Context-Aware Mood VFX (vignette, light-dust bokeh, brief transition glow)
+    // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
-    drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec);
+    drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
+    drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
     // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
     if (beat.topPillLabel) {
       this.drawTopYellowPill(ctx, W, H, beat.topPillLabel);
     }
 
-    // 5.5 Layer 2: Safe-Zone Glassmorphism Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
-    if (beat.explainerOverlays?.length) {
+    // 5.5 Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    if (!beat.explainerDisabled && beat.explainerOverlays?.length) {
       drawExplainerOverlaysLayer(ctx, W, H, beat.explainerOverlays, beatNorm);
     }
 

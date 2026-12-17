@@ -26,6 +26,8 @@ from backend.core.json_extractor import (
     as_list,
     normalize_named_collection_to_list,
     normalize_palette_to_dict,
+    parse_position_3d,
+    safe_float,
 )
 
 Vec3 = Tuple[float, float, float]
@@ -99,6 +101,12 @@ ExpressionV7 = Literal[
     "happy_arc",
     "open_gasp",
     "speaking",
+    "smug",
+    "serious",
+    "shocked",
+    "pain",
+    "panic",
+    "relieved",
 ]
 
 TwoHandActionKindV7 = Literal[
@@ -300,6 +308,7 @@ class Object3DSpecV7(BaseModel):
     model_config = ConfigDict(extra="allow")
     id: str
     label: str = ""
+    visibleBeatIds: Optional[List[str]] = None
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     rotation: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     scale: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
@@ -448,7 +457,15 @@ class BeatV7(BaseModel):
         if d.get("captions") is not None and not isinstance(d.get("captions"), list):
             d["captions"] = [x if isinstance(x, dict) else {"text": str(x)} for x in as_list(d.get("captions"))]
         if d.get("explainerOverlay") is not None and not d.get("explainerOverlays"):
-            d["explainerOverlays"] = [x for x in as_list(d.get("explainerOverlay")) if isinstance(x, dict)]
+            raw_ov = d.get("explainerOverlay")
+            if isinstance(raw_ov, dict) and (raw_ov.get("enabled") is False or raw_ov.get("show") is False):
+                d["explainerDisabled"] = True
+                d["explainerOverlays"] = []
+            else:
+                d["explainerOverlays"] = [
+                    x for x in as_list(raw_ov)
+                    if isinstance(x, dict) and x.get("enabled") is not False and x.get("show") is not False
+                ]
         elif d.get("explainerOverlays") is not None and not isinstance(d.get("explainerOverlays"), list):
             d["explainerOverlays"] = [x for x in as_list(d.get("explainerOverlays")) if isinstance(x, dict)]
         return d
@@ -467,6 +484,7 @@ class BeatV7(BaseModel):
         default_factory=lambda: {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}
     )
     camera: CameraDirectiveV7 = Field(default_factory=CameraDirectiveV7)
+    environment: Optional[Dict[str, Any]] = None
     staging: List[CharacterStagingV7] = Field(default_factory=list)
     crowdGroups: List[Dict[str, Any]] = Field(default_factory=list)
     groupReaction: GroupReactionV7 = "none"
@@ -475,9 +493,11 @@ class BeatV7(BaseModel):
     propOverrides: List[PropOverrideV7] = Field(default_factory=list)
     topPillLabel: Optional[str] = None  # Crisp top yellow pill (`y ≈ 18%`, e.g. `"HƠN 7 MÉT"`)
     highlightWords: List[str] = Field(default_factory=list)
+    explainerDisabled: bool = False
     explainerOverlays: List[Dict[str, Any]] = Field(default_factory=list)
     moodPreset: Optional[str] = None
     vfx: Optional[Dict[str, Any]] = None
+    entryTransition: str = "hard_cut"
     ttsRateOffset: Optional[str] = None
     actionOverlays: List[Dict[str, Any]] = Field(default_factory=list)
     customParticles: List[Dict[str, Any]] = Field(default_factory=list)
@@ -567,18 +587,19 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         for pi, p in enumerate(z.get("props") or []):
             if not isinstance(p, dict):
                 continue
-            lp_raw = p.get("localPos") or p.get("position") or [0.0, 0.0, -2.0]
-            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, -2.0]
-            while len(lp) < 3:
-                lp.append(0.0)
+            lp = parse_position_3d(
+                p.get("localPos") if p.get("localPos") is not None else p.get("position"),
+                default=(0.0, 0.0, -2.0),
+                index=pi,
+            )
             svg_m = p.get("svgMarkup") or p.get("customSvg")
             objs.append(
                 {
                     "id": str(p.get("id") or f"prop_{zi}_{pi}"),
                     "label": str(p.get("label") or p.get("kind") or "Prop"),
-                    "position": [float(lp[0] or 0.0), max(0.0, float(lp[1] or 0.0)), float(lp[2] or 0.0)],
-                    "rotation": [0.0, float(p.get("rotationY") or 0.0), 0.0],
-                    "scale": [float(p.get("scale") or 1.0)] * 3,
+                    "position": [lp[0], max(0.0, lp[1]), lp[2]],
+                    "rotation": [0.0, safe_float(p.get("rotationY"), 0.0), 0.0],
+                    "scale": [safe_float(p.get("scale"), 1.0, 0.1, 10.0)] * 3,
                     "visible": p.get("visible", True),
                     "svgMarkup": svg_m,
                     "svgStates": p.get("svgStates"),
@@ -586,8 +607,8 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                     "parts": [
                         {
                             "shape": "plane_svg" if svg_m else "rounded_box",
-                            "position": [0.0, float(p.get("height") or 1.2) * 0.5, 0.0],
-                            "scale": [float(p.get("width") or 1.2), float(p.get("height") or 1.2), 0.25],
+                            "position": [0.0, safe_float(p.get("height"), 1.2) * 0.5, 0.0],
+                            "scale": [safe_float(p.get("width"), 1.2), safe_float(p.get("height"), 1.2), 0.25],
                             "color": str(pal.get("accent") or "#FACC15"),
                             "svgMarkup": svg_m,
                         }
@@ -682,21 +703,23 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
             st_type = shot_cycle[idx % len(shot_cycle)]
 
         st_out = []
-        for s in normalize_named_collection_to_list(b.get("staging"), id_key="characterId"):
-            lp_raw = s.get("localPos") or s.get("position") or [0.0, 0.0, 0.8]
-            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, 0.8]
-            while len(lp) < 3:
-                lp.append(0.0)
+        raw_st_src = b.get("staging") or as_dict(b.get("visual")).get("characters") or b.get("actors") or []
+        for s_i, s in enumerate(normalize_named_collection_to_list(raw_st_src, id_key="characterId")):
+            lp = parse_position_3d(
+                s.get("localPos") if s.get("localPos") is not None else s.get("position"),
+                default=(0.0, 0.0, 1.4),
+                index=s_i,
+            )
             ov = as_dict(s.get("appearanceOverride"))
             st_out.append(
                 {
-                    "characterId": str(s.get("characterId") or (v7_cast[0]["id"] if v7_cast else "char_1")),
-                    "position": [float(lp[0] or 0.0), float(lp[1] or 0.0), float(lp[2] or 0.0)],
-                    "endPosition": s.get("endLocalPos"),
-                    "rotationY": float(s.get("facingYaw") or 0.0),
+                    "characterId": str(s.get("characterId") or s.get("id") or (v7_cast[0]["id"] if v7_cast else "char_1")),
+                    "position": lp,
+                    "endPosition": parse_position_3d(s.get("endLocalPos"), default=(lp[0], lp[1], lp[2])) if s.get("endLocalPos") is not None else None,
+                    "rotationY": safe_float(s.get("facingYaw"), 0.0),
                     "action": str(s.get("action") or "idle"),
                     "pose": str(s.get("pose") or "neutral"),
-                    "expression": "wide_shock" if s.get("pose") == "shocked_sweat" else "calm_smile",
+                    "expression": "wide_shock" if s.get("pose") == "shocked_sweat" else str(s.get("expression") or "calm_smile"),
                     "gazeTarget": str(s.get("lookAtTarget") or "camera") if str(s.get("lookAtTarget") or "camera") in ("camera", "up", "down", "left", "right", "prop") else "camera",
                     "faceTint": "normal",
                     "faceEffect": str(ov.get("faceEffect") or "none"),
@@ -707,26 +730,34 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                 }
             )
 
+        raw_sp_obj = b.get("speech") if (isinstance(b.get("speech"), dict) and str(b["speech"].get("text") or "").strip()) else b.get("voiceover")
+        if isinstance(raw_sp_obj, dict) and str(raw_sp_obj.get("text") or "").strip():
+            sp_mapped = dict(raw_sp_obj)
+        else:
+            sp_mapped = {
+                "mode": "narrator",
+                "speakerId": None,
+                "lipSyncTargetId": None,
+                "text": str(
+                    (raw_sp_obj if isinstance(raw_sp_obj, str) else "")
+                    or b.get("narrationText")
+                    or b.get("narration")
+                    or b.get("text")
+                    or ""
+                ).strip(),
+            }
+
         v7_beats.append(
             {
-                "beatId": str(b.get("beatId") or f"beat_{idx + 1:02d}"),
+                "beatId": str(b.get("beatId") or b.get("id") or f"beat_{idx + 1:02d}"),
                 "beatIndex": idx,
                 "title": str(b.get("title") or f"Beat {idx + 1}"),
                 "zoneId": str(b.get("zoneId") or (v7_zones[0]["id"] if v7_zones else "zone_1")),
-                "durationSec": float(b.get("durationSec") or 2.2),
-                "startSec": float(b.get("startSec") or 0.0),
-                "endSec": float(b.get("endSec") or 2.2),
+                "durationSec": safe_float(b.get("durationSec"), 2.2, 0.8, 12.0),
+                "startSec": safe_float(b.get("startSec"), 0.0, 0.0, 3600.0),
+                "endSec": safe_float(b.get("endSec"), 2.2, 0.0, 3600.0),
                 "audioEndSec": b.get("audioEndSec"),
-                "speech": (
-                    dict(b["speech"])
-                    if isinstance(b.get("speech"), dict)
-                    else {
-                        "mode": "narrator",
-                        "speakerId": None,
-                        "lipSyncTargetId": None,
-                        "text": str(b.get("speech") or b.get("narrationText") or ""),
-                    }
-                ),
+                "speech": sp_mapped,
                 "camera": {
                     "shotType": st_type,
                     "fromPos": [0.0, 3.6 if st_type == "crane_wide_3d" else 2.2, 9.2 if st_type == "crane_wide_3d" else 4.8],

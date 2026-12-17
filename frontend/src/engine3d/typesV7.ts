@@ -73,7 +73,34 @@ export type ExpressionV7 =
   | 'angry_brow'
   | 'happy_arc'
   | 'open_gasp'
-  | 'speaking';
+  | 'speaking'
+  | 'smug'
+  | 'serious'
+  | 'shocked'
+  | 'pain'
+  | 'panic'
+  | 'relieved';
+
+export type GroundTypeV7 =
+  | 'beach_sand_ocean'
+  | 'asphalt_city'
+  | 'space_void'
+  | 'lab_floor'
+  | 'cracked_earth'
+  | 'forest_grass'
+  | 'wood_interior';
+
+export interface EnvironmentSpecV7 {
+  skyTop?: string;
+  skyBottom?: string;
+  horizonColor?: string;
+  starfieldOpacity?: number;
+  groundType?: GroundTypeV7 | string;
+  groundColor?: string;
+  ambientLight?: number;
+  sunIntensity?: number;
+  fogDensity?: number;
+}
 
 export type TwoHandActionKindV7 =
   | 'none'
@@ -233,10 +260,12 @@ export interface ModifierSpecV7 {
 export interface Object3DSpecV7 {
   id: string;
   label?: string;
+  visibleBeatIds?: string[];
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number];
   visible?: boolean;
+  animation?: 'none' | 'float' | 'spin' | 'pulse' | 'fall' | 'crumble' | 'expand' | 'flash' | string;
   diegeticBrandSlot?: string | null;
   parts?: ObjectPartV7[];
   instanceRule?: InstanceRuleV7 | null;
@@ -248,8 +277,10 @@ export interface Object3DSpecV7 {
 export interface ZoneV7 {
   id: string;
   name: string;
-  topology: TopologySpecV7;
+  topology: TopologySpecV7 & { groundType?: string };
   atmosphere?: AtmosphereSpecV7;
+  environment?: EnvironmentSpecV7;
+  backdropSvg?: Array<{ id?: string; depth?: string; z?: number; svgMarkup?: string }>;
   objects3D?: Object3DSpecV7[];
   modifiers?: ModifierSpecV7[];
   ambienceBed?: string;
@@ -358,6 +389,7 @@ export interface BeatV7 {
     text: string;
   };
   camera: CameraDirectiveV7;
+  environment?: EnvironmentSpecV7 | null;
   staging?: CharacterStagingV7[];
   crowdGroups?: Array<Record<string, unknown>>;
   groupReaction?: 'none' | 'gasp_look_up' | 'count_123' | 'cheer_jump' | 'murmur';
@@ -366,13 +398,18 @@ export interface BeatV7 {
   propOverrides?: PropOverrideV7[];
   topPillLabel?: string | null;
   highlightWords?: string[];
+  explainerDisabled?: boolean;
   explainerOverlays?: Array<{
+    enabled?: boolean;
     type: 'stat_counter' | 'callout_badge' | 'definition_card' | 'chapter_stamp';
+    headline?: string;
     label?: string;
-    value?: number;
-    displayValue?: string;
+    value?: number | string | null;
+    displayValue?: string | null;
     unit?: string;
+    suffixText?: string;
     term?: string;
+    subtext?: string;
     description?: string;
     accentColor?: string;
     position?: string;
@@ -380,6 +417,7 @@ export interface BeatV7 {
     exitNorm?: number;
   }>;
   moodPreset?: string | null;
+  entryTransition?: string;
   vfx?: {
     kenBurns?: number;
     breathing?: number;
@@ -390,6 +428,7 @@ export interface BeatV7 {
     bokehOpacity?: number;
     softGlow?: number;
     transitionFlashSec?: number;
+    effects?: string[];
   } | null;
   actionOverlays?: Array<Record<string, unknown>>;
   customParticles?: Array<Record<string, unknown>>;

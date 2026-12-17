@@ -26,7 +26,9 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from backend.core.asset_scene_compiler import compile_visual_svgs_with_gemini_cached
 from backend.core.config import settings
+from backend.core.json_extractor import as_dict, as_list, extract_json_from_text
 from backend.core.universal_adapter import adapt_to_v7, build_universal_prompt_blueprint
 from backend.director_v7.audio_pipeline import (
     load_dashboard_channel_brand,
@@ -40,8 +42,11 @@ from backend.director_v7.validator import (
 )
 from backend.threads_studio.paths import STATIC_DIR
 from backend.v7_normalizer import (
+    _resolve_gemini_api_key,
     ai_auto_adapt_to_v7_with_gemini,
+    ai_upgrade_sparse_v7_with_gemini,
     build_v7_prompt_template_from_schema,
+    enforce_verbatim_speeches_on_v7,
     format_pydantic_errors_vi,
 )
 
@@ -98,6 +103,32 @@ async def _run_universal_v7_import(
     brand = (channel_brand or "").strip() or load_dashboard_channel_brand("YTBER")
     first_exc: Optional[Exception] = None
 
+    # Optional AI Visual Art Compiler warm-up (disk-cached by SHA-256 hash when GEMINI_API_KEY is present!)
+    if auto_director and enable_ai_auto_adapt:
+        gem_key = _resolve_gemini_api_key()
+        if gem_key:
+            try:
+                peek_obj, _ = extract_json_from_text(raw_payload)
+                prop_names = []
+                for z in as_list(as_dict(peek_obj.get("world")).get("zones") or peek_obj.get("zones")):
+                    if isinstance(z, dict):
+                        for p in as_list(z.get("keyProps")):
+                            if isinstance(p, str) and p.strip():
+                                prop_names.append(p.strip())
+                for b in as_list(peek_obj.get("beats") or peek_obj.get("scenes")):
+                    if isinstance(b, dict):
+                        fo = as_dict(b.get("visual")).get("focusObject") or b.get("focusObject")
+                        if isinstance(fo, str) and fo.strip():
+                            prop_names.append(fo.strip())
+                if prop_names:
+                    await compile_visual_svgs_with_gemini_cached(
+                        topic=str(peek_obj.get("title") or ""),
+                        prop_names=list(dict.fromkeys(prop_names))[:8],
+                        gemini_api_key=gem_key,
+                    )
+            except Exception:
+                pass
+
     try:
         sb, warnings, variety, norm_report = adapt_to_v7(
             raw_payload,
@@ -106,6 +137,45 @@ async def _run_universal_v7_import(
             enable_explainer=enable_explainer,
             validator_fn=validate_v7_with_normalization,
         )
+
+        # Tier-2 Optional AI Director Upgrade (ONLY when autoDirector=True, sparse zones were procedurally
+        # compiled, AND GEMINI_API_KEY is available). Strictly locks 100% verbatim Vietnamese speech!
+        if (
+            auto_director
+            and enable_ai_auto_adapt
+            and int(norm_report.get("proceduralCompiledZones") or 0) > 0
+        ):
+            orig_speeches = [
+                dict(b.get("speech") or {})
+                for b in (sb.get("beats") or [])
+                if isinstance(b, dict)
+            ]
+            upgraded = await ai_upgrade_sparse_v7_with_gemini(
+                base_v7_sb=sb,
+                raw_source=raw_payload if isinstance(raw_payload, dict) else {},
+                channel_brand=brand,
+            )
+            if isinstance(upgraded, dict):
+                try:
+                    upgraded = enforce_verbatim_speeches_on_v7(upgraded, orig_speeches)
+                    sb2, w2, v2, nr2 = adapt_to_v7(
+                        upgraded,
+                        channel_brand=brand,
+                        auto_director=auto_director,
+                        enable_explainer=enable_explainer,
+                        validator_fn=validate_v7_with_normalization,
+                    )
+                    if len(sb2.get("beats") or []) == len(orig_speeches):
+                        sb = enforce_verbatim_speeches_on_v7(sb2, orig_speeches)
+                        warnings = w2
+                        variety = v2
+                        norm_report["usedAiAutoAdapt"] = True
+                        norm_report.setdefault("actions", []).append(
+                            "Tier-2 Gemini AI Director: đã nâng cấp vật thể 3D & SVG (giữ nguyên văn 100% lời thoại tiếng Việt)."
+                        )
+                except Exception:
+                    pass
+
         return {
             "storyboard": sb,
             "warnings": warnings,

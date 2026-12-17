@@ -33,8 +33,12 @@ from backend.core.json_extractor import (
     as_dict,
     as_list,
     extract_json_from_text,
+    map_overlay_position_safe_zone,
     normalize_named_collection_to_list,
     normalize_palette_to_dict,
+    parse_position_2d,
+    safe_float,
+    safe_int,
 )
 from backend.v7_normalizer import (
     _resolve_gemini_api_key,
@@ -200,6 +204,53 @@ def extract_highlight_words(text: str, max_words: int = 3) -> List[str]:
     return out
 
 
+_SIGNED_STAT_EXPR_RE = re.compile(
+    r"^\s*([+\-−]?)\s*(\d[\d.,]*)\s*(%|°c|°f|atm|km/h|m/s|tỷ|tỉ|triệu|nghìn|ngàn|tấn|mét|km|cm|mm|kg|m|g|j|s|giây|phút|giờ|năm|lần)?\s*(.*)$",
+    flags=re.IGNORECASE,
+)
+
+
+def _parse_signed_stat_expression(raw_expr: Any, fallback_unit: str = "", fallback_label: str = "") -> Tuple[Optional[float], str, str, str]:
+    """
+    Parses signed stat strings like `"-21% ÁP SUẤT"`, `"45% VỎ TRÁI ĐẤT"`, `"+150%"`, `"2,260 J"`
+    into `(numeric_value, display_number, unit, remainder_label)`.
+    NEVER drops negative signs or gets stuck at `0`!
+    """
+    if isinstance(raw_expr, (int, float)) and not isinstance(raw_expr, bool):
+        f = float(raw_expr)
+        disp = str(int(round(f))) if abs(f - round(f)) < 1e-6 else f"{f:.1f}"
+        return f, disp, fallback_unit, fallback_label
+
+    s = str(raw_expr or "").strip()
+    if not s:
+        return None, "", fallback_unit, fallback_label
+
+    # Find first signed number anywhere in string (e.g. "ÁP SUẤT -21%" OR "-21% ÁP SUẤT")
+    m = re.search(r"([+\-−]?)\s*(\d[\d.,]*)\s*(%|°c|°f|atm|km/h|m/s|tỷ|tỉ|triệu|nghìn|ngàn|tấn|mét|km|cm|mm|kg|j|s|giây|phút|giờ|năm|lần)?", s, flags=re.IGNORECASE)
+    if not m:
+        return None, "", fallback_unit, fallback_label or s
+
+    sign_str = "-" if m.group(1) in ("-", "−") else ("+" if m.group(1) == "+" else "")
+    num_raw = m.group(2)
+    unit_found = (m.group(3) or fallback_unit or "").strip()
+    try:
+        if num_raw.count(".") >= 1 and len(num_raw.split(".")[-1]) == 3 and "," not in num_raw:
+            num_abs = float(num_raw.replace(".", ""))
+        elif num_raw.count(",") >= 1 and len(num_raw.split(",")[-1]) == 3 and "." not in num_raw:
+            num_abs = float(num_raw.replace(",", ""))
+        else:
+            num_abs = float(num_raw.replace(",", "."))
+        val = -num_abs if sign_str == "-" else num_abs
+    except Exception:
+        return None, "", fallback_unit, fallback_label or s
+
+    before = s[: m.start()].strip(" :-·")
+    after = s[m.end() :].strip(" :-·")
+    rem_label = " ".join(p for p in (before, after) if p).strip() or fallback_label
+    display_num = f"{sign_str}{num_raw}"
+    return val, display_num, unit_found, rem_label
+
+
 def detect_and_build_explainer_overlays(
     beat: Dict[str, Any],
     beat_index: int,
@@ -208,10 +259,21 @@ def detect_and_build_explainer_overlays(
 ) -> List[Dict[str, Any]]:
     """
     Normalizes explicit `explainerOverlays` from JSON OR auto-generates clean, tasteful
-    safe-zone Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`)
-    when narration introduces compelling stats, terms, or chapter beats.
+    safe-zone Explainer Overlays (`stat_counter`, `callout_badge`, `definition_card`, `chapter_stamp`):
+      - HARD RULE: If `beat.explainerDisabled` is True OR `explainerOverlay.enabled === false` ->
+        STRICTLY returns `[]` (ZERO overlays, ZERO `"ĐIỂM NỔI BẬT"` trash!).
+      - Always preserves BOTH `headline` (`label`/`term`) AND `subtext` (`description`).
+      - Parses signed stat numbers (`"-21% ÁP SUẤT"`, `"45% VỎ TRÁI ĐẤT"`) cleanly!
     """
-    existing = beat.get("explainerOverlays") if beat.get("explainerOverlays") is not None else beat.get("explainerOverlay")
+    if beat.get("explainerDisabled") is True:
+        return []
+
+    raw_sing = beat.get("explainerOverlay")
+    if raw_sing is False or (isinstance(raw_sing, dict) and (raw_sing.get("enabled") is False or raw_sing.get("show") is False)):
+        beat["explainerDisabled"] = True
+        return []
+
+    existing = beat.get("explainerOverlays") if beat.get("explainerOverlays") is not None else raw_sing
     normalized_existing: List[Dict[str, Any]] = []
     valid_types = ("stat_counter", "callout_badge", "definition_card", "chapter_stamp")
     existing_items = as_list(existing)
@@ -219,23 +281,59 @@ def detect_and_build_explainer_overlays(
         for ov in existing_items[:2]:
             if not isinstance(ov, dict):
                 continue
+            if ov.get("enabled") is False or ov.get("show") is False:
+                beat["explainerDisabled"] = True
+                return []
             ov_type = str(ov.get("type") or "callout_badge").strip().lower()
             if ov_type not in valid_types:
                 ov_type = "callout_badge"
+
+            headline = str(ov.get("headline") or ov.get("label") or ov.get("title") or ov.get("term") or "").strip()
+            subtext = str(ov.get("subtext") or ov.get("description") or ov.get("subtitle") or ov.get("body") or ov.get("text") or "").strip()
+            raw_val = ov.get("value") if ov.get("value") is not None else ov.get("statValue")
+            raw_unit = str(ov.get("unit") or "").strip()
+
+            # Drop completely empty cards (NEVER emit empty box or "ĐIỂM NỔI BẬT"!)
+            if not headline and not subtext and raw_val is None:
+                continue
+
+            parsed_val: Optional[float] = None
+            display_val = str(ov.get("displayValue") or "").strip()
+            unit_out = raw_unit
+            stat_suffix = ""
+            if ov_type == "stat_counter":
+                src_for_stat = raw_val if raw_val is not None else headline
+                parsed_val, p_disp, p_unit, p_rem = _parse_signed_stat_expression(src_for_stat, fallback_unit=raw_unit, fallback_label="")
+                if parsed_val is None and headline and raw_val is not None:
+                    parsed_val, p_disp, p_unit, p_rem = _parse_signed_stat_expression(headline, fallback_unit=raw_unit, fallback_label="")
+                if not display_val and p_disp:
+                    display_val = p_disp
+                if not unit_out and p_unit:
+                    unit_out = p_unit
+                stat_suffix = p_rem
+
             normalized_existing.append({
+                "enabled": True,
                 "type": ov_type,
-                "label": str(ov.get("label") or ov.get("title") or "").strip(),
-                "value": ov.get("value"),
-                "unit": str(ov.get("unit") or "").strip(),
-                "term": str(ov.get("term") or ov.get("title") or "").strip(),
-                "description": str(ov.get("description") or ov.get("text") or "").strip(),
+                "headline": headline,
+                "label": stat_suffix or headline if ov_type == "stat_counter" else headline,
+                "value": parsed_val if parsed_val is not None else raw_val,
+                "displayValue": display_val or None,
+                "unit": unit_out,
+                "suffixText": stat_suffix,
+                "term": headline,
+                "subtext": subtext,
+                "description": subtext,
                 "accentColor": str(ov.get("accentColor") or "#FACC15"),
-                "position": str(ov.get("position") or "top_center"),
-                "enterNorm": float(ov.get("enterNorm") or 0.08),
-                "exitNorm": float(ov.get("exitNorm") or 0.92),
+                "position": map_overlay_position_safe_zone(ov.get("position"), default="top_center"),
+                "enterNorm": safe_float(ov.get("enterNorm"), 0.06, 0.0, 0.8),
+                "exitNorm": safe_float(ov.get("exitNorm"), 0.94, 0.2, 1.0),
             })
-        if normalized_existing:
-            return normalized_existing
+        return normalized_existing
+
+    # If the beat explicitly provided an empty `explainerOverlay: {}` with no content, do NOT invent junk
+    if isinstance(raw_sing, dict) and not raw_sing:
+        return []
 
     text = str(as_dict(beat.get("speech")).get("text") or "").strip()
     if not text:
@@ -243,34 +341,43 @@ def detect_and_build_explainer_overlays(
 
     out: List[Dict[str, Any]] = []
 
-    # 1. Explicit numeric stat -> `stat_counter`
-    m_stat = _STAT_NUMBER_RE.search(text)
+    # 1. Explicit numeric stat -> `stat_counter` (supports negative stats like "-21%" too!)
+    m_stat = re.search(
+        r"([+\-−]?\d[\d.,]*)\s*(tỷ|tỉ|triệu|nghìn|ngàn|tấn|mét|m|km|cm|mm|kg|%|độ|°c|atm|giây|phút|giờ|năm|lần|triệu đô|tỷ đô)?",
+        text,
+        flags=re.IGNORECASE,
+    )
     if m_stat:
         raw_num = m_stat.group(1)
         unit = (m_stat.group(2) or "").strip().upper()
-        try:
-            clean_num = float(raw_num.replace(".", "").replace(",", "")) if raw_num.count(".") >= 1 and len(raw_num.split(".")[-1]) == 3 else float(raw_num.replace(",", "."))
-        except Exception:
-            clean_num = 0.0
-        if clean_num >= 2.0 or unit in ("%", "M", "MÉT", "KM", "TẤN", "ATM", "TỶ", "TRIỆU"):
+        clean_num, disp_num, _, _ = _parse_signed_stat_expression(raw_num, fallback_unit=unit)
+        if clean_num is not None and (abs(clean_num) >= 2.0 or unit in ("%", "M", "MÉT", "KM", "TẤN", "ATM", "TỶ", "TRIỆU", "GIÂY")):
             out.append({
+                "enabled": True,
                 "type": "stat_counter",
+                "headline": f"{disp_num}{unit}" if unit == "%" else f"{disp_num} {unit}".strip(),
                 "label": "CHỈ SỐ THỰC TẾ",
                 "value": clean_num,
-                "displayValue": raw_num,
+                "displayValue": disp_num,
                 "unit": unit or "",
+                "subtext": "",
+                "description": "",
                 "accentColor": "#FACC15",
                 "position": "top_center",
-                "enterNorm": 0.10,
-                "exitNorm": 0.90,
+                "enterNorm": 0.08,
+                "exitNorm": 0.92,
             })
             return out
 
     # 2. Opening hook or Twist beat -> `chapter_stamp`
     if beat_index == 0 and not beat.get("topPillLabel"):
         out.append({
+            "enabled": True,
             "type": "chapter_stamp",
+            "headline": "GIÂY THỨ 1 · BÍ ẨN",
             "label": "GIÂY THỨ 1 · BÍ ẨN",
+            "subtext": "",
+            "description": "",
             "accentColor": "#38BDF8",
             "position": "top_left",
             "enterNorm": 0.05,
@@ -279,8 +386,12 @@ def detect_and_build_explainer_overlays(
         return out
     if mood_preset == "twist_freeze":
         out.append({
+            "enabled": True,
             "type": "chapter_stamp",
+            "headline": "CÚ TWIST BẤT NGỜ",
             "label": "CÚ TWIST BẤT NGỜ",
+            "subtext": "",
+            "description": "",
             "accentColor": "#FACC15",
             "position": "top_center",
             "enterNorm": 0.06,
@@ -288,10 +399,11 @@ def detect_and_build_explainer_overlays(
         })
         return out
 
-    # 3. Scientific / conceptual keyword -> `definition_card` or `callout_badge` (throttled every ~3 beats)
+    # 3. Scientific / conceptual keyword -> `definition_card`
     concept_terms = (
         ("lực nâng", "LỰC NÂNG KHÍ ĐỘNG", "Chênh lệch áp suất giúp nâng toàn bộ thân máy bay."),
-        ("áp suất", "ÁP SUẤT CỰC HẠN", "Lực nén tăng gấp hàng trăm lần theo độ sâu."),
+        ("tầng ozone", "TẦNG OZONE (O₃)", "Lá chắn chặn bức xạ tia cực tím từ Mặt Trời."),
+        ("áp suất", "ÁP SUẤT CỰC HẠN", "Lực nén thay đổi đột ngột tác động trực tiếp lên cơ thể."),
         ("sóng ma", "SÓNG MA GIAO THÔNG", "Hiệu ứng phanh dây chuyền lan ngược dòng xe."),
         ("hiệu ứng", "HIỆU ỨNG VẬT LÝ", "Cơ chế phản ứng dây chuyền trong thực tế."),
         ("sonar", "SÓNG SONAR", "Định vị vật thể trong bóng tối bằng sóng âm."),
@@ -301,27 +413,19 @@ def detect_and_build_explainer_overlays(
     for kw, title, desc in concept_terms:
         if kw in low:
             out.append({
+                "enabled": True,
                 "type": "definition_card",
+                "headline": title,
                 "term": title,
+                "subtext": desc,
                 "description": desc,
                 "accentColor": "#38BDF8",
                 "position": "top_center",
-                "enterNorm": 0.12,
-                "exitNorm": 0.90,
+                "enterNorm": 0.10,
+                "exitNorm": 0.92,
             })
             return out
 
-    if beat_index > 0 and beat_index % 4 == 2 and beat_index < total_beats - 1:
-        hl = extract_highlight_words(text, max_words=2)
-        if hl:
-            out.append({
-                "type": "callout_badge",
-                "label": " ".join(hl).upper(),
-                "accentColor": "#FACC15",
-                "position": "top_right",
-                "enterNorm": 0.12,
-                "exitNorm": 0.88,
-            })
     return out
 
 
@@ -371,16 +475,21 @@ def _apply_auto_director_enrichment(
             moods_used.append(mood_key)
 
         if auto_director:
+            existing_vfx_dict = b.get("vfx") if isinstance(b.get("vfx"), dict) else {}
             mood_vfx_dict = {
                 **preset["cameraVfx"],
                 **preset["lightVfx"],
                 **(b.get("moodVfx") if isinstance(b.get("moodVfx"), dict) else {}),
             }
+            if isinstance(existing_vfx_dict.get("effects"), list) and existing_vfx_dict["effects"]:
+                mood_vfx_dict["effects"] = list(existing_vfx_dict["effects"])
+            if existing_vfx_dict.get("microShakeSec"):
+                mood_vfx_dict["microShakeSec"] = existing_vfx_dict["microShakeSec"]
             b["moodVfx"] = mood_vfx_dict
             if mode == "3d":
                 b["vfx"] = {
                     **mood_vfx_dict,
-                    **(b.get("vfx") if isinstance(b.get("vfx"), dict) else {}),
+                    **existing_vfx_dict,
                 }
             if not b.get("bgmMood"):
                 b["bgmMood"] = preset["bgmMood"]
@@ -506,13 +615,14 @@ def adapt_to_2d(
     world_dict = as_dict(obj.get("world"))
     world_zones_raw = world_dict.get("zones")
     has_universal_v1_fields = (
-        str(obj.get("schemaVersion") or "").lower().startswith("universal")
+        str(obj.get("schemaVersion") or obj.get("schema") or obj.get("format") or "").lower().startswith("universal")
         or any(
-            isinstance(b, dict) and any(k in b for k in ("voiceover", "visual", "explainerOverlay"))
+            isinstance(b, dict) and any(k in b for k in ("voiceover", "voiceOver", "visual", "explainerOverlay"))
             for b in as_list(obj.get("beats"))
         )
         or any(
-            isinstance(z, dict) and (isinstance(z.get("palette"), list) or "topology" in z)
+            isinstance(z, dict)
+            and (isinstance(z.get("palette"), list) or "topology" in z or "environmentType" in z or "keyProps" in z)
             for z in as_list(world_zones_raw)
         )
     )
@@ -569,7 +679,11 @@ def adapt_to_2d(
             for pi, o3d in enumerate(as_list(z.get("objects3D"))):
                 if not isinstance(o3d, dict):
                     continue
-                pos = o3d.get("position") or [0.0, 0.0, -2.0]
+                pos = parse_position_2d(
+                    o3d.get("position") if o3d.get("position") is not None else o3d.get("localPos"),
+                    default=(0.0, 0.0, -2.0),
+                    index=pi,
+                )
                 svg_m = o3d.get("svgMarkup")
                 if not svg_m:
                     for p in as_list(o3d.get("parts")):
@@ -580,7 +694,7 @@ def adapt_to_2d(
                     "id": str(o3d.get("id") or f"prop_{zi}_{pi}"),
                     "kind": "custom_svg_prop" if svg_m else "table",
                     "label": str(o3d.get("label") or o3d.get("id") or "Đạo cụ"),
-                    "localPos": [float(pos[0] if len(pos) > 0 else 0.0), float(pos[1] if len(pos) > 1 else 0.0), float(pos[2] if len(pos) > 2 else -2.0)],
+                    "localPos": pos,
                     "scale": 1.0,
                     "svgMarkup": sanitize_svg_markup(svg_m) if svg_m else None,
                 })
@@ -622,7 +736,7 @@ def adapt_to_2d(
                 "secondaryColor": str(c.get("secondaryColor") or "#F8FAFC"),
                 "accentColor": str(c.get("accentColor") or "#FACC15"),
                 "voiceId": vid,
-                "voicePitchShift": float(c.get("voicePitchShift") or 0.0),
+                "voicePitchShift": safe_float(c.get("voicePitchShift"), 0.0, -6.0, 6.0),
             })
 
         # Convert beats into V2 VisualBeatV2 format
@@ -642,8 +756,14 @@ def adapt_to_2d(
             cam = b.get("camera") or {}
             shot_t = str(cam.get("shotType") or "crane_wide_3d")
             staging_v2 = []
-            for s in b.get("staging") or []:
-                pos = s.get("position") or [0.0, 0.0, 1.2]
+            for s_idx, s in enumerate(as_list(b.get("staging"))):
+                if not isinstance(s, dict):
+                    continue
+                pos = parse_position_2d(
+                    s.get("position") if s.get("position") is not None else s.get("localPos"),
+                    default=(0.0, 0.0, 1.2),
+                    index=s_idx,
+                )
                 expr = str(s.get("expression") or "calm_smile")
                 pose_map = {
                     "wide_shock": "shocked_sweat",
@@ -655,38 +775,43 @@ def adapt_to_2d(
                 }
                 staging_v2.append({
                     "characterId": str(s.get("characterId") or (v2_cast[0]["id"] if v2_cast else "char_1")),
-                    "localPos": [float(pos[0] if len(pos) > 0 else 0.0), float(pos[1] if len(pos) > 1 else 0.0), float(pos[2] if len(pos) > 2 else 1.2)],
+                    "localPos": pos,
                     "action": "sit" if s.get("attachSlot") == "seated" else "idle",
                     "pose": pose_map.get(expr, "neutral"),
                     "lookAtTarget": str(s.get("gazeTarget") or "camera") if str(s.get("gazeTarget") or "camera") in ("camera", "left", "right", "prop", "down", "up", "speaker") else "camera",
                 })
             sfx_v2 = []
-            for cue in b.get("sfx") or []:
+            beat_dur_v2 = safe_float(b.get("durationSec"), 2.2, 0.8, 12.0)
+            for cue in as_list(b.get("sfx")):
                 if isinstance(cue, dict):
                     sfx_v2.append({
                         "type": str(cue.get("type") or cue.get("kind") or "whoosh_clean"),
-                        "offsetSec": float(cue.get("offsetSec") or (float(cue.get("atNorm") or 0.1) * float(b.get("durationSec") or 2.2))),
-                        "volume": float(cue.get("volume") or 0.45),
+                        "offsetSec": safe_float(cue.get("offsetSec"), safe_float(cue.get("atNorm"), 0.1, 0.0, 1.0) * beat_dur_v2, 0.0, 12.0),
+                        "volume": safe_float(cue.get("volume"), 0.45, 0.0, 1.5),
                     })
             v2_beats.append({
                 "beatId": str(b.get("beatId") or f"beat_{bi + 1:02d}"),
                 "beatIndex": bi,
                 "title": str(b.get("title") or f"Beat {bi + 1}"),
                 "zoneId": str(b.get("zoneId") or v2_zones[0]["id"]),
-                "durationSec": float(b.get("durationSec") or 2.2),
+                "durationSec": beat_dur_v2,
                 "speech": dict(b.get("speech") or {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}),
                 "camera": {
                     "moveType": "smooth_fly_pan" if bi % 2 == 0 else "dolly_in",
                     "framing": shot_to_framing.get(shot_t, "medium_chest"),
                     "shotStyle": "split_screen_vs" if shot_t == "split_screen_vs" else "standard",
                 },
+                "environment": b.get("environment"),
                 "staging": staging_v2,
                 "sfx": sfx_v2,
                 "bgmMood": str(b.get("bgmMood") or "explainer_bright"),
                 "energy": str(b.get("energy") or "normal"),
                 "transitionType": str(b.get("transitionType") or "none"),
+                "entryTransition": str(b.get("entryTransition") or "hard_cut"),
+                "moodVfx": copy.deepcopy(b.get("vfx")) if isinstance(b.get("vfx"), dict) else None,
                 "actionOverlays": list(b.get("actionOverlays") or []),
-                "explainerOverlays": list(b.get("explainerOverlays") or []),
+                "explainerDisabled": bool(b.get("explainerDisabled")),
+                "explainerOverlays": [] if b.get("explainerDisabled") else list(b.get("explainerOverlays") or []),
             })
 
         v2_candidate = {

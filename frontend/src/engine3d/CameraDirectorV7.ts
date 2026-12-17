@@ -70,9 +70,9 @@ export class CameraDirectorV7 {
     px += Math.sin(timeSec * 1.15) * drift;
     py += Math.cos(timeSec * 0.92) * drift * 0.6;
 
-    // Deterministic impact micro-shake (strictly decays to 0 within `microShakeSec <= 0.25s`!)
-    const shakeSec = Math.min(0.25, Math.max(0, vfx.microShakeSec ?? 0));
-    const shake = cam.shakeIntensity ?? (shakeSec > 0 ? 0.065 : 0);
+    // Deterministic impact micro-shake (smooth decay over up to `0.35s`!)
+    const shakeSec = Math.min(0.35, Math.max(0, vfx.microShakeSec ?? 0));
+    const shake = cam.shakeIntensity ?? (shakeSec > 0 ? 0.095 : 0);
     if (shake > 0.001) {
       const decay =
         shakeSec > 0

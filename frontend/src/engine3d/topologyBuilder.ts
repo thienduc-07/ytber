@@ -14,7 +14,7 @@
  */
 
 import * as THREE from 'three';
-import type { AtmosphereSpecV7, OpeningSpecV7, TopologySpecV7, ZoneV7 } from './typesV7';
+import type { AtmosphereSpecV7, EnvironmentSpecV7, OpeningSpecV7, TopologySpecV7, ZoneV7 } from './typesV7';
 import {
   addToonOutline,
   createBrandBadgeMesh,
@@ -26,31 +26,136 @@ import {
 export interface BuiltTopologyV7 {
   group: THREE.Group;
   update: (localTimeSec: number, beatNorm: number) => void;
+  applyEnvironment: (
+    targetEnv: EnvironmentSpecV7 | null | undefined,
+    prevEnv: EnvironmentSpecV7 | null | undefined,
+    lerpT: number,
+    timeSec: number
+  ) => { fogColor: string; fogDensity: number; bgColor: string; starfieldOpacity: number };
 }
 
-function createSkyDome(atmo: AtmosphereSpecV7, bag: DisposableBag): THREE.Mesh {
+interface DynamicSkyHandle {
+  mesh: THREE.Mesh;
+  redraw: (skyTop: string, skyHorizon: string, skyBottom: string, starOpacity: number, timeSec: number) => void;
+}
+
+function createDynamicSkyDome(atmo: AtmosphereSpecV7, bag: DisposableBag): DynamicSkyHandle {
+  const W = 2048;
+  const H = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 512;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, atmo.skyTop || '#0284C7');
-  grad.addColorStop(0.55, atmo.skyHorizon || '#7DD3FC');
-  grad.addColorStop(1.0, atmo.skyBottom || '#E0F2FE');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 512);
+
+  // Pre-seed deterministic crisp pinpoint starfield packed across camera-visible upper sky (`y: 60..530`)
+  const rng = seededRand(9941);
+  const stars: Array<{ x: number; y: number; r: number; phase: number; tint: string; sparkle: boolean }> = [];
+  const starTints = ['#FFFFFF', '#E0F2FE', '#FEF08A', '#C7D2FE', '#FDE68A'];
+  for (let i = 0; i < 650; i++) {
+    // Pack 72% into the horizon-to-mid-sky elevation band (`240..525`) visible in 9:16 portrait camera!
+    const inHorizonBand = i < 468;
+    const y = inHorizonBand ? 240 + rng() * 285 : 44 + rng() * 200;
+    stars.push({
+      x: rng() * W,
+      y,
+      r: (i % 14 === 0 ? 2.4 : 1.0) + rng() * 1.4,
+      phase: rng() * Math.PI * 2,
+      tint: starTints[i % starTints.length],
+      sparkle: i % 16 === 0,
+    });
+  }
+
+  // Soft daytime cartoon clouds on sky dome (fade cleanly to 0 when `starOpacity` rises!)
+  const clouds: Array<{ x: number; y: number; s: number }> = [
+    { x: 280, y: 410, s: 1.8 },
+    { x: 840, y: 370, s: 2.1 },
+    { x: 1420, y: 400, s: 1.7 },
+    { x: 1840, y: 380, s: 1.9 },
+  ];
 
   const tex = bag.trackTexture(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
 
-  const geo = bag.trackGeometry(new THREE.SphereGeometry(90, 24, 16));
+  const redraw = (
+    skyTop: string,
+    skyHorizon: string,
+    skyBottom: string,
+    starOpacity: number,
+    timeSec: number
+  ) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0.0, skyTop || '#0284C7');
+    grad.addColorStop(0.54, skyHorizon || '#7DD3FC');
+    grad.addColorStop(1.0, skyBottom || '#E0F2FE');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    const clampedOp = Math.max(0, Math.min(1, starOpacity));
+
+    // Soft bright daytime clouds ONLY when sky is bright (vanish cleanly as sky goes pitch-black!)
+    const cloudAlpha = Math.max(0, 1 - clampedOp * 2.5);
+    if (cloudAlpha > 0.04) {
+      ctx.save();
+      ctx.globalAlpha = cloudAlpha * 0.72;
+      ctx.fillStyle = '#FFFFFF';
+      for (const cl of clouds) {
+        const cx = (cl.x + timeSec * 9.0) % W;
+        const cy = cl.y;
+        const s = cl.s;
+        ctx.beginPath();
+        ctx.arc(cx - 24 * s, cy, 16 * s, 0, Math.PI * 2);
+        ctx.arc(cx, cy - 8 * s, 22 * s, 0, Math.PI * 2);
+        ctx.arc(cx + 26 * s, cy, 15 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (clampedOp > 0.02) {
+      // Subtle cosmic indigo nebula ribbon across upper dark sky
+      const neb = ctx.createRadialGradient(W * 0.5, 380, 40, W * 0.5, 380, 820);
+      neb.addColorStop(0, `rgba(99, 102, 241, ${(clampedOp * 0.24).toFixed(3)})`);
+      neb.addColorStop(1, 'rgba(3, 7, 18, 0)');
+      ctx.fillStyle = neb;
+      ctx.fillRect(0, 0, W, 620);
+
+      for (const s of stars) {
+        const twinkle = 0.65 + 0.35 * Math.sin(timeSec * 3.6 + s.phase);
+        ctx.globalAlpha = clampedOp * twinkle;
+        ctx.fillStyle = s.tint;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (s.sparkle) {
+          // Crisp delicate 4-point star flare (sharp & pinpoint in 9:16 video!)
+          ctx.strokeStyle = s.tint;
+          ctx.lineWidth = 1.3;
+          const arm = s.r * 3.4;
+          ctx.beginPath();
+          ctx.moveTo(s.x - arm, s.y);
+          ctx.lineTo(s.x + arm, s.y);
+          ctx.moveTo(s.x, s.y - arm);
+          ctx.lineTo(s.x, s.y + arm);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1.0;
+    }
+    tex.needsUpdate = true;
+  };
+
+  redraw(atmo.skyTop || '#0284C7', atmo.skyHorizon || '#7DD3FC', atmo.skyBottom || '#E0F2FE', 0, 0);
+
+  const geo = bag.trackGeometry(new THREE.SphereGeometry(90, 28, 18));
   const mat = bag.trackMaterial(
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false })
   );
   const sky = new THREE.Mesh(geo, mat);
   sky.name = '__sky_dome';
-  return sky;
+  return { mesh: sky, redraw };
 }
 
 /**
@@ -331,8 +436,11 @@ export function buildZoneTopologyV7(
 
   const updaters: Array<(t: number, beatNorm: number) => void> = [];
 
-  // Always add sky dome (visible through windows, outdoors, or aerial void)
-  group.add(createSkyDome(atmo, bag));
+  // Dynamic live-lerpable Sky Dome + Starfield!
+  const skyHandle = createDynamicSkyDome(atmo, bag);
+  group.add(skyHandle.mesh);
+
+  const groundType = String(zone.environment?.groundType || (topo as any).groundType || '');
 
   // Floor & Wall materials
   const floorMat = createToonMaterial(topo.floorSurface?.baseColor || '#5B7B8C', bag, {
@@ -479,7 +587,69 @@ export function buildZoneTopologyV7(
       });
     }
 
-    group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
+    if (groundType === 'beach_sand_ocean' || topo.horizonProfile === 'coastline') {
+      // Real golden beach sand meeting animated turquoise-to-cobalt ocean & rolling white foam waves!
+      const oceanCanvas = document.createElement('canvas');
+      oceanCanvas.width = 512;
+      oceanCanvas.height = 512;
+      const octx = oceanCanvas.getContext('2d')!;
+      const ograd = octx.createLinearGradient(0, 0, 0, 512);
+      ograd.addColorStop(0, '#0369A1');
+      ograd.addColorStop(0.55, '#0284C7');
+      ograd.addColorStop(0.88, '#38BDF8');
+      ograd.addColorStop(1, '#E0F2FE');
+      octx.fillStyle = ograd;
+      octx.fillRect(0, 0, 512, 512);
+      // Sparkling white cartoon seafoam wave bands
+      octx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+      octx.lineWidth = 7;
+      for (let row = 0; row < 10; row++) {
+        const wy = 44 + row * 48;
+        octx.beginPath();
+        for (let wx = 0; wx <= 512; wx += 32) {
+          const yOff = Math.sin((wx / 512) * Math.PI * 6 + row * 1.4) * 7;
+          if (wx === 0) octx.moveTo(wx, wy + yOff);
+          else octx.lineTo(wx, wy + yOff);
+        }
+        octx.stroke();
+      }
+      const oceanTex = bag.trackTexture(new THREE.CanvasTexture(oceanCanvas));
+      oceanTex.wrapS = THREE.RepeatWrapping;
+      oceanTex.wrapT = THREE.RepeatWrapping;
+      oceanTex.repeat.set(6, 2);
+      oceanTex.colorSpace = THREE.SRGBColorSpace;
+      const oceanMat = bag.trackMaterial(new THREE.MeshToonMaterial({ map: oceanTex }));
+      const oceanPlane = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 88)), oceanMat);
+      oceanPlane.rotation.x = -Math.PI / 2;
+      oceanPlane.position.set(0, 0.03, -50);
+      oceanPlane.receiveShadow = true;
+      group.add(oceanPlane);
+
+      // Shoreline foam strip right where ocean kisses golden sand (`z = -6.2`)
+      const foamMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.9 }));
+      const foam = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 1.35)), foamMat);
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.set(0, 0.045, -6.2);
+      group.add(foam);
+
+      updaters.push((t) => {
+        oceanTex.offset.y = -(t * 0.14) % 1.0;
+        foam.position.z = -6.2 + Math.sin(t * 2.4) * 0.45;
+      });
+    } else if (groundType === 'cracked_earth') {
+      // Dramatic jagged tectonic chasm cracks across the ground!
+      const crackMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
+      for (let ci = -3; ci <= 3; ci++) {
+        const crack = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(0.32 + Math.abs(ci % 2) * 0.16, 22)), crackMat);
+        crack.rotation.x = -Math.PI / 2;
+        crack.rotation.z = ci * 0.28 + 0.12;
+        crack.position.set(ci * 2.1, 0.035, -3.5);
+        group.add(crack);
+      }
+      group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
+    } else {
+      group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
+    }
   } else if (topo.type === 'corridor_tunnel') {
     const bays = Math.max(3, topo.bayCount || 6);
     const bayLen = Math.max(1.8, topo.bayLength || 3.4);
@@ -680,10 +850,80 @@ export function buildZoneTopologyV7(
   rim.position.set(-sunDir[0] * 0.7, 6, -sunDir[2] * 0.7);
   group.add(rim);
 
+  const baseEnv: Required<EnvironmentSpecV7> = {
+    skyTop: zone.environment?.skyTop || atmo.skyTop || '#0284C7',
+    skyBottom: zone.environment?.skyBottom || atmo.skyBottom || '#E0F2FE',
+    horizonColor: zone.environment?.horizonColor || atmo.skyHorizon || '#7DD3FC',
+    starfieldOpacity: zone.environment?.starfieldOpacity ?? (atmo.ambientParticles === 'stars' ? 1.0 : 0.0),
+    groundType: groundType || 'lab_floor',
+    groundColor: zone.environment?.groundColor || topo.floorSurface?.baseColor || '#CBD5E1',
+    ambientLight: zone.environment?.ambientLight ?? 0.88,
+    sunIntensity: zone.environment?.sunIntensity ?? (atmo.sunIntensity ?? 1.6),
+    fogDensity: zone.environment?.fogDensity ?? (atmo.fogDensity ?? 0.005),
+  };
+
+  const cA = new THREE.Color();
+  const cB = new THREE.Color();
+  const lerpHex = (hexA: string, hexB: string, t: number): string => {
+    try {
+      cA.set(hexA);
+      cB.set(hexB);
+      cA.lerp(cB, t);
+      return `#${cA.getHexString()}`;
+    } catch {
+      return hexB;
+    }
+  };
+
+  const applyEnvironment = (
+    targetEnv: EnvironmentSpecV7 | null | undefined,
+    prevEnv: EnvironmentSpecV7 | null | undefined,
+    lerpT: number,
+    timeSec: number
+  ) => {
+    const t = Math.max(0, Math.min(1, lerpT));
+    const fromTop = prevEnv?.skyTop || baseEnv.skyTop;
+    const fromHor = prevEnv?.horizonColor || baseEnv.horizonColor;
+    const fromBot = prevEnv?.skyBottom || baseEnv.skyBottom;
+    const fromStar = prevEnv?.starfieldOpacity ?? baseEnv.starfieldOpacity;
+    const fromSun = prevEnv?.sunIntensity ?? baseEnv.sunIntensity;
+    const fromAmb = prevEnv?.ambientLight ?? baseEnv.ambientLight;
+    const fromFog = prevEnv?.fogDensity ?? baseEnv.fogDensity;
+
+    const toTop = targetEnv?.skyTop || baseEnv.skyTop;
+    const toHor = targetEnv?.horizonColor || baseEnv.horizonColor;
+    const toBot = targetEnv?.skyBottom || baseEnv.skyBottom;
+    const toStar = targetEnv?.starfieldOpacity ?? baseEnv.starfieldOpacity;
+    const toSun = targetEnv?.sunIntensity ?? baseEnv.sunIntensity;
+    const toAmb = targetEnv?.ambientLight ?? baseEnv.ambientLight;
+    const toFog = targetEnv?.fogDensity ?? baseEnv.fogDensity;
+
+    const curTop = lerpHex(fromTop, toTop, t);
+    const curHor = lerpHex(fromHor, toHor, t);
+    const curBot = lerpHex(fromBot, toBot, t);
+    const curStar = fromStar + (toStar - fromStar) * t;
+    const curSun = fromSun + (toSun - fromSun) * t;
+    const curAmb = fromAmb + (toAmb - fromAmb) * t;
+    const curFog = fromFog + (toFog - fromFog) * t;
+
+    skyHandle.redraw(curTop, curHor, curBot, curStar, timeSec);
+    sun.intensity = curSun;
+    hemi.intensity = curAmb;
+    rim.intensity = Math.max(0.12, curAmb * 0.4);
+
+    return {
+      fogColor: curHor,
+      fogDensity: curFog,
+      bgColor: curHor,
+      starfieldOpacity: curStar,
+    };
+  };
+
   return {
     group,
     update: (localTimeSec: number, beatNorm: number) => {
       for (const fn of updaters) fn(localTimeSec, beatNorm);
     },
+    applyEnvironment,
   };
 }

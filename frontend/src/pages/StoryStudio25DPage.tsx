@@ -339,7 +339,28 @@ interface ExportQaReport {
   errors?: string[];
 }
 
+function buildScriptTextFromV2Storyboard(sb: StoryboardV2): string {
+  const castNameById = new Map<string, string>();
+  for (const cm of sb.cast || []) {
+    if (cm?.id) castNameById.set(cm.id, cm.name || cm.id);
+  }
+  const lines: string[] = [];
+  for (const beat of sb.beats || []) {
+    const txt = String(beat.speech?.text || '').trim();
+    if (!txt) continue;
+    if (beat.speech?.mode === 'dialogue' && (beat.speech.speakerId || beat.speech.lipSyncTargetId)) {
+      const spkId = beat.speech.speakerId || beat.speech.lipSyncTargetId || '';
+      const spkName = castNameById.get(spkId) || spkId;
+      lines.push(`[THOẠI - ${spkName}]: "${txt}"`);
+    } else {
+      lines.push(`[KỂ]: ${txt}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 export const StoryStudio25DPage: React.FC = () => {
+  const [activePresetId, setActivePresetId] = useState<string | null>(SCRIPT_PRESETS[0].id);
   const [scriptText, setScriptText] = useState<string>(SCRIPT_PRESETS[0].script);
   const [pacingMode, setPacingMode] = useState<PacingMode>('slow_dread');
   const [bgmPack, setBgmPack] = useState<BgmPackV4>('auto_story');
@@ -739,17 +760,49 @@ export const StoryStudio25DPage: React.FC = () => {
     }
   };
 
+  const clearStale2dMediaCaches = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setIsPlaying(false);
+    setPreviewFrame(0);
+    setSelectedBeatIdx(0);
+    setThumbnails({});
+    setZoneThumbs({});
+    setAudioMetaSummary(null);
+    setTtsEngineUsed('none');
+    setLastExportInfo('');
+    setExportQaReport(null);
+    setExportedVideoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    const aud = audioRef.current;
+    if (aud) {
+      aud.pause();
+      aud.currentTime = 0;
+      aud.removeAttribute('src');
+      aud.load();
+    }
+    if (beatPreviewAudioRef.current) {
+      beatPreviewAudioRef.current.pause();
+      beatPreviewAudioRef.current.currentTime = 0;
+      beatPreviewAudioRef.current.removeAttribute('src');
+      beatPreviewAudioRef.current.load();
+    }
+  };
+
   const handleImportDirectorJson = async () => {
     if (!pastedJson.trim()) {
       setStatusMessage('Vui lòng dán JSON 2D / AI ngoài (scenes, beats, V1–V7) vào ô Import.');
       return;
     }
     setIsGenerating(true);
-    setIsPlaying(false);
+    setActivePresetId(null);
     setSemanticWarnings([]);
     setImportReport2d(null);
-    setLastExportInfo('');
-    audioRef.current?.pause();
+    clearStale2dMediaCaches();
 
     try {
       const res = await importDirectorV2JsonPipeline({
@@ -766,7 +819,20 @@ export const StoryStudio25DPage: React.FC = () => {
           setStatusMessage(ev.message);
         },
       });
+      setActivePresetId(null);
       setImportReport2d(res.importReport || null);
+      // Immediately overwrite Vietnamese script textarea & pacingMode with the newly imported beats!
+      const importedScript = buildScriptTextFromV2Storyboard(res.storyboard);
+      if (importedScript) {
+        setScriptText(importedScript);
+      }
+      if (
+        res.storyboard.pacingMode === 'fast_viral' ||
+        res.storyboard.pacingMode === 'slow_dread' ||
+        res.storyboard.pacingMode === 'balanced'
+      ) {
+        setPacingMode(res.storyboard.pacingMode);
+      }
       await applyPipelineResult(res.storyboard, res.warnings, res.audioMeta, res.ttsEngineUsed);
     } catch (err: any) {
       setStatusMessage(`Lỗi Import JSON 2D: ${err?.message || String(err)}`);
@@ -1079,10 +1145,15 @@ export const StoryStudio25DPage: React.FC = () => {
                         type="button"
                         data-testid={`preset-btn-${idx}`}
                         onClick={() => {
+                          setActivePresetId(p.id);
                           setScriptText(p.script);
                           setPacingMode(p.defaultPacing);
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#231e36] hover:bg-[#31294b] border border-[#3a3159] text-[11px] font-semibold text-white transition truncate max-w-[200px]"
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition truncate max-w-[200px] ${
+                          activePresetId === p.id
+                            ? 'bg-amber-400/20 border-amber-400/60 text-amber-100'
+                            : 'bg-[#231e36] hover:bg-[#31294b] border-[#3a3159] text-white'
+                        }`}
                         title={p.label}
                       >
                         {p.label.split('·')[0].trim()} · {p.badge.split('·')[0].trim()}
@@ -1165,7 +1236,10 @@ export const StoryStudio25DPage: React.FC = () => {
                 <textarea
                   rows={6}
                   value={scriptText}
-                  onChange={(e) => setScriptText(e.target.value)}
+                  onChange={(e) => {
+                    setScriptText(e.target.value);
+                    setActivePresetId(null);
+                  }}
                   placeholder="Dán bất kỳ kịch bản nào (đời thường, hài, kinh dị, y khoa, lịch sử, viễn tưởng...)..."
                   className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-sm text-[#f4eee5] focus:outline-none focus:border-amber-400 leading-relaxed"
                 />

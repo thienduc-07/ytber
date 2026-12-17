@@ -25,12 +25,24 @@ from typing import Any, Dict, List, Optional, Tuple, get_args
 import httpx
 from pydantic import ValidationError
 
+from backend.core.asset_scene_compiler import (
+    build_parallax_backdrop_layers,
+    compile_real_prop_to_object3d,
+    default_scenery_props_for_ground_type,
+    infer_beat_vfx_effects,
+    infer_environment_spec,
+    load_cached_visual_svgs,
+)
 from backend.core.config import settings
 from backend.core.json_extractor import (
     as_dict,
     as_list,
+    map_overlay_position_safe_zone,
     normalize_named_collection_to_list,
     normalize_palette_to_dict,
+    parse_position_3d,
+    safe_float,
+    safe_int,
 )
 from backend.director_v7.schemas import (
     AmbientParticleV7,
@@ -201,38 +213,433 @@ def _resolve_topology_type_str(raw_val: Any) -> str:
 
 
 def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
-    """Converts string topology (e.g. `"enclosed_box"` / `"aerial_void"`) into a full TopologySpecV7 dict."""
+    """
+    Converts string topology, missing topology, or semantic `environmentType`/`setting`/`name`
+    into a rich `TopologySpecV7` aligned with `infer_environment_spec` (NEVER puts pine trees
+    or yellow grass on a beach, city, lab, or space scene!).
+    """
     pal = normalize_palette_to_dict(zone_hint.get("palette"))
-    if isinstance(raw_topo, str):
-        t_type = _resolve_topology_type_str(raw_topo)
-        expanded = copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type])
+    env_spec = infer_environment_spec(zone_hint)
+    ground_type = str(env_spec.get("groundType") or "lab_floor")
+    env_blob = " ".join(
+        str(zone_hint.get(k) or "")
+        for k in ("environmentType", "setting", "locationType", "topologyType", "shellType", "theme", "name", "description")
+    ).strip()
+
+    def _topology_for_ground_type(gt: str) -> str:
+        if gt == "space_void":
+            return "aerial_void"
+        if gt in ("beach_sand_ocean", "asphalt_city", "cracked_earth", "forest_grass"):
+            return "open_horizon"
+        return "enclosed_box"
+
+    def _apply_env_and_palette(expanded: Dict[str, Any], t_type: str) -> Dict[str, Any]:
+        low = env_blob.lower()
         if pal.get("floor") and "floorSurface" in expanded:
             expanded["floorSurface"]["baseColor"] = pal["floor"]
         if pal.get("wall") and "wallSurface" in expanded:
             expanded["wallSurface"]["baseColor"] = pal["wall"]
         if pal.get("accent") and "floorSurface" in expanded:
             expanded["floorSurface"]["accentColor"] = pal["accent"]
+        if pal.get("trim") and "wallSurface" in expanded:
+            expanded["wallSurface"]["accentColor"] = pal["trim"]
+
+        expanded["groundType"] = ground_type
+        if t_type == "open_horizon":
+            if ground_type == "beach_sand_ocean":
+                expanded["groundStyle"] = "flat"
+                expanded["horizonProfile"] = "coastline"
+                expanded["floorSurface"] = {
+                    "pattern": "sand_dunes",
+                    "baseColor": env_spec.get("groundColor") or "#F3D39C",
+                    "accentColor": "#E5B974",
+                    "scale": 1.6,
+                }
+            elif ground_type == "asphalt_city":
+                expanded["groundStyle"] = "road_marked"
+                expanded["horizonProfile"] = "city_skyline"
+                expanded["floorSurface"] = {
+                    "pattern": "road_asphalt",
+                    "baseColor": "#475569",
+                    "accentColor": "#FACC15",
+                    "scale": 1.4,
+                }
+            elif ground_type == "cracked_earth":
+                expanded["groundStyle"] = "rolling_hills"
+                expanded["horizonProfile"] = "mountains"
+                expanded["floorSurface"] = {
+                    "pattern": "stone_blocks",
+                    "baseColor": env_spec.get("groundColor") or "#92400E",
+                    "accentColor": "#18181D",
+                    "scale": 1.6,
+                }
+            elif ground_type == "forest_grass":
+                expanded["groundStyle"] = "rolling_hills"
+                expanded["horizonProfile"] = "forest"
+                expanded["floorSurface"] = {
+                    "pattern": "grass_field",
+                    "baseColor": "#4D7C0F",
+                    "accentColor": "#84CC16",
+                    "scale": 1.5,
+                }
+            else:
+                expanded["groundStyle"] = "road_marked"
+                expanded["horizonProfile"] = "city_skyline"
+                expanded["floorSurface"]["pattern"] = "road_asphalt"
+        elif t_type == "aerial_void":
+            if any(k in low for k in ("ocean", "sea", "biển", "underwater", "abyss", "sub", "tàu ngầm")):
+                expanded["floatingElements"] = [
+                    {"kind": "bubble", "count": 22, "color": "#BAE6FD", "accentColor": "#38BDF8", "spread": [20.0, 12.0, 20.0], "speed": 1.1, "seed": 77}
+                ]
+            elif ground_type == "space_void" or any(k in low for k in ("space", "cosmos", "vũ trụ", "planet", "galaxy", "ozone", "orbit")):
+                expanded["floatingElements"] = [
+                    {"kind": "planet", "count": 8, "color": pal.get("accent") or "#38BDF8", "accentColor": "#A855F7", "spread": [28.0, 14.0, 26.0], "speed": 0.35, "seed": 91}
+                ]
+            elif any(k in low for k in ("blood", "máu", "cell", "tế bào", "micro", "dna", "virus")):
+                expanded["floatingElements"] = [
+                    {"kind": "cell", "count": 18, "color": pal.get("accent") or "#EF4444", "accentColor": "#FCA5A5", "spread": [18.0, 10.0, 18.0], "speed": 0.9, "seed": 53}
+                ]
+        elif t_type == "enclosed_box":
+            if ground_type == "wood_interior":
+                expanded["floorSurface"]["pattern"] = "wood_planks"
+                expanded["wallSurface"]["pattern"] = "wood_planks"
+                expanded["ceilingStyle"] = "open_rafters"
+            elif ground_type == "lab_floor" or any(k in low for k in ("lab", "hospital", "bệnh viện", "science", "phòng thí nghiệm", "tech")):
+                expanded["floorSurface"] = {"pattern": "tiles", "baseColor": "#E2E8F0", "accentColor": "#94A3B8", "scale": 1.4}
+                expanded["wallSurface"] = {"pattern": "metal_panels", "baseColor": "#F1F5F9", "accentColor": "#CBD5E1", "scale": 1.3}
+                expanded["ceilingStyle"] = "flat"
+            elif any(k in low for k in ("office", "văn phòng", "studio", "class", "school", "bank", "shop")):
+                expanded["floorSurface"]["pattern"] = "tiles"
+                expanded["wallSurface"]["pattern"] = "solid"
+                expanded["ceilingStyle"] = "flat"
+        return expanded
+
+    if isinstance(raw_topo, str):
+        t_type = _resolve_topology_type_str(raw_topo)
+        expanded = _apply_env_and_palette(copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type]), t_type)
         return expanded, True
 
     if isinstance(raw_topo, dict):
         topo = copy.deepcopy(raw_topo)
-        t_type = _resolve_topology_type_str(topo.get("type") or zone_hint.get("topologyType") or zone_hint.get("shellType"))
-        defaults = _TOPOLOGY_STRING_DEFAULTS[t_type]
+        t_type = _resolve_topology_type_str(topo.get("type") or env_blob or _topology_for_ground_type(ground_type))
+        defaults = _apply_env_and_palette(copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type]), t_type)
         topo["type"] = t_type
         for k, v in defaults.items():
             if topo.get(k) is None:
                 topo[k] = copy.deepcopy(v)
         return topo, False
 
-    t_type = _resolve_topology_type_str(zone_hint.get("topologyType") or zone_hint.get("shellType") or zone_hint.get("theme"))
-    expanded = copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type])
-    if pal.get("floor") and "floorSurface" in expanded:
-        expanded["floorSurface"]["baseColor"] = pal["floor"]
-    if pal.get("wall") and "wallSurface" in expanded:
-        expanded["wallSurface"]["baseColor"] = pal["wall"]
-    if pal.get("accent") and "floorSurface" in expanded:
-        expanded["floorSurface"]["accentColor"] = pal["accent"]
+    t_type = _topology_for_ground_type(ground_type) if not any(k in env_blob.lower() for k in ("corridor", "alley", "tunnel", "cabin", "cockpit")) else _resolve_topology_type_str(env_blob)
+    expanded = _apply_env_and_palette(copy.deepcopy(_TOPOLOGY_STRING_DEFAULTS[t_type]), t_type)
     return expanded, True
+
+
+def _build_procedural_atmosphere(zone_hint: Dict[str, Any], topo_type: str) -> Dict[str, Any]:
+    """Synthesizes bright, high-contrast cel-shaded atmosphere synced 1:1 with `infer_environment_spec`."""
+    existing = as_dict(zone_hint.get("atmosphere"))
+    env_spec = infer_environment_spec(zone_hint)
+    defaults = {
+        "skyTop": env_spec["skyTop"],
+        "skyHorizon": env_spec["horizonColor"],
+        "skyBottom": env_spec["skyBottom"],
+        "fogColor": env_spec["horizonColor"],
+        "fogDensity": env_spec["fogDensity"],
+        "sunColor": "#FFFBEB",
+        "sunIntensity": env_spec["sunIntensity"],
+        "hemiSkyColor": "#E0F2FE" if env_spec["starfieldOpacity"] < 0.5 else "#334155",
+        "hemiGroundColor": "#475569" if env_spec["starfieldOpacity"] < 0.5 else "#0F172A",
+        "ambientParticles": "stars" if (env_spec["starfieldOpacity"] >= 0.5 and topo_type != "enclosed_box") else ("dust" if topo_type == "enclosed_box" else "none"),
+        "particleColor": "#FFFFFF",
+        "particleOpacity": 0.35 if env_spec["starfieldOpacity"] >= 0.5 else 0.14,
+    }
+    merged = dict(defaults)
+    for k, v in existing.items():
+        if v is not None and v != "":
+            merged[k] = v
+    return merged
+
+
+_FEMALE_WORD_RE = re.compile(
+    r"\b(female|woman|girl|nữ|cô|bà|chị|lan|linh|mai|hoa|my|trang|nhi|thảo|ngọc|hương|hà|vy|trinh|ngân|yến|queen|princess|mom|mother|mrs|ms)\b",
+    flags=re.IGNORECASE,
+)
+_MALE_WORD_RE = re.compile(
+    r"\b(male|man|boy|nam|anh|ông|chú|bác|cậu|khoa|minh|an|hùng|tuấn|hải|đức|bảo|phong|quân|long|khánh|tùng|sơn|huy|hoàng|dũng|tiến|king|prince|dad|father|mr)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
+    """
+    Strictly maps `gender`, `appearance`, `outfit`, `glasses`, and colors from `cast[]`:
+      - Uses word-boundary regex (`\\b`) so male names like `"Tiến sĩ Khoa"` NEVER match `"hoa"`!
+      - Lab coat / scientist / doctor -> crisp WHITE lab coat `#F8FAFC` + dark blue shirt + glasses!
+    """
+    palette_presets = (
+        ("#2563EB", "#F8FAFC", "#FACC15", "casual_street", "short"),
+        ("#F8FAFC", "#1E3A8A", "#0284C7", "lab_coat", "short"),
+        ("#EA580C", "#FEF3C7", "#FACC15", "casual_street", "messy"),
+        ("#1E293B", "#F8FAFC", "#FACC15", "modern_suit", "short"),
+        ("#15803D", "#FEF9C3", "#F97316", "casual_street", "short"),
+    )
+    p_col, s_col, a_col, def_outfit, def_hair = palette_presets[idx % len(palette_presets)]
+
+    name_str = str(c.get("name") or "")
+    appearance_str = " ".join(
+        str(c.get(k) or "")
+        for k in ("name", "role", "appearance", "description", "outfit", "outfitStyle", "clothing", "visualDescription")
+    ).lower()
+
+    # 1. Strict Gender Resolution (explicit `gender` ALWAYS wins; word-boundary regex fallback!)
+    raw_gender = str(c.get("gender") or "").strip().lower()
+    if raw_gender in ("male", "nam", "man", "boy", "m"):
+        gender = "male"
+    elif raw_gender in ("female", "nữ", "nu", "woman", "girl", "f"):
+        gender = "female"
+    elif _MALE_WORD_RE.search(name_str) or _MALE_WORD_RE.search(appearance_str):
+        gender = "male"
+    elif _FEMALE_WORD_RE.search(name_str) or _FEMALE_WORD_RE.search(appearance_str):
+        gender = "female"
+    else:
+        gender = "male"
+
+    c["gender"] = gender
+    if not c.get("voiceId"):
+        c["voiceId"] = "vi-VN-HoaiMyNeural" if gender == "female" else "vi-VN-NamMinhNeural"
+
+    # 2. Strict Outfit Style Resolution
+    if not c.get("outfitStyle"):
+        if any(k in appearance_str for k in ("lab coat", "lab_coat", "blouse", "áo khoác trắng", "áo choàng trắng", "doctor", "bác sĩ", "tiến sĩ", "scientist", "nhà khoa học", "lab")):
+            c["outfitStyle"] = "lab_coat"
+        elif any(k in appearance_str for k in ("ceo", "boss", "giám đốc", "lawyer", "luật sư", "suit", "vest", "doanh nhân", "banker")):
+            c["outfitStyle"] = "modern_suit"
+        elif any(k in appearance_str for k in ("kỹ sư", "engineer", "worker", "công nhân", "builder", "vest bảo hộ")):
+            c["outfitStyle"] = "worker_vest"
+        elif any(k in appearance_str for k in ("king", "vua", "tướng", "soldier", "lính", "chiến binh", "cảnh sát", "police", "armor")):
+            c["outfitStyle"] = "armor_uniform"
+        elif any(k in appearance_str for k in ("t-shirt", "áo phông", "áo thun", "sơ mi", "shirt", "casual", "du lịch", "bãi biển", "beach", "tourist", "shorts")):
+            c["outfitStyle"] = "casual_street"
+        else:
+            c["outfitStyle"] = def_outfit
+
+    # 3. Strict Headgear / Glasses Resolution
+    if not c.get("headgear"):
+        if any(k in appearance_str for k in ("kỹ sư", "engineer", "builder", "hard_hat", "mũ bảo hộ")):
+            c["headgear"] = "hard_hat"
+        elif any(k in appearance_str for k in ("glasses", "đeo kính", "kính cận", "kính trắng", "mắt kính", "tiến sĩ", "bác sĩ", "scientist", "doctor")):
+            c["headgear"] = "glasses"
+        elif any(k in appearance_str for k in ("mũ lưỡi trai", "cap", "pilot", "captain", "thuyền trưởng")):
+            c["headgear"] = "cap"
+        else:
+            c["headgear"] = "none"
+
+    # 4. Strict Hair Style Resolution (male scientists NEVER get long female hair!)
+    if not c.get("hairStyle"):
+        if any(k in appearance_str for k in ("bald", "hói", "trọc")):
+            c["hairStyle"] = "bald"
+        elif any(k in appearance_str for k in ("bun", "búi")):
+            c["hairStyle"] = "bun"
+        elif any(k in appearance_str for k in ("messy", "xù", "rối")):
+            c["hairStyle"] = "messy"
+        elif any(k in appearance_str for k in ("tóc dài", "long hair")):
+            c["hairStyle"] = "long"
+        else:
+            c["hairStyle"] = "long" if gender == "female" else "short"
+
+    # 5. Accurate Outfit Colors (`lab_coat` MUST be crisp white `#F8FAFC`, never random teal!)
+    char_pal = normalize_palette_to_dict(c.get("palette") or c.get("colors"))
+    c.setdefault("skinTone", "#F4C9A8")
+    c.setdefault("hairColor", "#1E1B18")
+    if not c.get("primaryColor"):
+        if c["outfitStyle"] == "lab_coat":
+            c["primaryColor"] = "#F8FAFC"
+            c.setdefault("secondaryColor", "#1E3A8A")
+            c.setdefault("accentColor", "#0284C7")
+        elif any(k in appearance_str for k in ("áo vàng", "yellow", "hawaii", "cam", "orange")):
+            c["primaryColor"] = "#F59E0B"
+        elif any(k in appearance_str for k in ("áo đỏ", "red")):
+            c["primaryColor"] = "#DC2626"
+        elif any(k in appearance_str for k in ("áo xanh lá", "green")):
+            c["primaryColor"] = "#16A34A"
+        elif any(k in appearance_str for k in ("áo trắng", "white shirt")):
+            c["primaryColor"] = "#F8FAFC"
+        elif any(k in appearance_str for k in ("áo đen", "black")):
+            c["primaryColor"] = "#1E293B"
+        else:
+            c["primaryColor"] = char_pal.get("wall") or char_pal.get("primary") or p_col
+
+    c.setdefault("secondaryColor", s_col)
+    c.setdefault("accentColor", char_pal.get("accent") or a_col)
+    return c
+
+
+def _compile_procedural_3d_zone(
+    zone: Dict[str, Any],
+    zone_idx: int,
+    raw_beats_in_zone: List[Dict[str, Any]],
+    topic_title: str = "",
+) -> Tuple[Dict[str, Any], bool]:
+    """
+    Real Asset & Scene Compiler (Tier 1, instant, $0 API):
+      - Attaches structured `zone["environment"]` + real cel-shaded `objects3D[]` (from
+        `asset_scene_compiler.py` flat-cartoon SVG & 3D library, ZERO plinths / ZERO text plaques!)
+        + multi-depth parallax `backdropSvg[]` / `backdropLayers[]`.
+      - Preserves explicit native V7 `objects3D` & `backdropLayers` completely untouched!
+    """
+    compiled = False
+    topo = as_dict(zone.get("topology"))
+    topo_type = str(topo.get("type") or "enclosed_box")
+    pal = normalize_palette_to_dict(zone.get("palette"))
+    if not pal:
+        fs = as_dict(topo.get("floorSurface"))
+        ws = as_dict(topo.get("wallSurface"))
+        pal = {
+            "wall": str(ws.get("baseColor") or "#1E3A5F"),
+            "floor": str(fs.get("baseColor") or "#2563EB"),
+            "accent": str(fs.get("accentColor") or "#FACC15"),
+        }
+
+    # Attach structured real `environment` spec onto zone
+    zone_env = infer_environment_spec(zone)
+    zone["environment"] = zone_env
+    ground_type = str(zone_env.get("groundType") or "lab_floor")
+
+    if not zone.get("atmosphere") or not isinstance(zone.get("atmosphere"), dict) or not zone["atmosphere"].get("skyHorizon"):
+        zone["atmosphere"] = _build_procedural_atmosphere(zone, topo_type)
+        compiled = True
+
+    objs = list(zone.get("objects3D") or [])
+    existing_ids = {str(o.get("id") or "") for o in objs if isinstance(o, dict)}
+    existing_labels = {str(o.get("label") or "").strip().lower() for o in objs if isinstance(o, dict)}
+
+    # Collect zone-permanent props (`keyProps`, `props`, `elements`, `landmarks`)
+    # separately from beat-specific `focusObject` props (which get `visibleBeatIds` so they
+    # ONLY appear on the beats that actually reference them — ZERO unrelated prop clutter!)
+    zone_base_hints: List[Any] = []
+    for k in ("keyProps", "props", "elements", "landmarks"):
+        for item in as_list(zone.get(k)):
+            if item is not None and str(item).strip():
+                zone_base_hints.append(item)
+
+    zone_base_keys: set[str] = set()
+    unique_base_hints: List[Any] = []
+    for ph in zone_base_hints:
+        lbl = str(ph.get("label") or ph.get("name") or ph.get("id") or "").strip() if isinstance(ph, dict) else str(ph).strip()
+        key = lbl.lower()
+        if not key or key in zone_base_keys or key in existing_labels:
+            continue
+        zone_base_keys.add(key)
+        unique_base_hints.append(ph)
+
+    beat_only_map: Dict[str, Tuple[Any, List[str]]] = {}
+    for bi_local, rb in enumerate(raw_beats_in_zone):
+        rb_id = str(rb.get("beatId") or rb.get("sceneId") or rb.get("shotId") or rb.get("id") or f"beat_{bi_local + 1:02d}")
+        vis = as_dict(rb.get("visual"))
+        cands: List[Any] = []
+        fo = vis.get("focusObject") or rb.get("focusObject")
+        if fo is not None and str(fo).strip():
+            cands.append(fo)
+        for vp in as_list(vis.get("props") or rb.get("keyProps")):
+            if vp is not None and str(vp).strip():
+                cands.append(vp)
+        for ph in cands:
+            lbl = str(ph.get("label") or ph.get("name") or ph.get("id") or "").strip() if isinstance(ph, dict) else str(ph).strip()
+            key = lbl.lower()
+            if not key or key in zone_base_keys or key in existing_labels:
+                continue
+            if key not in beat_only_map:
+                beat_only_map[key] = (ph, [rb_id])
+            elif rb_id not in beat_only_map[key][1]:
+                beat_only_map[key][1].append(rb_id)
+
+    all_hint_items = list(unique_base_hints[:4]) + [v[0] for v in list(beat_only_map.values())[:5]]
+    # Check disk-cached AI SVGs for any custom prop labels
+    str_labels = [
+        str(ph.get("label") or ph.get("name") or "") if isinstance(ph, dict) else str(ph)
+        for ph in all_hint_items
+    ]
+    ai_svg_map = load_cached_visual_svgs(topic_title or str(zone.get("name") or ""), str_labels)
+
+    # Compile real flat-cartoon 3D/SVG props (ZERO plinths, ZERO text cards!)
+    if len(objs) < 2:
+        slot = len(objs)
+        for ph in unique_base_hints[:4]:
+            synthesized = compile_real_prop_to_object3d(ph, slot, zone_idx, pal, ai_svg_map=ai_svg_map)
+            if synthesized["id"] not in existing_ids:
+                objs.append(synthesized)
+                existing_ids.add(synthesized["id"])
+                slot += 1
+                compiled = True
+
+        # Compile beat-specific hero focus props WITH `visibleBeatIds` so they ONLY appear in their own beats!
+        beat_prop_slots = (
+            (1.65, -2.0),
+            (-1.55, -2.1),
+            (1.75, -2.6),
+            (-1.65, -2.6),
+            (0.0, -2.8),
+        )
+        for bp_i, (_k, (ph, beat_ids)) in enumerate(list(beat_only_map.items())[:5]):
+            synthesized = compile_real_prop_to_object3d(ph, slot, zone_idx, pal, ai_svg_map=ai_svg_map)
+            if synthesized["id"] not in existing_ids:
+                bx, bz = beat_prop_slots[bp_i % len(beat_prop_slots)]
+                cur_y = float(synthesized.get("position", [0, 0, 0])[1])
+                synthesized["position"] = [bx, cur_y, bz]
+                synthesized["visibleBeatIds"] = list(beat_ids)
+                objs.append(synthesized)
+                existing_ids.add(synthesized["id"])
+                slot += 1
+                compiled = True
+
+        # Still < 2 objects? Add authentic scenic props for this `groundType` (NEVER zone-name text signs!)
+        for def_prop in default_scenery_props_for_ground_type(ground_type):
+            if len(objs) >= 2:
+                break
+            synthesized = compile_real_prop_to_object3d(def_prop, len(objs), zone_idx, pal, ai_svg_map=ai_svg_map)
+            if synthesized["id"] not in existing_ids:
+                objs.append(synthesized)
+                existing_ids.add(synthesized["id"])
+                compiled = True
+
+    # Attach real parallax `backdropSvg` / `backdropLayers` (clean illustration, ZERO giant text board!)
+    bl = list(zone.get("backdropLayers") or []) if isinstance(zone.get("backdropLayers"), list) else []
+    explicit_bg_svg = as_list(zone.get("backdropSvg"))
+    if explicit_bg_svg and not bl:
+        for bi, b_item in enumerate(explicit_bg_svg):
+            if isinstance(b_item, dict) and b_item.get("svgMarkup"):
+                bl.append(dict(b_item))
+            elif isinstance(b_item, str) and "<svg" in b_item:
+                bl.append({"id": f"bg_svg_{zone_idx}_{bi}", "depth": "far_bg", "z": -15.0 - bi * 2.0, "svgMarkup": b_item})
+    if not bl and (compiled or len(objs) < 2):
+        bl = build_parallax_backdrop_layers(ground_type, pal)
+        # Mount clean far parallax horizon SVG ONLY for indoor/space/cracked zones where 3D horizon isn't already drawn
+        if ground_type in ("lab_floor", "space_void") and bl and bl[0].get("svgMarkup"):
+            lid = bl[0]["id"]
+            if f"obj_{lid}" not in existing_ids:
+                objs.append({
+                    "id": f"obj_{lid}",
+                    "label": lid,
+                    "position": [0.0, 3.2, -7.8 if ground_type == "lab_floor" else -14.0],
+                    "rotation": [0.0, 0.0, 0.0],
+                    "scale": [1.0, 1.0, 1.0],
+                    "visible": True,
+                    "svgMarkup": bl[0]["svgMarkup"],
+                    "parts": [
+                        {
+                            "id": f"{lid}_plane",
+                            "shape": "plane_svg",
+                            "position": [0.0, 0.0, 0.0],
+                            "scale": [9.5, 4.8, 0.1],
+                            "svgMarkup": bl[0]["svgMarkup"],
+                        }
+                    ],
+                })
+        compiled = True
+
+    zone["objects3D"] = objs
+    zone["backdropLayers"] = bl
+    zone["backdropSvg"] = bl
+    return zone, compiled
 
 
 def _convert_custom_3d_blocks_to_objects3d(blocks: Any, zone_idx: int) -> List[Dict[str, Any]]:
@@ -391,14 +798,156 @@ def _split_vietnamese_clauses(text: str, target_segments: int) -> List[str]:
     return out or [clean]
 
 
+_DUMMY_SPEECH_RE = re.compile(r"^(?:beat|scene|cảnh|nhịp|b|sc)[\s_-]*\d+\.?$", flags=re.IGNORECASE)
+
+
+def _pick_non_empty_text(obj: Any) -> str:
+    """Safely extracts the first non-empty speech string from a dict, list, or string."""
+    if isinstance(obj, str):
+        return obj.strip()
+    if isinstance(obj, dict):
+        for k in ("text", "line", "transcript", "content", "script", "narration", "dialogue", "caption"):
+            v = obj.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        return ""
+    if isinstance(obj, list):
+        parts = [_pick_non_empty_text(x) for x in obj]
+        return " ".join(p for p in parts if p).strip()
+    return ""
+
+
+def extract_speech_text(
+    beat: Dict[str, Any],
+    default_cast_ids: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Universal Speech Extractor for ANY external AI JSON (`UniversalShortsV1`, V7, V2–V6, custom).
+    Checks ALL priority branches without ever stopping early on an empty dict `{}`:
+      1. `speech.text` (or `speech` string)
+      2. `voiceover.text` / `voiceOver.text` (or string)
+      3. `narration` / `narrationText` / `vo` / `voiceText`
+      4. `dialogue` (dict or string)
+      5. `audio.tracks[].text` / `audioTracks[].text` / `speechSegments[].text`
+      6. `text` / `line` / `script` / `content`
+      7. `caption` / `captions` (dict `.text`, list, or string)
+    STRICTLY FORBIDS fabricating dummy `"Beat 1"` / `"b01"` text when real Vietnamese text exists!
+    Returns `{"mode": "narrator"|"dialogue", "speakerId": Optional[str], "lipSyncTargetId": Optional[str], "text": str}`.
+    """
+    if not isinstance(beat, dict):
+        return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}
+
+    def _resolve_mode_and_speaker(src: Dict[str, Any], force_dialogue: bool = False) -> Tuple[str, Optional[str]]:
+        raw_mode = str(src.get("mode") or src.get("type") or src.get("role") or src.get("kind") or "").strip().lower()
+        spk = str(
+            src.get("speakerId")
+            or src.get("lipSyncTargetId")
+            or src.get("speakerCharacterId")
+            or src.get("characterId")
+            or src.get("actorId")
+            or src.get("speaker")
+            or ""
+        ).strip() or None
+        if spk and spk.lower() in ("narrator", "narration", "voiceover", "vo", "none", "null"):
+            spk = None
+        is_dlg = (
+            force_dialogue
+            or raw_mode in ("dialogue", "dialog", "character", "actor", "speech_dialogue", "spoken")
+            or (bool(spk) and raw_mode not in ("narrator", "narration", "voiceover", "vo"))
+        )
+        if is_dlg and not spk and default_cast_ids:
+            spk = default_cast_ids[0]
+        if is_dlg and spk:
+            return "dialogue", spk
+        return "narrator", None
+
+    # Branch 1 & 2 & 4: structured speech / voiceover / dialogue containers
+    for key, force_dlg in (
+        ("speech", False),
+        ("voiceover", False),
+        ("voiceOver", False),
+        ("dialogue", True),
+        ("narration", False),
+        ("narrationText", False),
+        ("vo", False),
+        ("voiceText", False),
+    ):
+        val = beat.get(key)
+        if val is None:
+            continue
+        if isinstance(val, dict):
+            txt = _pick_non_empty_text(val)
+            if txt:
+                mode, spk = _resolve_mode_and_speaker(val, force_dialogue=force_dlg)
+                return {"mode": mode, "speakerId": spk, "lipSyncTargetId": spk, "text": txt}
+        elif isinstance(val, str) and val.strip():
+            mode = "dialogue" if force_dlg else "narrator"
+            spk = str(beat.get("speakerId") or beat.get("characterId") or "").strip() or None
+            if mode != "dialogue" or not spk:
+                mode, spk = "narrator", None
+            return {"mode": mode, "speakerId": spk, "lipSyncTargetId": spk, "text": val.strip()}
+        elif isinstance(val, list) and val:
+            txt = _pick_non_empty_text(val)
+            if txt:
+                first_d = next((x for x in val if isinstance(x, dict)), {})
+                mode, spk = _resolve_mode_and_speaker(first_d, force_dialogue=force_dlg)
+                return {"mode": mode, "speakerId": spk, "lipSyncTargetId": spk, "text": txt}
+
+    # Branch 5: `audio.tracks[]` / `audioTracks[]` / `speechSegments[]`
+    audio_obj = beat.get("audio")
+    tracks = None
+    if isinstance(audio_obj, dict) and isinstance(audio_obj.get("tracks"), list):
+        tracks = audio_obj["tracks"]
+    elif isinstance(audio_obj, list):
+        tracks = audio_obj
+    elif isinstance(beat.get("audioTracks"), list):
+        tracks = beat["audioTracks"]
+    elif isinstance(beat.get("speechSegments"), list):
+        tracks = beat["speechSegments"]
+    if isinstance(tracks, list):
+        for tr in tracks:
+            if not isinstance(tr, dict):
+                continue
+            tk = str(tr.get("type") or tr.get("kind") or tr.get("role") or "").lower()
+            if tk in ("sfx", "foley", "sound_effect", "effect", "bgm", "music", "ambience", "ambient"):
+                continue
+            txt = _pick_non_empty_text(tr)
+            if txt:
+                mode, spk = _resolve_mode_and_speaker(tr)
+                return {"mode": mode, "speakerId": spk, "lipSyncTargetId": spk, "text": txt}
+
+    # Branch 6: plain text keys (`text`, `line`, `script`, `content`)
+    for key in ("text", "line", "script", "content"):
+        v = beat.get(key)
+        if isinstance(v, str) and v.strip():
+            return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": v.strip()}
+
+    # Branch 7: `caption` / `captions`
+    for key in ("caption", "captions"):
+        txt = _pick_non_empty_text(beat.get(key))
+        if txt:
+            return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": txt}
+
+    # Last-resort real descriptive text (NEVER dummy "Beat 1" if description/visual action exists!)
+    vis_desc = str(as_dict(beat.get("visual")).get("actionDescription") or "").strip()
+    desc = str(beat.get("description") or vis_desc or "").strip()
+    if desc and not _DUMMY_SPEECH_RE.match(desc):
+        return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": desc}
+
+    title = str(beat.get("title") or "").strip()
+    if title and not _DUMMY_SPEECH_RE.match(title):
+        return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": title}
+
+    return {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}
+
+
 def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids: List[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
     """
     Extracts ordered speech items (`[{mode, speakerId, lipSyncTargetId, text, durationSec}]`),
     SFX cues, and optional BGM mood from ANY external AI audio/speech layout:
-      - `speech: { mode, speakerId, lipSyncTargetId, text }`
-      - `speechSegments: [...]`
       - `audio: { tracks: [...] }` / `audioTracks: [...]`
-      - `voiceover` / `narration` / `narrationText` / `dialogue` / `text`
+      - `speechSegments: [...]`
+      - `speech` / `voiceover` / `voiceOver` / `dialogue` / `narration` / `text` / `caption`
     Strictly enforces narrator lip-sync lock (`lipSyncTargetId = None`).
     """
     speech_items: List[Dict[str, Any]] = []
@@ -432,20 +981,22 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
             if t_kind in ("sfx", "foley", "sound_effect", "effect"):
                 sfx_cues.append({
                     "kind": str(tr.get("sfx") or tr.get("name") or tr.get("id") or tr.get("cue") or "wind_whoosh_soft"),
-                    "atNorm": float(tr.get("atNorm") or 0.2),
+                    "atNorm": safe_float(tr.get("atNorm"), 0.2, 0.0, 1.0),
                 })
                 continue
             if t_kind in ("bgm", "music", "ambience", "ambient"):
                 if tr.get("mood") or tr.get("name"):
                     bgm_mood = str(tr.get("mood") or tr.get("name"))
                 continue
-            txt = str(tr.get("text") or tr.get("transcript") or tr.get("line") or tr.get("script") or "").strip()
+            txt = _pick_non_empty_text(tr)
             if not txt:
                 continue
-            is_dlg = t_kind in ("dialogue", "dialog", "character", "actor", "speech_dialogue") or bool(
-                tr.get("speakerId") or tr.get("characterId") or tr.get("actorId")
-            ) and t_kind not in ("narrator", "narration", "voiceover", "vo")
             speaker = str(tr.get("speakerId") or tr.get("characterId") or tr.get("actorId") or "").strip() or None
+            if speaker and speaker.lower() in ("narrator", "narration", "voiceover", "vo", "none", "null"):
+                speaker = None
+            is_dlg = t_kind in ("dialogue", "dialog", "character", "actor", "speech_dialogue") or (
+                bool(speaker) and t_kind not in ("narrator", "narration", "voiceover", "vo")
+            )
             if is_dlg and not speaker and default_cast_ids:
                 speaker = default_cast_ids[0]
             dur = None
@@ -466,7 +1017,7 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
         for seg in scene["speechSegments"]:
             if not isinstance(seg, dict):
                 continue
-            txt = str(seg.get("text") or "").strip()
+            txt = _pick_non_empty_text(seg)
             if not txt:
                 continue
             kind = str(seg.get("kind") or seg.get("mode") or "narrator").lower()
@@ -480,61 +1031,50 @@ def _extract_speech_items_and_audio_cues(scene: Dict[str, Any], default_cast_ids
                 "durationSec": float(seg["endSec"] - seg["startSec"]) if (isinstance(seg.get("startSec"), (int, float)) and isinstance(seg.get("endSec"), (int, float)) and seg["endSec"] > seg["startSec"]) else None,
             })
 
-    # 4. Standard `speech` OR `voiceover` field (dict, list[dict], or string — UniversalShortsV1!)
+    # 4. Check list-shaped `speech` / `voiceover` directly
     if not speech_items:
-        raw_sp = scene.get("speech") if scene.get("speech") is not None else scene.get("voiceover")
-        if isinstance(raw_sp, list) and raw_sp:
-            for item in raw_sp:
-                if isinstance(item, dict):
-                    txt = str(item.get("text") or item.get("line") or "").strip()
-                    if not txt:
-                        continue
-                    mode = str(item.get("mode") or "narrator").lower()
-                    spk = str(item.get("speakerId") or item.get("characterId") or "").strip() or None
-                    is_dlg = mode == "dialogue" and bool(spk)
-                    speech_items.append({"mode": "dialogue" if is_dlg else "narrator", "speakerId": spk if is_dlg else None, "lipSyncTargetId": spk if is_dlg else None, "text": txt, "durationSec": None})
-                elif isinstance(item, str) and item.strip():
-                    speech_items.append({"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": item.strip(), "durationSec": None})
-        elif isinstance(raw_sp, str) and raw_sp.strip():
-            speech_items.append({"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": raw_sp.strip(), "durationSec": None})
-        elif isinstance(raw_sp, dict):
-            txt = str(raw_sp.get("text") or raw_sp.get("line") or raw_sp.get("transcript") or "").strip()
-            mode = str(raw_sp.get("mode") or raw_sp.get("role") or "narrator").lower()
-            spk = str(raw_sp.get("speakerId") or raw_sp.get("characterId") or raw_sp.get("actorId") or "").strip() or None
-            is_dlg = mode == "dialogue" and bool(spk)
-            if txt:
-                speech_items.append({
-                    "mode": "dialogue" if is_dlg else "narrator",
-                    "speakerId": spk if is_dlg else None,
-                    "lipSyncTargetId": spk if is_dlg else None,
-                    "text": txt,
-                    "durationSec": None,
-                })
+        for sp_key in ("speech", "voiceover", "voiceOver"):
+            raw_sp = scene.get(sp_key)
+            if isinstance(raw_sp, list) and raw_sp:
+                for item in raw_sp:
+                    if isinstance(item, dict):
+                        txt = _pick_non_empty_text(item)
+                        if not txt:
+                            continue
+                        mode = str(item.get("mode") or item.get("role") or "narrator").lower()
+                        spk = str(item.get("speakerId") or item.get("characterId") or "").strip() or None
+                        is_dlg = mode == "dialogue" and bool(spk)
+                        speech_items.append({"mode": "dialogue" if is_dlg else "narrator", "speakerId": spk if is_dlg else None, "lipSyncTargetId": spk if is_dlg else None, "text": txt, "durationSec": None})
+                    elif isinstance(item, str) and item.strip():
+                        speech_items.append({"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": item.strip(), "durationSec": None})
+                if speech_items:
+                    break
 
-    # 5. Fallback plain keys (`narration`, `narrationText`, `dialogue`, `text`)
+    # 5. Universal Priority Extractor (`speech` -> `voiceover` -> `narration` -> `dialogue` -> `text` -> `caption`)
+    # NEVER stops early on an empty `speech: {}` dict!
     if not speech_items:
-        fallback_txt = str(
-            scene.get("narration")
-            or scene.get("narrationText")
-            or scene.get("text")
-            or scene.get("description")
-            or scene.get("title")
-            or ""
-        ).strip()
-        if fallback_txt:
+        extracted = extract_speech_text(scene, default_cast_ids=default_cast_ids)
+        if extracted["text"]:
             speech_items.append({
-                "mode": "narrator",
-                "speakerId": None,
-                "lipSyncTargetId": None,
-                "text": fallback_txt,
+                "mode": extracted["mode"],
+                "speakerId": extracted["speakerId"],
+                "lipSyncTargetId": extracted["lipSyncTargetId"],
+                "text": extracted["text"],
                 "durationSec": None,
             })
 
     return speech_items, sfx_cues, bgm_mood
 
 
-def _extract_scene_staging(scene: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Extracts `staging[]` from `staging`, `actors`, `characters`, `characterStates`, or `visual.characters` (list or dict)."""
+def _extract_scene_staging(
+    scene: Dict[str, Any],
+    cast_name_to_id: Optional[Dict[str, str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Extracts `staging[]` from `staging`, `actors`, `characters`, `characterStates`, or
+    `visual.characters` (list or dict), mapping string positions (`'center'`, `'left'`, `'right'`, ...)
+    into real 3D coordinates `[x, y, z]` and matching character names/aliases against `cast[]`.
+    """
     visual_obj = as_dict(scene.get("visual"))
     raw = (
         scene.get("staging")
@@ -547,17 +1087,114 @@ def _extract_scene_staging(scene: Dict[str, Any]) -> List[Dict[str, Any]]:
     )
     items = normalize_named_collection_to_list(raw, id_key="characterId")
     out: List[Dict[str, Any]] = []
+    name_lookup = cast_name_to_id or {}
     for idx, item in enumerate(items):
         st = copy.deepcopy(item)
-        cid = str(st.get("characterId") or st.get("actorId") or st.get("id") or "").strip()
-        if not cid:
+        raw_cid = str(
+            st.get("characterId")
+            or st.get("actorId")
+            or st.get("id")
+            or st.get("name")
+            or ""
+        ).strip()
+        if not raw_cid:
             continue
+        cid = name_lookup.get(raw_cid.lower(), raw_cid)
         st["characterId"] = cid
-        if "position" not in st:
-            st["position"] = st.get("pos") or st.get("localPos") or [((idx % 3) - 1) * 1.1, 0.0, 1.4]
-        if "expression" not in st and (st.get("mood") or st.get("emotion")):
-            st["expression"] = st.get("mood") or st.get("emotion")
+        raw_pos = st.get("position") if st.get("position") is not None else (st.get("pos") if st.get("pos") is not None else st.get("localPos"))
+        st["position"] = parse_position_3d(raw_pos, default=(((idx % 3) - 1) * 1.15, 0.0, 1.5), index=idx)
+        if "expression" not in st and (st.get("mood") or st.get("emotion") or st.get("pose")):
+            st["expression"] = st.get("mood") or st.get("emotion") or st.get("pose")
+        if not st.get("action") and st.get("pose"):
+            st["action"] = str(st.get("pose"))
         out.append(st)
+    return out
+
+
+def _aim_camera_at_beat_subject(
+    cam: Dict[str, Any],
+    staging: List[Dict[str, Any]],
+    zone: Optional[Dict[str, Any]],
+    shot_type: str,
+    beat_idx: int,
+    beat_env: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Guarantees every beat's 3D camera aims directly at its real visible subject
+    (staged characters OR hero 3D zone objects) when no explicit numeric `fromPos` was provided.
+    """
+    out = copy.deepcopy(cam) if isinstance(cam, dict) else {}
+    has_explicit_coords = (
+        (
+            isinstance(out.get("fromPos"), (list, tuple))
+            and len(out["fromPos"]) == 3
+            and isinstance(out.get("fromTarget"), (list, tuple))
+            and len(out["fromTarget"]) == 3
+        )
+        or (out.get("position") is not None and (out.get("target") is not None or out.get("lookAt") is not None))
+    )
+    if has_explicit_coords:
+        out["shotType"] = shot_type
+        return out
+
+    preset = copy.deepcopy(_SHOT_CAMERA_PRESETS.get(shot_type, _SHOT_CAMERA_PRESETS["crane_wide_3d"]))
+    explicit_fov = out.get("fov")
+    # Determine focal center from staged characters or hero zone prop
+    tx, ty, tz = 0.0, 1.55, 0.4
+    if staging:
+        xs = [safe_float(s["position"][0], 0.0) for s in staging if isinstance(s.get("position"), (list, tuple)) and len(s["position"]) >= 3]
+        zs = [safe_float(s["position"][2], 1.5) for s in staging if isinstance(s.get("position"), (list, tuple)) and len(s["position"]) >= 3]
+        if xs and zs:
+            tx = sum(xs) / float(len(xs))
+            tz = sum(zs) / float(len(zs))
+            ty = 1.55 if shot_type in ("character_reaction", "character_two_hand_demo") else 1.45
+    elif zone and isinstance(zone.get("objects3D"), list) and zone["objects3D"]:
+        hero_obj = zone["objects3D"][0]
+        hp = hero_obj.get("position")
+        if isinstance(hp, (list, tuple)) and len(hp) >= 3:
+            tx = safe_float(hp[0], 0.0)
+            ty = max(1.3, safe_float(hp[1], 0.0) + 1.35)
+            tz = safe_float(hp[2], -2.0)
+
+    sign = 1.0 if beat_idx % 2 == 0 else -1.0
+    if shot_type in ("character_reaction", "character_two_hand_demo"):
+        dist = 4.6 if shot_type == "character_reaction" else 5.4
+        out["fromPos"] = [round(tx + 0.5 * sign, 2), round(ty + 0.25, 2), round(tz + dist, 2)]
+        out["toPos"] = [round(tx - 0.35 * sign, 2), round(ty + 0.2, 2), round(tz + dist - 0.7, 2)]
+        out["fromTarget"] = [round(tx, 2), round(ty, 2), round(tz, 2)]
+        out["toTarget"] = [round(tx, 2), round(ty, 2), round(tz, 2)]
+        out["fov"] = explicit_fov if explicit_fov is not None else 40.0
+    elif shot_type in ("macro_detail_3d", "diegetic_screen_push"):
+        # Aim toward hero prop while keeping any staged foreground character cleanly visible in 9:16!
+        ptx, pty, ptz = tx, ty, tz
+        if zone and isinstance(zone.get("objects3D"), list) and zone["objects3D"]:
+            hp = zone["objects3D"][0].get("position")
+            if isinstance(hp, (list, tuple)) and len(hp) >= 3:
+                hx, hy, hz = safe_float(hp[0], 0.0), max(1.5, safe_float(hp[1], 0.0) + 1.4), safe_float(hp[2], -2.0)
+                if staging:
+                    ptx = (hx * 0.52 + tx * 0.48)
+                    pty = (hy * 0.52 + ty * 0.48)
+                    ptz = (hz * 0.5 + tz * 0.5)
+                else:
+                    ptx, pty, ptz = hx, hy, hz
+        dist_m = 6.2 if staging else 5.0
+        out["fromPos"] = [round(ptx + 0.9 * sign, 2), round(pty + 0.35, 2), round(ptz + dist_m, 2)]
+        out["toPos"] = [round(ptx + 0.3 * sign, 2), round(pty + 0.25, 2), round(ptz + dist_m - 0.9, 2)]
+        out["fromTarget"] = [round(ptx, 2), round(pty, 2), round(ptz, 2)]
+        out["toTarget"] = [round(ptx, 2), round(pty, 2), round(ptz, 2)]
+        out["fov"] = explicit_fov if explicit_fov is not None else (46.0 if staging else 38.0)
+    else:
+        # When looking up at a starry dark sky beat (`starfieldOpacity >= 0.6`), tilt camera subtly upward so the pitch-black starfield fills ~40% of the 9:16 frame!
+        is_starry_sky = bool(beat_env and safe_float(beat_env.get("starfieldOpacity"), 0.0) >= 0.6)
+        sky_cam_y = 1.95 if is_starry_sky else round(preset["fromPos"][1] * 0.85, 2)
+        sky_cam_y_to = 1.85 if is_starry_sky else round(preset["toPos"][1] * 0.85, 2)
+        sky_tgt_y = round(ty + 0.95, 2) if is_starry_sky else round(ty, 2)
+        out["fromPos"] = [round(tx + preset["fromPos"][0] * 0.65 * sign, 2), sky_cam_y, round(max(6.8, tz + 6.4), 2)]
+        out["toPos"] = [round(tx + preset["toPos"][0] * 0.5 * sign, 2), sky_cam_y_to, round(max(5.8, tz + 5.4), 2)]
+        out["fromTarget"] = [round(tx, 2), sky_tgt_y, round(min(tz, 0.2), 2)]
+        out["toTarget"] = [round(tx, 2), sky_tgt_y, round(min(tz, 0.2), 2)]
+        out["fov"] = explicit_fov if explicit_fov is not None else (48.0 if is_starry_sky else preset["fov"])
+    out["shotType"] = shot_type
     return out
 
 
@@ -769,6 +1406,7 @@ def normalize_external_v7_json(
                 break
     norm_cast: List[Dict[str, Any]] = []
     cast_ids_seen: set[str] = set()
+    cast_name_to_id: Dict[str, str] = {}
     for ci, c_raw in enumerate(raw_cast):
         if not isinstance(c_raw, dict):
             continue
@@ -776,7 +1414,10 @@ def normalize_external_v7_json(
         cid = str(c.get("id") or c.get("characterId") or c.get("actorId") or f"char_{ci + 1}")
         c["id"] = cid
         c["name"] = str(c.get("name") or cid)
+        c = _enrich_cast_member_dna(c, ci)
         cast_ids_seen.add(cid)
+        cast_name_to_id[cid.lower()] = cid
+        cast_name_to_id[c["name"].strip().lower()] = cid
         norm_cast.append(c)
 
     # 4. Extract Source Sequence (`beats` OR external `scenes` / `shots` / `segments` / `timeline`)
@@ -842,19 +1483,45 @@ def normalize_external_v7_json(
 
     # Auto-register any actors referenced in scenes/beats that weren't listed in `cast[]`
     for sc in raw_items:
-        for st in _extract_scene_staging(sc):
+        for st in _extract_scene_staging(sc, cast_name_to_id=cast_name_to_id):
             cid = st["characterId"]
             if cid and cid not in cast_ids_seen:
                 cast_ids_seen.add(cid)
-                norm_cast.append({"id": cid, "name": cid.replace("_", " ").title()})
+                new_cm = _enrich_cast_member_dna({"id": cid, "name": cid.replace("_", " ").title()}, len(norm_cast))
+                cast_name_to_id[cid.lower()] = cid
+                cast_name_to_id[new_cm["name"].lower()] = cid
+                norm_cast.append(new_cm)
                 normalized = True
 
     default_zone_id = norm_zones[0]["id"]
     cast_id_list = [c["id"] for c in norm_cast]
 
+    # Tier 1 Procedural 3D Scene Compiler: ensure EVERY zone has real 3D scenery (`objects3D` + `backdropLayers` + `atmosphere`)!
+    raw_beats_by_zone: Dict[str, List[Dict[str, Any]]] = {z["id"]: [] for z in norm_zones}
+    for sc in raw_items:
+        rz = str(sc.get("zoneId") or sc.get("locationId") or sc.get("zone") or sc.get("setId") or default_zone_id)
+        if rz not in raw_beats_by_zone:
+            rz = default_zone_id
+        raw_beats_by_zone[rz].append(sc)
+
+    procedural_compiled_zones = 0
+    for zi, z in enumerate(norm_zones):
+        z, was_compiled = _compile_procedural_3d_zone(
+            z, zi, raw_beats_by_zone.get(z["id"], []), topic_title=str(data.get("title") or "")
+        )
+        if was_compiled:
+            procedural_compiled_zones += 1
+            normalized = True
+    if procedural_compiled_zones > 0:
+        actions.append(
+            f"Asset & Scene Compiler: đã dựng bối cảnh thật, vật dụng 3D/SVG & nền parallax cho {procedural_compiled_zones} zone."
+        )
+    zones_by_id_norm: Dict[str, Dict[str, Any]] = {z["id"]: z for z in norm_zones}
+
     # 5. Convert & Split Scenes -> Snappy V7 Beats (1.5–2.8s per beat when splitting long scenes!)
     norm_beats: List[Dict[str, Any]] = []
     source_scene_count = len(raw_items)
+    already_paced_beats = (not using_external_scenes) and source_scene_count >= 8
     split_occurred = False
     global_shot_cursor = 0
 
@@ -864,24 +1531,35 @@ def normalize_external_v7_json(
         if zid not in zone_ids_seen:
             zid = default_zone_id
 
-        scene_dur = float(sc.get("durationSec") or sc.get("duration") or 2.4)
-        scene_staging = _extract_scene_staging(sc)
+        scene_dur = safe_float(sc.get("durationSec") or sc.get("duration"), 2.4, 0.8, 30.0)
+        scene_staging = _extract_scene_staging(sc, cast_name_to_id=cast_name_to_id)
         if any(k in sc for k in ("actors", "characters", "characterStates")) and "staging" not in sc:
             normalized = True
-        if "audio" in sc or "audioTracks" in sc or "speechSegments" in sc:
+        if "audio" in sc or "audioTracks" in sc or "speechSegments" in sc or "voiceover" in sc:
             normalized = True
 
         speech_items, scene_sfx, scene_bgm = _extract_speech_items_and_audio_cues(sc, cast_id_list)
         if not speech_items:
-            speech_items = [{"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": str(sc.get("title") or f"Cảnh {si + 1}."), "durationSec": None}]
+            vis_desc = str(as_dict(sc.get("visual")).get("actionDescription") or "").strip()
+            fallback_line = vis_desc or str(sc.get("description") or "").strip()
+            if not fallback_line:
+                t_cand = str(sc.get("title") or "").strip()
+                fallback_line = t_cand if (t_cand and not _DUMMY_SPEECH_RE.match(t_cand)) else f"Diễn biến tại {zones_by_id_norm.get(zid, {}).get('name', 'bối cảnh')}."
+            speech_items = [{"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": fallback_line, "durationSec": None}]
 
-        # Expand long single speech items (> 3.5s or > 24 words) into snappy 1.5–2.8s sub-beats!
+        # Expand long single speech items into snappy 1.5–2.8s sub-beats!
+        # Preserve exact 1-to-1 beat count when JSON already supplies >= 8 paced `beats[]` (e.g. 17-beat UniversalShortsV1)!
         expanded_sub_speeches: List[Dict[str, Any]] = []
         per_item_est = scene_dur / float(max(1, len(speech_items)))
         for item in speech_items:
-            item_dur = float(item.get("durationSec") or per_item_est)
+            item_dur = safe_float(item.get("durationSec"), per_item_est, 0.8, 30.0)
             words_n = len(str(item.get("text") or "").split())
-            if item_dur > 3.5 or (using_external_scenes and words_n > 22):
+            should_split = (
+                (item_dur > 6.5)
+                if already_paced_beats
+                else (item_dur > 3.5 or (using_external_scenes and words_n > 22))
+            )
+            if should_split:
                 # Target ~2.2s per V7 beat (strictly inside 1.5–2.8s rhythm!)
                 n_chunks = max(2, int(round(max(item_dur / 2.2, words_n / 13.0))))
                 n_chunks = min(6, n_chunks)
@@ -912,12 +1590,17 @@ def normalize_external_v7_json(
                     "durationSec": round(d_clamped, 2),
                 })
 
-        # Ensure any dialogue speaker exists in cast[]
+        # Ensure any dialogue speaker exists in cast[] (resolving name aliases cleanly!)
         for sub_sp in expanded_sub_speeches:
-            if sub_sp["mode"] == "dialogue" and sub_sp["speakerId"] and sub_sp["speakerId"] not in cast_ids_seen:
-                cid = sub_sp["speakerId"]
-                cast_ids_seen.add(cid)
-                norm_cast.append({"id": cid, "name": cid.replace("_", " ").title()})
+            if sub_sp["mode"] == "dialogue" and sub_sp["speakerId"]:
+                resolved_spk = cast_name_to_id.get(str(sub_sp["speakerId"]).strip().lower(), str(sub_sp["speakerId"]).strip())
+                sub_sp["speakerId"] = resolved_spk
+                sub_sp["lipSyncTargetId"] = resolved_spk
+                if resolved_spk not in cast_ids_seen:
+                    cast_ids_seen.add(resolved_spk)
+                    new_cm = _enrich_cast_member_dna({"id": resolved_spk, "name": resolved_spk.replace("_", " ").title()}, len(norm_cast))
+                    cast_name_to_id[resolved_spk.lower()] = resolved_spk
+                    norm_cast.append(new_cm)
 
         visual_obj = as_dict(sc.get("visual"))
         base_cam = as_dict(sc.get("camera")) or as_dict(visual_obj.get("camera"))
@@ -930,8 +1613,25 @@ def normalize_external_v7_json(
         ).strip()
 
         # Extract UniversalShortsV1 `explainerOverlay` (singular dict OR list) + `explainerOverlays`
+        # HARD RULE: if `enabled === false` (or `show === false`), mark `explainerDisabled = True` -> ZERO overlay!
         raw_expl = sc.get("explainerOverlays") if sc.get("explainerOverlays") is not None else sc.get("explainerOverlay")
-        scene_explainers = [x for x in as_list(raw_expl) if isinstance(x, dict)]
+        explainer_disabled = False
+        scene_explainers: List[Dict[str, Any]] = []
+        if isinstance(raw_expl, dict) and (raw_expl.get("enabled") is False or raw_expl.get("show") is False):
+            explainer_disabled = True
+        elif raw_expl is False:
+            explainer_disabled = True
+        else:
+            for x in as_list(raw_expl):
+                if not isinstance(x, dict):
+                    continue
+                if x.get("enabled") is False or x.get("show") is False:
+                    explainer_disabled = True
+                    continue
+                ov_copy = copy.deepcopy(x)
+                if ov_copy.get("position") is not None:
+                    ov_copy["position"] = map_overlay_position_safe_zone(ov_copy.get("position"))
+                scene_explainers.append(ov_copy)
 
         # Extract UniversalShortsV1 `captions` (dict `{text, highlightWords}`, list[dict], list[str], or str)
         raw_caps = sc.get("captions")
@@ -953,35 +1653,104 @@ def normalize_external_v7_json(
         elif isinstance(raw_caps, str) and raw_caps.strip():
             scene_captions.append({"text": raw_caps.strip()})
 
-        # Safely normalize `vfx` (dict OR list[dict] -> dict)
+        # Safely normalize `vfx` (dict OR list[dict] OR list[str]) + Real Dynamic VFX Engine effects!
         raw_vfx = sc.get("vfx")
-        scene_vfx: Optional[Dict[str, Any]] = None
+        scene_vfx: Dict[str, Any] = {}
         if isinstance(raw_vfx, dict):
             scene_vfx = copy.deepcopy(raw_vfx)
         elif isinstance(raw_vfx, list):
-            merged_vfx: Dict[str, Any] = {}
             for vi in raw_vfx:
                 if isinstance(vi, dict):
                     if vi.get("type") == "vignette" and vi.get("strength") is not None:
-                        merged_vfx["vignette"] = float(vi["strength"])
+                        scene_vfx["vignette"] = safe_float(vi["strength"], 0.18, 0.0, 0.5)
                     else:
-                        merged_vfx.update(vi)
-            scene_vfx = merged_vfx or None
+                        scene_vfx.update(vi)
+
+        raw_tr_val = sc.get("transition")
+        beat_entry_transition = str(
+            sc.get("entryTransition")
+            or sc.get("transitionIn")
+            or (raw_tr_val if isinstance(raw_tr_val, str) else as_dict(raw_tr_val).get("type"))
+            or sc.get("transitionType")
+            or "hard_cut"
+        ).strip().lower()
+
+        # Enrich staging poses & expressions from beat-level cues (`actionDescription`, `speech`, explicit `pose`/`expression`)
+        beat_text_preview = " ".join(str(x.get("text") or "") for x in expanded_sub_speeches)
+        beat_action_blob = f"{visual_obj.get('actionDescription', '')} {beat_text_preview}".lower()
+        for st in scene_staging:
+            cur_pose = str(st.get("pose") or "").strip().lower()
+            cur_expr = str(st.get("expression") or "").strip().lower()
+            if not cur_pose or cur_pose in ("neutral", "idle"):
+                if any(k in beat_action_blob for k in ("ôm tai", "bịt tai", "cover_ears", "màng nhĩ", "vỡ tai")):
+                    st["pose"] = "cover_ears"
+                elif any(k in beat_action_blob for k in ("che đầu", "shield_head", "tia uv", "cực tím", "cháy nắng", "rát da")):
+                    st["pose"] = "shield_head"
+                elif any(k in beat_action_blob for k in ("rơi xuống", "rơi tự do", "panic_fall", "sụp xuống")):
+                    st["pose"] = "panic_fall"
+                elif any(k in beat_action_blob for k in ("chỉ lên", "nhìn lên", "ngước nhìn", "point_up", "bầu trời")):
+                    st["pose"] = "point_up"
+                    st.setdefault("gazeTarget", "up")
+                elif any(k in beat_action_blob for k in ("máy tính bảng", "tablet", "hold_tablet", "bảng số liệu")):
+                    st["pose"] = "hold_tablet"
+                elif any(k in beat_action_blob for k in ("thở phào", "hít sâu", "deep_breath", "trở lại bình thường")):
+                    st["pose"] = "deep_breath"
+                elif any(k in beat_action_blob for k in ("tự tin", "chống nạnh", "khoanh tay", "idle_confident", "tự đắc")):
+                    st["pose"] = "idle_confident"
+            if not cur_expr or cur_expr in ("neutral", "calm_smile"):
+                if any(k in beat_action_blob for k in ("ôm tai", "màng nhĩ", "đau đớn", "nhăn mặt", "cháy nắng", "rát", "pain")):
+                    st["expression"] = "pain"
+                elif any(k in beat_action_blob for k in ("hoảng loạn", "hét", "rơi tự do", "panic", "kinh hoàng")):
+                    st["expression"] = "panic"
+                elif any(k in beat_action_blob for k in ("sốc", "bàng hoàng", "tối đen", "đen kịt", "shock")):
+                    st["expression"] = "shocked"
+                elif any(k in beat_action_blob for k in ("thở phào", "nhẹ nhõm", "relieved", "an toàn")):
+                    st["expression"] = "relieved"
+                elif any(k in beat_action_blob for k in ("tự tin", "tự đắc", "smug", "nhếch mép")):
+                    st["expression"] = "smug"
+                elif any(k in beat_action_blob for k in ("nghiêm túc", "cảnh báo", "serious")):
+                    st["expression"] = "serious"
 
         for sub_i, sub_sp in enumerate(expanded_sub_speeches):
             beat_id = base_id if len(expanded_sub_speeches) == 1 else f"{base_id}_{sub_i + 1}"
+            # Compute real per-beat environment & dynamic VFX layers!
+            zone_ref = zones_by_id_norm.get(zid) or {}
+            beat_env = infer_environment_spec(sc, base_env=as_dict(zone_ref.get("environment")), text_hint=sub_sp["text"])
+            dyn_effects = infer_beat_vfx_effects(sc, text_hint=sub_sp["text"])
+            beat_vfx_out = copy.deepcopy(scene_vfx) if scene_vfx else {}
+            if dyn_effects:
+                prev_effs = [str(e) for e in as_list(beat_vfx_out.get("effects")) if e]
+                for ef in dyn_effects:
+                    if ef not in prev_effs:
+                        prev_effs.append(ef)
+                beat_vfx_out["effects"] = prev_effs
+            if "pressure_wave" in dyn_effects and not beat_vfx_out.get("microShakeSec"):
+                beat_vfx_out["microShakeSec"] = 0.35
+            if "freeze_desaturate" in dyn_effects:
+                beat_vfx_out.setdefault("desaturate", 0.35)
+                beat_vfx_out.setdefault("transitionFlashSec", 0.07)
+            if "vignette_focus" in dyn_effects:
+                beat_vfx_out.setdefault("vignette", 0.28)
             # Choose shotType: keep native shot on sub_i == 0 if specified, rotate 3D spatial shots on split sub-beats!
             if sub_i == 0 and base_shot:
                 chosen_shot = base_shot
-                cam_out = copy.deepcopy(base_cam)
-                cam_out["shotType"] = chosen_shot
+                cam_out = _aim_camera_at_beat_subject(
+                    base_cam, scene_staging, zones_by_id_norm.get(zid), chosen_shot, len(norm_beats), beat_env=beat_env
+                )
             else:
                 if sub_sp["mode"] == "dialogue" and sub_i % 2 == 1:
                     chosen_shot = "character_two_hand_demo"
                 else:
                     chosen_shot = _SPATIAL_SHOT_ROTATION[global_shot_cursor % len(_SPATIAL_SHOT_ROTATION)]
                     global_shot_cursor += 1
-                cam_out = _apply_camera_for_shot(base_cam, chosen_shot, sub_i)
+                cam_out = _aim_camera_at_beat_subject(
+                    _apply_camera_for_shot(base_cam, chosen_shot, sub_i) if base_cam.get("fromPos") else {},
+                    scene_staging,
+                    zones_by_id_norm.get(zid),
+                    chosen_shot,
+                    len(norm_beats),
+                    beat_env=beat_env,
+                )
 
             # Enforce STRICT narrator lip-sync lock!
             if sub_sp["mode"] != "dialogue":
@@ -1007,6 +1776,7 @@ def normalize_external_v7_json(
                 "durationSec": sub_sp["durationSec"],
                 "speech": speech_clean,
                 "camera": cam_out,
+                "environment": beat_env,
                 "staging": copy.deepcopy(scene_staging),
                 "crowdGroups": [g for g in as_list(sc.get("crowdGroups")) if isinstance(g, dict)],
                 "groupReaction": sc.get("groupReaction") or "none",
@@ -1015,9 +1785,11 @@ def normalize_external_v7_json(
                 "propOverrides": [p for p in as_list(sc.get("propOverrides")) if isinstance(p, dict)],
                 "topPillLabel": sc.get("topPillLabel") if sub_i == 0 else None,
                 "highlightWords": list(scene_hl_words) if sub_i == 0 else [],
-                "explainerOverlays": copy.deepcopy(scene_explainers) if sub_i == 0 else [],
+                "explainerDisabled": explainer_disabled,
+                "explainerOverlays": [] if explainer_disabled else (copy.deepcopy(scene_explainers) if sub_i == 0 else []),
                 "moodPreset": sc.get("moodPreset"),
-                "vfx": copy.deepcopy(scene_vfx),
+                "vfx": beat_vfx_out or None,
+                "entryTransition": beat_entry_transition if sub_i == 0 else "hard_cut",
                 "actionOverlays": [ov for ov in as_list(sc.get("actionOverlays")) if ov is not None] if sub_i == 0 else [],
                 "customParticles": [p for p in as_list(sc.get("customParticles")) if isinstance(p, dict)],
                 "sfx": copy.deepcopy(scene_sfx) if sub_i == 0 else [],
@@ -1078,6 +1850,7 @@ def normalize_external_v7_json(
         "outputBeatCount": len(norm_beats),
         "splitOccurred": split_occurred,
         "shotAdjustments": shot_adjustments,
+        "proceduralCompiledZones": procedural_compiled_zones,
         "summary": summary,
         "actions": actions,
         "usedAiAutoAdapt": False,
@@ -1151,6 +1924,38 @@ def _resolve_gemini_api_key() -> str:
     return ""
 
 
+def enforce_verbatim_speeches_on_v7(
+    candidate_sb: Dict[str, Any],
+    original_speeches: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    HARD VERBATIM SPEECH LOCK:
+    Guarantees that after ANY Tier-2 Gemini AI upgrade / auto-adapt pass, EVERY beat retains
+    100% verbatim original Vietnamese speech text, `mode`, `speakerId`, and `lipSyncTargetId`
+    (so an LLM can NEVER shorten, paraphrase, or corrupt dialogue into `"Beat 1..17"`!).
+    """
+    out = copy.deepcopy(candidate_sb)
+    beats = as_list(out.get("beats"))
+    if not original_speeches or not beats:
+        return out
+    for idx, orig in enumerate(original_speeches):
+        if idx >= len(beats) or not isinstance(beats[idx], dict):
+            break
+        orig_txt = str(orig.get("text") or "").strip()
+        if not orig_txt:
+            continue
+        orig_mode = "dialogue" if str(orig.get("mode") or "narrator").lower() == "dialogue" else "narrator"
+        orig_spk = orig.get("speakerId") if orig_mode == "dialogue" else None
+        beats[idx]["speech"] = {
+            "mode": orig_mode,
+            "speakerId": orig_spk,
+            "lipSyncTargetId": orig_spk if orig_mode == "dialogue" else None,
+            "text": orig_txt,
+        }
+    out["beats"] = beats
+    return out
+
+
 async def ai_auto_adapt_to_v7_with_gemini(
     raw_json: Dict[str, Any],
     error_summary: str,
@@ -1160,11 +1965,16 @@ async def ai_auto_adapt_to_v7_with_gemini(
     """
     Fallback AI Auto-Adapt: when deterministic normalization still fails Pydantic validation
     AND `GEMINI_API_KEY` is available, asks Gemini to repair the JSON strictly against
-    `StoryboardV7.model_json_schema()`.
+    `StoryboardV7.model_json_schema()` while locking 100% verbatim Vietnamese speech.
     """
     gemini_key = _resolve_gemini_api_key()
     if not gemini_key:
         return None
+
+    orig_items = as_list(raw_json.get("beats") or raw_json.get("scenes") or [])
+    orig_speeches = [
+        extract_speech_text(b) for b in orig_items if isinstance(b, dict)
+    ]
 
     schema_json = json.dumps(StoryboardV7.model_json_schema(), ensure_ascii=False)
     input_snippet = json.dumps(raw_json, ensure_ascii=False)[:22000]
@@ -1175,7 +1985,8 @@ async def ai_auto_adapt_to_v7_with_gemini(
         "BẮT BUỘC:\n"
         "- Trả về DUY NHẤT 1 JSON object hợp lệ (không giải thích, không markdown).\n"
         "- `version`: \"7.0\", `engine`: \"v7_3d_hybrid\", `channelBrand`: \"" + channel_brand + "\".\n"
-        "- Phải có `world.zones[]` (mỗi zone có `topology` object hợp lệ) và `beats[]` (nhịp 1.5–2.8s/beat, tối thiểu 60% góc máy 3D Spatial/Mechanism, không lặp >2 beat liên tiếp cùng `shotType`).\n"
+        "- GIỮ NGUYÊN VĂN 100% lời thoại tiếng Việt của từng beat/scene gốc — TUYỆT ĐỐI KHÔNG rút gọn hay đổi thành 'Beat 1..N'.\n"
+        "- Phải có `world.zones[]` (mỗi zone có `topology` object hợp lệ + `objects3D` phong phú) và `beats[]` (tối thiểu 60% góc máy 3D Spatial/Mechanism, không lặp >2 beat liên tiếp cùng `shotType`).\n"
         "- Khóa lip-sync: mọi beat `narrator` bắt buộc `speakerId: null, lipSyncTargetId: null`.\n\n"
         f"LỖI VALIDATION CẦN SỬA:\n{error_summary}\n\n"
         f"JSON SCHEMA StoryboardV7:\n{schema_json}\n\n"
@@ -1199,9 +2010,119 @@ async def ai_auto_adapt_to_v7_with_gemini(
             text = payload["candidates"][0]["content"]["parts"][0]["text"]
             adapted = json.loads(text)
             if isinstance(adapted, dict):
+                if orig_speeches and len(as_list(adapted.get("beats"))) == len(orig_speeches):
+                    adapted = enforce_verbatim_speeches_on_v7(adapted, orig_speeches)
                 return adapted
     except Exception as exc:
         logger.warning("Gemini V7 Auto-Adapt fallback failed cleanly: %s", exc)
+    return None
+
+
+async def ai_upgrade_sparse_v7_with_gemini(
+    base_v7_sb: Dict[str, Any],
+    raw_source: Dict[str, Any],
+    channel_brand: str = "YTBER",
+    timeout_sec: float = 24.0,
+) -> Optional[Dict[str, Any]]:
+    """
+    Tier-2 AI Director Upgrade (runs ONLY when `GEMINI_API_KEY` is configured AND `autoDirector=True`
+    AND the raw source JSON lacked detailed 3D `objects3D`/SVG scenery):
+      - Asks Gemini to upgrade `world.zones[].objects3D`, `backdropLayers` SVG, and `beats[].staging`/`camera`
+        for cinematic 3D richness.
+      - **HARD SPEECH LOCK:** Snapshots exact original Vietnamese `speech` for EVERY beat beforehand and
+        restores it verbatim afterward so Gemini can NEVER shorten or replace text with `"Beat 1..17"`!
+    """
+    gemini_key = _resolve_gemini_api_key()
+    if not gemini_key:
+        return None
+
+    orig_beats = as_list(base_v7_sb.get("beats"))
+    if not orig_beats:
+        return None
+    orig_speeches = [copy.deepcopy(as_dict(b.get("speech"))) for b in orig_beats if isinstance(b, dict)]
+
+    # Compact visual-only summary so Gemini upgrades visuals cleanly without exceeding token limits
+    compact_payload = {
+        "title": base_v7_sb.get("title"),
+        "zones": [
+            {
+                "id": z.get("id"),
+                "name": z.get("name"),
+                "topology": as_dict(z.get("topology")).get("type"),
+                "palette": z.get("palette"),
+                "keyProps": z.get("keyProps"),
+            }
+            for z in as_list(as_dict(base_v7_sb.get("world")).get("zones"))
+            if isinstance(z, dict)
+        ],
+        "cast": [
+            {"id": c.get("id"), "name": c.get("name"), "role": c.get("role"), "gender": c.get("gender")}
+            for c in as_list(base_v7_sb.get("cast"))
+            if isinstance(c, dict)
+        ],
+        "beats": [
+            {
+                "beatId": b.get("beatId"),
+                "zoneId": b.get("zoneId"),
+                "speechText": as_dict(b.get("speech")).get("text"),
+                "shotType": as_dict(b.get("camera")).get("shotType"),
+            }
+            for b in orig_beats
+            if isinstance(b, dict)
+        ],
+    }
+
+    prompt = (
+        "Bạn là Đạo diễn 3D Cel-Shaded cho Engine V7 (`v7_3d_hybrid`).\n"
+        "Hãy nâng cấp phần HÌNH ẢNH 3D (`world.zones[].objects3D`, `world.zones[].backdropLayers` SVG gọn, "
+        "và `beats[].camera` / `beats[].staging`) cho storyboard bên dưới.\n"
+        "QUY TẮC TUYỆT ĐỐI:\n"
+        f"- Giữ ĐÚNG {len(orig_beats)} beats theo thứ tự gốc và GIỮ NGUYÊN VĂN 100% lời thoại tiếng Việt từng beat.\n"
+        "- Trả về JSON object chứa khóa `zones` (theo đúng `id` zone) có `objects3D[]` (13 shapes V7: box, rounded_box, cylinder, capsule, sphere, cone, torus, arch, truss_beam, plane_svg) và `backdropLayers[]` SVG gọn.\n"
+        "- Không markdown, không giải thích.\n\n"
+        f"DỮ LIỆU NGUỒN:\n{json.dumps(compact_payload, ensure_ascii=False)[:18000]}"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_key}"
+    try:
+        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+            resp = await client.post(
+                url,
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                },
+            )
+            if resp.status_code != 200:
+                return None
+            payload = resp.json()
+            text = payload["candidates"][0]["content"]["parts"][0]["text"]
+            upgraded = json.loads(text)
+            if not isinstance(upgraded, dict):
+                return None
+
+            merged = copy.deepcopy(base_v7_sb)
+            up_zones = normalize_named_collection_to_list(
+                upgraded.get("zones") or as_dict(upgraded.get("world")).get("zones"),
+                id_key="id",
+            )
+            up_by_id = {str(z.get("id") or ""): z for z in up_zones if isinstance(z, dict) and z.get("id")}
+            for z in as_list(as_dict(merged.get("world")).get("zones")):
+                if not isinstance(z, dict):
+                    continue
+                uz = up_by_id.get(str(z.get("id") or ""))
+                if not uz:
+                    continue
+                if isinstance(uz.get("objects3D"), list) and len(uz["objects3D"]) > 0:
+                    z["objects3D"] = uz["objects3D"]
+                if isinstance(uz.get("backdropLayers"), list) and len(uz["backdropLayers"]) > 0:
+                    z["backdropLayers"] = uz["backdropLayers"]
+
+            # Enforce 100% verbatim original Vietnamese speeches unconditionally!
+            merged = enforce_verbatim_speeches_on_v7(merged, orig_speeches)
+            return merged
+    except Exception as exc:
+        logger.warning("Gemini V7 Tier-2 visual upgrade skipped cleanly: %s", exc)
     return None
 
 

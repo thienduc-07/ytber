@@ -319,7 +319,7 @@ export async function importDirectorV2JsonPipeline(params: {
   );
 
   const zodChecked = parseAndValidateStoryboardV2(imp.storyboard);
-  let storyboard = zodChecked.storyboard;
+  let storyboard: StoryboardV2 = { ...zodChecked.storyboard, audioUrl: undefined };
   const warnings = [...(imp.warnings || []), ...zodChecked.warnings];
   let audioMeta: Record<string, any> | null = null;
   let ttsEngineUsed = 'none';

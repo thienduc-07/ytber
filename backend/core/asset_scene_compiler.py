@@ -1,0 +1,932 @@
+"""
+Real Asset & Scene Compiler (`backend/core/asset_scene_compiler.py`).
+
+Replaces generic display plinths and printed text cards completely with:
+  1. Genuine flat-cartoon transparent SVG vector illustrations (`#18181D` ink outlines,
+     ZERO printed text plaques!) & multi-part cel-shaded 3D primitive assemblies.
+  2. Structured per-zone AND per-beat `environment` specs (`skyTop`, `skyBottom`,
+     `horizonColor`, `starfieldOpacity`, `groundType`, `groundColor`, `ambientLight`,
+     `sunIntensity`, `fogDensity`).
+  3. Multi-depth parallax `backdropSvg` layers (`far_bg`, `mid_bg`, `fg_prop`) matching
+     the actual location (beach/ocean, city/skyscrapers, starry space, lab, cracked earth).
+  4. Optional disk-cached Gemini AI Visual Art Compiler (SHA-256 cached in
+     `backend/storage/visual_cache/` so re-renders spend $0 quota) + instant zero-cost
+     hand-crafted flat-cartoon SVG & 3D asset library fallback.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    normalize_palette_to_dict,
+    parse_position_3d,
+    safe_float,
+)
+from backend.providers.svg_prop_renderer import sanitize_svg_markup
+
+logger = logging.getLogger(__name__)
+
+VISUAL_CACHE_DIR = Path(__file__).resolve().parents[1] / "storage" / "visual_cache"
+
+
+# ---------------------------------------------------------------------------
+# 1. Hand-Crafted Flat-Cartoon SVG Asset Library (ZERO Text Plaques!)
+# ---------------------------------------------------------------------------
+
+
+def svg_beach_umbrella(primary: str = "#EF4444", stripe: str = "#FFFBEB") -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="236" rx="68" ry="12" fill="rgba(15,23,42,0.22)"/>'
+        '<line x1="128" y1="88" x2="118" y2="236" stroke="#18181D" stroke-width="14" stroke-linecap="round"/>'
+        '<line x1="128" y1="88" x2="118" y2="236" stroke="#D97706" stroke-width="7" stroke-linecap="round"/>'
+        f'<path d="M22,108 C32,36 224,36 234,108 Q208,94 182,108 Q155,94 128,108 Q101,94 74,108 Q48,94 22,108 Z" fill="{primary}" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        f'<path d="M74,108 C82,56 105,40 128,40 C151,40 174,56 182,108 Q155,94 128,108 Q101,94 74,108 Z" fill="{stripe}" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        f'<path d="M104,104 C108,60 118,40 128,40 C138,40 148,60 152,104 Q140,98 128,106 Q116,98 104,104 Z" fill="{primary}" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="128" cy="36" r="9" fill="#FACC15" stroke="#18181D" stroke-width="6"/>'
+        '</svg>'
+    )
+
+
+def svg_palm_tree() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="122" cy="240" rx="50" ry="10" fill="rgba(15,23,42,0.20)"/>'
+        '<path d="M114,240 Q106,162 138,88 L156,94 Q130,164 138,240 Z" fill="#92400E" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<path d="M144,86 C100,56 54,66 26,96 C66,86 106,86 140,96 Z" fill="#16A34A" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<path d="M148,84 C118,34 72,22 36,36 C78,42 114,62 142,90 Z" fill="#22C55E" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<path d="M150,86 C178,34 218,28 242,56 C208,52 178,66 154,92 Z" fill="#22C55E" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<path d="M152,92 C192,76 226,94 242,130 C210,110 180,104 148,102 Z" fill="#15803D" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<circle cx="136" cy="98" r="10" fill="#78350F" stroke="#18181D" stroke-width="5"/>'
+        '<circle cx="152" cy="102" r="10" fill="#78350F" stroke="#18181D" stroke-width="5"/>'
+        '</svg>'
+    )
+
+
+def svg_beach_chair() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="222" rx="82" ry="12" fill="rgba(15,23,42,0.20)"/>'
+        '<line x1="68" y1="168" x2="54" y2="220" stroke="#18181D" stroke-width="11" stroke-linecap="round"/>'
+        '<line x1="184" y1="176" x2="198" y2="220" stroke="#18181D" stroke-width="11" stroke-linecap="round"/>'
+        '<path d="M36,104 L96,168 L214,168 L194,190 L82,190 L22,120 Z" fill="#38BDF8" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M50,118 L104,174 L196,174" fill="none" stroke="#F8FAFC" stroke-width="8" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_stopwatch() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<rect x="110" y="20" width="36" height="22" rx="8" fill="#94A3B8" stroke="#18181D" stroke-width="7"/>'
+        '<line x1="186" y1="54" x2="206" y2="36" stroke="#18181D" stroke-width="14" stroke-linecap="round"/>'
+        '<line x1="186" y1="54" x2="206" y2="36" stroke="#EF4444" stroke-width="6" stroke-linecap="round"/>'
+        '<circle cx="128" cy="144" r="90" fill="#CBD5E1" stroke="#18181D" stroke-width="9"/>'
+        '<circle cx="128" cy="144" r="72" fill="#F8FAFC" stroke="#18181D" stroke-width="6"/>'
+        '<path d="M128,144 L128,84 A60,60 0 0,1 182,120 Z" fill="#FDE047" opacity="0.85"/>'
+        '<line x1="128" y1="80" x2="128" y2="94" stroke="#18181D" stroke-width="6" stroke-linecap="round"/>'
+        '<line x1="128" y1="194" x2="128" y2="208" stroke="#18181D" stroke-width="6" stroke-linecap="round"/>'
+        '<line x1="64" y1="144" x2="78" y2="144" stroke="#18181D" stroke-width="6" stroke-linecap="round"/>'
+        '<line x1="178" y1="144" x2="192" y2="144" stroke="#18181D" stroke-width="6" stroke-linecap="round"/>'
+        '<line x1="128" y1="144" x2="168" y2="112" stroke="#EF4444" stroke-width="8" stroke-linecap="round"/>'
+        '<circle cx="128" cy="144" r="11" fill="#18181D"/>'
+        '</svg>'
+    )
+
+
+def svg_ozone_earth() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<circle cx="128" cy="128" r="108" fill="none" stroke="#38BDF8" stroke-width="14" stroke-dasharray="26 14" opacity="0.9"/>'
+        '<circle cx="128" cy="128" r="96" fill="none" stroke="#BAE6FD" stroke-width="5" opacity="0.7"/>'
+        '<circle cx="128" cy="128" r="76" fill="#0284C7" stroke="#18181D" stroke-width="8"/>'
+        '<path d="M84,96 Q112,72 142,88 Q156,112 132,126 Q104,132 88,118 Z" fill="#22C55E" stroke="#18181D" stroke-width="5"/>'
+        '<path d="M138,142 Q168,132 184,158 Q170,186 142,178 Q126,162 138,142 Z" fill="#22C55E" stroke="#18181D" stroke-width="5"/>'
+        '<path d="M74,148 Q96,144 104,168 Q88,184 72,170 Z" fill="#16A34A" stroke="#18181D" stroke-width="5"/>'
+        '<path d="M196,42 L152,86 M218,64 L174,108" stroke="#FACC15" stroke-width="8" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_oxygen_molecule() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<line x1="86" y1="116" x2="170" y2="116" stroke="#18181D" stroke-width="14" stroke-linecap="round"/>'
+        '<line x1="86" y1="142" x2="170" y2="142" stroke="#18181D" stroke-width="14" stroke-linecap="round"/>'
+        '<line x1="86" y1="116" x2="170" y2="116" stroke="#CBD5E1" stroke-width="6" stroke-linecap="round"/>'
+        '<line x1="86" y1="142" x2="170" y2="142" stroke="#CBD5E1" stroke-width="6" stroke-linecap="round"/>'
+        '<circle cx="76" cy="128" r="46" fill="#38BDF8" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="62" cy="112" r="12" fill="#E0F2FE"/>'
+        '<circle cx="180" cy="128" r="46" fill="#0EA5E9" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="166" cy="112" r="12" fill="#E0F2FE"/>'
+        '</svg>'
+    )
+
+
+def svg_water_molecule() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<line x1="128" y1="108" x2="68" y2="172" stroke="#18181D" stroke-width="16" stroke-linecap="round"/>'
+        '<line x1="128" y1="108" x2="188" y2="172" stroke="#18181D" stroke-width="16" stroke-linecap="round"/>'
+        '<circle cx="128" cy="100" r="48" fill="#EF4444" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="114" cy="84" r="12" fill="#FCA5A5"/>'
+        '<circle cx="64" cy="178" r="30" fill="#F8FAFC" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="192" cy="178" r="30" fill="#F8FAFC" stroke="#18181D" stroke-width="8"/>'
+        '</svg>'
+    )
+
+
+def svg_crumbling_skyscraper() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<polygon points="48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244" fill="#64748B" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<polygon points="132,32 204,48 194,114 146,96" fill="#94A3B8" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<rect x="66" y="70" width="24" height="22" rx="3" fill="#BAE6FD" stroke="#18181D" stroke-width="4"/>'
+        '<rect x="66" y="108" width="24" height="22" rx="3" fill="#BAE6FD" stroke="#18181D" stroke-width="4"/>'
+        '<rect x="66" y="148" width="24" height="22" rx="3" fill="#38BDF8" stroke="#18181D" stroke-width="4"/>'
+        '<rect x="112" y="182" width="24" height="22" rx="3" fill="#BAE6FD" stroke="#18181D" stroke-width="4"/>'
+        '<path d="M98,128 L122,150 L108,184 L132,216" fill="none" stroke="#18181D" stroke-width="6" stroke-linecap="round"/>'
+        '<polygon points="190,144 218,136 226,162 200,170" fill="#475569" stroke="#18181D" stroke-width="6"/>'
+        '<polygon points="204,190 228,186 232,208 210,214" fill="#94A3B8" stroke="#18181D" stroke-width="6"/>'
+        '</svg>'
+    )
+
+
+def svg_uv_sun() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<circle cx="128" cy="128" r="96" fill="rgba(250,204,21,0.28)"/>'
+        '<g stroke="#18181D" stroke-width="10" stroke-linecap="round">'
+        '<line x1="128" y1="16" x2="128" y2="48"/><line x1="128" y1="208" x2="128" y2="240"/>'
+        '<line x1="16" y1="128" x2="48" y2="128"/><line x1="208" y1="128" x2="240" y2="128"/>'
+        '<line x1="48" y1="48" x2="72" y2="72"/><line x1="184" y1="184" x2="208" y2="208"/>'
+        '<line x1="208" y1="48" x2="184" y2="72"/><line x1="72" y1="184" x2="48" y2="208"/>'
+        '</g>'
+        '<circle cx="128" cy="128" r="56" fill="#FACC15" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="128" cy="128" r="38" fill="#F97316"/>'
+        '</svg>'
+    )
+
+
+def svg_lab_flask() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="232" rx="64" ry="12" fill="rgba(15,23,42,0.22)"/>'
+        '<path d="M104,34 L152,34 L152,96 L204,202 C210,214 202,226 188,226 L68,226 C54,226 46,214 52,202 L104,96 Z" fill="#E0F2FE" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M74,160 L182,160 L200,200 C204,210 198,220 186,220 L70,220 C58,220 52,210 56,200 Z" fill="#38BDF8" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="112" cy="188" r="9" fill="#F8FAFC" stroke="#18181D" stroke-width="4"/>'
+        '<circle cx="144" cy="176" r="12" fill="#F8FAFC" stroke="#18181D" stroke-width="4"/>'
+        '<rect x="96" y="24" width="64" height="16" rx="8" fill="#94A3B8" stroke="#18181D" stroke-width="6"/>'
+        '</svg>'
+    )
+
+
+def svg_vapor_cloud() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M52,188 C28,188 22,152 46,142 C42,110 74,88 104,98 C118,68 164,68 178,100 C208,96 232,126 218,154 C236,168 222,192 198,192 Z" fill="#F8FAFC" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M84,234 Q94,208 84,188 M128,238 Q140,210 128,188 M172,234 Q182,208 172,188" fill="none" stroke="#BAE6FD" stroke-width="9" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_car_silhouette(color: str = "#EF4444") -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="204" rx="94" ry="12" fill="rgba(15,23,42,0.22)"/>'
+        f'<path d="M28,152 L46,112 C56,96 76,88 104,88 L158,88 C184,88 202,98 214,116 L232,148 L232,186 L24,186 Z" fill="{color}" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M62,118 L82,98 L166,98 L190,118 Z" fill="#BAE6FD" stroke="#18181D" stroke-width="6" stroke-linejoin="round"/>'
+        '<circle cx="74" cy="186" r="24" fill="#1E293B" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="74" cy="186" r="10" fill="#CBD5E1"/>'
+        '<circle cx="184" cy="186" r="24" fill="#1E293B" stroke="#18181D" stroke-width="8"/>'
+        '<circle cx="184" cy="186" r="10" fill="#CBD5E1"/>'
+        '<rect x="212" y="148" width="16" height="12" rx="4" fill="#FACC15" stroke="#18181D" stroke-width="4"/>'
+        '</svg>'
+    )
+
+
+def svg_earth_crust_cutaway() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M24,118 Q128,88 232,118 L232,158 Q128,136 24,158 Z" fill="#A16207" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M24,158 Q128,136 232,158 L232,206 Q128,186 24,206 Z" fill="#EA580C" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M24,206 Q128,186 232,206 L232,238 L24,238 Z" fill="#FACC15" stroke="#18181D" stroke-width="8"/>'
+        '<path d="M126,102 L112,144 L138,176 L118,224" fill="none" stroke="#18181D" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>'
+        '</svg>'
+    )
+
+
+def svg_science_monitor(accent: str = "#38BDF8") -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<rect x="24" y="34" width="208" height="146" rx="18" fill="#1E293B" stroke="#18181D" stroke-width="9"/>'
+        '<rect x="38" y="48" width="180" height="118" rx="10" fill="#0F172A" stroke="#334155" stroke-width="4"/>'
+        f'<polyline points="48,134 82,102 108,122 146,72 176,94 206,62" fill="none" stroke="{accent}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<circle cx="146" cy="72" r="8" fill="#FACC15"/>'
+        '<rect x="110" y="180" width="36" height="32" fill="#475569" stroke="#18181D" stroke-width="7"/>'
+        '<rect x="74" y="210" width="108" height="18" rx="8" fill="#64748B" stroke="#18181D" stroke-width="7"/>'
+        '</svg>'
+    )
+
+
+def svg_airplane_silhouette() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M22,132 L106,114 L152,42 L176,46 L154,114 L218,108 L234,86 L246,90 L236,124 L246,154 L232,158 L216,138 L154,142 L176,208 L152,212 L106,144 L22,146 Z" fill="#F8FAFC" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M56,126 L196,126" stroke="#0284C7" stroke-width="7" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_coffee_cup() -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="122" cy="224" rx="76" ry="14" fill="#CBD5E1" stroke="#18181D" stroke-width="7"/>'
+        '<path d="M62,108 L182,108 L170,212 C168,220 158,224 146,224 L98,224 C86,224 76,220 74,212 Z" fill="#FFFBEB" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M178,128 C214,128 214,186 172,188" fill="none" stroke="#18181D" stroke-width="18" stroke-linecap="round"/>'
+        '<path d="M178,128 C214,128 214,186 172,188" fill="none" stroke="#FFFBEB" stroke-width="8" stroke-linecap="round"/>'
+        '<ellipse cx="122" cy="108" rx="60" ry="16" fill="#78350F" stroke="#18181D" stroke-width="7"/>'
+        '<path d="M96,84 Q86,58 100,36 M124,78 Q114,50 128,28 M150,84 Q140,58 154,36" fill="none" stroke="#F8FAFC" stroke-width="8" stroke-linecap="round"/>'
+        '</svg>'
+    )
+
+
+def svg_stylized_emblem_fallback(primary: str, accent: str) -> str:
+    """Clean geometric cel-shaded emblem with ZERO printed text (never a text plaque!)."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        f'<polygon points="128,26 218,78 218,178 128,230 38,178 38,78" fill="{primary}" stroke="#18181D" stroke-width="9" stroke-linejoin="round"/>'
+        f'<polygon points="128,58 188,92 188,164 128,198 68,164 68,92" fill="{accent}" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<circle cx="128" cy="128" r="24" fill="#F8FAFC" stroke="#18181D" stroke-width="7"/>'
+        '</svg>'
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2. Multi-Layer Parallax `backdropSvg` Generators (`far_bg`, `mid_bg`, `fg_prop`)
+#    (ZERO 2-triangle boxes, ZERO giant zone-name text signs!)
+# ---------------------------------------------------------------------------
+
+
+def build_parallax_backdrop_layers(ground_type: str, pal: Dict[str, str]) -> List[Dict[str, Any]]:
+    accent = pal.get("accent") or "#FACC15"
+    wall = pal.get("wall") or "#1E3A5F"
+
+    if ground_type == "beach_sand_ocean":
+        # Horizon ocean waves ONLY (sky sun/clouds/stars are dynamically rendered by SkyDome so dark-sky beats have ZERO daytime cloud smudges!)
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            '<path d="M0,214 Q160,192 320,214 T640,214 L640,320 L0,320 Z" fill="#0284C7" stroke="#18181D" stroke-width="6"/>'
+            '<path d="M0,250 Q120,234 240,250 T480,250 T640,250" fill="none" stroke="#BAE6FD" stroke-width="7" stroke-linecap="round"/>'
+            '<path d="M0,284 Q160,268 320,284 T640,284 L640,320 L0,320 Z" fill="#38BDF8" stroke="#18181D" stroke-width="5"/>'
+            '</svg>'
+        )
+        return [{"id": "far_beach_ocean", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
+
+    if ground_type == "asphalt_city":
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            '<rect x="18" y="88" width="76" height="232" fill="#475569" stroke="#18181D" stroke-width="6"/>'
+            '<rect x="108" y="42" width="92" height="278" fill="#64748B" stroke="#18181D" stroke-width="6"/>'
+            '<rect x="216" y="106" width="84" height="214" fill="#334155" stroke="#18181D" stroke-width="6"/>'
+            '<rect x="314" y="28" width="102" height="292" fill="#475569" stroke="#18181D" stroke-width="6"/>'
+            '<rect x="432" y="76" width="86" height="244" fill="#64748B" stroke="#18181D" stroke-width="6"/>'
+            '<rect x="532" y="114" width="90" height="206" fill="#334155" stroke="#18181D" stroke-width="6"/>'
+            '<g fill="#BAE6FD" stroke="#18181D" stroke-width="3">'
+            '<rect x="124" y="64" width="22" height="24"/><rect x="160" y="64" width="22" height="24"/>'
+            '<rect x="124" y="104" width="22" height="24"/><rect x="160" y="104" width="22" height="24"/>'
+            '<rect x="334" y="54" width="24" height="26"/><rect x="372" y="54" width="24" height="26"/>'
+            '<rect x="334" y="96" width="24" height="26"/><rect x="372" y="96" width="24" height="26"/>'
+            '<rect x="450" y="98" width="22" height="24"/><rect x="484" y="98" width="22" height="24"/>'
+            '</g>'
+            '</svg>'
+        )
+        return [{"id": "far_city_skyline", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
+
+    if ground_type == "space_void":
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            '<circle cx="110" cy="86" r="46" fill="#1D4ED8" stroke="#18181D" stroke-width="6"/>'
+            '<ellipse cx="110" cy="86" rx="76" ry="18" fill="none" stroke="#38BDF8" stroke-width="7"/>'
+            '<circle cx="516" cy="112" r="28" fill="#A855F7" stroke="#18181D" stroke-width="6"/>'
+            '<g fill="#FFFFFF">'
+            '<circle cx="230" cy="48" r="4"/><circle cx="310" cy="92" r="3"/><circle cx="420" cy="54" r="5"/>'
+            '<circle cx="264" cy="168" r="3"/><circle cx="388" cy="144" r="4"/><circle cx="574" cy="56" r="4"/>'
+            '</g>'
+            '</svg>'
+        )
+        return [{"id": "far_space_cosmos", "depth": "far_bg", "z": -18.0, "svgMarkup": far_svg}]
+
+    if ground_type == "cracked_earth":
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            '<polygon points="0,320 96,162 214,320" fill="#78350F" stroke="#18181D" stroke-width="6"/>'
+            '<polygon points="154,320 318,128 468,320" fill="#92400E" stroke="#18181D" stroke-width="6"/>'
+            '<polygon points="392,320 532,168 640,320" fill="#78350F" stroke="#18181D" stroke-width="6"/>'
+            '<path d="M290,180 L312,226 L284,268 L308,318" fill="none" stroke="#18181D" stroke-width="7"/>'
+            '</svg>'
+        )
+        return [{"id": "far_cracked_earth", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
+
+    # Lab / indoor clean architectural wall graphic (NO text!)
+    far_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+        f'<rect x="30" y="34" width="240" height="148" rx="14" fill="#0F172A" stroke="#18181D" stroke-width="7"/>'
+        f'<polyline points="48,142 92,110 132,126 184,74 246,96" fill="none" stroke="{accent}" stroke-width="7" stroke-linecap="round"/>'
+        f'<rect x="312" y="34" width="296" height="148" rx="14" fill="{wall}" stroke="#18181D" stroke-width="7"/>'
+        '<circle cx="460" cy="108" r="46" fill="none" stroke="#38BDF8" stroke-width="7"/>'
+        '<circle cx="460" cy="108" r="22" fill="#38BDF8" opacity="0.5"/>'
+        '</svg>'
+    )
+    return [{"id": "far_lab_panel", "depth": "far_bg", "z": -8.0, "svgMarkup": far_svg}]
+
+
+# ---------------------------------------------------------------------------
+# 3. Real Environment & GroundType Inference (Per-Zone AND Per-Beat!)
+# ---------------------------------------------------------------------------
+
+
+def infer_environment_spec(
+    zone_or_beat: Dict[str, Any],
+    base_env: Optional[Dict[str, Any]] = None,
+    text_hint: str = "",
+) -> Dict[str, Any]:
+    """
+    Produces a complete `environment` object (`skyTop`, `skyBottom`, `horizonColor`,
+    `starfieldOpacity`, `groundType`, `groundColor`, `ambientLight`, `sunIntensity`, `fogDensity`)
+    matching real physical scenery — NEVER falling back to yellow grass + pine trees on a beach or city!
+    """
+    explicit = as_dict(zone_or_beat.get("environment"))
+    pal = normalize_palette_to_dict(zone_or_beat.get("palette"))
+    blob = " ".join(
+        [
+            str(zone_or_beat.get("environmentType") or ""),
+            str(zone_or_beat.get("setting") or ""),
+            str(zone_or_beat.get("locationType") or ""),
+            str(zone_or_beat.get("name") or ""),
+            str(zone_or_beat.get("description") or ""),
+            str(as_dict(zone_or_beat.get("visual")).get("actionDescription") or ""),
+            str(as_dict(zone_or_beat.get("visual")).get("lighting") or ""),
+            str(text_hint or ""),
+        ]
+    ).lower()
+
+    # Start from `base_env` if compiling a per-beat override
+    if base_env:
+        env = dict(base_env)
+    else:
+        # Classify real groundType & bright default sky from semantic zone context
+        if any(k in blob for k in ("phòng thí nghiệm", "thí nghiệm", "phòng lab", "laboratory", "lab_floor", " lab ", "lab_", "hospital", "bệnh viện", "phòng nghiên cứu", "clinic", "phòng khám")):
+            env = {
+                "skyTop": "#0284C7",
+                "skyBottom": "#E0F2FE",
+                "horizonColor": "#BAE6FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "lab_floor",
+                "groundColor": "#E2E8F0",
+                "ambientLight": 0.96,
+                "sunIntensity": 1.65,
+                "fogDensity": 0.0025,
+            }
+        elif any(k in blob for k in ("beach", "bãi biển", "coast", "biển", "ocean", "đại dương", "sand_ocean", "shore", "island", "đảo")):
+            env = {
+                "skyTop": "#0284C7",
+                "skyBottom": "#BAE6FD",
+                "horizonColor": "#7DD3FC",
+                "starfieldOpacity": 0.0,
+                "groundType": "beach_sand_ocean",
+                "groundColor": "#F3D39C",
+                "ambientLight": 0.95,
+                "sunIntensity": 1.72,
+                "fogDensity": 0.0025,
+            }
+        elif any(k in blob for k in ("space", "vũ trụ", "cosmos", "orbit", "quỹ đạo", "earth_orbit", "galaxy", "ngoài không gian", "tầng khí quyển ngoài")):
+            env = {
+                "skyTop": "#030712",
+                "skyBottom": "#0F172A",
+                "horizonColor": "#1E1B4B",
+                "starfieldOpacity": 1.0,
+                "groundType": "space_void",
+                "groundColor": "#030712",
+                "ambientLight": 0.55,
+                "sunIntensity": 1.25,
+                "fogDensity": 0.002,
+            }
+        elif any(k in blob for k in ("cracked", "nứt", "crust", "vỏ trái đất", "sụp đổ", "rơi xuống", "chasm", "canyon", "desert", "sa mạc", "volcano")):
+            env = {
+                "skyTop": "#B45309",
+                "skyBottom": "#FDE68A",
+                "horizonColor": "#F59E0B",
+                "starfieldOpacity": 0.0,
+                "groundType": "cracked_earth",
+                "groundColor": "#A16207",
+                "ambientLight": 0.82,
+                "sunIntensity": 1.55,
+                "fogDensity": 0.005,
+            }
+        elif any(k in blob for k in ("city", "thành phố", "street", "phố", "urban", "highway", "cao tốc", "building", "tòa nhà", "concrete", "bê tông", "road", "đường")):
+            env = {
+                "skyTop": "#0EA5E9",
+                "skyBottom": "#E0F2FE",
+                "horizonColor": "#BAE6FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "asphalt_city",
+                "groundColor": "#475569",
+                "ambientLight": 0.90,
+                "sunIntensity": 1.65,
+                "fogDensity": 0.0035,
+            }
+        elif any(k in blob for k in ("forest", "rừng", "jungle", "woodland", "park", "công viên", "meadow", "đồng cỏ")):
+            env = {
+                "skyTop": "#0284C7",
+                "skyBottom": "#DBEAFE",
+                "horizonColor": "#93C5FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "forest_grass",
+                "groundColor": "#4D7C0F",
+                "ambientLight": 0.90,
+                "sunIntensity": 1.60,
+                "fogDensity": 0.0035,
+            }
+        elif any(k in blob for k in ("cafe", "quán", "wood", "gỗ", "house", "nhà", "home", "kitchen", "historic", "cổ", "temple")):
+            env = {
+                "skyTop": "#1E3A5F",
+                "skyBottom": "#93C5FD",
+                "horizonColor": "#BAE6FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "wood_interior",
+                "groundColor": pal.get("floor") or "#8B5E3C",
+                "ambientLight": 0.88,
+                "sunIntensity": 1.50,
+                "fogDensity": 0.004,
+            }
+        else:
+            env = {
+                "skyTop": "#0284C7",
+                "skyBottom": "#E0F2FE",
+                "horizonColor": "#BAE6FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "lab_floor",
+                "groundColor": pal.get("floor") or "#CBD5E1",
+                "ambientLight": 0.92,
+                "sunIntensity": 1.60,
+                "fogDensity": 0.003,
+            }
+
+    # Dramatic per-beat sky darkening / black starry daytime sky detection!
+    dark_sky_cues = (
+        "tối đen", "đen kịt", "trời đen", "bầu trời chuyển đen", "tắt sáng", "mất ánh sáng",
+        "đầy sao", "nhìn thấy sao", "ngôi sao giữa ban ngày", "pitch black", "black sky",
+        "dark sky", "stars in daylight", "starfield", "không còn tán xạ", "rayleigh",
+    )
+    if any(k in blob for k in dark_sky_cues):
+        env["skyTop"] = "#030712"
+        env["skyBottom"] = "#090E1A"
+        env["horizonColor"] = "#0F172A"
+        env["starfieldOpacity"] = 1.0
+        env["ambientLight"] = 0.42
+        env["sunIntensity"] = 0.65
+        env["fogDensity"] = 0.005
+
+    # Scorching UV / Ozone-gone beat lighting shift!
+    if any(k in blob for k in ("tia uv", "cực tím", "cháy nắng", "ozone", "ô-zôn", "sunburn", "uv_rays", "sun_burn", "rát da")):
+        if env.get("starfieldOpacity", 0.0) < 0.5:
+            env["skyTop"] = "#1E1B4B"
+            env["skyBottom"] = "#9A3412"
+            env["horizonColor"] = "#F97316"
+        env["sunIntensity"] = 2.05
+
+    # Explicit overrides from incoming JSON ALWAYS take top priority
+    for k in (
+        "skyTop", "skyBottom", "horizonColor", "groundType", "groundColor",
+    ):
+        if explicit.get(k):
+            env[k] = str(explicit[k])
+    for k, lo, hi in (
+        ("starfieldOpacity", 0.0, 1.0),
+        ("ambientLight", 0.1, 2.0),
+        ("sunIntensity", 0.15, 3.5),
+        ("fogDensity", 0.0, 0.08),
+    ):
+        if explicit.get(k) is not None:
+            env[k] = safe_float(explicit.get(k), float(env.get(k, 0.5)), lo, hi)
+
+    return env
+
+
+def infer_beat_vfx_effects(beat: Dict[str, Any], text_hint: str = "") -> List[str]:
+    """
+    Extracts explicit VFX tags from `beat.vfx` / `beat.visual.vfx` AND infers unmistakably visible
+    dynamic VFX layers (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`,
+    `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`) from beat action/narration.
+    """
+    effects: List[str] = []
+    valid_map = {
+        "uv_rays": "uv_rays", "uv": "uv_rays", "ultraviolet": "uv_rays",
+        "sun_burn": "sun_burn", "sunburn": "sun_burn", "solar_burn": "sun_burn",
+        "pressure_wave": "pressure_wave", "shockwave": "pressure_wave", "shock_wave": "pressure_wave", "pressure": "pressure_wave",
+        "dust_crumble": "dust_crumble", "debris": "dust_crumble", "crumble": "dust_crumble", "rubble": "dust_crumble", "concrete_dust": "dust_crumble",
+        "vapor_rise": "vapor_rise", "steam": "vapor_rise", "evaporate": "vapor_rise", "vapor": "vapor_rise",
+        "speed_lines_soft": "speed_lines_soft", "speed_lines": "speed_lines_soft", "fall_lines": "speed_lines_soft",
+        "freeze_desaturate": "freeze_desaturate", "freeze": "freeze_desaturate", "desaturate": "freeze_desaturate",
+        "vignette_focus": "vignette_focus", "vignette": "vignette_focus",
+    }
+
+    def _add(tag: str) -> None:
+        if tag and tag not in effects:
+            effects.append(tag)
+
+    # 1. Explicit VFX array or dict on beat / visual
+    raw_vfx = beat.get("vfx")
+    for item in as_list(raw_vfx):
+        if isinstance(item, str):
+            k = item.strip().lower().replace("-", "_").replace(" ", "_")
+            if k in valid_map:
+                _add(valid_map[k])
+        elif isinstance(item, dict):
+            for fk in ("type", "kind", "effect", "name"):
+                val = str(item.get(fk) or "").strip().lower().replace("-", "_").replace(" ", "_")
+                if val in valid_map:
+                    _add(valid_map[val])
+            for e_tag in as_list(item.get("effects")):
+                k = str(e_tag or "").strip().lower().replace("-", "_").replace(" ", "_")
+                if k in valid_map:
+                    _add(valid_map[k])
+
+    # 2. Semantic narration & visual action cues
+    vis = as_dict(beat.get("visual"))
+    blob = " ".join([
+        str(text_hint or ""),
+        str(vis.get("actionDescription") or ""),
+        str(vis.get("focusObject") or ""),
+        str(beat.get("moodPreset") or ""),
+    ]).lower()
+
+    if any(k in blob for k in ("tia uv", "cực tím", "cháy nắng", "rát da", "ozone", "ô-zôn", "bức xạ mặt trời")):
+        _add("uv_rays")
+        _add("sun_burn")
+    if any(k in blob for k in ("màng nhĩ", "vỡ màng nhĩ", "sóng xung kích", "áp suất giảm", "-21%", "tụt áp", "nổ tai", "shockwave")):
+        _add("pressure_wave")
+        _add("vignette_focus")
+    if any(k in blob for k in ("bê tông", "vỡ vụn", "hóa bụi", "sụp đổ", "đổ sập", "mảnh vỡ", "nứt toác", "crumble", "debris")):
+        _add("dust_crumble")
+    if any(k in blob for k in ("bốc hơi", "đại dương sôi", "hơi nước", "bốc khói", "evaporat", "vapor", "bay hơi")):
+        _add("vapor_rise")
+    if any(k in blob for k in ("rơi tự do", "rơi xuống", "rơi thẳng", "tụt xuống", "lao xuống", "falling", "panic_fall")):
+        _add("speed_lines_soft")
+    if any(k in blob for k in ("đứng hình", "đóng băng", "twist_freeze")):
+        _add("freeze_desaturate")
+    if any(k in blob for k in ("tối đen", "đen kịt", "nguy hiểm", "căng thẳng", "cảnh báo")):
+        _add("vignette_focus")
+
+    return effects
+
+
+# ---------------------------------------------------------------------------
+# 4. Real Prop Compiler (Flat-Cartoon SVG + Multi-Part 3D — ZERO Text Plaques!)
+# ---------------------------------------------------------------------------
+
+
+def compile_real_prop_to_object3d(
+    prop_raw: Any,
+    slot_idx: int,
+    zone_idx: int,
+    pal: Dict[str, str],
+    ai_svg_map: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """
+    Compiles ANY prop descriptor (`keyProps`, `focusObject`, `props[]`) into a genuine
+    flat-cartoon illustrated 3D object (`parts[]` with real 3D geometry and/or clean transparent
+    vector `plane_svg` — ZERO yellow plinths, ZERO printed text cards!).
+    """
+    if isinstance(prop_raw, dict):
+        label = str(prop_raw.get("label") or prop_raw.get("name") or prop_raw.get("id") or f"prop_{slot_idx}").strip()
+        oid = str(prop_raw.get("id") or re.sub(r"[^a-z0-9_]+", "_", label.lower()).strip("_") or f"prop_{zone_idx}_{slot_idx}")
+        pos = parse_position_3d(prop_raw.get("position") or prop_raw.get("localPos"), default=(0.0, 0.0, -2.2), index=slot_idx)
+        scale_val = safe_float(prop_raw.get("scale"), 1.0, 0.25, 3.5)
+        anim = str(prop_raw.get("animation") or "none").strip().lower()
+        explicit_svg = sanitize_svg_markup(prop_raw.get("svgMarkup")) if prop_raw.get("svgMarkup") else None
+        prim_group = prop_raw.get("primitiveGroup") if isinstance(prop_raw.get("primitiveGroup"), list) else None
+    else:
+        label = str(prop_raw or f"prop_{slot_idx}").strip()
+        slug = re.sub(r"[^a-z0-9_]+", "_", label.lower()).strip("_")[:28]
+        oid = f"prop_{zone_idx}_{slot_idx}_{slug or 'asset'}"
+        # Natural scenic placement inside the 9:16 portrait cone (framing hero cleanly without half-cropping!)
+        slots_xz = (
+            (-1.85, -2.0),
+            (2.05, -2.2),
+            (-1.35, -3.1),
+            (1.65, -2.9),
+            (0.0, -3.5),
+            (-2.6, -2.9),
+            (2.6, -2.9),
+        )
+        sx, sz = slots_xz[slot_idx % len(slots_xz)]
+        pos = [sx, 0.0, sz]
+        scale_val = 1.0
+        anim = "none"
+        explicit_svg = None
+        prim_group = None
+
+    primary = pal.get("floor") or "#2563EB"
+    accent = pal.get("accent") or "#FACC15"
+    low = label.lower()
+
+    # Check AI Visual Compiler cache first if available
+    cached_ai_svg = (ai_svg_map or {}).get(low)
+    chosen_svg = explicit_svg or cached_ai_svg
+
+    # If explicit 3D `primitiveGroup` provided, use it directly
+    if prim_group:
+        return {
+            "id": oid,
+            "label": label,
+            "position": pos,
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val],
+            "visible": True,
+            "animation": anim,
+            "parts": prim_group,
+        }
+
+    # Real semantic 3D/SVG asset construction (NO text boards, NO yellow pedestals!)
+    if any(k in low for k in ("ô che", "dù", "umbrella", "parasol")):
+        # Real 3D striped beach umbrella (tilted wood pole + scalloped bright red/white canopy!)
+        parts = [
+            {"id": f"{oid}_pole", "shape": "cylinder", "position": [0.0, 1.45, 0.0], "rotation": [0.0, 0.0, 0.08], "scale": [0.12, 2.9, 0.12], "color": "#B45309"},
+            {"id": f"{oid}_canopy", "shape": "cone", "position": [-0.1, 2.85, 0.0], "rotation": [0.0, 0.0, 0.08], "scale": [3.2, 0.95, 3.2], "color": "#EF4444", "surface": {"pattern": "striped_awning", "baseColor": "#EF4444", "accentColor": "#FFFBEB", "scale": 2.0}},
+            {"id": f"{oid}_finial", "shape": "sphere", "position": [-0.14, 3.36, 0.0], "scale": [0.22, 0.22, 0.22], "color": "#FACC15"},
+        ]
+        return {"id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0], "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "parts": parts}
+
+    if any(k in low for k in ("cây dừa", "palm", "dừa")):
+        svg_m = chosen_svg or svg_palm_tree()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 2.4, 0.0], "scale": [3.6, 4.8, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("ghế bãi biển", "ghế tắm nắng", "tắm nắng", "ghế nằm", "beach chair", "lounger", "sunbed", "khăn tắm")):
+        svg_m = chosen_svg or svg_beach_chair()
+        return {
+            "id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.95, 0.0], "scale": [2.2, 1.9, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("đồng hồ", "bấm giờ", "stopwatch", "timer", "5 giây", "clock")):
+        svg_m = chosen_svg or svg_stopwatch()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 1.85, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "pulse", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [1.85, 1.85, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("ozone", "ô-zôn", "trái đất", "earth", "khí quyển", "hành tinh", "planet")):
+        svg_m = chosen_svg or svg_ozone_earth()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.2, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.6, 2.6, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("o2", "oxy", "oxygen", "phân tử", "nguyên tử", "molecule", "atom")):
+        svg_m = chosen_svg or svg_oxygen_molecule()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.1, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.0, 2.0, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("h2o", "nước", "water", "hydro", "đại dương", "ocean", "sóng biển", "wave")):
+        svg_m = chosen_svg or (svg_water_molecule() if any(k in low for k in ("h2o", "hydro", "phân tử")) else svg_vapor_cloud())
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.2, 2.2, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("tòa nhà", "chọc trời", "skyscraper", "building", "bê tông", "concrete", "cầu", "bridge", "đập", "dam")):
+        if any(k in low for k in ("vỡ", "sụp", "bụi", "bê tông", "crumble", "concrete")):
+            svg_m = chosen_svg or svg_crumbling_skyscraper()
+            return {
+                "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+                "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "crumble", "svgMarkup": svg_m,
+                "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 2.3, 0.0], "scale": [3.2, 4.4, 0.1], "svgMarkup": svg_m}],
+            }
+        # Real 3D cel-shaded skyscraper with glowing glass tile pattern
+        parts = [
+            {"id": f"{oid}_tower", "shape": "box", "position": [0.0, 2.8, 0.0], "scale": [1.9, 5.6, 1.7], "color": "#64748B", "surface": {"pattern": "tiles", "baseColor": "#64748B", "accentColor": "#BAE6FD", "scale": 1.6}},
+            {"id": f"{oid}_roof", "shape": "rounded_box", "position": [0.0, 5.75, 0.0], "scale": [1.5, 0.35, 1.3], "color": "#334155"},
+            {"id": f"{oid}_spire", "shape": "cylinder", "position": [0.0, 6.4, 0.0], "scale": [0.1, 1.1, 0.1], "color": "#FACC15"},
+        ]
+        return {"id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0], "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "parts": parts}
+
+    if any(k in low for k in ("mặt trời", "sun", "tia uv", "cực tím", "chớp", "lightning", "flash")):
+        svg_m = chosen_svg or svg_uv_sun()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 3.4, -4.5], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "pulse", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.2, 2.2, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("vỏ trái đất", "crust", "nứt", "ground", "đất", "lõi")):
+        svg_m = chosen_svg or svg_earth_crust_cutaway()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 1.4, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "crumble", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [3.0, 2.6, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("máy bay", "airplane", "plane", "cánh", "động cơ phản lực", "jet")):
+        svg_m = chosen_svg or svg_airplane_silhouette()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.9, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.8, 2.4, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("xe", "ô tô", "car", "truck", "bus", "động cơ đốt")):
+        svg_m = chosen_svg or svg_car_silhouette("#EF4444")
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.1, 0.0], "scale": [2.8, 2.2, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("cà phê", "coffee", "cốc", "ly", "cup", "trà", "phở")):
+        svg_m = chosen_svg or svg_coffee_cup()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.9, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.5, 0.0], "scale": [1.8, 1.8, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("thí nghiệm", "ống nghiệm", "flask", "beaker", "lab", "hóa chất")):
+        svg_m = chosen_svg or svg_lab_flask()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "pulse", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.25, 0.0], "scale": [2.0, 2.2, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("màn hình", "screen", "monitor", "radar", "biểu đồ", "nhiệt", "dashboard", "bảng")):
+        svg_m = chosen_svg or svg_science_monitor(accent)
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.45, 0.0], "scale": [2.4, 2.2, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("bàn", "desk", "table", "quầy", "counter")):
+        parts = [
+            {"id": f"{oid}_top", "shape": "rounded_box", "position": [0.0, 0.96, 0.0], "scale": [2.4, 0.18, 1.1], "color": "#92400E"},
+            {"id": f"{oid}_l1", "shape": "cylinder", "position": [-1.0, 0.48, 0.0], "scale": [0.14, 0.96, 0.14], "color": "#451A03"},
+            {"id": f"{oid}_l2", "shape": "cylinder", "position": [1.0, 0.48, 0.0], "scale": [0.14, 0.96, 0.14], "color": "#451A03"},
+        ]
+        return {"id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0], "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "parts": parts}
+
+    if any(k in low for k in ("cửa sổ", "window", "cổng", "arch", "gate")):
+        parts = [
+            {"id": f"{oid}_arch", "shape": "arch", "position": [0.0, 0.0, 0.0], "scale": [2.4, 3.0, 0.45], "color": primary},
+        ]
+        return {"id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0], "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "parts": parts}
+
+    if any(k in low for k in ("khói", "hơi", "mây", "cloud", "vapor", "steam")):
+        svg_m = chosen_svg or svg_vapor_cloud()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 2.5, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.4, 2.0, 0.1], "svgMarkup": svg_m}],
+        }
+
+    # Final clean fallback: AI SVG (if available) OR clean geometric cel-shaded emblem — NEVER a plinth + text card!
+    svg_m = chosen_svg or svg_stylized_emblem_fallback(primary, accent)
+    return {
+        "id": oid,
+        "label": label,
+        "position": [pos[0], 1.5, pos[2]],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [scale_val, scale_val, scale_val],
+        "visible": True,
+        "animation": anim if anim != "none" else "float",
+        "svgMarkup": svg_m,
+        "parts": [
+            {"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [1.8, 1.8, 0.1], "svgMarkup": svg_m}
+        ],
+    }
+
+
+def default_scenery_props_for_ground_type(ground_type: str) -> List[str]:
+    """Supplies authentic real-world props (NOT zone-name text signs!) when a zone lacks explicit props."""
+    if ground_type == "beach_sand_ocean":
+        return ["Ô che nắng bãi biển", "Cây dừa nhiệt đới", "Ghế bãi biển"]
+    if ground_type == "asphalt_city":
+        return ["Tòa nhà chọc trời", "Xe ô tô thành phố"]
+    if ground_type == "space_void":
+        return ["Trái đất tầng Ozone", "Phân tử O2"]
+    if ground_type == "cracked_earth":
+        return ["Vỏ trái đất nứt vỡ", "Tòa nhà bê tông vỡ vụn"]
+    if ground_type == "lab_floor":
+        return ["Màn hình phân tích", "Bình thí nghiệm"]
+    if ground_type == "wood_interior":
+        return ["Bàn gỗ ấm áp", "Cốc cà phê nóng"]
+    return ["Màn hình phân tích", "Bàn gỗ"]
+
+
+# ---------------------------------------------------------------------------
+# 5. Optional Disk-Cached Gemini Visual Art Compiler (Flat-Cartoon SVG ONLY!)
+# ---------------------------------------------------------------------------
+
+
+def _cache_key_for_props(topic: str, prop_names: List[str]) -> str:
+    raw = json.dumps({"topic": topic.strip().lower(), "props": sorted(p.strip().lower() for p in prop_names)}, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
+
+
+def load_cached_visual_svgs(topic: str, prop_names: List[str]) -> Dict[str, str]:
+    if not prop_names:
+        return {}
+    path = VISUAL_CACHE_DIR / f"vis_{_cache_key_for_props(topic, prop_names)}.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k).lower(): str(v) for k, v in data.items() if isinstance(v, str) and "<svg" in v}
+    except Exception:
+        pass
+    return {}
+
+
+async def compile_visual_svgs_with_gemini_cached(
+    topic: str,
+    prop_names: List[str],
+    gemini_api_key: str,
+    timeout_sec: float = 20.0,
+) -> Dict[str, str]:
+    """
+    When `GEMINI_API_KEY` is configured, compiles crisp flat-cartoon transparent SVG vector art
+    for custom props (strictly forbidding `<text>` signboards!) and caches results by SHA-256 hash.
+    """
+    clean_names = [p.strip() for p in prop_names if isinstance(p, str) and p.strip()]
+    if not clean_names or not gemini_api_key:
+        return {}
+
+    cached = load_cached_visual_svgs(topic, clean_names)
+    if cached:
+        return cached
+
+    prompt = (
+        "Bạn là Họa sĩ Vector 2.5D phong cách hoạt hình viền đen `#18181D` (Rick Clips style).\n"
+        f"Chủ đề video: {topic}\n"
+        f"Hãy vẽ SVG vector sắc nét, nền trong suốt, `viewBox=\"0 0 256 256\"` cho từng vật dụng sau: {json.dumps(clean_names[:8], ensure_ascii=False)}.\n"
+        "QUY TẮC TUYỆT ĐỐI:\n"
+        "- Trả về DUY NHẤT 1 JSON object dạng `{\"<tên vật dụng gốc>\": \"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" viewBox=\\\"0 0 256 256\\\">...</svg>\"}`.\n"
+        "- CẤM TUYỆT ĐỐI thẻ `<text>` hay vẽ tấm bảng ghi chữ / bục trưng bày — CHỈ vẽ hình minh họa vật thể thật (path, circle, ellipse, rect, polygon) với viền đậm `stroke=\"#18181D\"`.\n"
+        "- Mỗi SVG ngắn gọn <= 1200 ký tự, không script, không external link."
+    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={gemini_api_key}"
+    try:
+        async with httpx.AsyncClient(timeout=timeout_sec) as client:
+            resp = await client.post(
+                url,
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                },
+            )
+            if resp.status_code != 200:
+                return {}
+            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(text)
+            if not isinstance(parsed, dict):
+                return {}
+            out: Dict[str, str] = {}
+            for k, v in parsed.items():
+                if not isinstance(v, str) or "<svg" not in v:
+                    continue
+                # Strip any `<text>...</text>` tags strictly to guarantee ZERO text plaques!
+                no_text = re.sub(r"<text\b[^>]*>[\s\S]*?</text>", "", v, flags=re.IGNORECASE)
+                safe = sanitize_svg_markup(no_text)
+                if safe:
+                    out[str(k).strip().lower()] = safe
+            if out:
+                VISUAL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                cache_path = VISUAL_CACHE_DIR / f"vis_{_cache_key_for_props(topic, clean_names)}.json"
+                cache_path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+            return out
+    except Exception as exc:
+        logger.warning("Gemini Visual Art Compiler skipped cleanly: %s", exc)
+    return {}

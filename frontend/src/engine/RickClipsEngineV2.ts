@@ -8,6 +8,7 @@ import { CrowdManager } from './CrowdManager';
 import { CameraDirector } from './CameraDirector';
 import { AudioSyncManager, drawKineticSubtitlesV2 } from './AudioSyncManager';
 import {
+  drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
   drawSubtleMoodVfxLayer,
   type ExplainerOverlaySpec,
@@ -758,18 +759,26 @@ export class RickClipsEngineV2 {
       resolvedShotStyle
     );
 
-    // Subtle Context-Aware Mood VFX (vignette, bokeh motes, brief transition glow)
+    // Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     drawSubtleMoodVfxLayer(
       this.outCtx,
       this.width,
       this.height,
       (beat as any).moodVfx as MoodVfxSpec | undefined,
       beatLocalSec,
-      globalSec
+      globalSec,
+      beatProgress
+    );
+    drawBeatEntryTransitionOverlay(
+      this.outCtx,
+      this.width,
+      this.height,
+      (beat as any).entryTransition as string | undefined,
+      beatLocalSec
     );
 
-    // Layer 2: Safe-Zone Glassmorphism Explainer Overlays (stat_counter, callout_badge, definition_card, chapter_stamp)
-    if (Array.isArray((beat as any).explainerOverlays) && (beat as any).explainerOverlays.length > 0) {
+    // Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    if (!(beat as any).explainerDisabled && Array.isArray((beat as any).explainerOverlays) && (beat as any).explainerOverlays.length > 0) {
       drawExplainerOverlaysLayer(
         this.outCtx,
         this.width,

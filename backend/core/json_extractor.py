@@ -60,6 +60,250 @@ def as_list(val: Any) -> List[Any]:
     return [val]
 
 
+def safe_float(
+    val: Any,
+    default: float = 0.0,
+    lo: Optional[float] = None,
+    hi: Optional[float] = None,
+) -> float:
+    """Safely converts numeric values (never crashes on `'center'`, `None`, `bool`, `list`, `dict`)."""
+    try:
+        if val is None or isinstance(val, (bool, list, tuple, dict)):
+            f = float(default)
+        else:
+            f = float(val)
+            if f != f:  # NaN guard
+                f = float(default)
+    except Exception:
+        f = float(default)
+    if lo is not None:
+        f = max(lo, f)
+    if hi is not None:
+        f = min(hi, f)
+    return f
+
+
+def safe_int(
+    val: Any,
+    default: int = 0,
+    lo: Optional[int] = None,
+    hi: Optional[int] = None,
+) -> int:
+    """Safely converts integer values without crashing on arbitrary string labels."""
+    try:
+        if val is None or isinstance(val, (bool, list, tuple, dict)):
+            v = int(default)
+        else:
+            v = int(round(float(val)))
+    except Exception:
+        v = int(default)
+    if lo is not None:
+        v = max(lo, v)
+    if hi is not None:
+        v = min(hi, v)
+    return v
+
+
+_STRING_POS_2D_MAP: Dict[str, Tuple[float, float, float]] = {
+    "left": (-0.35, 0.0, 1.2),
+    "left_mid": (-0.35, 0.0, 1.2),
+    "left_foreground": (-0.38, 0.0, 1.5),
+    "mid_left": (-0.35, 0.0, 1.1),
+    "far_left": (-0.55, 0.0, 1.2),
+    "outer_left": (-0.55, 0.0, 1.2),
+    "center": (0.0, 0.0, 1.2),
+    "centre": (0.0, 0.0, 1.2),
+    "middle": (0.0, 0.0, 1.2),
+    "mid": (0.0, 0.0, 1.2),
+    "mid_center": (0.0, 0.0, 1.2),
+    "hero_center": (0.0, 0.0, 1.2),
+    "right": (0.35, 0.0, 1.2),
+    "right_mid": (0.35, 0.0, 1.2),
+    "right_foreground": (0.38, 0.0, 1.5),
+    "mid_right": (0.35, 0.0, 1.1),
+    "far_right": (0.55, 0.0, 1.2),
+    "outer_right": (0.55, 0.0, 1.2),
+    "upper_left": (-0.42, 0.0, -1.6),
+    "top_left": (-0.42, 0.0, -1.6),
+    "back_left": (-0.45, 0.0, -1.8),
+    "upper_right": (0.42, 0.0, -1.6),
+    "top_right": (0.42, 0.0, -1.6),
+    "back_right": (0.45, 0.0, -1.8),
+    "top_safe": (0.0, 0.0, -1.8),
+    "top_center": (0.0, 0.0, -1.8),
+    "back": (0.0, 0.0, -2.0),
+    "back_center": (0.0, 0.0, -2.0),
+    "background": (0.0, 0.0, -2.2),
+    "foreground": (0.0, 0.0, 1.7),
+    "front": (0.0, 0.0, 1.7),
+    "bottom_center": (0.0, 0.0, 1.6),
+    "lower_left": (-0.38, 0.0, 1.5),
+    "bottom_left": (-0.38, 0.0, 1.5),
+    "lower_right": (0.38, 0.0, 1.5),
+    "bottom_right": (0.38, 0.0, 1.5),
+    "pointer_to_focus": (0.28, 0.0, 0.6),
+}
+
+_STRING_POS_3D_MAP: Dict[str, Tuple[float, float, float]] = {
+    "left": (-1.3, 0.0, 1.5),
+    "left_mid": (-1.3, 0.0, 1.5),
+    "left_foreground": (-1.15, 0.0, 2.0),
+    "mid_left": (-1.2, 0.0, 1.3),
+    "far_left": (-2.1, 0.0, 1.1),
+    "outer_left": (-2.1, 0.0, 1.1),
+    "center": (0.0, 0.0, 1.5),
+    "centre": (0.0, 0.0, 1.5),
+    "middle": (0.0, 0.0, 1.5),
+    "mid": (0.0, 0.0, 1.4),
+    "mid_center": (0.0, 0.0, 1.5),
+    "hero_center": (0.0, 0.0, 1.6),
+    "right": (1.3, 0.0, 1.5),
+    "right_mid": (1.3, 0.0, 1.5),
+    "right_foreground": (1.15, 0.0, 2.0),
+    "mid_right": (1.2, 0.0, 1.3),
+    "far_right": (2.1, 0.0, 1.1),
+    "outer_right": (2.1, 0.0, 1.1),
+    "upper_left": (-1.5, 0.0, -1.2),
+    "top_left": (-1.5, 0.0, -1.2),
+    "back_left": (-1.6, 0.0, -1.6),
+    "upper_right": (1.5, 0.0, -1.2),
+    "top_right": (1.5, 0.0, -1.2),
+    "back_right": (1.6, 0.0, -1.6),
+    "top_safe": (0.0, 0.0, -1.4),
+    "top_center": (0.0, 0.0, -1.4),
+    "back": (0.0, 0.0, -1.8),
+    "back_center": (0.0, 0.0, -1.8),
+    "background": (0.0, 0.0, -2.2),
+    "foreground": (0.0, 0.0, 2.2),
+    "front": (0.0, 0.0, 2.1),
+    "bottom_center": (0.0, 0.0, 2.0),
+    "lower_left": (-1.1, 0.0, 2.0),
+    "bottom_left": (-1.1, 0.0, 2.0),
+    "lower_right": (1.1, 0.0, 2.0),
+    "bottom_right": (1.1, 0.0, 2.0),
+    "pointer_to_focus": (0.9, 0.0, 1.2),
+}
+
+
+def parse_position_2d(
+    val: Any,
+    default: Tuple[float, float, float] = (0.0, 0.0, 1.2),
+    index: int = 0,
+) -> List[float]:
+    """
+    Strictly converts ANY position value (`list`, `tuple`, `{x,y,z}`, or string like `'center'`,
+    `'left'`, `'right'`, `'upper_left'`, `'top_safe'`) into a 3-float `[x, y, z]` coordinate for 2D.
+    NEVER indexes a `str` as a coordinate array!
+    """
+    if isinstance(val, (list, tuple)):
+        return [
+            safe_float(val[0], default[0]) if len(val) > 0 else float(default[0]),
+            safe_float(val[1], default[1]) if len(val) > 1 else float(default[1]),
+            safe_float(val[2], default[2]) if len(val) > 2 else float(default[2]),
+        ]
+    if isinstance(val, dict):
+        if any(k in val for k in ("x", "y", "z")):
+            return [
+                safe_float(val.get("x"), default[0]),
+                safe_float(val.get("y"), default[1]),
+                safe_float(val.get("z"), default[2]),
+            ]
+        slot = val.get("slot") or val.get("position") or val.get("align")
+        if isinstance(slot, str):
+            return parse_position_2d(slot, default=default, index=index)
+    if isinstance(val, str):
+        key = val.strip().lower().replace("-", "_").replace(" ", "_")
+        if key in _STRING_POS_2D_MAP:
+            return list(_STRING_POS_2D_MAP[key])
+        if "left" in key:
+            return [-0.35, 0.0, -1.6 if ("back" in key or "top" in key or "upper" in key) else 1.2]
+        if "right" in key:
+            return [0.35, 0.0, -1.6 if ("back" in key or "top" in key or "upper" in key) else 1.2]
+        if "back" in key or "behind" in key or "bg" in key:
+            return [0.0, 0.0, -2.0]
+        if "front" in key or "fore" in key:
+            return [0.0, 0.0, 1.7]
+        if "center" in key or "mid" in key:
+            return [0.0, 0.0, default[2]]
+    if index > 0:
+        offsets = (0.0, -0.35, 0.35, -0.55, 0.55)
+        return [offsets[index % len(offsets)], float(default[1]), float(default[2])]
+    return [float(default[0]), float(default[1]), float(default[2])]
+
+
+def parse_position_3d(
+    val: Any,
+    default: Tuple[float, float, float] = (0.0, 0.0, 1.5),
+    index: int = 0,
+) -> List[float]:
+    """
+    Strictly converts ANY position value (`list`, `tuple`, `{x,y,z}`, or string like `'center'`,
+    `'left'`, `'right'`, `'upper_left'`, `'background'`) into a 3-float `[x, y, z]` coordinate for 3D V7.
+    NEVER indexes a `str` as a coordinate array!
+    """
+    if isinstance(val, (list, tuple)):
+        return [
+            safe_float(val[0], default[0]) if len(val) > 0 else float(default[0]),
+            safe_float(val[1], default[1]) if len(val) > 1 else float(default[1]),
+            safe_float(val[2], default[2]) if len(val) > 2 else float(default[2]),
+        ]
+    if isinstance(val, dict):
+        if any(k in val for k in ("x", "y", "z")):
+            return [
+                safe_float(val.get("x"), default[0]),
+                safe_float(val.get("y"), default[1]),
+                safe_float(val.get("z"), default[2]),
+            ]
+        slot = val.get("slot") or val.get("position") or val.get("align")
+        if isinstance(slot, str):
+            return parse_position_3d(slot, default=default, index=index)
+    if isinstance(val, str):
+        key = val.strip().lower().replace("-", "_").replace(" ", "_")
+        if key in _STRING_POS_3D_MAP:
+            return list(_STRING_POS_3D_MAP[key])
+        if "left" in key:
+            return [-1.3, 0.0, -1.2 if ("back" in key or "top" in key or "upper" in key) else 1.5]
+        if "right" in key:
+            return [1.3, 0.0, -1.2 if ("back" in key or "top" in key or "upper" in key) else 1.5]
+        if "back" in key or "behind" in key or "bg" in key:
+            return [0.0, 0.0, -1.8]
+        if "front" in key or "fore" in key:
+            return [0.0, 0.0, 2.1]
+        if "center" in key or "mid" in key:
+            return [0.0, 0.0, default[2]]
+    if index > 0:
+        offsets = (0.0, -1.25, 1.25, -2.0, 2.0)
+        return [offsets[index % len(offsets)], float(default[1]), float(default[2])]
+    return [float(default[0]), float(default[1]), float(default[2])]
+
+
+def map_overlay_position_safe_zone(val: Any, default: str = "top_center") -> str:
+    """
+    Maps arbitrary overlay position tokens (`'top_safe'`, `'upper_left'`, `'upper_right'`,
+    `'pointer_to_focus'`, `[x, y]`, etc.) into canonical 9:16 Safe Zone anchors
+    (`'top_center' | 'top_left' | 'top_right'`).
+    """
+    if isinstance(val, (list, tuple)) and len(val) >= 1:
+        x = safe_float(val[0], 0.5)
+        if x < -0.15 or (0.0 <= x < 0.35):
+            return "top_left"
+        if x > 0.65:
+            return "top_right"
+        return "top_center"
+    key = str(val or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if key in ("top_left", "upper_left", "left", "left_top", "nw", "north_west"):
+        return "top_left"
+    if key in ("top_right", "upper_right", "right", "right_top", "ne", "north_east", "pointer_to_focus", "callout", "focus"):
+        return "top_right"
+    if key in ("top_safe", "top_center", "top_centre", "center_top", "top", "banner", "center", "middle", "upper_center"):
+        return "top_center"
+    if "left" in key:
+        return "top_left"
+    if "right" in key or "pointer" in key:
+        return "top_right"
+    return default
+
+
 def normalize_palette_to_dict(pal: Any) -> Dict[str, str]:
     """
     Two-way normalizer converting `palette` whether it's:

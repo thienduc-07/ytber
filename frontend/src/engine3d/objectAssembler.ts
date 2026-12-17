@@ -34,6 +34,7 @@ export interface AssembledObjectV7 {
   }>;
   planeMaterials: THREE.MeshBasicMaterial[];
   resetToBase: () => void;
+  updateAnimation: (timeSec: number, beatNorm: number) => void;
   applyOverride: (ov: PropOverrideV7, beatNorm: number, svgCache?: Map<string, HTMLImageElement>) => void;
 }
 
@@ -184,7 +185,7 @@ function createExtrudeSvgGeometry(part: ObjectPartV7, bag: DisposableBag): THREE
 
 function createPlaneSvgTexture(
   svgMarkup: string | null | undefined,
-  label: string,
+  _label: string,
   color: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
@@ -209,20 +210,19 @@ function createPlaneSvgTexture(
   }
 
   if (!drewSvg) {
-    // Crisp cartoon badge fallback — NEVER a blank opaque grey rectangle!
-    ctx.fillStyle = color || '#FEF08A';
+    // Clean minimal flat-cartoon emblem fallback — NEVER draws a yellow box or printed text card!
+    ctx.fillStyle = color || '#38BDF8';
     ctx.strokeStyle = INK_HEX;
     ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.roundRect(42, 120, 428, 272, 28);
+    ctx.arc(256, 256, 128, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    ctx.fillStyle = INK_HEX;
-    ctx.font = '900 44px "Arial Rounded MT Bold", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((label || 'PROP').slice(0, 18), 256, 256);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.arc(256, 256, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   const tex = bag.trackTexture(new THREE.CanvasTexture(canvas));
@@ -547,6 +547,34 @@ export function assembleObject3DV7(
     }
   };
 
+  const updateAnimation = (timeSec: number, beatNorm: number) => {
+    const anim = String(spec.animation || 'none').toLowerCase();
+    if (!anim || anim === 'none') return;
+    if (anim === 'float') {
+      root.position.y = basePosition.y + Math.sin(timeSec * 2.6 + basePosition.x) * 0.24;
+    } else if (anim === 'spin') {
+      root.rotation.y = baseRotation.y + timeSec * 1.4;
+    } else if (anim === 'pulse') {
+      const s = 1.0 + Math.sin(timeSec * 5.2) * 0.08;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    } else if (anim === 'fall') {
+      const p = Math.max(0, Math.min(1, beatNorm));
+      root.position.y = basePosition.y - p * p * 3.8;
+      root.rotation.z = baseRotation.z + p * 0.45;
+    } else if (anim === 'crumble') {
+      const p = Math.max(0, Math.min(1, beatNorm));
+      root.position.x = basePosition.x + Math.sin(timeSec * 36) * 0.07 * (1 - p * 0.5);
+      root.position.y = basePosition.y - p * p * 0.9;
+      root.rotation.z = baseRotation.z + Math.sin(timeSec * 14) * 0.06 - p * 0.14;
+    } else if (anim === 'expand') {
+      const s = 0.72 + Math.min(1, Math.max(0, beatNorm)) * 0.55;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    } else if (anim === 'flash') {
+      const s = 1.0 + Math.abs(Math.sin(timeSec * 10.0)) * 0.14;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    }
+  };
+
   return {
     id: spec.id,
     spec,
@@ -557,6 +585,7 @@ export function assembleObject3DV7(
     flexMeshes,
     planeMaterials,
     resetToBase,
+    updateAnimation,
     applyOverride,
   };
 }

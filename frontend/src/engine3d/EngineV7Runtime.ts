@@ -15,15 +15,21 @@
 import * as THREE from 'three';
 import type {
   BeatV7,
-  CharacterStagingV7,
   DebugStateV7,
   StoryboardV7,
   ZoneV7,
 } from './typesV7';
-import { CameraDirectorV7 } from './CameraDirectorV7';
+import { CameraDirectorV7, resolveCharacterStagingPositions } from './CameraDirectorV7';
 import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
+import {
+  drawCinematicColorGradeLayer,
+  drawBeatEntryTransitionOverlay,
+  drawExplainerOverlaysLayer,
+  drawKineticSubtitlesLayer,
+  drawSubtleMoodVfxLayer,
+} from './overlaysAndMoodV7';
 import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
 
@@ -142,6 +148,9 @@ export class EngineV7Runtime {
           if (p.surface?.decalSvg) svgStrings.add(p.surface.decalSvg);
         }
       }
+      for (const modifier of z.modifiers || []) {
+        if (modifier.screenSvg) svgStrings.add(modifier.screenSvg);
+      }
     }
     for (const c of sb.cast || []) {
       if (c.customHeadgearSvg) svgStrings.add(c.customHeadgearSvg);
@@ -149,6 +158,10 @@ export class EngineV7Runtime {
       if (c.heldPropSvg) svgStrings.add(c.heldPropSvg);
     }
     for (const b of sb.beats || []) {
+      for (const override of b.modifierOverrides || []) {
+        const screenSvg = typeof override.screenSvg === 'string' ? override.screenSvg : '';
+        if (screenSvg) svgStrings.add(screenSvg);
+      }
       for (const st of b.staging || []) {
         if (st.twoHandAction?.propSvg) svgStrings.add(st.twoHandAction.propSvg);
       }
@@ -161,25 +174,23 @@ export class EngineV7Runtime {
       })
     );
 
-    const channelBrand = sb.channelBrand || 'YTBER';
-
     // 2. Build all zones up-front (isolated via `zone.root.visible = false` except active zone!)
     for (const z of sb.world?.zones || []) {
       const zRoot = new THREE.Group();
       zRoot.name = `zone_root_${z.id}`;
       zRoot.visible = false;
 
-      const topology = buildZoneTopologyV7(z, channelBrand, this.bag, this.svgCache);
+      const topology = buildZoneTopologyV7(z, this.bag, this.svgCache);
       zRoot.add(topology.group);
 
       const objects = new Map<string, AssembledObjectV7>();
       for (const objSpec of z.objects3D || []) {
-        const assembled = assembleObject3DV7(objSpec, channelBrand, this.bag, this.svgCache);
+        const assembled = assembleObject3DV7(objSpec, this.bag, this.svgCache);
         zRoot.add(assembled.root);
         objects.set(objSpec.id, assembled);
       }
 
-      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, channelBrand, this.bag);
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache);
       for (const handle of modifiers.values()) {
         zRoot.add(handle.group);
       }
@@ -229,7 +240,7 @@ export class EngineV7Runtime {
     };
   }
 
-  private findBeatAtTime(timeSec: number): { beat: BeatV7; beatNorm: number; isLastBeat: boolean } {
+  private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
     const beats = this.storyboard?.beats || [];
     if (beats.length === 0) {
       throw new Error('Storyboard V7 has no beats');
@@ -241,13 +252,14 @@ export class EngineV7Runtime {
         const dur = Math.max(0.05, b.endSec - b.startSec);
         return {
           beat: b,
+          prevBeat: i > 0 ? beats[i - 1] : null,
           beatNorm: Math.max(0, Math.min(1, (clampedT - b.startSec) / dur)),
           isLastBeat: i === beats.length - 1,
         };
       }
     }
     const last = beats[beats.length - 1];
-    return { beat: last, beatNorm: 1.0, isLastBeat: true };
+    return { beat: last, prevBeat: beats.length > 1 ? beats[beats.length - 2] : null, beatNorm: 1.0, isLastBeat: true };
   }
 
   /**
@@ -260,9 +272,7 @@ export class EngineV7Runtime {
     }
 
     const sb = this.storyboard;
-    const { beat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
-    const channelBrand = sb.channelBrand || 'YTBER';
-
+    const { beat, prevBeat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
     // 1. ACTIVE ZONE ISOLATION 100% — ONLY `beat.zoneId` is visible!
     const visibleZoneIds: string[] = [];
     let activeZone: MountedZoneV7 | undefined;
@@ -283,22 +293,38 @@ export class EngineV7Runtime {
       }
     }
 
-    // 2. Update active zone fog, topology animation, object overrides & universal modifiers
+    // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
-      const atmo = activeZone.spec.atmosphere || {};
-      this.scene.background = new THREE.Color(atmo.skyHorizon || '#7DD3FC');
-      const fogDensity = atmo.fogDensity ?? 0.005;
+      const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
+      const envLerpT = sameZonePrev ? Math.min(1, beatNorm / 0.32) : 1.0;
+      const appliedEnv = activeZone.topology.applyEnvironment(
+        beat.environment || activeZone.spec.environment,
+        sameZonePrev || activeZone.spec.environment,
+        envLerpT,
+        timeSec
+      );
+      this.scene.background = new THREE.Color(appliedEnv.bgColor || '#7DD3FC');
       this.scene.fog =
-        fogDensity > 0.0005
-          ? new THREE.FogExp2(new THREE.Color(atmo.fogColor || '#93C5FD'), fogDensity)
+        appliedEnv.fogDensity > 0.0005
+          ? new THREE.FogExp2(new THREE.Color(appliedEnv.fogColor || '#93C5FD'), appliedEnv.fogDensity)
           : null;
 
       activeZone.topology.update(timeSec, beatNorm);
 
-      // Reset all objects to base before applying current beat overrides
+      // Reset all objects to base, enforce strict per-beat `visibleBeatIds` (including split sub-beats), run animations
       for (const obj of activeZone.objects.values()) {
         obj.resetToBase();
+        const allowedBeats = obj.spec.visibleBeatIds;
+        if (allowedBeats && allowedBeats.length > 0) {
+          const isAllowed = allowedBeats.some(
+            (id) => id === beat.beatId || beat.beatId.startsWith(`${id}_`)
+          );
+          if (!isAllowed) {
+            obj.root.visible = false;
+          }
+        }
+        obj.updateAnimation(timeSec, beatNorm);
       }
       for (const ov of beat.propOverrides || []) {
         const target = activeZone.objects.get(ov.propId);
@@ -323,9 +349,6 @@ export class EngineV7Runtime {
     }
 
     const renderedCharacterIds: string[] = [];
-    const seenChars = new Set<string>();
-    const rawStaging = beat.staging || [];
-
     // Compute RMS amplitude deterministically from `beat.rmsEnvelope`
     const rmsArr = beat.rmsEnvelope || [];
     let rmsAmp = 0.0;
@@ -342,39 +365,11 @@ export class EngineV7Runtime {
       beat.speech?.mode === 'dialogue' ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null : null;
 
     // Position every staged character (enforcing `|dx| >= 0.58m` clearance!)
-    const placedX: number[] = [];
-    const stagingWithPos: Array<{ st: CharacterStagingV7; pos: [number, number, number] }> = [];
-    for (const st of rawStaging) {
-      if (seenChars.has(st.characterId)) continue; // Zero-Regression: Strict Single-Instance Lock!
-      seenChars.add(st.characterId);
-      const p0 = st.position || [0, 0, 1.5];
-      const p1 = st.endPosition || p0;
-      let px = p0[0] + (p1[0] - p0[0]) * beatNorm;
-      const py = p0[1] + (p1[1] - p0[1]) * beatNorm;
-      const pz = p0[2] + (p1[2] - p0[2]) * beatNorm;
-
-      // Apply entry/exit motion
-      if (st.entryMotion === 'exit_offscreen') {
-        const dir = st.entryDirection === 'left' ? -1 : 1;
-        px += dir * beatNorm * beatNorm * 9.0;
-      } else if (st.entryMotion === 'enter_from_side') {
-        const dir = st.entryDirection === 'right' ? 1 : -1;
-        px += dir * Math.pow(1 - beatNorm, 2) * 6.0;
-      }
-
-      // Enforce `|dx| >= 0.58m` minimum horizontal clearance
-      for (const ox of placedX) {
-        if (Math.abs(px - ox) < 0.58) {
-          px = ox + (px >= ox ? 0.62 : -0.62);
-        }
-      }
-      placedX.push(px);
-      stagingWithPos.push({ st, pos: [px, py, pz] });
-    }
+    const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
-    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec);
+    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -395,7 +390,6 @@ export class EngineV7Runtime {
         isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId),
         rmsAmplitude: rmsAmp,
         closeNeighbor,
-        channelBrand,
         svgCache: this.svgCache,
       });
       renderedCharacterIds.push(st.characterId);
@@ -408,7 +402,7 @@ export class EngineV7Runtime {
 
     if (isSplitVs) {
       // Left split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left');
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -422,7 +416,7 @@ export class EngineV7Runtime {
       ctx.restore();
 
       // Right split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right');
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -444,7 +438,7 @@ export class EngineV7Runtime {
       ctx.stroke();
 
       const badgeR = Math.round(W * 0.082);
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = activeZone?.spec.palette?.accent || '#FACC15';
       ctx.strokeStyle = INK_HEX;
       ctx.lineWidth = Math.max(8, Math.round(W * 0.01));
       ctx.beginPath();
@@ -458,12 +452,48 @@ export class EngineV7Runtime {
       ctx.fillText('VS', W * 0.5, H * 0.48 + 4);
     } else {
       this.renderer.render(this.scene, this.camera);
-      ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      // Apply real geometric beat entry transitions (`whip_pan` slide, `zoom_through` punch!)
+      const beatLocalSecDraw = Math.max(0, timeSec - (beat.startSec ?? 0));
+      const trIn = String(beat.entryTransition || 'hard_cut').toLowerCase();
+      if (trIn === 'whip_pan' && beatLocalSecDraw < 0.22) {
+        const p = Math.min(1, beatLocalSecDraw / 0.22);
+        const rem = 1 - (1 - Math.pow(1 - p, 3));
+        const dx = Math.round(W * 0.22 * rem);
+        ctx.drawImage(this.webglCanvas, dx, 0, W, H);
+      } else if (trIn === 'zoom_through' && beatLocalSecDraw < 0.24) {
+        const p = Math.min(1, beatLocalSecDraw / 0.24);
+        const sc = 1.0 + 0.16 * (1 - (1 - Math.pow(1 - p, 3)));
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.scale(sc, sc);
+        ctx.drawImage(this.webglCanvas, -W * 0.5, -H * 0.5, W, H);
+        ctx.restore();
+      } else {
+        ctx.drawImage(this.webglCanvas, 0, 0, W, H);
+      }
     }
+
+    // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
+    const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
+    drawCinematicColorGradeLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
+    drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
+    drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
     // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
     if (beat.topPillLabel) {
-      this.drawTopYellowPill(ctx, W, H, beat.topPillLabel);
+      this.drawTopAccentPill(ctx, W, H, beat.topPillLabel, activeZone?.spec.palette?.accent);
+    }
+
+    // 5.5 Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    if (!beat.explainerDisabled && beat.explainerOverlays?.length) {
+      const accent = activeZone?.spec.palette?.accent;
+      drawExplainerOverlaysLayer(
+        ctx,
+        W,
+        H,
+        beat.explainerOverlays.map((overlay) => ({ ...overlay, accentColor: overlay.accentColor || accent })),
+        beatNorm,
+      );
     }
 
     // 6. Safe Action Overlays (clamped strictly inside `[10%, 90%] x [12%, 34%]` above character heads!)
@@ -520,7 +550,7 @@ export class EngineV7Runtime {
     };
   }
 
-  private drawTopYellowPill(ctx: CanvasRenderingContext2D, W: number, H: number, text: string): void {
+  private drawTopAccentPill(ctx: CanvasRenderingContext2D, W: number, H: number, text: string, accentColor?: string): void {
     const label = text.trim().toUpperCase();
     if (!label) return;
     const fontSize = Math.round(W * 0.056);
@@ -540,8 +570,8 @@ export class EngineV7Runtime {
     ctx.roundRect(x + 6, y + 8, pillW, pillH, pillH * 0.45);
     ctx.fill();
 
-    // Crisp yellow pill + thick `#18181D` border
-    ctx.fillStyle = '#FACC15';
+    // Palette-led accent pill + thick `#18181D` border.
+    ctx.fillStyle = accentColor || '#FACC15';
     ctx.strokeStyle = INK_HEX;
     ctx.lineWidth = Math.max(6, Math.round(W * 0.008));
     ctx.beginPath();
@@ -598,52 +628,54 @@ export class EngineV7Runtime {
     timeSec: number,
     beatNorm: number
   ): string {
-    let text = '';
+    let words: string[] = [];
+    let activeIdx = -1;
     let isDialogue = beat.speech?.mode === 'dialogue';
 
-    if (beat.captions?.length) {
-      const hit = beat.captions.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
-      const chosen = hit || beat.captions[Math.min(beat.captions.length - 1, Math.floor(beatNorm * beat.captions.length))];
+    const caps = (beat.captions || []) as Array<any>;
+    if (caps.length > 0 && typeof caps[0]?.word === 'string') {
+      // Word-level timed captions from `audio_pipeline.py` grouped by `chunkIndex`
+      let activeCap = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      if (!activeCap) {
+        activeCap = caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+      }
+      const chunkIdx = activeCap?.chunkIndex ?? 0;
+      const chunkCaps = caps.filter((c) => (c.chunkIndex ?? 0) === chunkIdx);
+      words = chunkCaps.map((c) => String(c.word || '').trim()).filter(Boolean);
+      activeIdx = Math.max(0, chunkCaps.indexOf(activeCap));
+      isDialogue = Boolean(activeCap?.isDialogue || isDialogue);
+    } else if (caps.length > 0) {
+      const hit = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
       if (chosen) {
-        text = String(chosen.text || '').trim();
+        words = String(chosen.text || '').trim().split(/\s+/).filter(Boolean);
+        activeIdx = Math.min(words.length - 1, Math.floor(beatNorm * words.length));
         isDialogue = Boolean(chosen.isDialogue || isDialogue);
       }
     } else if (beat.speech?.text) {
-      // Fallback 2–4 word clean slicing if previewing prior to backend audio timing pass
-      const words = beat.speech.text
+      const allWords = beat.speech.text
         .replace(/["“”«»]/g, '')
         .trim()
         .split(/\s+/)
         .filter(Boolean);
       const chunkSize = 3;
-      const totalChunks = Math.max(1, Math.ceil(words.length / chunkSize));
+      const totalChunks = Math.max(1, Math.ceil(allWords.length / chunkSize));
       const ci = Math.min(totalChunks - 1, Math.floor(beatNorm * totalChunks));
-      text = words.slice(ci * chunkSize, ci * chunkSize + chunkSize).join(' ');
+      words = allWords.slice(ci * chunkSize, ci * chunkSize + chunkSize);
+      const localP = (beatNorm * totalChunks) - ci;
+      activeIdx = Math.min(words.length - 1, Math.max(0, Math.floor(localP * words.length)));
     }
 
-    if (!text) return '';
-
-    const fontSize = Math.round(W * 0.062);
-    const centerY = Math.round(H * 0.76);
-    ctx.save();
-    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-
-    // Crisp thick `#18181D` outline + soft drop shadow, ZERO heavy background box!
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 5;
-    ctx.strokeStyle = INK_HEX;
-    ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.22));
-    ctx.strokeText(text, W / 2, centerY, W * 0.88);
-
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = isDialogue ? '#FACC15' : '#FFFFFF';
-    ctx.fillText(text, W / 2, centerY, W * 0.88);
-    ctx.restore();
-    return text;
+    if (words.length === 0) return '';
+    const speakerId = beat.speech?.mode === 'dialogue'
+      ? beat.speech.speakerId || beat.speech.lipSyncTargetId || null
+      : null;
+    const speakerLabel = speakerId
+      ? this.storyboard?.cast?.find((character) => character.id === speakerId)?.name || speakerId
+      : null;
+    const accent = this.mountedZones.get(beat.zoneId)?.spec.palette?.accent || '#FACC15';
+    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent);
+    return words.join(' ');
   }
 
   dispose(): void {

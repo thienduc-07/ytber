@@ -479,6 +479,8 @@ async def _synthesize_sentence_edge_tts_locked(
     tmp_dir: str,
     scene_idx: int,
     sample_rate: int = 48000,
+    timeout_sec: float = 12.0,
+    max_attempts: int = 3,
 ) -> Optional[np.ndarray]:
     """
     Strict single-voice Neural Edge-TTS synthesizer (concurrency=1 caller):
@@ -499,12 +501,13 @@ async def _synthesize_sentence_edge_tts_locked(
         (None, 0.95 + _jitter(2)),
     ]
 
-    for att_i, (v_rate, wait_s) in enumerate(backoff_schedule):
+    attempt_schedule = backoff_schedule[: max(1, min(len(backoff_schedule), int(max_attempts)))]
+    for att_i, (v_rate, wait_s) in enumerate(attempt_schedule):
         if wait_s > 0:
             await _asyncio.sleep(wait_s)
         try:
             audio_bytes, _ = await _edge_tts_stream_with_boundaries(
-                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=12.0
+                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=timeout_sec
             )
             if len(audio_bytes) >= 512:
                 mp3_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_att{att_i}.mp3")
@@ -526,6 +529,8 @@ async def _synthesize_batch_chunks_locked(
     tmp_dir: str,
     sample_rate: int = 48000,
     num_chunks: int = 2,
+    timeout_sec: float = 35.0,
+    max_attempts: int = 6,
 ) -> Optional[List[np.ndarray]]:
     """
     Combined-chunk Neural Edge-TTS synthesizer using the EXACT SAME `locked_voice`:
@@ -563,7 +568,7 @@ async def _synthesize_batch_chunks_locked(
 
         audio_bytes = b""
         boundaries: List[Dict[str, Any]] = []
-        for att in range(6):
+        for att in range(max(1, min(6, int(max_attempts)))):
             if att > 0:
                 await _asyncio.sleep(0.55 + 0.35 * att)
             try:
@@ -571,7 +576,7 @@ async def _synthesize_batch_chunks_locked(
                     combined,
                     voice=locked_voice,
                     rate=rate if att < 4 else None,
-                    timeout_sec=35.0,
+                    timeout_sec=timeout_sec,
                     boundary="SentenceBoundary",
                 )
                 if len(audio_bytes) >= 1024:

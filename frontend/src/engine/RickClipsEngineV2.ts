@@ -7,6 +7,13 @@ import { CharacterRig25D } from './CharacterRig25D';
 import { CrowdManager } from './CrowdManager';
 import { CameraDirector } from './CameraDirector';
 import { AudioSyncManager, drawKineticSubtitlesV2 } from './AudioSyncManager';
+import {
+  drawBeatEntryTransitionOverlay,
+  drawExplainerOverlaysLayer,
+  drawSubtleMoodVfxLayer,
+  type ExplainerOverlaySpec,
+  type MoodVfxSpec,
+} from '../engine3d/overlaysAndMoodV7';
 import { SceneryLayerCompositor, getZoneAmbientHex } from './SceneryLayerCompositor';
 import {
   computeStickyAppearancesV3,
@@ -751,6 +758,35 @@ export class RickClipsEngineV2 {
       heroScreenBoxes,
       resolvedShotStyle
     );
+
+    // Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
+    drawSubtleMoodVfxLayer(
+      this.outCtx,
+      this.width,
+      this.height,
+      (beat as any).moodVfx as MoodVfxSpec | undefined,
+      beatLocalSec,
+      globalSec,
+      beatProgress
+    );
+    drawBeatEntryTransitionOverlay(
+      this.outCtx,
+      this.width,
+      this.height,
+      (beat as any).entryTransition as string | undefined,
+      beatLocalSec
+    );
+
+    // Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    if (!(beat as any).explainerDisabled && Array.isArray((beat as any).explainerOverlays) && (beat as any).explainerOverlays.length > 0) {
+      drawExplainerOverlaysLayer(
+        this.outCtx,
+        this.width,
+        this.height,
+        (beat as any).explainerOverlays as ExplainerOverlaySpec[],
+        beatProgress
+      );
+    }
 
     // Optional synced Channel Watermark from Dashboard
     this.drawWatermarkOverlay();

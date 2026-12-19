@@ -27,6 +27,12 @@ import copy
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    parse_position_3d,
+    safe_float,
+)
 from backend.providers.director_v2 import (
     _auto_sync_beat_headcount,
     resolve_non_overlapping_crowd_positions,
@@ -91,6 +97,10 @@ def _coerce_vec(val: Any, length: int, default: List[float], allow_scalar: bool 
     if allow_scalar and isinstance(val, (int, float)) and not isinstance(val, bool):
         f = float(val)
         return [f] * length
+    if isinstance(val, str):
+        if length == 3:
+            return parse_position_3d(val, default=(default[0], default[1], default[2]))
+        return list(default)
     if isinstance(val, dict):
         keys = ("x", "y", "z")[:length]
         return [_clamp_f(val.get(k), -1e5, 1e5, default[i]) for i, k in enumerate(keys)]
@@ -205,15 +215,19 @@ _SHOT_ALIASES = {
 _EXPR_VALID = (
     "calm_smile", "smug_half_lid", "wide_shock", "nervous_wavy",
     "angry_brow", "happy_arc", "open_gasp", "speaking",
+    "smug", "serious", "shocked", "pain", "panic", "relieved",
 )
 _EXPR_ALIASES = {
     "neutral": "calm_smile", "calm": "calm_smile", "smile": "calm_smile", "normal": "calm_smile", "explaining": "calm_smile", "thinking": "calm_smile",
-    "smug": "smug_half_lid", "confident": "smug_half_lid", "sly": "smug_half_lid", "skeptical": "smug_half_lid",
-    "shock": "wide_shock", "surprise": "wide_shock", "amazed": "wide_shock", "terrified": "wide_shock", "scared": "wide_shock", "fear": "wide_shock",
+    "smug": "smug", "confident": "smug", "sly": "smug", "skeptical": "smug_half_lid", "cocky": "smug",
+    "shocked": "shocked", "shock": "shocked", "surprise": "shocked", "surprised": "shocked", "amazed": "shocked", "stunned": "shocked",
+    "pain": "pain", "hurt": "pain", "agony": "pain", "grimace": "pain", "wince": "pain", "ear_pain": "pain", "suffer": "pain",
+    "panic": "panic", "terrified": "panic", "scared": "panic", "fear": "panic", "horrified": "panic", "scream": "panic",
+    "serious": "serious", "stern": "serious", "determined": "serious", "focused": "serious", "concerned": "serious",
+    "angry": "angry_brow", "furious": "angry_brow", "mad": "angry_brow",
     "nervous": "nervous_wavy", "worried": "nervous_wavy", "anxious": "nervous_wavy", "sweat": "nervous_wavy", "confused": "nervous_wavy", "sad": "nervous_wavy",
-    "angry": "angry_brow", "furious": "angry_brow", "mad": "angry_brow", "stern": "angry_brow", "serious": "angry_brow", "determined": "angry_brow",
-    "happy": "happy_arc", "joy": "happy_arc", "excited": "happy_arc", "laugh": "happy_arc", "celebrat": "happy_arc",
-    "gasp": "open_gasp", "wow": "open_gasp", "scream": "open_gasp",
+    "relieved": "relieved", "relief": "relieved", "happy": "relieved", "joy": "relieved", "excited": "happy_arc", "laugh": "happy_arc", "celebrat": "happy_arc",
+    "gasp": "open_gasp", "wow": "open_gasp",
     "speak": "speaking", "talk": "speaking",
 }
 
@@ -414,6 +428,10 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             obj["rotation"] = _coerce_vec(obj.get("rotation"), 3, [0.0, 0.0, 0.0])
             obj["scale"] = _coerce_vec(obj.get("scale"), 3, [1.0, 1.0, 1.0], allow_scalar=True)
             obj["visible"] = bool(True if obj.get("visible") is None else obj.get("visible"))
+            if isinstance(obj.get("visibleBeatIds"), list) and obj["visibleBeatIds"]:
+                obj["visibleBeatIds"] = [str(bid) for bid in obj["visibleBeatIds"] if bid]
+            if obj.get("animation") is not None:
+                obj["animation"] = str(obj["animation"]).strip().lower()
             if obj.get("diegeticBrandSlot") is not None:
                 obj["diegeticBrandSlot"] = str(obj["diegeticBrandSlot"])
 
@@ -508,6 +526,15 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             m["rulerOrientation"] = "horizontal" if str(m.get("rulerOrientation") or "vertical").lower().startswith("h") else "vertical"
             m["rulerOffset"] = _coerce_vec(m.get("rulerOffset"), 3, [2.2, 0.0, 0.0])
             m["screenTitle"] = str(m.get("screenTitle") or "CHỈ SỐ")
+            m["displayMode"] = str(m.get("displayMode") or "screen").strip().lower()
+            if m["displayMode"] not in ("screen", "tv_news", "polaroid"):
+                m["displayMode"] = "screen"
+            if m.get("screenSvg"):
+                m["screenSvg"] = sanitize_svg_markup(str(m["screenSvg"]))
+            else:
+                m["screenSvg"] = None
+            m["tickerText"] = str(m.get("tickerText") or "")[:90]
+            m["captionText"] = str(m.get("captionText") or "")[:120]
             m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0)
             m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 100.0)
             m["unit"] = str(m.get("unit") if m.get("unit") is not None else "%")
@@ -516,8 +543,8 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             m["beaconAlarm"] = bool(m.get("beaconAlarm", False))
             m["mode"] = _match_enum(
                 m.get("mode"),
-                ("gauge", "line_chart", "status_card"),
-                {"chart": "line_chart", "graph": "line_chart", "line": "line_chart", "status": "status_card", "card": "status_card", "alert": "status_card"},
+                ("gauge", "line_chart", "status_card", "visual_feed"),
+                {"chart": "line_chart", "graph": "line_chart", "line": "line_chart", "status": "status_card", "card": "status_card", "alert": "status_card", "feed": "visual_feed", "image": "visual_feed"},
                 "gauge",
             )
             clean_mods.append(m)
@@ -573,22 +600,18 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
         b["startFrame"] = _clamp_i(b.get("startFrame"), 0, 216000, 0)
         b["endFrame"] = _clamp_i(b.get("endFrame"), 0, 216000, 72)
 
-        # Speech normalization
+        # Speech normalization (NEVER loses `voiceover.text` if `speech` is empty/missing!)
+        from backend.v7_normalizer import extract_speech_text as _extract_sp_v7
         raw_sp = b.get("speech")
-        if isinstance(raw_sp, str):
-            b["speech"] = {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": raw_sp}
-        elif isinstance(raw_sp, dict):
+        if isinstance(raw_sp, str) and raw_sp.strip():
+            b["speech"] = {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": raw_sp.strip()}
+        elif isinstance(raw_sp, dict) and str(raw_sp.get("text") or "").strip():
             sp = dict(raw_sp)
-            sp["text"] = str(sp.get("text") or b.get("narration") or b.get("narrationText") or "")
+            sp["text"] = str(sp.get("text") or "").strip()
             sp["mode"] = "dialogue" if str(sp.get("mode") or "narrator").lower() == "dialogue" else "narrator"
             b["speech"] = sp
         else:
-            b["speech"] = {
-                "mode": "narrator",
-                "speakerId": None,
-                "lipSyncTargetId": None,
-                "text": str(b.get("narration") or b.get("narrationText") or b.get("text") or ""),
-            }
+            b["speech"] = _extract_sp_v7(b)
 
         # Camera normalization
         cam = dict(b.get("camera")) if isinstance(b.get("camera"), dict) else {}
@@ -656,6 +679,8 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             st["entryDirection"] = "right" if str(st.get("entryDirection") or "left").lower().startswith("r") else "left"
 
             raw_tha = st.get("twoHandAction")
+            if isinstance(raw_tha, list):
+                raw_tha = raw_tha[0] if raw_tha else None
             if isinstance(raw_tha, str):
                 st["twoHandAction"] = {
                     "kind": _match_enum(raw_tha, _TWOHAND_VALID, _TWOHAND_ALIASES, "none"),
@@ -674,6 +699,9 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 st["twoHandAction"] = tha
             else:
                 st["twoHandAction"] = None
+            # Guard `appearanceOverride`: MUST be dict or None (never list/str!)
+            if st.get("appearanceOverride") is not None and not isinstance(st.get("appearanceOverride"), dict):
+                st["appearanceOverride"] = None
             clean_staging.append(st)
         b["staging"] = clean_staging
 
@@ -686,6 +714,13 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
         )
         b["activeModifiers"] = [str(x) for x in (b.get("activeModifiers") or []) if x] if isinstance(b.get("activeModifiers"), list) else []
         b["modifierOverrides"] = [m for m in (b.get("modifierOverrides") or []) if isinstance(m, dict)] if isinstance(b.get("modifierOverrides"), list) else []
+        for modifier_override in b["modifierOverrides"]:
+            if modifier_override.get("screenSvg"):
+                modifier_override["screenSvg"] = sanitize_svg_markup(str(modifier_override["screenSvg"]))
+            if modifier_override.get("tickerText") is not None:
+                modifier_override["tickerText"] = str(modifier_override["tickerText"])[:90]
+            if modifier_override.get("captionText") is not None:
+                modifier_override["captionText"] = str(modifier_override["captionText"])[:120]
 
         clean_po: List[Dict[str, Any]] = []
         for po in (b.get("propOverrides") or []) if isinstance(b.get("propOverrides"), list) else []:
@@ -727,9 +762,19 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
         b["customParticles"] = [p for p in (b.get("customParticles") or []) if isinstance(p, dict)] if isinstance(b.get("customParticles"), list) else []
         b["sfx"] = [
             s if isinstance(s, dict) else {"kind": str(s), "atNorm": 0.1}
-            for s in (b.get("sfx") or [])
+            for s in as_list(b.get("sfx"))
             if s is not None
-        ] if isinstance(b.get("sfx"), list) else []
+        ]
+        if b.get("vfx") is not None and not isinstance(b.get("vfx"), dict):
+            merged_vfx: Dict[str, Any] = {}
+            for vi in as_list(b.get("vfx")):
+                if isinstance(vi, dict):
+                    merged_vfx.update(vi)
+            b["vfx"] = merged_vfx or None
+        if b.get("explainerOverlay") is not None and not b.get("explainerOverlays"):
+            b["explainerOverlays"] = [x for x in as_list(b.get("explainerOverlay")) if isinstance(x, dict)]
+        elif b.get("explainerOverlays") is not None and not isinstance(b.get("explainerOverlays"), list):
+            b["explainerOverlays"] = [x for x in as_list(b.get("explainerOverlays")) if isinstance(x, dict)]
         b["bgmMood"] = str(b.get("bgmMood") or "explainer_bright")
         b["energy"] = _match_enum(
             b.get("energy"),
@@ -782,7 +827,7 @@ def evaluate_shot_variety(beats: List[Dict[str, Any]]) -> Dict[str, Any]:
     streak_violations: List[Tuple[int, str]] = []
 
     for i, b in enumerate(beats):
-        st = str((b.get("camera") or {}).get("shotType") or "crane_wide_3d")
+        st = str(as_dict(b.get("camera")).get("shotType") or "crane_wide_3d")
         if st in PURE_CHARACTER_SHOT_TYPES:
             pure_char += 1
         elif st in SPATIAL_MECHANISM_SHOT_TYPES:
@@ -966,15 +1011,27 @@ def validate_v7_with_normalization(
 
     data = copy.deepcopy(raw_storyboard) if isinstance(raw_storyboard, dict) else {}
     raw_world = data.get("world")
-    raw_zones = raw_world.get("zones") if isinstance(raw_world, dict) else []
-    has_external_keys = any(
-        k in data for k in ("scenes", "shots", "schemaVersion", "schema_version", "locations", "environments")
-    ) or any(
-        isinstance(z, dict) and ("topology" in z or "custom3DBlocks" in z or "customSvgSceneryLayers" in z)
-        for z in (raw_zones if isinstance(raw_zones, list) else [])
+    raw_zones = raw_world.get("zones") if isinstance(raw_world, dict) else (raw_world if isinstance(raw_world, list) else [])
+    raw_beats_peek = as_list(data.get("beats"))
+    has_external_keys = (
+        any(
+            k in data
+            for k in ("scenes", "shots", "schemaVersion", "schema_version", "schema", "format", "locations", "environments")
+        )
+        or any(
+            isinstance(z, dict)
+            and any(zk in z for zk in ("topology", "custom3DBlocks", "customSvgSceneryLayers", "environmentType", "keyProps"))
+            for z in as_list(raw_zones)
+        )
+        or any(
+            isinstance(b, dict)
+            and any(bk in b for bk in ("voiceover", "voiceOver", "visual", "explainerOverlay", "audio", "actors"))
+            for b in raw_beats_peek
+        )
     )
     is_v7 = (
         str(data.get("version") or "").startswith("7")
+        or str(data.get("version") or "").startswith("1")
         or data.get("engine") == "v7_3d_hybrid"
         or has_external_keys
     )
@@ -1008,7 +1065,7 @@ def validate_v7_with_normalization(
     sb = model.model_dump()
     warnings: List[str] = list(coerce_notes)
 
-    zones = (sb.get("world") or {}).get("zones") or []
+    zones = as_list(as_dict(sb.get("world")).get("zones"))
     if not zones:
         zones = [
             {
@@ -1150,7 +1207,7 @@ def validate_v7_with_normalization(
         sp_txt = str(sp.get("text") or "")
         if _FLEEING_RE.search(sp_txt):
             cur_z = zones_by_id.get(b["zoneId"])
-            focus_id = str((b.get("camera") or {}).get("focusTargetId") or "")
+            focus_id = str(as_dict(b.get("camera")).get("focusTargetId") or "")
             existing_po_ids = {str(po.get("propId") or "") for po in (b.get("propOverrides") or [])}
             if cur_z:
                 for obj in cur_z.get("objects3D") or []:

@@ -2531,36 +2531,11 @@ class StoryArtDirector:
         JSON response (Gemini / Claude / ChatGPT), validates every field, repairs
         omissions gracefully, and strictly sanitizes all `customSvgProp` entries.
         """
+        from backend.core.json_extractor import extract_json_from_text
+
         warnings: List[str] = []
-        txt = (raw_text or "").strip()
-        if not txt:
-            raise ValueError("Vui lòng dán nội dung JSON từ AI trước khi Import.")
-
-        # Strip ```json ... ``` markdown fences if present
-        fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
-        if fence_match:
-            txt = fence_match.group(1).strip()
-
-        # Extract outermost JSON object `{ ... }`
-        first_brace = txt.find("{")
-        last_brace = txt.rfind("}")
-        if first_brace == -1 or last_brace <= first_brace:
-            raise ValueError("Không tìm thấy khối JSON hợp lệ `{...}` trong văn bản đã dán.")
-        json_slice = txt[first_brace : last_brace + 1]
-
-        try:
-            raw_obj = json.loads(json_slice)
-        except json.JSONDecodeError as exc:
-            # Attempt gentle repair of trailing commas before `}` or `]`
-            repaired = re.sub(r",\s*([}\]])", r"\1", json_slice)
-            try:
-                raw_obj = json.loads(repaired)
-                warnings.append("Đã tự động sửa dấu phẩy thừa trong JSON.")
-            except json.JSONDecodeError:
-                raise ValueError(f"JSON không hợp lệ: {exc.msg} (line {exc.lineno}, col {exc.colno})")
-
-        if not isinstance(raw_obj, dict):
-            raise ValueError("JSON gốc phải là một object `{...}`.")
+        raw_obj, extract_notes = extract_json_from_text(raw_text)
+        warnings.extend(extract_notes)
 
         # Phase E.2: Accept BOTH new `{ locations[], shots[] }` AND legacy `{ scenes[] }`!
         raw_scenes = raw_obj.get("shots") if (isinstance(raw_obj.get("shots"), list) and len(raw_obj["shots"]) > 0) else raw_obj.get("scenes")

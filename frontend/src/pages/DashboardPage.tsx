@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_WATERMARK,
+  downloadVideoViaBlob,
+  resolveApiUrl,
   safeReadJson,
   type WatermarkConfig,
   type WatermarkPosition,
@@ -35,6 +37,8 @@ interface VideoItem {
   title: string;
   source: 'story_25d' | 'threads';
   videoUrl: string;
+  previewUrl?: string;
+  downloadUrl?: string;
   sizeMb: number;
   createdAt: string;
   durationSec?: number | null;
@@ -543,7 +547,7 @@ export const DashboardPage: React.FC = () => {
                       className="relative aspect-[9/16] max-h-[320px] w-full bg-[#090a0f] overflow-hidden cursor-pointer flex items-center justify-center"
                     >
                       <video
-                        src={vid.videoUrl}
+                        src={resolveApiUrl(vid.previewUrl || vid.videoUrl)}
                         preload="metadata"
                         muted
                         playsInline
@@ -597,14 +601,14 @@ export const DashboardPage: React.FC = () => {
                           <Play className="w-3 h-3" />
                           Xem thử
                         </button>
-                        <a
-                          href={vid.videoUrl}
-                          download={vid.filename}
+                        <button
+                          type="button"
+                          onClick={() => void downloadVideoViaBlob(vid.downloadUrl || vid.videoUrl, vid.filename)}
                           className="inline-flex items-center justify-center gap-1 bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold py-1.5 rounded-xl transition"
                         >
                           <Download className="w-3 h-3" />
                           Tải về
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(vid)}
@@ -658,7 +662,7 @@ export const DashboardPage: React.FC = () => {
             <div className="aspect-[9/16] max-h-[70vh] mx-auto rounded-2xl overflow-hidden bg-black border border-white/10">
               <video
                 key={previewVideo.videoUrl}
-                src={previewVideo.videoUrl}
+                src={resolveApiUrl(previewVideo.previewUrl || previewVideo.videoUrl, true)}
                 controls
                 autoPlay
                 playsInline
@@ -667,14 +671,19 @@ export const DashboardPage: React.FC = () => {
             </div>
 
             <div className="flex gap-2">
-              <a
-                href={previewVideo.videoUrl}
-                download={previewVideo.filename}
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadVideoViaBlob(
+                    previewVideo.downloadUrl || previewVideo.videoUrl,
+                    previewVideo.filename
+                  )
+                }
                 className="flex-1 inline-flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold py-2.5 rounded-xl transition"
               >
                 <Download className="w-4 h-4" />
                 Tải xuống MP4 ({previewVideo.sizeMb} MB)
-              </a>
+              </button>
             </div>
           </div>
         </div>

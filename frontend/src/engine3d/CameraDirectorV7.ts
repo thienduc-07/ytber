@@ -6,7 +6,44 @@
  */
 
 import * as THREE from 'three';
-import type { BeatV7, CameraDirectiveV7 } from './typesV7';
+import type { BeatV7, CameraDirectiveV7, CharacterStagingV7 } from './typesV7';
+
+export function resolveCharacterStagingPositions(
+  beat: BeatV7,
+  beatNorm: number
+): Array<{ st: CharacterStagingV7; pos: [number, number, number] }> {
+  const result: Array<{ st: CharacterStagingV7; pos: [number, number, number] }> = [];
+  const seen = new Set<string>();
+  const placedX: number[] = [];
+  for (const st of beat.staging || []) {
+    if (seen.has(st.characterId)) continue;
+    seen.add(st.characterId);
+    const p0 = st.position || [0, 0, 1.5];
+    const p1 = st.endPosition || p0;
+    let px = p0[0] + (p1[0] - p0[0]) * beatNorm;
+    const py = p0[1] + (p1[1] - p0[1]) * beatNorm;
+    const pz = p0[2] + (p1[2] - p0[2]) * beatNorm;
+
+    if (st.entryMotion === 'exit_offscreen') {
+      const dir = st.entryDirection === 'left' ? -1 : 1;
+      px += dir * beatNorm * beatNorm * 9.0;
+    } else if (st.entryMotion === 'enter_from_side') {
+      const dir = st.entryDirection === 'right' ? 1 : -1;
+      px += dir * Math.pow(1 - beatNorm, 2) * 6.0;
+    }
+
+    // Keep people fully composed within the central portrait safe band.
+    px = Math.max(-2.2, Math.min(2.2, px));
+    for (const otherX of placedX) {
+      if (Math.abs(px - otherX) < 0.58) {
+        px = Math.max(-2.2, Math.min(2.2, otherX + (px >= otherX ? 0.62 : -0.62)));
+      }
+    }
+    placedX.push(px);
+    result.push({ st, pos: [px, py, pz] });
+  }
+  return result;
+}
 
 function applyEase(t: number, ease: CameraDirectiveV7['ease'] = 'cubic'): number {
   const x = Math.max(0, Math.min(1, t));
@@ -27,10 +64,21 @@ export class CameraDirectorV7 {
     beat: BeatV7,
     beatNorm: number,
     timeSec: number,
-    splitSide?: 'left' | 'right'
+    splitSide?: 'left' | 'right',
+    prevBeat?: BeatV7 | null
   ): void {
     const cam = beat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
-    const e = applyEase(beatNorm, cam.ease || 'cubic');
+    const vfx = beat.vfx || {};
+    const beatDur = Math.max(0.2, (beat.endSec ?? beat.durationSec) - (beat.startSec ?? 0));
+    const beatLocalSec = beatNorm * beatDur;
+
+    // `twist_freeze`: cleanly freeze camera progress for `freezeSec` right after beat midpoint!
+    const freezeSec = Math.min(0.6, Math.max(0, vfx.freezeSec ?? 0));
+    const effectiveNorm =
+      freezeSec > 0.05 && beatLocalSec > beatDur * 0.35 && beatLocalSec < beatDur * 0.35 + freezeSec
+        ? 0.35
+        : beatNorm;
+    const e = applyEase(effectiveNorm, cam.ease || 'cubic');
 
     const fp = cam.fromPos || [0, 3.8, 9.6];
     const tp = cam.toPos || [0, 3.4, 8.2];
@@ -45,6 +93,24 @@ export class CameraDirectorV7 {
     let ty = ft[1] + (tt[1] - ft[1]) * e;
     let tz = ft[2] + (tt[2] - ft[2]) * e;
 
+    const stagedActors = resolveCharacterStagingPositions(beat, beatNorm);
+    const stagedPositions = stagedActors.map(({ pos }) => pos);
+    const actorCenterX = stagedActors.length
+      ? stagedActors.reduce((sum, actor) => sum + actor.pos[0], 0) / stagedActors.length
+      : 0;
+    const actorCenterZ = stagedActors.length
+      ? stagedActors.reduce((sum, actor) => sum + actor.pos[2], 0) / stagedActors.length
+      : 0;
+    const actorMaxZ = stagedPositions.length
+      ? Math.max(...stagedPositions.map((p) => p[2]))
+      : 0;
+    const actorMinX = stagedPositions.length
+      ? Math.min(...stagedPositions.map((p) => p[0]))
+      : 0;
+    const actorMaxX = stagedPositions.length
+      ? Math.max(...stagedPositions.map((p) => p[0]))
+      : 0;
+
     // Distinct camera perspectives for `split_screen_vs` left vs right panel!
     if (splitSide === 'left') {
       px -= 2.4;
@@ -55,20 +121,31 @@ export class CameraDirectorV7 {
       py += 0.4;
     }
 
-    // Subtle organic handheld micro-drift (deterministic trig, ZERO Math.random!)
-    const drift = cam.microDrift ?? 0.04;
+    // Subtle organic handheld breathing drift (deterministic trig, ZERO Math.random!)
+    const drift = Math.min(0.04, Math.max(0, cam.microDrift ?? 0.01) + Math.max(0, vfx.breathing ?? 0));
     px += Math.sin(timeSec * 1.15) * drift;
     py += Math.cos(timeSec * 0.92) * drift * 0.6;
 
-    // Deterministic shock shake (for crack / snap impact)
-    const shake = cam.shakeIntensity ?? 0;
+    // Deterministic impact micro-shake (smooth decay over up to `0.35s`!)
+    const shakeSec = Math.min(0.35, Math.max(0, vfx.microShakeSec ?? 0));
+    const shake = shakeSec > 0 ? Math.min(0.05, Math.max(0, cam.shakeIntensity ?? 0.04)) : 0;
     if (shake > 0.001) {
-      const decay = Math.max(0, 1 - beatNorm * 0.65);
+      const decay =
+        shakeSec > 0
+          ? beatLocalSec <= shakeSec
+            ? Math.max(0, 1 - beatLocalSec / shakeSec)
+            : 0
+          : Math.max(0, 1 - beatNorm * 0.65);
       px += Math.sin(timeSec * 48.0) * shake * decay;
       py += Math.cos(timeSec * 57.0) * shake * decay;
     }
 
-    const fov = cam.fov ?? 44.0;
+    // Gentle Ken Burns FOV push
+    const kenBurns = Math.max(0, Math.min(0.08, vfx.kenBurns ?? 0));
+    const requestedFov = (cam.fov ?? 44.0) * (1 - kenBurns * e * 0.65);
+    // When people are staged, preserve a full-figure medium/wide composition. Close
+    // detail shots should focus on the object instead of cropping the actor.
+    const fov = stagedPositions.length ? Math.max(42, Math.min(46, requestedFov)) : requestedFov;
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -78,7 +155,40 @@ export class CameraDirectorV7 {
     camera.lookAt(tx, ty, tz);
 
     if (cam.dutchDeg) {
-      camera.rotateZ(THREE.MathUtils.degToRad(cam.dutchDeg));
+      camera.rotateZ(THREE.MathUtils.degToRad(Math.max(-3.5, Math.min(3.5, cam.dutchDeg))));
+    }
+
+    // V6 match-cut carryover: bridge camera pose from the prior beat before settling on
+    // this beat's subject, preserving visual direction across a zone or subject change.
+    const transition = String(beat.entryTransition || '').toLowerCase().replaceAll('-', '_');
+    if (prevBeat && transition === 'match_cut' && beatLocalSec < 0.24) {
+      const prevCam = prevBeat.camera;
+      const fromPos = prevCam?.toPos || prevCam?.fromPos || [px, py, pz];
+      const fromTarget = prevCam?.toTarget || prevCam?.fromTarget || [tx, ty, tz];
+      const t = 1 - Math.pow(1 - Math.max(0, Math.min(1, beatLocalSec / 0.24)), 3);
+      px = fromPos[0] + (px - fromPos[0]) * t;
+      py = fromPos[1] + (py - fromPos[1]) * t;
+      pz = fromPos[2] + (pz - fromPos[2]) * t;
+      tx = fromTarget[0] + (tx - fromTarget[0]) * t;
+      ty = fromTarget[1] + (ty - fromTarget[1]) * t;
+      tz = fromTarget[2] + (tz - fromTarget[2]) * t;
+      camera.position.set(px, py, pz);
+      camera.lookAt(tx, ty, tz);
+    }
+
+    if (stagedPositions.length) {
+      // Keep all character centers in the vertical-video safe band. This limits
+      // lateral reframing to roughly 6% of the frame and keeps full bodies visible.
+      camera.position.x = actorCenterX + Math.max(-0.32, Math.min(0.32, camera.position.x - actorCenterX));
+      camera.position.y = Math.max(2.55, Math.min(3.45, camera.position.y));
+      const verticalFov = THREE.MathUtils.degToRad(42);
+      const safeFrameWidth = 0.52 * 2 * Math.tan(verticalFov * 0.5) * camera.aspect;
+      const fittedDistance = (actorMaxX - actorMinX + 1.95) / Math.max(0.01, safeFrameWidth);
+      camera.position.z = actorMaxZ + Math.max(8.6, fittedDistance);
+      tx = actorCenterX + Math.max(-0.26, Math.min(0.26, tx - actorCenterX));
+      ty = Math.max(1.25, Math.min(1.65, ty));
+      tz = actorCenterZ;
+      camera.lookAt(tx, ty, tz);
     }
   }
 }

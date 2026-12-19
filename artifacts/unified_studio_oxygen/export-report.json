@@ -1,0 +1,4746 @@
+{
+  "job": {
+    "job_id": "v7_cad9a64647ac",
+    "engine": "v7",
+    "storyId": "story_v7_imported",
+    "status": "completed",
+    "progress": 100,
+    "stage": "completed",
+    "message": "Xuất MP4 3D V7 thành công (34.433s · 4.35 MB)!",
+    "error": null,
+    "filename": "story25d_v7_story_v7_imported_cad9a646.mp4",
+    "preview_url": "/api/studio/videos/preview/story25d_v7_story_v7_imported_cad9a646.mp4",
+    "download_url": "/api/studio/videos/download/story25d_v7_story_v7_imported_cad9a646.mp4",
+    "videoUrl": "/api/studio/videos/preview/story25d_v7_story_v7_imported_cad9a646.mp4",
+    "durationSec": 34.433,
+    "totalFrames": 516,
+    "width": 360,
+    "height": 640,
+    "fps": 15,
+    "fileSizeBytes": 4565716,
+    "qa": {
+      "passed": true,
+      "hasVideoStream": true,
+      "hasAudioStream": true,
+      "videoDurationSec": 34.4,
+      "audioDurationSec": 34.5,
+      "driftSec": 0.1,
+      "expectedVoiceEndSec": 33.353,
+      "maxVolumeDb": -0.5,
+      "meanVolumeDb": -15.8,
+      "errors": [],
+      "summary": "Thời lượng khớp 100% (34.40s · drift 0.10s) · Không cắt cụt · Audio OK (-0.5 dB)"
+    },
+    "warnings": [],
+    "shotVariety": {
+      "totalBeats": 10,
+      "pureCharacterBeats": 0,
+      "spatialMechanismBeats": 10,
+      "pureCharacterRatio": 0.0,
+      "spatialRatio": 1.0,
+      "spatialMechanismRatio": 1.0,
+      "maxConsecutiveSameShot": 2,
+      "passed": true,
+      "passesVarietyRule": true,
+      "warnings": []
+    },
+    "consoleErrors": [],
+    "storyboard": {
+      "version": "7.0",
+      "engine": "v7_3d_hybrid",
+      "storyId": "story_v7_imported",
+      "title": "Infinite 3D Story",
+      "genre": "explainer_general",
+      "pacingMode": "fast_viral",
+      "bgmPack": "auto_story",
+      "channelBrand": "YTBER",
+      "lockedNarratorVoice": "macos_Linh",
+      "ttsEngineUsed": "macos_fallback",
+      "fps": 30,
+      "width": 1080,
+      "height": 1920,
+      "totalDurationSec": 34.433,
+      "totalFrames": 1033,
+      "expectedVoiceEndSec": 33.353,
+      "audioUrl": null,
+      "showCaptions": true,
+      "world": {
+        "zones": [
+          {
+            "id": "z_beach",
+            "name": "Bãi biển nắng vàng",
+            "topology": {
+              "type": "open_horizon",
+              "dimensions": [
+                30.0,
+                12.0,
+                30.0
+              ],
+              "ceilingStyle": "flat",
+              "groundStyle": "flat",
+              "heightNoise": 0.0,
+              "horizonProfile": "coastline",
+              "openings": [],
+              "bayCount": 7,
+              "bayLength": 3.2,
+              "floorSurface": {
+                "pattern": "sand_dunes",
+                "baseColor": "#F3D39C",
+                "accentColor": "#E5B974",
+                "scale": 1.6,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "wallSurface": {
+                "pattern": "solid",
+                "baseColor": "#38BDF8",
+                "accentColor": "#64748B",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "ceilingSurface": {
+                "pattern": "metal_panels",
+                "baseColor": "#162B4D",
+                "accentColor": "#0F1D36",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "floatingElements": [],
+              "exteriorScrollSpeed": 3.0,
+              "exteriorSkyTop": "#0EA5E9",
+              "exteriorSkyHorizon": "#E0F2FE",
+              "exteriorGroundColor": "#22C55E",
+              "groundType": "beach_sand_ocean"
+            },
+            "atmosphere": {
+              "skyTop": "#0284C7",
+              "skyHorizon": "#7DD3FC",
+              "skyBottom": "#BAE6FD",
+              "fogColor": "#7DD3FC",
+              "fogDensity": 0.0025,
+              "sunDirection": [
+                8.0,
+                14.0,
+                10.0
+              ],
+              "sunColor": "#FFFBEB",
+              "sunIntensity": 1.72,
+              "hemiSkyColor": "#E0F2FE",
+              "hemiGroundColor": "#475569",
+              "ambientParticles": "none",
+              "particleColor": "#FFFFFF",
+              "particleOpacity": 0.14
+            },
+            "objects3D": [
+              {
+                "id": "prop_0_0_che_n_ng_b_i_bi_n",
+                "label": "Ô che nắng bãi biển",
+                "visibleBeatIds": null,
+                "position": [
+                  -1.85,
+                  0.0,
+                  -2.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_0_0_che_n_ng_b_i_bi_n_pole",
+                    "shape": "cylinder",
+                    "position": [
+                      0.0,
+                      1.45,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.08
+                    ],
+                    "scale": [
+                      0.12,
+                      2.9,
+                      0.12
+                    ],
+                    "color": "#B45309",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": null,
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  },
+                  {
+                    "id": "prop_0_0_che_n_ng_b_i_bi_n_canopy",
+                    "shape": "cone",
+                    "position": [
+                      -0.1,
+                      2.85,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.08
+                    ],
+                    "scale": [
+                      3.2,
+                      0.95,
+                      3.2
+                    ],
+                    "color": "#EF4444",
+                    "accentColor": null,
+                    "surface": {
+                      "pattern": "striped_awning",
+                      "baseColor": "#EF4444",
+                      "accentColor": "#FFFBEB",
+                      "scale": 2.0,
+                      "roughness": 0.75,
+                      "svgMarkup": null,
+                      "decalSvg": null
+                    },
+                    "svgPath": null,
+                    "svgMarkup": null,
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  },
+                  {
+                    "id": "prop_0_0_che_n_ng_b_i_bi_n_finial",
+                    "shape": "sphere",
+                    "position": [
+                      -0.14,
+                      3.36,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      0.22,
+                      0.22,
+                      0.22
+                    ],
+                    "color": "#FACC15",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": null,
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": null,
+                "svgStates": null,
+                "currentState": null,
+                "animation": "none"
+              },
+              {
+                "id": "prop_0_1_ng_h_b_m_gi_5_gi_y",
+                "label": "Đồng hồ bấm giờ 5 giây",
+                "visibleBeatIds": null,
+                "position": [
+                  2.05,
+                  1.85,
+                  -2.2
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_0_1_ng_h_b_m_gi_5_gi_y_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      1.85,
+                      1.85,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><rect x=\"110\" y=\"20\" width=\"36\" height=\"22\" rx=\"8\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"7\"/><line x1=\"186\" y1=\"54\" x2=\"206\" y2=\"36\" stroke=\"#18181D\" stroke-width=\"14\" stroke-linecap=\"round\"/><line x1=\"186\" y1=\"54\" x2=\"206\" y2=\"36\" stroke=\"#EF4444\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"144\" r=\"90\" fill=\"#CBD5E1\" stroke=\"#18181D\" stroke-width=\"9\"/><circle cx=\"128\" cy=\"144\" r=\"72\" fill=\"#F8FAFC\" stroke=\"#18181D\" stroke-width=\"6\"/><path d=\"M128,144 L128,84 A60,60 0 0,1 182,120 Z\" fill=\"#FDE047\" opacity=\"0.85\"/><line x1=\"128\" y1=\"80\" x2=\"128\" y2=\"94\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"194\" x2=\"128\" y2=\"208\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"64\" y1=\"144\" x2=\"78\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"178\" y1=\"144\" x2=\"192\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"144\" x2=\"168\" y2=\"112\" stroke=\"#EF4444\" stroke-width=\"8\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"144\" r=\"11\" fill=\"#18181D\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><rect x=\"110\" y=\"20\" width=\"36\" height=\"22\" rx=\"8\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"7\"/><line x1=\"186\" y1=\"54\" x2=\"206\" y2=\"36\" stroke=\"#18181D\" stroke-width=\"14\" stroke-linecap=\"round\"/><line x1=\"186\" y1=\"54\" x2=\"206\" y2=\"36\" stroke=\"#EF4444\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"144\" r=\"90\" fill=\"#CBD5E1\" stroke=\"#18181D\" stroke-width=\"9\"/><circle cx=\"128\" cy=\"144\" r=\"72\" fill=\"#F8FAFC\" stroke=\"#18181D\" stroke-width=\"6\"/><path d=\"M128,144 L128,84 A60,60 0 0,1 182,120 Z\" fill=\"#FDE047\" opacity=\"0.85\"/><line x1=\"128\" y1=\"80\" x2=\"128\" y2=\"94\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"194\" x2=\"128\" y2=\"208\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"64\" y1=\"144\" x2=\"78\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"178\" y1=\"144\" x2=\"192\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"128\" y1=\"144\" x2=\"168\" y2=\"112\" stroke=\"#EF4444\" stroke-width=\"8\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"144\" r=\"11\" fill=\"#18181D\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "pulse"
+              },
+              {
+                "id": "prop_0_2_c_y_d_a_nhi_t_i",
+                "label": "Cây dừa nhiệt đới",
+                "visibleBeatIds": null,
+                "position": [
+                  -1.35,
+                  0.0,
+                  -3.1
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_0_2_c_y_d_a_nhi_t_i_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      2.4,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      3.6,
+                      4.8,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><ellipse cx=\"122\" cy=\"240\" rx=\"50\" ry=\"10\" fill=\"rgba(15,23,42,0.20)\"/><path d=\"M114,240 Q106,162 138,88 L156,94 Q130,164 138,240 Z\" fill=\"#92400E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M144,86 C100,56 54,66 26,96 C66,86 106,86 140,96 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M148,84 C118,34 72,22 36,36 C78,42 114,62 142,90 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M150,86 C178,34 218,28 242,56 C208,52 178,66 154,92 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M152,92 C192,76 226,94 242,130 C210,110 180,104 148,102 Z\" fill=\"#15803D\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><circle cx=\"136\" cy=\"98\" r=\"10\" fill=\"#78350F\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"152\" cy=\"102\" r=\"10\" fill=\"#78350F\" stroke=\"#18181D\" stroke-width=\"5\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><ellipse cx=\"122\" cy=\"240\" rx=\"50\" ry=\"10\" fill=\"rgba(15,23,42,0.20)\"/><path d=\"M114,240 Q106,162 138,88 L156,94 Q130,164 138,240 Z\" fill=\"#92400E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M144,86 C100,56 54,66 26,96 C66,86 106,86 140,96 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M148,84 C118,34 72,22 36,36 C78,42 114,62 142,90 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M150,86 C178,34 218,28 242,56 C208,52 178,66 154,92 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M152,92 C192,76 226,94 242,130 C210,110 180,104 148,102 Z\" fill=\"#15803D\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><circle cx=\"136\" cy=\"98\" r=\"10\" fill=\"#78350F\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"152\" cy=\"102\" r=\"10\" fill=\"#78350F\" stroke=\"#18181D\" stroke-width=\"5\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "none"
+              },
+              {
+                "id": "prop_0_3_t_ng_ozone_bi_n_m_t_d_i_tia_",
+                "label": "Tầng ozone biến mất dưới tia cực tím UV",
+                "visibleBeatIds": [
+                  "b05"
+                ],
+                "position": [
+                  1.65,
+                  2.2,
+                  -2.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_0_3_t_ng_ozone_bi_n_m_t_d_i_tia__svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      2.6,
+                      2.6,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><circle cx=\"128\" cy=\"128\" r=\"108\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"14\" stroke-dasharray=\"26 14\" opacity=\"0.9\"/><circle cx=\"128\" cy=\"128\" r=\"96\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"5\" opacity=\"0.7\"/><circle cx=\"128\" cy=\"128\" r=\"76\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M84,96 Q112,72 142,88 Q156,112 132,126 Q104,132 88,118 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M138,142 Q168,132 184,158 Q170,186 142,178 Q126,162 138,142 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M74,148 Q96,144 104,168 Q88,184 72,170 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M196,42 L152,86 M218,64 L174,108\" stroke=\"#FACC15\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><circle cx=\"128\" cy=\"128\" r=\"108\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"14\" stroke-dasharray=\"26 14\" opacity=\"0.9\"/><circle cx=\"128\" cy=\"128\" r=\"96\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"5\" opacity=\"0.7\"/><circle cx=\"128\" cy=\"128\" r=\"76\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M84,96 Q112,72 142,88 Q156,112 132,126 Q104,132 88,118 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M138,142 Q168,132 184,158 Q170,186 142,178 Q126,162 138,142 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M74,148 Q96,144 104,168 Q88,184 72,170 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M196,42 L152,86 M218,64 L174,108\" stroke=\"#FACC15\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "float"
+              }
+            ],
+            "modifiers": [],
+            "ambienceBed": "warm_hearth",
+            "description": "Bãi biển nhiệt đới cát vàng, sóng biển xanh ngọc và hàng dừa dưới trời ngày.",
+            "palette": {
+              "wall": "#38BDF8",
+              "bg": "#38BDF8",
+              "floor": "#FDE68A",
+              "primary": "#FDE68A",
+              "accent": "#0EA5E9"
+            },
+            "keyProps": [
+              "Ô che nắng bãi biển",
+              "Đồng hồ bấm giờ 5 giây",
+              "Cây dừa nhiệt đới"
+            ],
+            "environment": {
+              "skyTop": "#0284C7",
+              "skyBottom": "#BAE6FD",
+              "horizonColor": "#7DD3FC",
+              "starfieldOpacity": 0.0,
+              "groundType": "beach_sand_ocean",
+              "groundColor": "#F3D39C",
+              "ambientLight": 0.95,
+              "sunIntensity": 1.72,
+              "fogDensity": 0.0025
+            },
+            "backdropLayers": [
+              {
+                "id": "far_beach_ocean",
+                "depth": "far_bg",
+                "z": -16.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><path d=\"M0,214 Q160,192 320,214 T640,214 L640,320 L0,320 Z\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"6\"/><path d=\"M0,250 Q120,234 240,250 T480,250 T640,250\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M0,284 Q160,268 320,284 T640,284 L640,320 L0,320 Z\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"5\"/></svg>"
+              }
+            ],
+            "backdropSvg": [
+              {
+                "id": "far_beach_ocean",
+                "depth": "far_bg",
+                "z": -16.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><path d=\"M0,214 Q160,192 320,214 T640,214 L640,320 L0,320 Z\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"6\"/><path d=\"M0,250 Q120,234 240,250 T480,250 T640,250\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M0,284 Q160,268 320,284 T640,284 L640,320 L0,320 Z\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"5\"/></svg>"
+              }
+            ]
+          },
+          {
+            "id": "z_city",
+            "name": "Cầu vượt thành phố",
+            "topology": {
+              "type": "open_horizon",
+              "dimensions": [
+                30.0,
+                12.0,
+                30.0
+              ],
+              "ceilingStyle": "flat",
+              "groundStyle": "road_marked",
+              "heightNoise": 0.0,
+              "horizonProfile": "city_skyline",
+              "openings": [],
+              "bayCount": 7,
+              "bayLength": 3.2,
+              "floorSurface": {
+                "pattern": "road_asphalt",
+                "baseColor": "#475569",
+                "accentColor": "#FACC15",
+                "scale": 1.4,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "wallSurface": {
+                "pattern": "solid",
+                "baseColor": "#94A3B8",
+                "accentColor": "#64748B",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "ceilingSurface": {
+                "pattern": "metal_panels",
+                "baseColor": "#162B4D",
+                "accentColor": "#0F1D36",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "floatingElements": [],
+              "exteriorScrollSpeed": 3.0,
+              "exteriorSkyTop": "#0EA5E9",
+              "exteriorSkyHorizon": "#E0F2FE",
+              "exteriorGroundColor": "#22C55E",
+              "groundType": "asphalt_city"
+            },
+            "atmosphere": {
+              "skyTop": "#0EA5E9",
+              "skyHorizon": "#BAE6FD",
+              "skyBottom": "#E0F2FE",
+              "fogColor": "#BAE6FD",
+              "fogDensity": 0.0035,
+              "sunDirection": [
+                8.0,
+                14.0,
+                10.0
+              ],
+              "sunColor": "#FFFBEB",
+              "sunIntensity": 1.65,
+              "hemiSkyColor": "#E0F2FE",
+              "hemiGroundColor": "#475569",
+              "ambientParticles": "none",
+              "particleColor": "#FFFFFF",
+              "particleOpacity": 0.14
+            },
+            "objects3D": [
+              {
+                "id": "prop_1_0_t_ch_t_m_y_tr_n_c_u_v_t",
+                "label": "Ô tô chết máy trên cầu vượt",
+                "visibleBeatIds": null,
+                "position": [
+                  -1.85,
+                  0.0,
+                  -2.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_1_0_t_ch_t_m_y_tr_n_c_u_v_t_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      1.1,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      2.8,
+                      2.2,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><rect width=\"256\" height=\"256\" fill=\"#BAE6FD\"/><circle cx=\"210\" cy=\"46\" r=\"25\" fill=\"#FDE68A\"/><path d=\"M0 150 L42 126 L70 150 L111 117 L148 150 L190 120 L256 151 L256 210 L0 210 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"7\"/><path d=\"M0 166 L256 166 L256 207 L0 207 Z\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M0 188 L256 188\" stroke=\"#FDE68A\" stroke-width=\"6\" stroke-dasharray=\"18 13\"/><path d=\"M50 207 L43 250 M205 207 L213 250\" stroke=\"#475569\" stroke-width=\"15\"/><path d=\"M78 161 L91 135 Q97 126 114 126 L153 126 Q167 126 176 141 L188 161 L188 180 L73 180 Z\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M101 141 L110 132 L148 132 L160 145 Z\" fill=\"#E0F2FE\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"99\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"163\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M71 145 L58 133 M190 140 L204 127\" stroke=\"#FACC15\" stroke-width=\"7\" stroke-linecap=\"round\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><rect width=\"256\" height=\"256\" fill=\"#BAE6FD\"/><circle cx=\"210\" cy=\"46\" r=\"25\" fill=\"#FDE68A\"/><path d=\"M0 150 L42 126 L70 150 L111 117 L148 150 L190 120 L256 151 L256 210 L0 210 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"7\"/><path d=\"M0 166 L256 166 L256 207 L0 207 Z\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M0 188 L256 188\" stroke=\"#FDE68A\" stroke-width=\"6\" stroke-dasharray=\"18 13\"/><path d=\"M50 207 L43 250 M205 207 L213 250\" stroke=\"#475569\" stroke-width=\"15\"/><path d=\"M78 161 L91 135 Q97 126 114 126 L153 126 Q167 126 176 141 L188 161 L188 180 L73 180 Z\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M101 141 L110 132 L148 132 L160 145 Z\" fill=\"#E0F2FE\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"99\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"163\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M71 145 L58 133 M190 140 L204 127\" stroke=\"#FACC15\" stroke-width=\"7\" stroke-linecap=\"round\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "none"
+              },
+              {
+                "id": "prop_1_1_t_a_nh_b_t_ng_r_n_n_t",
+                "label": "Tòa nhà bê tông rạn nứt",
+                "visibleBeatIds": null,
+                "position": [
+                  2.05,
+                  0.0,
+                  -2.2
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_1_1_t_a_nh_b_t_ng_r_n_n_t_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      2.3,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      3.2,
+                      4.4,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><polygon points=\"48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><polygon points=\"132,32 204,48 194,114 146,96\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><rect x=\"66\" y=\"70\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"108\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"148\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"112\" y=\"182\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><path d=\"M98,128 L122,150 L108,184 L132,216\" fill=\"none\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><polygon points=\"190,144 218,136 226,162 200,170\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><polygon points=\"204,190 228,186 232,208 210,214\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><polygon points=\"48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><polygon points=\"132,32 204,48 194,114 146,96\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><rect x=\"66\" y=\"70\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"108\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"148\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"112\" y=\"182\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><path d=\"M98,128 L122,150 L108,184 L132,216\" fill=\"none\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><polygon points=\"190,144 218,136 226,162 200,170\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><polygon points=\"204,190 228,186 232,208 210,214\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "crumble"
+              },
+              {
+                "id": "prop_1_2_t_a_nh_b_t_ng_r_n_n_t_v_v_n_",
+                "label": "Tòa nhà bê tông rạn nứt vỡ vụn thành bụi",
+                "visibleBeatIds": [
+                  "b08"
+                ],
+                "position": [
+                  1.65,
+                  0.0,
+                  -2.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_1_2_t_a_nh_b_t_ng_r_n_n_t_v_v_n__svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      2.3,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      3.2,
+                      4.4,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><polygon points=\"48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><polygon points=\"132,32 204,48 194,114 146,96\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><rect x=\"66\" y=\"70\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"108\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"148\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"112\" y=\"182\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><path d=\"M98,128 L122,150 L108,184 L132,216\" fill=\"none\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><polygon points=\"190,144 218,136 226,162 200,170\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><polygon points=\"204,190 228,186 232,208 210,214\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><polygon points=\"48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><polygon points=\"132,32 204,48 194,114 146,96\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><rect x=\"66\" y=\"70\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"108\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"148\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"112\" y=\"182\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><path d=\"M98,128 L122,150 L108,184 L132,216\" fill=\"none\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><polygon points=\"190,144 218,136 226,162 200,170\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><polygon points=\"204,190 228,186 232,208 210,214\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "crumble"
+              }
+            ],
+            "modifiers": [
+              {
+                "id": "cutaway_1_tv_news",
+                "kind": "diegetic_screen",
+                "targetObjectId": "cutaway_target_1",
+                "triggerNorm": 0.0,
+                "durationNorm": 1.0,
+                "maxBendY": 2.4,
+                "axis": "x",
+                "snapBack": false,
+                "crackColor": "#18181D",
+                "crackLength": 1.6,
+                "crackOffset": [
+                  0.0,
+                  0.35,
+                  0.0
+                ],
+                "arrowPoints": null,
+                "arrowColor": "#FACC15",
+                "arrowCount": 6,
+                "arrowLabel": null,
+                "rulerHeight": 4.2,
+                "rulerLabel": "7 m",
+                "rulerOrientation": "vertical",
+                "rulerOffset": [
+                  2.2,
+                  0.0,
+                  0.0
+                ],
+                "screenTitle": "TIN NÓNG",
+                "fromValue": 0.0,
+                "toValue": 100.0,
+                "unit": "%",
+                "maxGauge": 100.0,
+                "statusLabel": null,
+                "countdownDots": 0,
+                "beaconAlarm": true,
+                "mode": "visual_feed",
+                "fromStatus": null,
+                "toStatus": null,
+                "displayMode": "tv_news",
+                "screenSvg": null,
+                "tickerText": "",
+                "captionText": ""
+              }
+            ],
+            "ambienceBed": "warm_hearth",
+            "description": "Cầu vượt và đường phố thành phố hiện đại, các tòa nhà bê tông cao tầng.",
+            "palette": {
+              "wall": "#94A3B8",
+              "bg": "#94A3B8",
+              "floor": "#334155",
+              "primary": "#334155",
+              "accent": "#F97316"
+            },
+            "keyProps": [
+              "Ô tô chết máy trên cầu vượt",
+              "Tòa nhà bê tông rạn nứt"
+            ],
+            "environment": {
+              "skyTop": "#0EA5E9",
+              "skyBottom": "#E0F2FE",
+              "horizonColor": "#BAE6FD",
+              "starfieldOpacity": 0.0,
+              "groundType": "asphalt_city",
+              "groundColor": "#475569",
+              "ambientLight": 0.9,
+              "sunIntensity": 1.65,
+              "fogDensity": 0.0035
+            },
+            "backdropLayers": [
+              {
+                "id": "far_city_skyline",
+                "depth": "far_bg",
+                "z": -16.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><rect x=\"18\" y=\"88\" width=\"76\" height=\"232\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"108\" y=\"42\" width=\"92\" height=\"278\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"216\" y=\"106\" width=\"84\" height=\"214\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"314\" y=\"28\" width=\"102\" height=\"292\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"432\" y=\"76\" width=\"86\" height=\"244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"532\" y=\"114\" width=\"90\" height=\"206\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"3\"><rect x=\"124\" y=\"64\" width=\"22\" height=\"24\"/><rect x=\"160\" y=\"64\" width=\"22\" height=\"24\"/><rect x=\"124\" y=\"104\" width=\"22\" height=\"24\"/><rect x=\"160\" y=\"104\" width=\"22\" height=\"24\"/><rect x=\"334\" y=\"54\" width=\"24\" height=\"26\"/><rect x=\"372\" y=\"54\" width=\"24\" height=\"26\"/><rect x=\"334\" y=\"96\" width=\"24\" height=\"26\"/><rect x=\"372\" y=\"96\" width=\"24\" height=\"26\"/><rect x=\"450\" y=\"98\" width=\"22\" height=\"24\"/><rect x=\"484\" y=\"98\" width=\"22\" height=\"24\"/></g></svg>"
+              }
+            ],
+            "backdropSvg": [
+              {
+                "id": "far_city_skyline",
+                "depth": "far_bg",
+                "z": -16.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><rect x=\"18\" y=\"88\" width=\"76\" height=\"232\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"108\" y=\"42\" width=\"92\" height=\"278\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"216\" y=\"106\" width=\"84\" height=\"214\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"314\" y=\"28\" width=\"102\" height=\"292\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"432\" y=\"76\" width=\"86\" height=\"244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"6\"/><rect x=\"532\" y=\"114\" width=\"90\" height=\"206\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"3\"><rect x=\"124\" y=\"64\" width=\"22\" height=\"24\"/><rect x=\"160\" y=\"64\" width=\"22\" height=\"24\"/><rect x=\"124\" y=\"104\" width=\"22\" height=\"24\"/><rect x=\"160\" y=\"104\" width=\"22\" height=\"24\"/><rect x=\"334\" y=\"54\" width=\"24\" height=\"26\"/><rect x=\"372\" y=\"54\" width=\"24\" height=\"26\"/><rect x=\"334\" y=\"96\" width=\"24\" height=\"26\"/><rect x=\"372\" y=\"96\" width=\"24\" height=\"26\"/><rect x=\"450\" y=\"98\" width=\"22\" height=\"24\"/><rect x=\"484\" y=\"98\" width=\"22\" height=\"24\"/></g></svg>"
+              }
+            ]
+          },
+          {
+            "id": "z_space",
+            "name": "Vũ trụ phân tử bê tông",
+            "topology": {
+              "type": "aerial_void",
+              "dimensions": [
+                26.0,
+                16.0,
+                26.0
+              ],
+              "ceilingStyle": "flat",
+              "groundStyle": "flat",
+              "heightNoise": 0.0,
+              "horizonProfile": "none",
+              "openings": [],
+              "bayCount": 7,
+              "bayLength": 3.2,
+              "floorSurface": {
+                "pattern": "concrete_stripes",
+                "baseColor": "#5B7B8C",
+                "accentColor": "#FACC15",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "wallSurface": {
+                "pattern": "metal_panels",
+                "baseColor": "#234876",
+                "accentColor": "#1E3A5F",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "ceilingSurface": {
+                "pattern": "metal_panels",
+                "baseColor": "#162B4D",
+                "accentColor": "#0F1D36",
+                "scale": 1.0,
+                "roughness": 0.75,
+                "svgMarkup": null,
+                "decalSvg": null
+              },
+              "floatingElements": [
+                {
+                  "kind": "planet",
+                  "count": 8,
+                  "color": "#FACC15",
+                  "accentColor": "#A855F7",
+                  "spread": [
+                    28.0,
+                    14.0,
+                    26.0
+                  ],
+                  "speed": 0.35,
+                  "seed": 91
+                }
+              ],
+              "exteriorScrollSpeed": 3.0,
+              "exteriorSkyTop": "#0EA5E9",
+              "exteriorSkyHorizon": "#E0F2FE",
+              "exteriorGroundColor": "#22C55E",
+              "groundType": "space_void"
+            },
+            "atmosphere": {
+              "skyTop": "#030712",
+              "skyHorizon": "#0F172A",
+              "skyBottom": "#090E1A",
+              "fogColor": "#0F172A",
+              "fogDensity": 0.005,
+              "sunDirection": [
+                8.0,
+                14.0,
+                10.0
+              ],
+              "sunColor": "#FFFBEB",
+              "sunIntensity": 0.65,
+              "hemiSkyColor": "#334155",
+              "hemiGroundColor": "#0F172A",
+              "ambientParticles": "stars",
+              "particleColor": "#FFFFFF",
+              "particleOpacity": 0.35
+            },
+            "objects3D": [
+              {
+                "id": "prop_2_0_ph_n_t_b_t_ng_m_t_c_t_v_tr_i",
+                "label": "Phân tử bê tông mặt cắt vỏ Trái Đất",
+                "visibleBeatIds": null,
+                "position": [
+                  -1.85,
+                  1.9,
+                  -2.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_2_0_ph_n_t_b_t_ng_m_t_c_t_v_tr_i_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      2.5,
+                      2.5,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path d=\"M22 68 L128 34 L234 70 L234 203 L128 235 L22 201 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"9\" stroke-linejoin=\"round\"/><path d=\"M22 112 L128 145 L234 112 M128 145 L128 235\" fill=\"none\" stroke=\"#64748B\" stroke-width=\"8\"/><path d=\"M128 74 L78 104 L128 134 L178 104 Z M78 104 L78 164 L128 194 L178 164 L178 104\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linejoin=\"round\"/><circle cx=\"128\" cy=\"74\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"134\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"194\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path d=\"M22 68 L128 34 L234 70 L234 203 L128 235 L22 201 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"9\" stroke-linejoin=\"round\"/><path d=\"M22 112 L128 145 L234 112 M128 145 L128 235\" fill=\"none\" stroke=\"#64748B\" stroke-width=\"8\"/><path d=\"M128 74 L78 104 L128 134 L178 104 Z M78 104 L78 164 L128 194 L178 164 L178 104\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linejoin=\"round\"/><circle cx=\"128\" cy=\"74\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"134\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"194\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "float"
+              },
+              {
+                "id": "prop_2_1_tr_i_t_t_ng_ozone",
+                "label": "Trái đất tầng Ozone",
+                "visibleBeatIds": null,
+                "position": [
+                  2.05,
+                  2.2,
+                  -2.2
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "prop_2_1_tr_i_t_t_ng_ozone_svg",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      2.6,
+                      2.6,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><circle cx=\"128\" cy=\"128\" r=\"108\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"14\" stroke-dasharray=\"26 14\" opacity=\"0.9\"/><circle cx=\"128\" cy=\"128\" r=\"96\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"5\" opacity=\"0.7\"/><circle cx=\"128\" cy=\"128\" r=\"76\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M84,96 Q112,72 142,88 Q156,112 132,126 Q104,132 88,118 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M138,142 Q168,132 184,158 Q170,186 142,178 Q126,162 138,142 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M74,148 Q96,144 104,168 Q88,184 72,170 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M196,42 L152,86 M218,64 L174,108\" stroke=\"#FACC15\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><circle cx=\"128\" cy=\"128\" r=\"108\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"14\" stroke-dasharray=\"26 14\" opacity=\"0.9\"/><circle cx=\"128\" cy=\"128\" r=\"96\" fill=\"none\" stroke=\"#BAE6FD\" stroke-width=\"5\" opacity=\"0.7\"/><circle cx=\"128\" cy=\"128\" r=\"76\" fill=\"#0284C7\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M84,96 Q112,72 142,88 Q156,112 132,126 Q104,132 88,118 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M138,142 Q168,132 184,158 Q170,186 142,178 Q126,162 138,142 Z\" fill=\"#22C55E\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M74,148 Q96,144 104,168 Q88,184 72,170 Z\" fill=\"#16A34A\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M196,42 L152,86 M218,64 L174,108\" stroke=\"#FACC15\" stroke-width=\"8\" stroke-linecap=\"round\"/></svg>",
+                "svgStates": null,
+                "currentState": null,
+                "animation": "float"
+              },
+              {
+                "id": "obj_far_space_cosmos",
+                "label": "far_space_cosmos",
+                "visibleBeatIds": null,
+                "position": [
+                  0.0,
+                  3.2,
+                  -14.0
+                ],
+                "rotation": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "scale": [
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "visible": true,
+                "diegeticBrandSlot": null,
+                "parts": [
+                  {
+                    "id": "far_space_cosmos_plane",
+                    "shape": "plane_svg",
+                    "position": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "rotation": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "scale": [
+                      9.5,
+                      4.8,
+                      0.1
+                    ],
+                    "color": "#E2E8F0",
+                    "accentColor": null,
+                    "surface": null,
+                    "svgPath": null,
+                    "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><circle cx=\"110\" cy=\"86\" r=\"46\" fill=\"#1D4ED8\" stroke=\"#18181D\" stroke-width=\"6\"/><ellipse cx=\"110\" cy=\"86\" rx=\"76\" ry=\"18\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"7\"/><circle cx=\"516\" cy=\"112\" r=\"28\" fill=\"#A855F7\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#FFFFFF\"><circle cx=\"230\" cy=\"48\" r=\"4\"/><circle cx=\"310\" cy=\"92\" r=\"3\"/><circle cx=\"420\" cy=\"54\" r=\"5\"/><circle cx=\"264\" cy=\"168\" r=\"3\"/><circle cx=\"388\" cy=\"144\" r=\"4\"/><circle cx=\"574\" cy=\"56\" r=\"4\"/></g></svg>",
+                    "depth": 0.35,
+                    "bevel": 0.03,
+                    "points": null,
+                    "radius": 0.14,
+                    "outline": true,
+                    "castShadow": true,
+                    "receiveShadow": true,
+                    "flexRole": "none"
+                  }
+                ],
+                "instanceRule": null,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><circle cx=\"110\" cy=\"86\" r=\"46\" fill=\"#1D4ED8\" stroke=\"#18181D\" stroke-width=\"6\"/><ellipse cx=\"110\" cy=\"86\" rx=\"76\" ry=\"18\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"7\"/><circle cx=\"516\" cy=\"112\" r=\"28\" fill=\"#A855F7\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#FFFFFF\"><circle cx=\"230\" cy=\"48\" r=\"4\"/><circle cx=\"310\" cy=\"92\" r=\"3\"/><circle cx=\"420\" cy=\"54\" r=\"5\"/><circle cx=\"264\" cy=\"168\" r=\"3\"/><circle cx=\"388\" cy=\"144\" r=\"4\"/><circle cx=\"574\" cy=\"56\" r=\"4\"/></g></svg>",
+                "svgStates": null,
+                "currentState": null
+              }
+            ],
+            "modifiers": [
+              {
+                "id": "cutaway_2_polaroid",
+                "kind": "diegetic_screen",
+                "targetObjectId": "cutaway_target_2",
+                "triggerNorm": 0.0,
+                "durationNorm": 1.0,
+                "maxBendY": 2.4,
+                "axis": "x",
+                "snapBack": false,
+                "crackColor": "#18181D",
+                "crackLength": 1.6,
+                "crackOffset": [
+                  0.0,
+                  0.35,
+                  0.0
+                ],
+                "arrowPoints": null,
+                "arrowColor": "#FACC15",
+                "arrowCount": 6,
+                "arrowLabel": null,
+                "rulerHeight": 4.2,
+                "rulerLabel": "7 m",
+                "rulerOrientation": "vertical",
+                "rulerOffset": [
+                  2.2,
+                  0.0,
+                  0.0
+                ],
+                "screenTitle": "CHỈ SỐ",
+                "fromValue": 0.0,
+                "toValue": 100.0,
+                "unit": "%",
+                "maxGauge": 100.0,
+                "statusLabel": null,
+                "countdownDots": 0,
+                "beaconAlarm": false,
+                "mode": "visual_feed",
+                "fromStatus": null,
+                "toStatus": null,
+                "displayMode": "polaroid",
+                "screenSvg": null,
+                "tickerText": "",
+                "captionText": ""
+              },
+              {
+                "id": "cutaway_2_scientific_diagram",
+                "kind": "diegetic_screen",
+                "targetObjectId": "cutaway_target_2",
+                "triggerNorm": 0.0,
+                "durationNorm": 1.0,
+                "maxBendY": 2.4,
+                "axis": "x",
+                "snapBack": false,
+                "crackColor": "#18181D",
+                "crackLength": 1.6,
+                "crackOffset": [
+                  0.0,
+                  0.35,
+                  0.0
+                ],
+                "arrowPoints": null,
+                "arrowColor": "#FACC15",
+                "arrowCount": 6,
+                "arrowLabel": null,
+                "rulerHeight": 4.2,
+                "rulerLabel": "7 m",
+                "rulerOrientation": "vertical",
+                "rulerOffset": [
+                  2.2,
+                  0.0,
+                  0.0
+                ],
+                "screenTitle": "SƠ ĐỒ KHOA HỌC",
+                "fromValue": 0.0,
+                "toValue": 100.0,
+                "unit": "%",
+                "maxGauge": 100.0,
+                "statusLabel": null,
+                "countdownDots": 0,
+                "beaconAlarm": false,
+                "mode": "visual_feed",
+                "fromStatus": null,
+                "toStatus": null,
+                "displayMode": "screen",
+                "screenSvg": null,
+                "tickerText": "",
+                "captionText": ""
+              }
+            ],
+            "ambienceBed": "warm_hearth",
+            "description": "Không gian vũ trụ đen đầy sao, mặt cắt địa chất và phân tử bê tông lơ lửng.",
+            "palette": {
+              "wall": "#030712",
+              "bg": "#030712",
+              "floor": "#38BDF8",
+              "primary": "#38BDF8",
+              "accent": "#FACC15"
+            },
+            "keyProps": [
+              "Phân tử bê tông mặt cắt vỏ Trái Đất"
+            ],
+            "environment": {
+              "skyTop": "#030712",
+              "skyBottom": "#090E1A",
+              "horizonColor": "#0F172A",
+              "starfieldOpacity": 1.0,
+              "groundType": "space_void",
+              "groundColor": "#030712",
+              "ambientLight": 0.42,
+              "sunIntensity": 0.65,
+              "fogDensity": 0.005
+            },
+            "backdropLayers": [
+              {
+                "id": "far_space_cosmos",
+                "depth": "far_bg",
+                "z": -18.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><circle cx=\"110\" cy=\"86\" r=\"46\" fill=\"#1D4ED8\" stroke=\"#18181D\" stroke-width=\"6\"/><ellipse cx=\"110\" cy=\"86\" rx=\"76\" ry=\"18\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"7\"/><circle cx=\"516\" cy=\"112\" r=\"28\" fill=\"#A855F7\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#FFFFFF\"><circle cx=\"230\" cy=\"48\" r=\"4\"/><circle cx=\"310\" cy=\"92\" r=\"3\"/><circle cx=\"420\" cy=\"54\" r=\"5\"/><circle cx=\"264\" cy=\"168\" r=\"3\"/><circle cx=\"388\" cy=\"144\" r=\"4\"/><circle cx=\"574\" cy=\"56\" r=\"4\"/></g></svg>"
+              }
+            ],
+            "backdropSvg": [
+              {
+                "id": "far_space_cosmos",
+                "depth": "far_bg",
+                "z": -18.0,
+                "svgMarkup": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\"><circle cx=\"110\" cy=\"86\" r=\"46\" fill=\"#1D4ED8\" stroke=\"#18181D\" stroke-width=\"6\"/><ellipse cx=\"110\" cy=\"86\" rx=\"76\" ry=\"18\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"7\"/><circle cx=\"516\" cy=\"112\" r=\"28\" fill=\"#A855F7\" stroke=\"#18181D\" stroke-width=\"6\"/><g fill=\"#FFFFFF\"><circle cx=\"230\" cy=\"48\" r=\"4\"/><circle cx=\"310\" cy=\"92\" r=\"3\"/><circle cx=\"420\" cy=\"54\" r=\"5\"/><circle cx=\"264\" cy=\"168\" r=\"3\"/><circle cx=\"388\" cy=\"144\" r=\"4\"/><circle cx=\"574\" cy=\"56\" r=\"4\"/></g></svg>"
+              }
+            ]
+          }
+        ]
+      },
+      "cast": [
+        {
+          "id": "minh",
+          "name": "Minh",
+          "role": "Người trẻ đang nghỉ mát",
+          "gender": "male",
+          "skinTone": "#F4C9A8",
+          "hairStyle": "short",
+          "hairColor": "#1E1B18",
+          "facialHair": "none",
+          "headgear": "none",
+          "customHeadgearSvg": null,
+          "customBadgeSvg": null,
+          "outfitStyle": "casual_street",
+          "primaryColor": "#38BDF8",
+          "secondaryColor": "#F8FAFC",
+          "accentColor": "#FACC15",
+          "heldPropSvg": null,
+          "heldPropLabel": null,
+          "voiceId": "vi-VN-NamMinhNeural",
+          "voicePitchShift": 0.0,
+          "appearance": "Tóc đen ngắn, mắt nâu, áo sơ mi xanh biển",
+          "outfit": "Áo sơ mi đi biển xanh",
+          "palette": [
+            "#38BDF8",
+            "#0F172A",
+            "#FACC15"
+          ]
+        }
+      ],
+      "beats": [
+        {
+          "beatId": "b01",
+          "beatIndex": 0,
+          "title": "Beat 1",
+          "zoneId": "z_beach",
+          "durationSec": 4.633,
+          "startSec": 0.0,
+          "endSec": 4.633,
+          "audioEndSec": 4.4,
+          "startFrame": 0,
+          "endFrame": 139,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Nín thở 5 giây ngoài bãi biển quá dễ, nhưng nếu Trái Đất mất oxy thì sao?",
+            "startSec": 0.04,
+            "endSec": 4.4
+          },
+          "camera": {
+            "shotType": "crane_wide_3d",
+            "fromPos": [
+              -2.73,
+              4.08,
+              7.9
+            ],
+            "toPos": [
+              -0.9,
+              3.4,
+              6.9
+            ],
+            "fromTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "toTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "fov": 45.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#0284C7",
+            "skyBottom": "#BAE6FD",
+            "horizonColor": "#7DD3FC",
+            "starfieldOpacity": 0.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.95,
+            "sunIntensity": 1.72,
+            "fogDensity": 0.0025
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                0.0,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "idle_confident",
+              "pose": "idle_confident",
+              "expression": "smug",
+              "gazeTarget": "camera",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "ngoài"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "hook_curious",
+          "vfx": {
+            "kenBurns": 0.04,
+            "breathing": 0.015,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.14,
+            "bokehOpacity": 0.14,
+            "softGlow": 0.15,
+            "transitionFlashSec": 0.0
+          },
+          "entryTransition": "light_flash",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Nín",
+              "chunkIndex": 0,
+              "startSec": 0.04,
+              "endSec": 0.269,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thở",
+              "chunkIndex": 0,
+              "startSec": 0.269,
+              "endSec": 0.499,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "5",
+              "chunkIndex": 0,
+              "startSec": 0.499,
+              "endSec": 0.575,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "giây",
+              "chunkIndex": 0,
+              "startSec": 0.575,
+              "endSec": 0.881,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ngoài",
+              "chunkIndex": 1,
+              "startSec": 0.881,
+              "endSec": 1.264,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bãi",
+              "chunkIndex": 1,
+              "startSec": 1.264,
+              "endSec": 1.493,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "biển",
+              "chunkIndex": 1,
+              "startSec": 1.493,
+              "endSec": 1.799,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "quá",
+              "chunkIndex": 1,
+              "startSec": 1.799,
+              "endSec": 2.029,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "dễ,",
+              "chunkIndex": 2,
+              "startSec": 2.029,
+              "endSec": 2.258,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nhưng",
+              "chunkIndex": 2,
+              "startSec": 2.258,
+              "endSec": 2.641,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nếu",
+              "chunkIndex": 2,
+              "startSec": 2.641,
+              "endSec": 2.87,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "Trái",
+              "chunkIndex": 2,
+              "startSec": 2.87,
+              "endSec": 3.176,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "Đất",
+              "chunkIndex": 3,
+              "startSec": 3.176,
+              "endSec": 3.406,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "mất",
+              "chunkIndex": 3,
+              "startSec": 3.406,
+              "endSec": 3.635,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "oxy",
+              "chunkIndex": 3,
+              "startSec": 3.635,
+              "endSec": 3.865,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thì",
+              "chunkIndex": 3,
+              "startSec": 3.865,
+              "endSec": 4.094,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "sao?",
+              "chunkIndex": 4,
+              "startSec": 4.094,
+              "endSec": 4.4,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b02",
+          "beatIndex": 1,
+          "title": "Beat 2",
+          "zoneId": "z_beach",
+          "durationSec": 2.3,
+          "startSec": 4.633,
+          "endSec": 6.933,
+          "audioEndSec": 6.723,
+          "startFrame": 139,
+          "endFrame": 208,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Chỉ một khoảnh khắc, bầu trời đổi khác.",
+            "startSec": 4.673,
+            "endSec": 6.723
+          },
+          "camera": {
+            "shotType": "crane_wide_3d",
+            "fromPos": [
+              2.73,
+              4.08,
+              7.9
+            ],
+            "toPos": [
+              0.9,
+              3.4,
+              6.9
+            ],
+            "fromTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "toTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "fov": 45.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#0284C7",
+            "skyBottom": "#BAE6FD",
+            "horizonColor": "#7DD3FC",
+            "starfieldOpacity": 0.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.95,
+            "sunIntensity": 1.72,
+            "fogDensity": 0.0025
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                0.0,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "point_up",
+              "pose": "point_up",
+              "expression": "shocked",
+              "gazeTarget": "up",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "khoảnh"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.1,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Chỉ",
+              "chunkIndex": 0,
+              "startSec": 4.673,
+              "endSec": 4.865,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "một",
+              "chunkIndex": 0,
+              "startSec": 4.865,
+              "endSec": 5.057,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "khoảnh",
+              "chunkIndex": 0,
+              "startSec": 5.057,
+              "endSec": 5.442,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "khắc,",
+              "chunkIndex": 0,
+              "startSec": 5.442,
+              "endSec": 5.762,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bầu",
+              "chunkIndex": 1,
+              "startSec": 5.762,
+              "endSec": 5.954,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "trời",
+              "chunkIndex": 1,
+              "startSec": 5.954,
+              "endSec": 6.211,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đổi",
+              "chunkIndex": 1,
+              "startSec": 6.211,
+              "endSec": 6.403,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "khác.",
+              "chunkIndex": 1,
+              "startSec": 6.403,
+              "endSec": 6.723,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b03",
+          "beatIndex": 2,
+          "title": "Beat 3",
+          "zoneId": "z_beach",
+          "durationSec": 2.467,
+          "startSec": 6.933,
+          "endSec": 9.4,
+          "audioEndSec": 9.173,
+          "startFrame": 208,
+          "endFrame": 282,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Ánh sáng biến mất, những vì sao hiện ra.",
+            "startSec": 6.973,
+            "endSec": 9.173
+          },
+          "camera": {
+            "shotType": "macro_detail_3d",
+            "fromPos": [
+              -0.69,
+              1.83,
+              5.95
+            ],
+            "toPos": [
+              -1.29,
+              1.73,
+              5.05
+            ],
+            "fromTarget": [
+              -1.59,
+              1.48,
+              -0.25
+            ],
+            "toTarget": [
+              -1.59,
+              1.48,
+              -0.25
+            ],
+            "fov": 46.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#030712",
+            "skyBottom": "#0F172A",
+            "horizonColor": "#7DD3FC",
+            "starfieldOpacity": 1.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.95,
+            "sunIntensity": 1.72,
+            "fogDensity": 0.0025
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                -1.3,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "point_up",
+              "pose": "point_up",
+              "expression": "shocked",
+              "gazeTarget": "up",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.1,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0
+          },
+          "entryTransition": "light_flash",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.08,
+              "volume": 0.35
+            }
+          ],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Ánh",
+              "chunkIndex": 0,
+              "startSec": 6.973,
+              "endSec": 7.179,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "sáng",
+              "chunkIndex": 0,
+              "startSec": 7.179,
+              "endSec": 7.454,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "biến",
+              "chunkIndex": 0,
+              "startSec": 7.454,
+              "endSec": 7.729,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "mất,",
+              "chunkIndex": 0,
+              "startSec": 7.729,
+              "endSec": 8.004,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "những",
+              "chunkIndex": 1,
+              "startSec": 8.004,
+              "endSec": 8.348,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "vì",
+              "chunkIndex": 1,
+              "startSec": 8.348,
+              "endSec": 8.486,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "sao",
+              "chunkIndex": 1,
+              "startSec": 8.486,
+              "endSec": 8.692,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "hiện",
+              "chunkIndex": 1,
+              "startSec": 8.692,
+              "endSec": 8.967,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ra.",
+              "chunkIndex": 2,
+              "startSec": 8.967,
+              "endSec": 9.173,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b04",
+          "beatIndex": 3,
+          "title": "Beat 4",
+          "zoneId": "z_beach",
+          "durationSec": 3.433,
+          "startSec": 9.4,
+          "endSec": 12.833,
+          "audioEndSec": 12.63,
+          "startFrame": 282,
+          "endFrame": 385,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Bầu trời ban ngày lập tức tối đen như mực, đầy sao lấp lánh!",
+            "startSec": 9.44,
+            "endSec": 12.63
+          },
+          "camera": {
+            "shotType": "explainer_diagram_3d",
+            "fromPos": [
+              -1.3,
+              1.95,
+              7.9
+            ],
+            "toPos": [
+              -2.3,
+              1.85,
+              6.9
+            ],
+            "fromTarget": [
+              -1.3,
+              2.4,
+              0.2
+            ],
+            "toTarget": [
+              -1.3,
+              2.4,
+              0.2
+            ],
+            "fov": 48.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#030712",
+            "skyBottom": "#0F172A",
+            "horizonColor": "#0F172A",
+            "starfieldOpacity": 1.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.42,
+            "sunIntensity": 0.65,
+            "fogDensity": 0.005
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                -1.3,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "point_up",
+              "pose": "point_up",
+              "expression": "shocked",
+              "gazeTarget": "up",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.28,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "vignette_focus"
+            ]
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Bầu",
+              "chunkIndex": 0,
+              "startSec": 9.44,
+              "endSec": 9.644,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "trời",
+              "chunkIndex": 0,
+              "startSec": 9.644,
+              "endSec": 9.915,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ban",
+              "chunkIndex": 0,
+              "startSec": 9.915,
+              "endSec": 10.119,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ngày",
+              "chunkIndex": 0,
+              "startSec": 10.119,
+              "endSec": 10.39,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "lập",
+              "chunkIndex": 1,
+              "startSec": 10.39,
+              "endSec": 10.594,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tức",
+              "chunkIndex": 1,
+              "startSec": 10.594,
+              "endSec": 10.797,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tối",
+              "chunkIndex": 1,
+              "startSec": 10.797,
+              "endSec": 11.001,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đen",
+              "chunkIndex": 1,
+              "startSec": 11.001,
+              "endSec": 11.205,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "như",
+              "chunkIndex": 2,
+              "startSec": 11.205,
+              "endSec": 11.408,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "mực,",
+              "chunkIndex": 2,
+              "startSec": 11.408,
+              "endSec": 11.68,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đầy",
+              "chunkIndex": 3,
+              "startSec": 11.68,
+              "endSec": 11.883,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "sao",
+              "chunkIndex": 3,
+              "startSec": 11.883,
+              "endSec": 12.087,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "lấp",
+              "chunkIndex": 3,
+              "startSec": 12.087,
+              "endSec": 12.291,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "lánh!",
+              "chunkIndex": 3,
+              "startSec": 12.291,
+              "endSec": 12.63,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b05",
+          "beatIndex": 4,
+          "title": "Beat 5",
+          "zoneId": "z_beach",
+          "durationSec": 3.533,
+          "startSec": 12.833,
+          "endSec": 16.367,
+          "audioEndSec": 16.163,
+          "startFrame": 385,
+          "endFrame": 491,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Tầng ozone biến mất, tia cực tím UV thiêu đốt da tức thì!",
+            "startSec": 12.873,
+            "endSec": 16.163
+          },
+          "camera": {
+            "shotType": "scale_compare_3d",
+            "fromPos": [
+              -3.51,
+              2.8,
+              7.9
+            ],
+            "toPos": [
+              -2.7,
+              2.63,
+              6.9
+            ],
+            "fromTarget": [
+              -1.3,
+              1.45,
+              0.2
+            ],
+            "toTarget": [
+              -1.3,
+              1.45,
+              0.2
+            ],
+            "fov": 46.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#1E1B4B",
+            "skyBottom": "#9A3412",
+            "horizonColor": "#F97316",
+            "starfieldOpacity": 0.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.95,
+            "sunIntensity": 2.05,
+            "fogDensity": 0.0025
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                -1.3,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "shield_head",
+              "pose": "shield_head",
+              "expression": "pain",
+              "gazeTarget": "camera",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "UV",
+            "ozone",
+            "thiêu"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [
+            {
+              "enabled": true,
+              "type": "definition_card",
+              "headline": "TẦNG OZONE BIẾN MẤT",
+              "label": "TẦNG OZONE BIẾN MẤT",
+              "value": null,
+              "displayValue": null,
+              "unit": "",
+              "suffixText": "",
+              "term": "TẦNG OZONE BIẾN MẤT",
+              "subtext": "Tia cực tím UV chiếu thẳng xuống Trái Đất",
+              "description": "Tia cực tím UV chiếu thẳng xuống Trái Đất",
+              "accentColor": "#FACC15",
+              "position": "top_center",
+              "enterNorm": 0.06,
+              "exitNorm": 0.94
+            }
+          ],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.1,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "uv_rays",
+              "sun_burn"
+            ]
+          },
+          "entryTransition": "zoom_through",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.08,
+              "volume": 0.35
+            },
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.12,
+              "volume": 0.28
+            }
+          ],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Tầng",
+              "chunkIndex": 0,
+              "startSec": 12.873,
+              "endSec": 13.165,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ozone",
+              "chunkIndex": 0,
+              "startSec": 13.165,
+              "endSec": 13.531,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "biến",
+              "chunkIndex": 0,
+              "startSec": 13.531,
+              "endSec": 13.823,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "mất,",
+              "chunkIndex": 0,
+              "startSec": 13.823,
+              "endSec": 14.116,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tia",
+              "chunkIndex": 1,
+              "startSec": 14.116,
+              "endSec": 14.335,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "cực",
+              "chunkIndex": 1,
+              "startSec": 14.335,
+              "endSec": 14.555,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tím",
+              "chunkIndex": 1,
+              "startSec": 14.555,
+              "endSec": 14.774,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "UV",
+              "chunkIndex": 1,
+              "startSec": 14.774,
+              "endSec": 14.92,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thiêu",
+              "chunkIndex": 2,
+              "startSec": 14.92,
+              "endSec": 15.286,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đốt",
+              "chunkIndex": 2,
+              "startSec": 15.286,
+              "endSec": 15.505,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "da",
+              "chunkIndex": 2,
+              "startSec": 15.505,
+              "endSec": 15.651,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tức",
+              "chunkIndex": 2,
+              "startSec": 15.651,
+              "endSec": 15.871,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thì!",
+              "chunkIndex": 3,
+              "startSec": 15.871,
+              "endSec": 16.163,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b06",
+          "beatIndex": 5,
+          "title": "Beat 6",
+          "zoneId": "z_beach",
+          "durationSec": 4.0,
+          "startSec": 16.367,
+          "endSec": 20.367,
+          "audioEndSec": 20.167,
+          "startFrame": 491,
+          "endFrame": 611,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Áp suất giảm đột ngột 21%, khiến màng nhĩ đau nhói!",
+            "startSec": 16.407,
+            "endSec": 20.167
+          },
+          "camera": {
+            "shotType": "metaphor_aerial_3d",
+            "fromPos": [
+              -2.47,
+              4.76,
+              7.9
+            ],
+            "toPos": [
+              -0.7,
+              3.91,
+              6.9
+            ],
+            "fromTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "toTarget": [
+              0.0,
+              1.45,
+              0.2
+            ],
+            "fov": 46.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#0284C7",
+            "skyBottom": "#BAE6FD",
+            "horizonColor": "#7DD3FC",
+            "starfieldOpacity": 0.0,
+            "groundType": "beach_sand_ocean",
+            "groundColor": "#F3D39C",
+            "ambientLight": 0.95,
+            "sunIntensity": 1.72,
+            "fogDensity": 0.0025
+          },
+          "staging": [
+            {
+              "characterId": "minh",
+              "position": [
+                0.0,
+                0.0,
+                1.5
+              ],
+              "endPosition": null,
+              "rotationY": 0.0,
+              "action": "cover_ears",
+              "pose": "cover_ears",
+              "expression": "pain",
+              "gazeTarget": "camera",
+              "faceTint": "normal",
+              "faceEffect": "none",
+              "attachSlot": "standing",
+              "seatbelt": false,
+              "twoHandAction": null,
+              "entryMotion": "none",
+              "entryDirection": "left",
+              "appearanceOverride": null,
+              "id": "minh"
+            }
+          ],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [],
+          "modifierOverrides": [],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "21%",
+            "Áp",
+            "suất"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [
+            {
+              "enabled": true,
+              "type": "stat_counter",
+              "headline": "-21% ÁP SUẤT",
+              "label": "ÁP SUẤT",
+              "value": -21.0,
+              "displayValue": "-21",
+              "unit": "%",
+              "suffixText": "ÁP SUẤT",
+              "term": "-21% ÁP SUẤT",
+              "subtext": "Màng nhĩ chịu cú sốc áp suất",
+              "description": "Màng nhĩ chịu cú sốc áp suất",
+              "accentColor": "#FACC15",
+              "position": "top_center",
+              "enterNorm": 0.06,
+              "exitNorm": 0.94
+            }
+          ],
+          "moodPreset": "tension_build",
+          "vfx": {
+            "kenBurns": 0.05,
+            "breathing": 0.022,
+            "microShakeSec": 0.35,
+            "freezeSec": 0.0,
+            "desaturate": 0.12,
+            "vignette": 0.28,
+            "bokehOpacity": 0.1,
+            "softGlow": 0.1,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "pressure_wave",
+              "vignette_focus"
+            ]
+          },
+          "entryTransition": "whip_pan",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [
+            {
+              "kind": "digital_tick_rise",
+              "atNorm": 0.12,
+              "volume": 0.28
+            }
+          ],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Áp",
+              "chunkIndex": 0,
+              "startSec": 16.407,
+              "endSec": 16.59,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "suất",
+              "chunkIndex": 0,
+              "startSec": 16.59,
+              "endSec": 16.957,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "giảm",
+              "chunkIndex": 0,
+              "startSec": 16.957,
+              "endSec": 17.324,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đột",
+              "chunkIndex": 0,
+              "startSec": 17.324,
+              "endSec": 17.599,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ngột",
+              "chunkIndex": 1,
+              "startSec": 17.599,
+              "endSec": 17.966,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "21%,",
+              "chunkIndex": 1,
+              "startSec": 17.966,
+              "endSec": 18.333,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "khiến",
+              "chunkIndex": 2,
+              "startSec": 18.333,
+              "endSec": 18.791,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "màng",
+              "chunkIndex": 2,
+              "startSec": 18.791,
+              "endSec": 19.158,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nhĩ",
+              "chunkIndex": 2,
+              "startSec": 19.158,
+              "endSec": 19.433,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "đau",
+              "chunkIndex": 2,
+              "startSec": 19.433,
+              "endSec": 19.708,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nhói!",
+              "chunkIndex": 3,
+              "startSec": 19.708,
+              "endSec": 20.167,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b07",
+          "beatIndex": 6,
+          "title": "Beat 7",
+          "zoneId": "z_city",
+          "durationSec": 3.033,
+          "startSec": 20.367,
+          "endSec": 23.4,
+          "audioEndSec": 23.187,
+          "startFrame": 611,
+          "endFrame": 702,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Một chiếc ô tô chết máy giữa cầu vượt giờ cao điểm!",
+            "startSec": 20.407,
+            "endSec": 23.187
+          },
+          "camera": {
+            "shotType": "diegetic_screen_push",
+            "fromPos": [
+              0.0,
+              2.75,
+              7.2
+            ],
+            "toPos": [
+              0.0,
+              2.65,
+              5.4
+            ],
+            "fromTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "toTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "fov": 37.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#0EA5E9",
+            "skyBottom": "#E0F2FE",
+            "horizonColor": "#BAE6FD",
+            "starfieldOpacity": 0.0,
+            "groundType": "asphalt_city",
+            "groundColor": "#475569",
+            "ambientLight": 0.9,
+            "sunIntensity": 1.65,
+            "fogDensity": 0.0035
+          },
+          "staging": [],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [
+            "cutaway_1_tv_news"
+          ],
+          "modifierOverrides": [
+            {
+              "id": "cutaway_1_tv_news",
+              "mode": "visual_feed",
+              "displayMode": "tv_news",
+              "screenSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><rect width=\"256\" height=\"256\" fill=\"#BAE6FD\"/><circle cx=\"210\" cy=\"46\" r=\"25\" fill=\"#FDE68A\"/><path d=\"M0 150 L42 126 L70 150 L111 117 L148 150 L190 120 L256 151 L256 210 L0 210 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"7\"/><path d=\"M0 166 L256 166 L256 207 L0 207 Z\" fill=\"#334155\" stroke=\"#18181D\" stroke-width=\"8\"/><path d=\"M0 188 L256 188\" stroke=\"#FDE68A\" stroke-width=\"6\" stroke-dasharray=\"18 13\"/><path d=\"M50 207 L43 250 M205 207 L213 250\" stroke=\"#475569\" stroke-width=\"15\"/><path d=\"M78 161 L91 135 Q97 126 114 126 L153 126 Q167 126 176 141 L188 161 L188 180 L73 180 Z\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"7\" stroke-linejoin=\"round\"/><path d=\"M101 141 L110 132 L148 132 L160 145 Z\" fill=\"#E0F2FE\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"99\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><circle cx=\"163\" cy=\"181\" r=\"12\" fill=\"#1E293B\" stroke=\"#18181D\" stroke-width=\"5\"/><path d=\"M71 145 L58 133 M190 140 L204 127\" stroke=\"#FACC15\" stroke-width=\"7\" stroke-linecap=\"round\"/></svg>",
+              "screenTitle": "TIN NÓNG",
+              "tickerText": "Ô TÔ CHẾT MÁY TRÊN CẦU VƯỢT",
+              "captionText": "Ô tô đỏ chết máy trên cầu vượt giữa phố đông"
+            }
+          ],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "chiếc"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.1,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "speed_lines_soft"
+            ]
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.08,
+              "volume": 0.35
+            }
+          ],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Một",
+              "chunkIndex": 0,
+              "startSec": 20.407,
+              "endSec": 20.616,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "chiếc",
+              "chunkIndex": 0,
+              "startSec": 20.616,
+              "endSec": 20.963,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "ô",
+              "chunkIndex": 0,
+              "startSec": 20.963,
+              "endSec": 21.033,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tô",
+              "chunkIndex": 0,
+              "startSec": 21.033,
+              "endSec": 21.172,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "chết",
+              "chunkIndex": 1,
+              "startSec": 21.172,
+              "endSec": 21.45,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "máy",
+              "chunkIndex": 1,
+              "startSec": 21.45,
+              "endSec": 21.658,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "giữa",
+              "chunkIndex": 1,
+              "startSec": 21.658,
+              "endSec": 21.936,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "cầu",
+              "chunkIndex": 1,
+              "startSec": 21.936,
+              "endSec": 22.145,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "vượt",
+              "chunkIndex": 2,
+              "startSec": 22.145,
+              "endSec": 22.422,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "giờ",
+              "chunkIndex": 2,
+              "startSec": 22.422,
+              "endSec": 22.631,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "cao",
+              "chunkIndex": 2,
+              "startSec": 22.631,
+              "endSec": 22.84,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "điểm!",
+              "chunkIndex": 2,
+              "startSec": 22.84,
+              "endSec": 23.187,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b08",
+          "beatIndex": 7,
+          "title": "Beat 8",
+          "zoneId": "z_city",
+          "durationSec": 3.0,
+          "startSec": 23.4,
+          "endSec": 26.4,
+          "audioEndSec": 26.18,
+          "startFrame": 702,
+          "endFrame": 792,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Những tòa nhà bê tông nứt toác rồi vỡ vụn thành bụi.",
+            "startSec": 23.44,
+            "endSec": 26.18
+          },
+          "camera": {
+            "shotType": "diegetic_screen_push",
+            "fromPos": [
+              0.0,
+              2.75,
+              7.2
+            ],
+            "toPos": [
+              0.0,
+              2.65,
+              5.4
+            ],
+            "fromTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "toTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "fov": 37.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#0EA5E9",
+            "skyBottom": "#E0F2FE",
+            "horizonColor": "#BAE6FD",
+            "starfieldOpacity": 0.0,
+            "groundType": "asphalt_city",
+            "groundColor": "#475569",
+            "ambientLight": 0.9,
+            "sunIntensity": 1.65,
+            "fogDensity": 0.0035
+          },
+          "staging": [],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [
+            "cutaway_1_tv_news"
+          ],
+          "modifierOverrides": [
+            {
+              "id": "cutaway_1_tv_news",
+              "mode": "visual_feed",
+              "displayMode": "tv_news",
+              "screenSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><polygon points=\"48,244 48,46 122,46 112,92 146,118 134,158 172,172 172,244\" fill=\"#64748B\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><polygon points=\"132,32 204,48 194,114 146,96\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"8\" stroke-linejoin=\"round\"/><rect x=\"66\" y=\"70\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"108\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"66\" y=\"148\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#38BDF8\" stroke=\"#18181D\" stroke-width=\"4\"/><rect x=\"112\" y=\"182\" width=\"24\" height=\"22\" rx=\"3\" fill=\"#BAE6FD\" stroke=\"#18181D\" stroke-width=\"4\"/><path d=\"M98,128 L122,150 L108,184 L132,216\" fill=\"none\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\"/><polygon points=\"190,144 218,136 226,162 200,170\" fill=\"#475569\" stroke=\"#18181D\" stroke-width=\"6\"/><polygon points=\"204,190 228,186 232,208 210,214\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+              "screenTitle": "TIN NÓNG",
+              "tickerText": "THÁP BÊ TÔNG VỠ VỤN",
+              "captionText": "Tòa tháp bê tông rạn nứt, mảng vỡ bay thành bụi"
+            }
+          ],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "nứt",
+            "thành"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "tension_build",
+          "vfx": {
+            "kenBurns": 0.05,
+            "breathing": 0.022,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.12,
+            "vignette": 0.25,
+            "bokehOpacity": 0.1,
+            "softGlow": 0.1,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "dust_crumble"
+            ]
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Những",
+              "chunkIndex": 0,
+              "startSec": 23.44,
+              "endSec": 23.774,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tòa",
+              "chunkIndex": 0,
+              "startSec": 23.774,
+              "endSec": 23.975,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nhà",
+              "chunkIndex": 0,
+              "startSec": 23.975,
+              "endSec": 24.175,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bê",
+              "chunkIndex": 0,
+              "startSec": 24.175,
+              "endSec": 24.309,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tông",
+              "chunkIndex": 1,
+              "startSec": 24.309,
+              "endSec": 24.576,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "nứt",
+              "chunkIndex": 1,
+              "startSec": 24.576,
+              "endSec": 24.777,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "toác",
+              "chunkIndex": 1,
+              "startSec": 24.777,
+              "endSec": 25.044,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "rồi",
+              "chunkIndex": 1,
+              "startSec": 25.044,
+              "endSec": 25.244,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "vỡ",
+              "chunkIndex": 2,
+              "startSec": 25.244,
+              "endSec": 25.378,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "vụn",
+              "chunkIndex": 2,
+              "startSec": 25.378,
+              "endSec": 25.579,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thành",
+              "chunkIndex": 2,
+              "startSec": 25.579,
+              "endSec": 25.913,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bụi.",
+              "chunkIndex": 2,
+              "startSec": 25.913,
+              "endSec": 26.18,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b09",
+          "beatIndex": 8,
+          "title": "Beat 9",
+          "zoneId": "z_space",
+          "durationSec": 3.633,
+          "startSec": 26.4,
+          "endSec": 30.033,
+          "audioEndSec": 29.81,
+          "startFrame": 792,
+          "endFrame": 901,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Ở cấp độ phân tử, oxy liên kết trong cấu trúc bê tông.",
+            "startSec": 26.44,
+            "endSec": 29.81
+          },
+          "camera": {
+            "shotType": "crane_wide_3d",
+            "fromPos": [
+              4.2,
+              4.8,
+              10.6
+            ],
+            "toPos": [
+              1.8,
+              4.0,
+              9.0
+            ],
+            "fromTarget": [
+              0.0,
+              1.8,
+              -1.2
+            ],
+            "toTarget": [
+              0.0,
+              1.9,
+              -1.2
+            ],
+            "fov": 45.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#030712",
+            "skyBottom": "#090E1A",
+            "horizonColor": "#0F172A",
+            "starfieldOpacity": 1.0,
+            "groundType": "space_void",
+            "groundColor": "#030712",
+            "ambientLight": 0.42,
+            "sunIntensity": 0.65,
+            "fogDensity": 0.005
+          },
+          "staging": [],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [
+            "cutaway_2_scientific_diagram"
+          ],
+          "modifierOverrides": [
+            {
+              "id": "cutaway_2_scientific_diagram",
+              "mode": "visual_feed",
+              "displayMode": "scientific_diagram",
+              "screenSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path d=\"M22 68 L128 34 L234 70 L234 203 L128 235 L22 201 Z\" fill=\"#94A3B8\" stroke=\"#18181D\" stroke-width=\"9\" stroke-linejoin=\"round\"/><path d=\"M22 112 L128 145 L234 112 M128 145 L128 235\" fill=\"none\" stroke=\"#64748B\" stroke-width=\"8\"/><path d=\"M128 74 L78 104 L128 134 L178 104 Z M78 104 L78 164 L128 194 L178 164 L178 104\" fill=\"none\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linejoin=\"round\"/><circle cx=\"128\" cy=\"74\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"104\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"134\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"78\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"178\" cy=\"164\" r=\"14\" fill=\"#EF4444\" stroke=\"#18181D\" stroke-width=\"6\"/><circle cx=\"128\" cy=\"194\" r=\"15\" fill=\"#FACC15\" stroke=\"#18181D\" stroke-width=\"6\"/></svg>",
+              "screenTitle": "SƠ ĐỒ KHOA HỌC",
+              "tickerText": "Ở cấp độ phân tử, oxy liên kết trong cấu trúc…",
+              "captionText": "LIÊN KẾT PHÂN TỬ"
+            }
+          ],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [
+            "độ"
+          ],
+          "explainerDisabled": false,
+          "explainerOverlays": [
+            {
+              "enabled": true,
+              "type": "definition_card",
+              "headline": "LIÊN KẾT PHÂN TỬ",
+              "label": "LIÊN KẾT PHÂN TỬ",
+              "value": null,
+              "displayValue": null,
+              "unit": "",
+              "suffixText": "",
+              "term": "LIÊN KẾT PHÂN TỬ",
+              "subtext": "Mặt cắt cấu trúc bê tông",
+              "description": "Mặt cắt cấu trúc bê tông",
+              "accentColor": "#FACC15",
+              "position": "top_center",
+              "enterNorm": 0.06,
+              "exitNorm": 0.94
+            }
+          ],
+          "moodPreset": "science_explain",
+          "vfx": {
+            "kenBurns": 0.03,
+            "breathing": 0.008,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.1,
+            "bokehOpacity": 0.12,
+            "softGlow": 0.22,
+            "transitionFlashSec": 0.0,
+            "effects": [
+              "dust_crumble"
+            ]
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.08,
+              "volume": 0.35
+            },
+            {
+              "kind": "wind_whoosh_soft",
+              "atNorm": 0.12,
+              "volume": 0.28
+            }
+          ],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "none",
+          "captions": [
+            {
+              "word": "Ở",
+              "chunkIndex": 0,
+              "startSec": 26.44,
+              "endSec": 26.52,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "cấp",
+              "chunkIndex": 0,
+              "startSec": 26.52,
+              "endSec": 26.761,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "độ",
+              "chunkIndex": 0,
+              "startSec": 26.761,
+              "endSec": 26.921,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "phân",
+              "chunkIndex": 0,
+              "startSec": 26.921,
+              "endSec": 27.242,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tử,",
+              "chunkIndex": 1,
+              "startSec": 27.242,
+              "endSec": 27.483,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "oxy",
+              "chunkIndex": 1,
+              "startSec": 27.483,
+              "endSec": 27.724,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "liên",
+              "chunkIndex": 1,
+              "startSec": 27.724,
+              "endSec": 28.045,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "kết",
+              "chunkIndex": 1,
+              "startSec": 28.045,
+              "endSec": 28.285,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "trong",
+              "chunkIndex": 2,
+              "startSec": 28.285,
+              "endSec": 28.687,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "cấu",
+              "chunkIndex": 2,
+              "startSec": 28.687,
+              "endSec": 28.927,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "trúc",
+              "chunkIndex": 2,
+              "startSec": 28.927,
+              "endSec": 29.248,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bê",
+              "chunkIndex": 2,
+              "startSec": 29.248,
+              "endSec": 29.409,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tông.",
+              "chunkIndex": 3,
+              "startSec": 29.409,
+              "endSec": 29.81,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "beatId": "b10",
+          "beatIndex": 9,
+          "title": "Beat 10",
+          "zoneId": "z_space",
+          "durationSec": 4.4,
+          "startSec": 30.033,
+          "endSec": 34.433,
+          "audioEndSec": 33.353,
+          "startFrame": 901,
+          "endFrame": 1033,
+          "speech": {
+            "mode": "narrator",
+            "speakerId": null,
+            "lipSyncTargetId": null,
+            "text": "Hai bề mặt kim loại sạch có thể tự hàn lạnh trong chân không.",
+            "startSec": 30.073,
+            "endSec": 33.353
+          },
+          "camera": {
+            "shotType": "diegetic_screen_push",
+            "fromPos": [
+              0.0,
+              2.75,
+              7.2
+            ],
+            "toPos": [
+              0.0,
+              2.65,
+              5.4
+            ],
+            "fromTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "toTarget": [
+              0.0,
+              2.25,
+              0.0
+            ],
+            "fov": 37.0,
+            "ease": "cubic",
+            "focusTargetId": null,
+            "microDrift": 0.04,
+            "shakeIntensity": 0.0,
+            "transitionDurationSec": 0.35,
+            "dutchDeg": 0.0
+          },
+          "environment": {
+            "skyTop": "#030712",
+            "skyBottom": "#090E1A",
+            "horizonColor": "#0F172A",
+            "starfieldOpacity": 1.0,
+            "groundType": "space_void",
+            "groundColor": "#030712",
+            "ambientLight": 0.42,
+            "sunIntensity": 0.65,
+            "fogDensity": 0.005
+          },
+          "staging": [],
+          "crowdGroups": [],
+          "groupReaction": "none",
+          "activeModifiers": [
+            "cutaway_2_polaroid"
+          ],
+          "modifierOverrides": [
+            {
+              "id": "cutaway_2_polaroid",
+              "mode": "visual_feed",
+              "displayMode": "polaroid",
+              "screenSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" width=\"100%\" height=\"100%\"><rect width=\"256\" height=\"256\" fill=\"none\"/><path d=\"M16 128 L116 128\" stroke=\"#18181D\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M140 128 L240 128\" stroke=\"#18181D\" stroke-width=\"12\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M20 128 L112 128\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M144 128 L236 128\" stroke=\"#38BDF8\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><line x1=\"112\" y1=\"112\" x2=\"112\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"144\" y1=\"112\" x2=\"144\" y2=\"144\" stroke=\"#18181D\" stroke-width=\"10\" stroke-linecap=\"round\"/><line x1=\"112\" y1=\"112\" x2=\"112\" y2=\"144\" stroke=\"#38BDF8\" stroke-width=\"6\" stroke-linecap=\"round\"/><line x1=\"144\" y1=\"112\" x2=\"144\" y2=\"144\" stroke=\"#38BDF8\" stroke-width=\"6\" stroke-linecap=\"round\"/><circle cx=\"128\" cy=\"128\" r=\"16\" stroke=\"#18181D\" stroke-width=\"8\" fill=\"#030712\"/><circle cx=\"128\" cy=\"128\" r=\"10\" stroke=\"#FACC15\" stroke-width=\"6\" fill=\"#38BDF8\"/><circle cx=\"80\" cy=\"128\" r=\"4\" fill=\"#FACC15\"/><circle cx=\"176\" cy=\"128\" r=\"4\" fill=\"#FACC15\"/><circle cx=\"50\" cy=\"128\" r=\"3\" fill=\"#38BDF8\"/><circle cx=\"206\" cy=\"128\" r=\"3\" fill=\"#38BDF8\"/><path d=\"M90 100 L128 80 L166 100\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M90 100 L128 80 L166 100\" stroke=\"#FACC15\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M90 156 L128 176 L166 156\" stroke=\"#18181D\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M90 156 L128 176 L166 156\" stroke=\"#FACC15\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg>",
+              "screenTitle": "",
+              "tickerText": "Hai bề mặt kim loại sạch có thể tự hàn lạnh…",
+              "captionText": "HÀN LẠNH KIM LOẠI"
+            }
+          ],
+          "propOverrides": [],
+          "topPillLabel": null,
+          "highlightWords": [],
+          "explainerDisabled": false,
+          "explainerOverlays": [],
+          "moodPreset": "cinematic_awe",
+          "vfx": {
+            "kenBurns": 0.05,
+            "breathing": 0.012,
+            "microShakeSec": 0.0,
+            "freezeSec": 0.0,
+            "desaturate": 0.0,
+            "vignette": 0.16,
+            "bokehOpacity": 0.2,
+            "softGlow": 0.24,
+            "transitionFlashSec": 0.0
+          },
+          "entryTransition": "hard_cut",
+          "ttsRateOffset": null,
+          "actionOverlays": [],
+          "customParticles": [],
+          "sfx": [],
+          "bgmMood": "explainer_bright",
+          "energy": "normal",
+          "transitionType": "iris_wipe",
+          "captions": [
+            {
+              "word": "Hai",
+              "chunkIndex": 0,
+              "startSec": 30.073,
+              "endSec": 30.278,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "bề",
+              "chunkIndex": 0,
+              "startSec": 30.278,
+              "endSec": 30.415,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "mặt",
+              "chunkIndex": 0,
+              "startSec": 30.415,
+              "endSec": 30.62,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "kim",
+              "chunkIndex": 0,
+              "startSec": 30.62,
+              "endSec": 30.825,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "loại",
+              "chunkIndex": 1,
+              "startSec": 30.825,
+              "endSec": 31.098,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "sạch",
+              "chunkIndex": 1,
+              "startSec": 31.098,
+              "endSec": 31.371,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "có",
+              "chunkIndex": 1,
+              "startSec": 31.371,
+              "endSec": 31.508,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "thể",
+              "chunkIndex": 1,
+              "startSec": 31.508,
+              "endSec": 31.713,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "tự",
+              "chunkIndex": 2,
+              "startSec": 31.713,
+              "endSec": 31.85,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "hàn",
+              "chunkIndex": 2,
+              "startSec": 31.85,
+              "endSec": 32.055,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "lạnh",
+              "chunkIndex": 2,
+              "startSec": 32.055,
+              "endSec": 32.328,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "trong",
+              "chunkIndex": 2,
+              "startSec": 32.328,
+              "endSec": 32.67,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "chân",
+              "chunkIndex": 3,
+              "startSec": 32.67,
+              "endSec": 32.943,
+              "speakerId": null,
+              "isDialogue": false
+            },
+            {
+              "word": "không.",
+              "chunkIndex": 3,
+              "startSec": 32.943,
+              "endSec": 33.353,
+              "speakerId": null,
+              "isDialogue": false
+            }
+          ],
+          "rmsEnvelope": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "meta": {
+        "title": "5 Giây Không Có Oxy",
+        "aspectRatio": "9:16",
+        "fps": 15
+      },
+      "characterTimeline": [
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        },
+        {
+          "minh": {
+            "hairStyle": "short",
+            "outfitStyle": "casual_street",
+            "headgear": "none",
+            "customHeadgearSvg": null,
+            "primaryColor": "#38BDF8",
+            "accentColor": "#FACC15",
+            "heldPropSvg": null,
+            "heldPropLabel": null,
+            "faceEffect": "none",
+            "faceTint": "normal"
+          }
+        }
+      ]
+    },
+    "createdAt": 1797520336.3439171,
+    "updatedAt": 1797520474.468436
+  },
+  "previewStatus": 200,
+  "rangePreviewStatus": 206,
+  "downloadStatus": 200,
+  "importCompilation": {
+    "enabled": true,
+    "requested": 1,
+    "ready": 1,
+    "source": "gemini+procedural-cache"
+  },
+  "visualAudit": {
+    "svgArtworkValidated": 13,
+    "placeholderTextSvgCount": 0,
+    "truncatedTvTickerCount": 0,
+    "wrongZoneBackgroundCount": 0,
+    "faceOcclusionChecksPassed": [
+      "b01",
+      "b04",
+      "b05",
+      "b06",
+      "b07",
+      "b08",
+      "b09",
+      "b10"
+    ]
+  }
+}

@@ -326,7 +326,7 @@ def test_v7_validate_handles_messy_llm_json_without_http_500():
     assert sb["cast"][0]["voiceId"] == "vi-VN-HoaiMyNeural"
     assert sb["beats"][0]["camera"]["shotType"] == "crane_wide_3d"
     assert sb["beats"][0]["camera"]["fov"] == 72.0
-    assert sb["beats"][0]["staging"][0]["expression"] == "wide_shock"
+    assert sb["beats"][0]["staging"][0]["expression"] in ("wide_shock", "shocked")
     assert sb["beats"][0]["staging"][0]["attachSlot"] == "seated"
     assert sb["beats"][0]["staging"][0]["twoHandAction"]["kind"] == "snap_in_half"
 

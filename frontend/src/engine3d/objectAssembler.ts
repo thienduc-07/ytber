@@ -5,7 +5,7 @@
  *   `box`, `rounded_box`, `cylinder`, `capsule`, `sphere`, `cone`, `torus`, `arch`,
  *   `truss_beam`, `tube_spline`, `curved_ribbon`, `extrude_svg` (Three.js `SVGLoader` ->
  *   `ExtrudeGeometry`), and `plane_svg` (RGBA transparent texture rejecting grey rectangles),
- *   plus `instancedScatter` (`grid`, `along_path`, `scatter`) and Diegetic Channel Branding!
+ *   plus `instancedScatter` (`grid`, `along_path`, `scatter`).
  */
 
 import * as THREE from 'three';
@@ -13,7 +13,6 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { InstanceRuleV7, Object3DSpecV7, ObjectPartV7, PropOverrideV7 } from './typesV7';
 import {
   addToonOutline,
-  createBrandBadgeMesh,
   createToonMaterial,
   DisposableBag,
   INK_HEX,
@@ -34,6 +33,7 @@ export interface AssembledObjectV7 {
   }>;
   planeMaterials: THREE.MeshBasicMaterial[];
   resetToBase: () => void;
+  updateAnimation: (timeSec: number, beatNorm: number) => void;
   applyOverride: (ov: PropOverrideV7, beatNorm: number, svgCache?: Map<string, HTMLImageElement>) => void;
 }
 
@@ -184,7 +184,7 @@ function createExtrudeSvgGeometry(part: ObjectPartV7, bag: DisposableBag): THREE
 
 function createPlaneSvgTexture(
   svgMarkup: string | null | undefined,
-  label: string,
+  _label: string,
   color: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
@@ -209,20 +209,19 @@ function createPlaneSvgTexture(
   }
 
   if (!drewSvg) {
-    // Crisp cartoon badge fallback — NEVER a blank opaque grey rectangle!
-    ctx.fillStyle = color || '#FEF08A';
+    // Clean minimal flat-cartoon emblem fallback — NEVER draws a yellow box or printed text card!
+    ctx.fillStyle = color || '#38BDF8';
     ctx.strokeStyle = INK_HEX;
     ctx.lineWidth = 14;
     ctx.beginPath();
-    ctx.roundRect(42, 120, 428, 272, 28);
+    ctx.arc(256, 256, 128, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-
-    ctx.fillStyle = INK_HEX;
-    ctx.font = '900 44px "Arial Rounded MT Bold", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((label || 'PROP').slice(0, 18), 256, 256);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.beginPath();
+    ctx.arc(256, 256, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   const tex = bag.trackTexture(new THREE.CanvasTexture(canvas));
@@ -233,7 +232,6 @@ function createPlaneSvgTexture(
 
 function buildSingleObjectInstance(
   spec: Object3DSpecV7,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
 ): {
@@ -390,20 +388,6 @@ function buildSingleObjectInstance(
     group.add(mesh);
   }
 
-  // Diegetic channel branding slot (e.g. seat headrest `YTBER / 6A` or aircraft fuselage `YTBER / A-07`)
-  if (spec.diegeticBrandSlot) {
-    const badge = createBrandBadgeMesh(
-      `${channelBrand.toUpperCase()} / ${spec.diegeticBrandSlot}`,
-      bag,
-      1.25,
-      0.34,
-      '#0F172A',
-      '#FACC15'
-    );
-    badge.position.set(0, 1.55, 0.38);
-    group.add(badge);
-  }
-
   return { group, flexMeshes, planeMaterials };
 }
 
@@ -456,7 +440,6 @@ function buildInstanceTransforms(rule: InstanceRuleV7): Array<{ pos: [number, nu
 
 export function assembleObject3DV7(
   spec: Object3DSpecV7,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
 ): AssembledObjectV7 {
@@ -469,7 +452,7 @@ export function assembleObject3DV7(
   if (spec.instanceRule) {
     const transforms = buildInstanceTransforms(spec.instanceRule);
     for (const tr of transforms) {
-      const built = buildSingleObjectInstance(spec, channelBrand, bag, svgCache);
+      const built = buildSingleObjectInstance(spec, bag, svgCache);
       built.group.position.set(tr.pos[0], tr.pos[1], tr.pos[2]);
       built.group.rotation.y = tr.yaw;
       built.group.scale.setScalar(tr.scale);
@@ -478,7 +461,7 @@ export function assembleObject3DV7(
       planeMaterials.push(...built.planeMaterials);
     }
   } else {
-    const built = buildSingleObjectInstance(spec, channelBrand, bag, svgCache);
+    const built = buildSingleObjectInstance(spec, bag, svgCache);
     root.add(built.group);
     flexMeshes.push(...built.flexMeshes);
     planeMaterials.push(...built.planeMaterials);
@@ -547,6 +530,34 @@ export function assembleObject3DV7(
     }
   };
 
+  const updateAnimation = (timeSec: number, beatNorm: number) => {
+    const anim = String(spec.animation || 'none').toLowerCase();
+    if (!anim || anim === 'none') return;
+    if (anim === 'float') {
+      root.position.y = basePosition.y + Math.sin(timeSec * 2.6 + basePosition.x) * 0.24;
+    } else if (anim === 'spin') {
+      root.rotation.y = baseRotation.y + timeSec * 1.4;
+    } else if (anim === 'pulse') {
+      const s = 1.0 + Math.sin(timeSec * 5.2) * 0.08;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    } else if (anim === 'fall') {
+      const p = Math.max(0, Math.min(1, beatNorm));
+      root.position.y = basePosition.y - p * p * 3.8;
+      root.rotation.z = baseRotation.z + p * 0.45;
+    } else if (anim === 'crumble') {
+      const p = Math.max(0, Math.min(1, beatNorm));
+      root.position.x = basePosition.x + Math.sin(timeSec * 36) * 0.07 * (1 - p * 0.5);
+      root.position.y = basePosition.y - p * p * 0.9;
+      root.rotation.z = baseRotation.z + Math.sin(timeSec * 14) * 0.06 - p * 0.14;
+    } else if (anim === 'expand') {
+      const s = 0.72 + Math.min(1, Math.max(0, beatNorm)) * 0.55;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    } else if (anim === 'flash') {
+      const s = 1.0 + Math.abs(Math.sin(timeSec * 10.0)) * 0.14;
+      root.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+    }
+  };
+
   return {
     id: spec.id,
     spec,
@@ -557,6 +568,7 @@ export function assembleObject3DV7(
     flexMeshes,
     planeMaterials,
     resetToBase,
+    updateAnimation,
     applyOverride,
   };
 }

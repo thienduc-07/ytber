@@ -30,10 +30,18 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend.shared.audio_director import run_mp4_qa_gate
+from backend.shared.video_export_jobs import (
+    EXPORT_TMP_DIR,
+    EXPORT_V7_DIR,
+    ensure_export_dirs,
+    standard_browser_mp4_video_args,
+    verify_valid_mp4_file,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
-V7_RENDERS_DIR = PROJECT_ROOT / "data" / "renders_v7"
+# Strictly OUTSIDE source tree so `uvicorn --reload` NEVER restarts mid-export!
+V7_RENDERS_DIR = EXPORT_V7_DIR
 
 _H264_ENCODER_CACHE: Optional[List[str]] = None
 
@@ -242,6 +250,7 @@ def render_v7_mp4(
     height: Optional[int] = None,
     fps: Optional[int] = None,
     progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
     Full deterministic V7 MP4 Renderer:
@@ -266,10 +275,12 @@ def render_v7_mp4(
         total_dur = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
     total_frames = max(1, int(round(total_dur * fps_val)))
 
+    ensure_export_dirs()
     out_path = Path(output_mp4_path).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    encoder_args = detect_best_h264_encoder_args()
+    # Strictly use universal browser-compatible H.264 yuv420p (`libx264` + `yuv420p` + `aac` + `+faststart`)
+    encoder_args = standard_browser_mp4_video_args()
     console_errors: List[str] = []
 
     cmd: List[str] = [
@@ -290,17 +301,21 @@ def render_v7_mp4(
     has_audio = bool(audio_m4a_path and Path(audio_m4a_path).is_file())
     if has_audio:
         cmd.extend(["-i", str(audio_m4a_path)])
+    else:
+        # Guarantee every exported MP4 has a valid 48kHz stereo AAC audio stream!
+        cmd.extend([
+            "-f", "lavfi",
+            "-t", f"{max(0.5, total_dur):.3f}",
+            "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+        ])
 
     cmd.extend(encoder_args)
-    cmd.extend(["-pix_fmt", "yuv420p", "-r", str(fps_val)])
-    if has_audio:
-        cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"])
-    else:
-        cmd.extend(["-an"])
+    cmd.extend(["-r", str(fps_val)])
+    cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"])
     # NEVER pass `-shortest` so video/audio NEVER gets clipped early!
     cmd.extend(["-movflags", "+faststart", str(out_path)])
 
-    with tempfile.NamedTemporaryFile(mode="w+b", suffix=".ffmpeg.log", delete=False) as err_log:
+    with tempfile.NamedTemporaryFile(mode="w+b", suffix=".ffmpeg.log", dir=str(EXPORT_TMP_DIR), delete=False) as err_log:
         err_log_path = Path(err_log.name)
 
     try:
@@ -336,6 +351,14 @@ def render_v7_mp4(
                             canvas_loc = page.locator("#v7-output-canvas")
 
                             for fi in range(total_frames):
+                                if cancel_check and cancel_check():
+                                    proc.terminate()
+                                    try:
+                                        proc.wait(timeout=5)
+                                    except subprocess.TimeoutExpired:
+                                        proc.kill()
+                                    out_path.unlink(missing_ok=True)
+                                    raise RuntimeError("EXPORT_CANCELLED")
                                 t_sec = fi / float(fps_val)
                                 page.evaluate("(t) => window.__v7SeekAndRender(t)", t_sec)
                                 png_bytes = canvas_loc.screenshot(type="png")
@@ -361,6 +384,7 @@ def render_v7_mp4(
         except Exception:
             pass
 
+    file_size_bytes = verify_valid_mp4_file(out_path)
     expected_voice_end = storyboard.get("expectedVoiceEndSec")
     qa_report = run_mp4_qa_gate(
         out_path,
@@ -368,6 +392,7 @@ def render_v7_mp4(
     )
     return {
         "outputPath": str(out_path),
+        "fileSizeBytes": file_size_bytes,
         "width": w,
         "height": h,
         "fps": fps_val,

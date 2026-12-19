@@ -36,6 +36,15 @@ import httpx
 import numpy as np
 
 from backend.core.config import settings
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    map_overlay_position_safe_zone,
+    normalize_palette_to_dict,
+    parse_position_2d,
+    safe_float,
+    safe_int,
+)
 from backend.providers.audio_mastering import (
     FourBusAudioMaster,
     _apply_dialogue_character_fx,
@@ -1282,19 +1291,21 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         z["lightingMood"] = _clamp(z.get("lightingMood"), VALID_LIGHTING_MOODS_V2, "oil_lamp_flicker" if is_horror else "golden_daylight")
         z["skyStyle"] = _clamp(z.get("skyStyle"), VALID_SKY_STYLES_V2, "horror_indigo" if is_horror else "day_gradient")
 
+        from backend.core.json_extractor import as_dict, normalize_palette_to_dict
+
         # Engine V3: Infer & lock `shellType` (HARD LAW: interior_enclosed <-> enclosed_room!)
         resolved_shell = resolve_zone_shell_type(z)
         z["shellType"] = resolved_shell
         if resolved_shell == "enclosed_room":
             z["skyStyle"] = "interior_enclosed"
-        if isinstance(z.get("palette"), dict):
-            pal = z["palette"]
-            clean_pal = {}
-            for pk in ("wall", "floor", "trim", "accent"):
-                if pal.get(pk) and re.match(r"^#[0-9a-fA-F]{6}$", str(pal[pk]).strip()):
-                    clean_pal[pk] = str(pal[pk]).strip()
+        raw_pal = z.get("palette")
+        if raw_pal is not None:
+            norm_pal = normalize_palette_to_dict(raw_pal)
+            clean_pal = {pk: norm_pal[pk] for pk in ("wall", "floor", "trim", "accent") if norm_pal.get(pk)}
             if clean_pal:
                 z["palette"] = clean_pal
+            else:
+                z.pop("palette", None)
 
         if is_horror and z["theme"] in ("office_balcony", "science_lab", "highway_traffic"):
             warnings.append(f"Semantic Repair: Zone '{z.get('name')}' đổi '{z['theme']}' -> 'village_wooden_house' (cấm bối cảnh hiện đại trong truyện ma).")
@@ -1306,18 +1317,25 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
 
         # Sanitize all Zone Interactive Props (V3 infinite free-form `kind`, `svgMarkup`, `svgStates`, fallback)
         clean_props: List[Dict[str, Any]] = []
-        z_accent = (z.get("palette") or {}).get("accent") or z.get("accentHex") or "#FFB84D"
-        z_wall = (z.get("palette") or {}).get("wall") or "#243044"
+        pal_dict = as_dict(z.get("palette"))
+        z_accent = pal_dict.get("accent") or z.get("accentHex") or "#FFB84D"
+        z_wall = pal_dict.get("wall") or "#243044"
         _builtin_3d_kinds = {
             "wooden_door", "ancestral_altar_table", "oil_lamp", "framed_altar_portrait",
             "flip_counter_board", "speedometer", "highway_sign", "sedan_car",
             "office_chair", "grandfather_clock", "ocean_liner_hull", "iceberg",
             "judge_bench", "balcony_railing",
         }
-        for p in z.get("props") or []:
+        for pi, p in enumerate(z.get("props") or []):
             if not isinstance(p, dict) or not p.get("id"):
                 continue
             p_copy = dict(p)
+            p_copy["localPos"] = parse_position_2d(
+                p_copy.get("localPos") if p_copy.get("localPos") is not None else p_copy.get("position"),
+                default=(0.0, 0.0, -2.0),
+                index=pi,
+            )
+            p_copy["scale"] = safe_float(p_copy.get("scale"), 1.0, 0.15, 4.0)
             p_kind = str(p_copy.get("kind") or "custom_svg_prop").strip() or "custom_svg_prop"
             p_copy["kind"] = p_kind
             if p_copy.get("svgMarkup"):
@@ -1462,7 +1480,12 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                 continue
             seen_staged_ids.add(cid_dedupe)
             staging.append(st)
-        for st in staging:
+        for st_idx, st in enumerate(staging):
+            st["localPos"] = parse_position_2d(
+                st.get("localPos") if st.get("localPos") is not None else st.get("position"),
+                default=(0.0, 0.0, 1.2),
+                index=st_idx,
+            )
             st["action"] = _clamp(st.get("action"), VALID_ACTIONS_V2, "idle")
             st["pose"] = _clamp(st.get("pose"), VALID_POSES_V2, "neutral")
             if is_horror and st["pose"] in ("furious_purple_steam", "celebrating"):
@@ -1536,11 +1559,7 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             if not isinstance(cg, dict):
                 continue
             raw_anchor = cg.get("anchorPos")
-            anchor_pos = (
-                [float(raw_anchor[0]), float(raw_anchor[1]), float(raw_anchor[2])]
-                if isinstance(raw_anchor, (list, tuple)) and len(raw_anchor) == 3
-                else [0.6, 0.0, -0.35]
-            )
+            anchor_pos = parse_position_2d(raw_anchor, default=(0.6, 0.0, -0.35))
             raw_pal = cg.get("outfitPalette")
             pal_list = (
                 [str(c) for c in raw_pal if isinstance(c, str) and re.match(r"^#[0-9a-fA-F]{6}$", c.strip())][:8]
@@ -1549,14 +1568,14 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             )
             clean_crowds.append(
                 {
-                    "count": max(1, min(10, int(cg.get("count") or 3))),
+                    "count": safe_int(cg.get("count"), 3, 1, 10),
                     "archetype": _clamp(cg.get("archetype"), VALID_CROWD_ARCHETYPES, "modern_crowd"),
                     "formation": _clamp(cg.get("formation"), VALID_CROWD_FORMATIONS, "semicircle"),
                     "anchorPos": anchor_pos,
                     "facing": _clamp(cg.get("facing"), ("left", "right", "camera", "focus"), "focus"),
                     "reaction": _clamp(cg.get("reaction"), VALID_CROWD_REACTIONS, "idle"),
                     "outfitPalette": pal_list or ["#334155", "#475569", "#7C4A2D", "#1E3A8A"],
-                    "seed": int(cg.get("seed") if cg.get("seed") is not None else (idx * 37 + 19)),
+                    "seed": safe_int(cg.get("seed"), idx * 37 + 19),
                 }
             )
         b["crowdGroups"] = clean_crowds
@@ -1574,11 +1593,11 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             po_rec: Dict[str, Any] = {"propId": str(po["propId"]).strip()}
             if "visible" in po and po["visible"] is not None:
                 po_rec["visible"] = bool(po["visible"])
-            raw_lp = po.get("localPos")
-            if isinstance(raw_lp, (list, tuple)) and len(raw_lp) == 3:
-                po_rec["localPos"] = [float(raw_lp[0]), float(raw_lp[1]), float(raw_lp[2])]
+            raw_lp = po.get("localPos") if po.get("localPos") is not None else po.get("position")
+            if raw_lp is not None:
+                po_rec["localPos"] = parse_position_2d(raw_lp, default=(0.0, 0.0, -1.5))
             if po.get("scale") is not None:
-                po_rec["scale"] = max(0.15, min(4.0, float(po["scale"])))
+                po_rec["scale"] = safe_float(po["scale"], 1.0, 0.15, 4.0)
             clean_prop_overrides.append(po_rec)
         b["propOverrides"] = clean_prop_overrides
 
@@ -1591,10 +1610,11 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
         # V5.1 Auto-Hide Logic for legacy scripts:
         # If narration mentions fleeing/disappearing ("chạy mất" / "biến mất" / "rút lui" / "bỏ chạy" / "vụt mất")
         # and an animal/vehicle prop in this zone is NOT the focusTargetId, inject `exit_offscreen` automatically!
-        sp_low_v51 = str((b.get("speech") or {}).get("text") or "").lower()
+        from backend.core.json_extractor import as_dict as _as_dict_v51
+        sp_low_v51 = str(_as_dict_v51(b.get("speech")).get("text") or "").lower()
         if re.search(r"chạy mất|chạy thoát|biến mất|rút lui|bỏ chạy|vụt mất|chạy vụt|tẩu thoát", sp_low_v51):
             cur_zone_obj = next((z for z in zones if z.get("id") == b.get("zoneId")), None)
-            focus_id_v51 = str((b.get("camera") or {}).get("focusTargetId") or "")
+            focus_id_v51 = str(_as_dict_v51(b.get("camera")).get("focusTargetId") or "")
             existing_exit_ids = {
                 str(pa.get("propId") or "")
                 for pa in b["propAnimations"]
@@ -1659,8 +1679,8 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
             if ov_kind == "comic_text" and str(ov_item.get("text") or "").strip():
                 off_raw = ov_item.get("offsetNorm")
                 off_norm = (
-                    [float(off_raw[0]), float(off_raw[1])]
-                    if isinstance(off_raw, (list, tuple)) and len(off_raw) == 2
+                    [safe_float(off_raw[0], 0.16), safe_float(off_raw[1], -0.14)]
+                    if isinstance(off_raw, (list, tuple)) and len(off_raw) >= 2
                     else [0.16, -0.14]
                 )
                 clean_overlays.append(
@@ -1672,26 +1692,27 @@ def validate_and_repair_v2_semantics(storyboard: Dict[str, Any]) -> Tuple[Dict[s
                         "strokeColor": _valid_hex(ov_item.get("strokeColor"), "#111111"),
                         "anchorTargetId": ov_item.get("anchorTargetId"),
                         "offsetNorm": off_norm,
-                        "triggerNorm": max(0.0, min(0.45, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.18))),
-                        "durationNorm": max(0.45, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.72))),
+                        "triggerNorm": safe_float(ov_item.get("triggerNorm"), 0.18, 0.0, 0.45),
+                        "durationNorm": safe_float(ov_item.get("durationNorm"), 0.72, 0.45, 1.0),
                     }
                 )
             elif ov_kind == "callout_bubble":
+                mapped_pos = map_overlay_position_safe_zone(ov_item.get("position"), default="top_right")
                 clean_overlays.append(
                     {
                         "kind": "callout_bubble",
                         "title": str(ov_item.get("title") or "").strip()[:32] or None,
                         "svgMarkup": sanitize_svg_markup(ov_item.get("svgMarkup")) if ov_item.get("svgMarkup") else None,
                         "anchorTargetId": ov_item.get("anchorTargetId"),
-                        "position": _clamp(ov_item.get("position"), VALID_CALLOUT_POSITIONS, "top_right"),
+                        "position": _clamp(mapped_pos, VALID_CALLOUT_POSITIONS, "top_right"),
                         "motion": _clamp(ov_item.get("motion"), VALID_CALLOUT_MOTIONS, "pop_zoom"),
-                        "triggerNorm": max(0.0, min(0.45, float(ov_item.get("triggerNorm") if ov_item.get("triggerNorm") is not None else 0.15))),
-                        "durationNorm": max(0.50, min(1.0, float(ov_item.get("durationNorm") if ov_item.get("durationNorm") is not None else 0.78))),
+                        "triggerNorm": safe_float(ov_item.get("triggerNorm"), 0.15, 0.0, 0.45),
+                        "durationNorm": safe_float(ov_item.get("durationNorm"), 0.78, 0.50, 1.0),
                     }
                 )
         b["actionOverlays"] = clean_overlays
 
-        dur = max(0.9, min(6.0, float(b.get("durationSec") or 2.2)))
+        dur = safe_float(b.get("durationSec"), 2.2, 0.9, 6.0)
         fc = max(27, int(round(dur * fps)))
         b["startFrame"] = cursor_frame
         b["endFrame"] = cursor_frame + fc
@@ -1749,11 +1770,10 @@ def resolve_non_overlapping_crowd_positions(
     slots: List[Dict[str, Any]] = []
     # 1. Separate same-row staged heroes so two heroes never overlap
     hero_xs: List[Tuple[float, float]] = []
-    for st in staging or []:
-        pos = list(st.get("localPos") or [0.0, 0.0, 0.5])
-        if len(pos) < 3:
-            pos = [0.0, 0.0, 0.5]
-        x, y, z = float(pos[0]), float(pos[1]), float(pos[2])
+    for st_i, st in enumerate(staging or []):
+        raw_lp = st.get("localPos") if st.get("localPos") is not None else st.get("position")
+        pos = parse_position_2d(raw_lp, default=(0.0, 0.0, 0.5), index=st_i)
+        x, y, z = pos[0], pos[1], pos[2]
         for ox, oz in hero_xs:
             if abs(z - oz) < 0.35 and abs(x - ox) < min_dx:
                 x = ox + (min_dx + 0.08 if x >= ox else -(min_dx + 0.08))
@@ -1789,11 +1809,9 @@ def resolve_non_overlapping_crowd_positions(
     flank_left_count = 0
     flank_right_count = 0
     for gi, cg in enumerate(crowd_groups or []):
-        count = max(1, min(10, int(cg.get("count") or 3)))
-        anchor = list(cg.get("anchorPos") or [0.85, 0.0, -0.55])
-        if len(anchor) < 3:
-            anchor = [0.85, 0.0, -0.55]
-        ax, ay, az = float(anchor[0]), float(anchor[1]), float(anchor[2])
+        count = safe_int(cg.get("count"), 3, 1, 10)
+        anchor = parse_position_2d(cg.get("anchorPos"), default=(0.85, 0.0, -0.55))
+        ax, ay, az = anchor[0], anchor[1], anchor[2]
 
         # Keep crowd group anchor cleanly behind heroes & outside hero column
         for hx, hz in hero_xs:
@@ -1996,9 +2014,9 @@ def _auto_sync_beat_headcount(
     anchor_x = 0.72
     anchor_z = -0.55
     if staged:
-        p0 = staged[0].get("localPos") or [0, 0, 0.4]
-        anchor_x = 0.75 if float(p0[0]) <= 0.1 else -0.75
-        anchor_z = min(-0.35, float(p0[2]) - 0.65)
+        p0 = parse_position_2d(staged[0].get("localPos") if staged[0].get("localPos") is not None else staged[0].get("position"), default=(0.0, 0.0, 0.4))
+        anchor_x = 0.75 if p0[0] <= 0.1 else -0.75
+        anchor_z = min(-0.35, p0[2] - 0.65)
 
     existing_crowd.append(
         {
@@ -2550,69 +2568,40 @@ class DirectorV2Engine:
             "totalBeats": len(beat_outline),
         }
 
+    def import_v2_universal(
+        self,
+        raw_text: Any,
+        pacing_mode_override: Optional[str] = None,
+        auto_director: bool = True,
+        enable_explainer: bool = True,
+    ) -> Tuple[Dict[str, Any], List[str], Dict[str, Any]]:
+        """
+        Isolated 2D/2.5D Universal Import via `json_extractor` + `universal_adapter.adapt_to_2d()`.
+        Handles native V2/V6, legacy V1, V7 JSON, external AI JSON (`scenes`, `actors`, `audio.tracks`),
+        top-level arrays `[...]`, prose-wrapped fences, comments, and trailing commas!
+        """
+        from backend.core.universal_adapter import adapt_to_2d
+
+        return adapt_to_2d(
+            raw_input=raw_text,
+            pacing_mode_override=pacing_mode_override,
+            auto_director=auto_director,
+            enable_explainer=enable_explainer,
+        )
+
     def import_v2_or_v1_json(
         self,
         raw_text: str,
         pacing_mode_override: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], List[str]]:
-        """
-        Imports EITHER native Storyboard V2 JSON (`world.zones` + `beats`) OR legacy V1 JSON
-        (`locations`/`shots`/`scenes`), normalizes to Storyboard V2, sanitizes all SVGs,
-        and runs the Semantic Validator + Hard Narrator Lip-Sync Gate.
-        """
-        txt = (raw_text or "").strip()
-        if not txt:
-            raise ValueError("Vui lòng dán JSON trước khi Import.")
-        fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
-        if fence:
-            txt = fence.group(1).strip()
-        fb = txt.find("{")
-        lb = txt.rfind("}")
-        if fb == -1 or lb <= fb:
-            raise ValueError("Không tìm thấy JSON object `{...}` hợp lệ.")
-        raw_slice = txt[fb : lb + 1]
-        try:
-            obj = json.loads(raw_slice)
-        except json.JSONDecodeError as exc:
-            repaired = re.sub(r",\s*([}\]])", r"\1", raw_slice)
-            try:
-                obj = json.loads(repaired)
-            except json.JSONDecodeError:
-                raise ValueError(f"JSON không hợp lệ: {exc.msg} (line {exc.lineno}, col {exc.colno})")
-
-        if not isinstance(obj, dict):
-            raise ValueError("JSON gốc phải là object `{...}`.")
-
-        # Detect native V2 JSON (`world` + `beats`)
-        if isinstance(obj.get("beats"), list) and len(obj["beats"]) > 0:
-            if pacing_mode_override in ("fast_viral", "slow_dread", "balanced"):
-                obj["pacingMode"] = pacing_mode_override
-            obj.setdefault("storyId", f"storyv2_import_{uuid.uuid4().hex[:8]}")
-            obj.setdefault("sourceEngine", "free_ai_bridge_v2")
-            obj.setdefault("lockedNarratorVoice", "vi-VN-NamMinhNeural")
-            # Sanitize all inline V3 SVGs inside zone props (svgMarkup, customSvg, svgStates)
-            for z in (obj.get("world") or {}).get("zones") or []:
-                for p in z.get("props") or []:
-                    if p.get("customSvg"):
-                        p["customSvg"] = sanitize_svg_markup(p["customSvg"])
-                    if p.get("svgMarkup"):
-                        p["svgMarkup"] = sanitize_svg_markup(p["svgMarkup"])
-                    if isinstance(p.get("svgStates"), dict):
-                        p["svgStates"] = {
-                            str(k): safe_v
-                            for k, v in p["svgStates"].items()
-                            if (safe_v := sanitize_svg_markup(v))
-                        }
-            return validate_and_repair_v2_semantics(obj)
-
-        # Backward-compatible Legacy V1 JSON -> repair with StoryArtDirector then upgrade cleanly to V2!
-        v1_manifest, v1_warnings = StoryArtDirector().import_and_repair_director_json(
+        """Backward-compatible wrapper returning `(storyboard, warnings)` via isolated `adapt_to_2d()`."""
+        sb, warnings, _report = self.import_v2_universal(
             raw_text=raw_text,
             pacing_mode_override=pacing_mode_override,
+            auto_director=True,
+            enable_explainer=True,
         )
-        v2_upgraded = convert_v1_manifest_to_v2(v1_manifest)
-        v2_valid, sem_warnings = validate_and_repair_v2_semantics(v2_upgraded)
-        return v2_valid, v1_warnings + sem_warnings
+        return sb, warnings
 
 
 def convert_v1_manifest_to_v2(v1: Dict[str, Any]) -> Dict[str, Any]:

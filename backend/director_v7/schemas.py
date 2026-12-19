@@ -19,7 +19,16 @@ from __future__ import annotations
 import uuid
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from backend.core.json_extractor import (
+    as_dict,
+    as_list,
+    normalize_named_collection_to_list,
+    normalize_palette_to_dict,
+    parse_position_3d,
+    safe_float,
+)
 
 Vec3 = Tuple[float, float, float]
 
@@ -92,6 +101,12 @@ ExpressionV7 = Literal[
     "happy_arc",
     "open_gasp",
     "speaking",
+    "smug",
+    "serious",
+    "shocked",
+    "pain",
+    "panic",
+    "relieved",
 ]
 
 TwoHandActionKindV7 = Literal[
@@ -276,7 +291,7 @@ class ModifierSpecV7(BaseModel):
     rulerOrientation: Literal["vertical", "horizontal"] = "vertical"
     rulerOffset: List[float] = Field(default_factory=lambda: [2.2, 0.0, 0.0])
     # `diegetic_screen` params
-    screenTitle: str = "CHỈ SỐ"
+    screenTitle: str = ""
     fromValue: float = 0.0
     toValue: float = 100.0
     unit: str = "%"
@@ -284,15 +299,20 @@ class ModifierSpecV7(BaseModel):
     statusLabel: Optional[str] = None
     countdownDots: int = Field(default=0, ge=0, le=5)
     beaconAlarm: bool = False
-    mode: Literal["gauge", "line_chart", "status_card"] = "gauge"
+    mode: Literal["gauge", "line_chart", "status_card", "visual_feed"] = "gauge"
     fromStatus: Optional[str] = None
     toStatus: Optional[str] = None
+    displayMode: Literal["screen", "tv_news", "polaroid", "scientific_diagram"] = "screen"
+    screenSvg: Optional[str] = None
+    tickerText: Optional[str] = None
+    captionText: Optional[str] = None
 
 
 class Object3DSpecV7(BaseModel):
     model_config = ConfigDict(extra="allow")
     id: str
     label: str = ""
+    visibleBeatIds: Optional[List[str]] = None
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     rotation: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     scale: List[float] = Field(default_factory=lambda: [1.0, 1.0, 1.0])
@@ -329,7 +349,7 @@ class CastMemberV7(BaseModel):
     headgear: str = "none"
     customHeadgearSvg: Optional[str] = None
     customBadgeSvg: Optional[str] = None
-    outfitStyle: str = "worker_vest"
+    outfitStyle: str = "casual_street"
     primaryColor: str = "#1E3A5F"
     secondaryColor: str = "#F8FAFC"
     accentColor: str = "#FACC15"
@@ -353,6 +373,22 @@ class TwoHandActionSpecV7(BaseModel):
 
 class CharacterStagingV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_staging_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return {"characterId": str(data or "char_1")}
+        d = dict(data)
+        if d.get("appearanceOverride") is not None and not isinstance(d.get("appearanceOverride"), dict):
+            d["appearanceOverride"] = None
+        if isinstance(d.get("twoHandAction"), list):
+            first = d["twoHandAction"][0] if d["twoHandAction"] else None
+            d["twoHandAction"] = first if isinstance(first, dict) else ({"kind": str(first)} if isinstance(first, str) else None)
+        elif isinstance(d.get("twoHandAction"), str):
+            d["twoHandAction"] = {"kind": d["twoHandAction"]}
+        return d
+
     characterId: str
     position: List[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     endPosition: Optional[List[float]] = None
@@ -400,6 +436,44 @@ class PropOverrideV7(BaseModel):
 
 class BeatV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_beat_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if not isinstance(d.get("speech"), dict):
+            sp = as_dict(d.get("speech"))
+            if not sp:
+                sp = {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": str(d.get("speech") or "")}
+            d["speech"] = sp
+        if not isinstance(d.get("camera"), dict):
+            d["camera"] = as_dict(d.get("camera"))
+        if d.get("vfx") is not None and not isinstance(d.get("vfx"), dict):
+            merged_vfx: Dict[str, Any] = {}
+            for item in as_list(d.get("vfx")):
+                if isinstance(item, dict):
+                    merged_vfx.update(item)
+            d["vfx"] = merged_vfx or None
+        if d.get("sfx") is not None and not isinstance(d.get("sfx"), list):
+            d["sfx"] = [x if isinstance(x, dict) else {"kind": str(x), "atNorm": 0.1} for x in as_list(d.get("sfx"))]
+        if d.get("captions") is not None and not isinstance(d.get("captions"), list):
+            d["captions"] = [x if isinstance(x, dict) else {"text": str(x)} for x in as_list(d.get("captions"))]
+        if d.get("explainerOverlay") is not None and not d.get("explainerOverlays"):
+            raw_ov = d.get("explainerOverlay")
+            if isinstance(raw_ov, dict) and (raw_ov.get("enabled") is False or raw_ov.get("show") is False):
+                d["explainerDisabled"] = True
+                d["explainerOverlays"] = []
+            else:
+                d["explainerOverlays"] = [
+                    x for x in as_list(raw_ov)
+                    if isinstance(x, dict) and x.get("enabled") is not False and x.get("show") is not False
+                ]
+        elif d.get("explainerOverlays") is not None and not isinstance(d.get("explainerOverlays"), list):
+            d["explainerOverlays"] = [x for x in as_list(d.get("explainerOverlays")) if isinstance(x, dict)]
+        return d
+
     beatId: str
     beatIndex: int = 0
     title: str = ""
@@ -414,6 +488,7 @@ class BeatV7(BaseModel):
         default_factory=lambda: {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}
     )
     camera: CameraDirectiveV7 = Field(default_factory=CameraDirectiveV7)
+    environment: Optional[Dict[str, Any]] = None
     staging: List[CharacterStagingV7] = Field(default_factory=list)
     crowdGroups: List[Dict[str, Any]] = Field(default_factory=list)
     groupReaction: GroupReactionV7 = "none"
@@ -421,6 +496,13 @@ class BeatV7(BaseModel):
     modifierOverrides: List[Dict[str, Any]] = Field(default_factory=list)
     propOverrides: List[PropOverrideV7] = Field(default_factory=list)
     topPillLabel: Optional[str] = None  # Crisp top yellow pill (`y ≈ 18%`, e.g. `"HƠN 7 MÉT"`)
+    highlightWords: List[str] = Field(default_factory=list)
+    explainerDisabled: bool = False
+    explainerOverlays: List[Dict[str, Any]] = Field(default_factory=list)
+    moodPreset: Optional[str] = None
+    vfx: Optional[Dict[str, Any]] = None
+    entryTransition: str = "hard_cut"
+    ttsRateOffset: Optional[str] = None
     actionOverlays: List[Dict[str, Any]] = Field(default_factory=list)
     customParticles: List[Dict[str, Any]] = Field(default_factory=list)
     sfx: List[Dict[str, Any]] = Field(default_factory=list)
@@ -433,6 +515,24 @@ class BeatV7(BaseModel):
 
 class StoryboardV7(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_root_types(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        d = dict(data)
+        if isinstance(d.get("world"), list):
+            d["world"] = {"zones": d["world"]}
+        elif isinstance(d.get("world"), dict):
+            w = dict(d["world"])
+            if not isinstance(w.get("zones"), list):
+                w["zones"] = normalize_named_collection_to_list(w.get("zones"), id_key="id", wrapper_keys=("zones",))
+            d["world"] = w
+        if d.get("cast") is not None and not isinstance(d.get("cast"), list):
+            d["cast"] = normalize_named_collection_to_list(d.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors"))
+        return d
+
     version: str = "7.0"
     engine: Literal["v7_3d_hybrid"] = "v7_3d_hybrid"
     storyId: str = Field(default_factory=lambda: f"v7_{uuid.uuid4().hex[:10]}")
@@ -461,13 +561,23 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
     Backward-compatibility adapter upgrading legacy Storyboard V2–V6 JSON into valid
     Infinite 3D Hybrid V7 JSON (`5 topologies + cel-shaded 3D objects + 7 shotTypes`).
     """
-    raw_zones = (v6.get("world") or {}).get("zones") or []
+    world_obj = v6.get("world")
+    if isinstance(world_obj, list):
+        raw_zones = normalize_named_collection_to_list(world_obj, id_key="id")
+    else:
+        raw_zones = normalize_named_collection_to_list(
+            as_dict(world_obj).get("zones") or v6.get("zones"),
+            id_key="id",
+            wrapper_keys=("zones",),
+        )
     v7_zones: List[Dict[str, Any]] = []
     for zi, z in enumerate(raw_zones):
+        if not isinstance(z, dict):
+            continue
         shell = str(z.get("shellType") or "").lower()
         theme = str(z.get("theme") or "").lower()
         sky = str(z.get("skyStyle") or "").lower()
-        pal = z.get("palette") or {}
+        pal = normalize_palette_to_dict(z.get("palette"))
         if shell == "vehicle_interior" or theme == "car_interior":
             topo_type = "windowed_interior"
         elif shell == "open_water" or theme == "ocean_ship" or sky == "cosmos_nebula":
@@ -481,18 +591,19 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         for pi, p in enumerate(z.get("props") or []):
             if not isinstance(p, dict):
                 continue
-            lp_raw = p.get("localPos") or p.get("position") or [0.0, 0.0, -2.0]
-            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, -2.0]
-            while len(lp) < 3:
-                lp.append(0.0)
+            lp = parse_position_3d(
+                p.get("localPos") if p.get("localPos") is not None else p.get("position"),
+                default=(0.0, 0.0, -2.0),
+                index=pi,
+            )
             svg_m = p.get("svgMarkup") or p.get("customSvg")
             objs.append(
                 {
                     "id": str(p.get("id") or f"prop_{zi}_{pi}"),
                     "label": str(p.get("label") or p.get("kind") or "Prop"),
-                    "position": [float(lp[0] or 0.0), max(0.0, float(lp[1] or 0.0)), float(lp[2] or 0.0)],
-                    "rotation": [0.0, float(p.get("rotationY") or 0.0), 0.0],
-                    "scale": [float(p.get("scale") or 1.0)] * 3,
+                    "position": [lp[0], max(0.0, lp[1]), lp[2]],
+                    "rotation": [0.0, safe_float(p.get("rotationY"), 0.0), 0.0],
+                    "scale": [safe_float(p.get("scale"), 1.0, 0.1, 10.0)] * 3,
                     "visible": p.get("visible", True),
                     "svgMarkup": svg_m,
                     "svgStates": p.get("svgStates"),
@@ -500,8 +611,8 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                     "parts": [
                         {
                             "shape": "plane_svg" if svg_m else "rounded_box",
-                            "position": [0.0, float(p.get("height") or 1.2) * 0.5, 0.0],
-                            "scale": [float(p.get("width") or 1.2), float(p.get("height") or 1.2), 0.25],
+                            "position": [0.0, safe_float(p.get("height"), 1.2) * 0.5, 0.0],
+                            "scale": [safe_float(p.get("width"), 1.2), safe_float(p.get("height"), 1.2), 0.25],
                             "color": str(pal.get("accent") or "#FACC15"),
                             "svgMarkup": svg_m,
                         }
@@ -546,7 +657,7 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     v7_cast: List[Dict[str, Any]] = []
-    for c in v6.get("cast") or []:
+    for c in normalize_named_collection_to_list(v6.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors")):
         vid = str(c.get("voiceId") or "vi-VN-NamMinhNeural")
         gender = "female" if "HoaiMy" in vid else "male"
         v7_cast.append(
@@ -580,8 +691,10 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         "scale_compare_3d",
     ]
     v7_beats: List[Dict[str, Any]] = []
-    for idx, b in enumerate(v6.get("beats") or []):
-        cam = b.get("camera") or {}
+    for idx, b in enumerate(as_list(v6.get("beats"))):
+        if not isinstance(b, dict):
+            continue
+        cam = as_dict(b.get("camera"))
         old_style = str(cam.get("shotStyle") or "standard")
         old_frame = str(cam.get("framing") or "medium_chest")
         if old_style == "split_screen_vs":
@@ -594,23 +707,23 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
             st_type = shot_cycle[idx % len(shot_cycle)]
 
         st_out = []
-        for s in b.get("staging") or []:
-            if not isinstance(s, dict):
-                continue
-            lp_raw = s.get("localPos") or s.get("position") or [0.0, 0.0, 0.8]
-            lp = list(lp_raw) if isinstance(lp_raw, (list, tuple)) else [0.0, 0.0, 0.8]
-            while len(lp) < 3:
-                lp.append(0.0)
-            ov = s.get("appearanceOverride") or {}
+        raw_st_src = b.get("staging") or as_dict(b.get("visual")).get("characters") or b.get("actors") or []
+        for s_i, s in enumerate(normalize_named_collection_to_list(raw_st_src, id_key="characterId")):
+            lp = parse_position_3d(
+                s.get("localPos") if s.get("localPos") is not None else s.get("position"),
+                default=(0.0, 0.0, 1.4),
+                index=s_i,
+            )
+            ov = as_dict(s.get("appearanceOverride"))
             st_out.append(
                 {
-                    "characterId": str(s.get("characterId") or (v7_cast[0]["id"] if v7_cast else "char_1")),
-                    "position": [float(lp[0] or 0.0), float(lp[1] or 0.0), float(lp[2] or 0.0)],
-                    "endPosition": s.get("endLocalPos"),
-                    "rotationY": float(s.get("facingYaw") or 0.0),
+                    "characterId": str(s.get("characterId") or s.get("id") or (v7_cast[0]["id"] if v7_cast else "char_1")),
+                    "position": lp,
+                    "endPosition": parse_position_3d(s.get("endLocalPos"), default=(lp[0], lp[1], lp[2])) if s.get("endLocalPos") is not None else None,
+                    "rotationY": safe_float(s.get("facingYaw"), 0.0),
                     "action": str(s.get("action") or "idle"),
                     "pose": str(s.get("pose") or "neutral"),
-                    "expression": "wide_shock" if s.get("pose") == "shocked_sweat" else "calm_smile",
+                    "expression": "wide_shock" if s.get("pose") == "shocked_sweat" else str(s.get("expression") or "calm_smile"),
                     "gazeTarget": str(s.get("lookAtTarget") or "camera") if str(s.get("lookAtTarget") or "camera") in ("camera", "up", "down", "left", "right", "prop") else "camera",
                     "faceTint": "normal",
                     "faceEffect": str(ov.get("faceEffect") or "none"),
@@ -621,26 +734,34 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                 }
             )
 
+        raw_sp_obj = b.get("speech") if (isinstance(b.get("speech"), dict) and str(b["speech"].get("text") or "").strip()) else b.get("voiceover")
+        if isinstance(raw_sp_obj, dict) and str(raw_sp_obj.get("text") or "").strip():
+            sp_mapped = dict(raw_sp_obj)
+        else:
+            sp_mapped = {
+                "mode": "narrator",
+                "speakerId": None,
+                "lipSyncTargetId": None,
+                "text": str(
+                    (raw_sp_obj if isinstance(raw_sp_obj, str) else "")
+                    or b.get("narrationText")
+                    or b.get("narration")
+                    or b.get("text")
+                    or ""
+                ).strip(),
+            }
+
         v7_beats.append(
             {
-                "beatId": str(b.get("beatId") or f"beat_{idx + 1:02d}"),
+                "beatId": str(b.get("beatId") or b.get("id") or f"beat_{idx + 1:02d}"),
                 "beatIndex": idx,
                 "title": str(b.get("title") or f"Beat {idx + 1}"),
                 "zoneId": str(b.get("zoneId") or (v7_zones[0]["id"] if v7_zones else "zone_1")),
-                "durationSec": float(b.get("durationSec") or 2.2),
-                "startSec": float(b.get("startSec") or 0.0),
-                "endSec": float(b.get("endSec") or 2.2),
+                "durationSec": safe_float(b.get("durationSec"), 2.2, 0.8, 12.0),
+                "startSec": safe_float(b.get("startSec"), 0.0, 0.0, 3600.0),
+                "endSec": safe_float(b.get("endSec"), 2.2, 0.0, 3600.0),
                 "audioEndSec": b.get("audioEndSec"),
-                "speech": (
-                    dict(b["speech"])
-                    if isinstance(b.get("speech"), dict)
-                    else {
-                        "mode": "narrator",
-                        "speakerId": None,
-                        "lipSyncTargetId": None,
-                        "text": str(b.get("speech") or b.get("narrationText") or ""),
-                    }
-                ),
+                "speech": sp_mapped,
                 "camera": {
                     "shotType": st_type,
                     "fromPos": [0.0, 3.6 if st_type == "crane_wide_3d" else 2.2, 9.2 if st_type == "crane_wide_3d" else 4.8],
@@ -649,6 +770,13 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                     "toTarget": [0.0, 1.6, 0.0],
                     "fov": 44.0,
                     "focusTargetId": cam.get("focusTargetId"),
+                    # Preserve V6 camera language so the shared Master normalizer
+                    # can lift its shot treatment and cutaway into the V7 renderer.
+                    "shotStyle": cam.get("shotStyle"),
+                    "framing": cam.get("framing"),
+                    "entryTransition": cam.get("entryTransition") or cam.get("transitionType"),
+                    "cutawayTheme": cam.get("cutawayTheme"),
+                    "cutawayLabel": cam.get("cutawayLabel"),
                 },
                 "staging": st_out,
                 "crowdGroups": b.get("crowdGroups") or [],
@@ -659,6 +787,16 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
                 "bgmMood": str(b.get("bgmMood") or "explainer_bright"),
                 "energy": str(b.get("energy") or "normal"),
                 "transitionType": str(b.get("transitionType") or "none"),
+                # V6 cinematic and Shorts typography fields must survive the
+                # schema upgrade before entering the single V7 render pipeline.
+                "entryTransition": b.get("entryTransition") or cam.get("entryTransition") or cam.get("transitionType") or "hard_cut",
+                "vfx": b.get("vfx") if b.get("vfx") is not None else b.get("moodVfx"),
+                "moodPreset": b.get("moodPreset"),
+                "explainerDisabled": bool(b.get("explainerDisabled", False)),
+                "explainerOverlays": b.get("explainerOverlays") or b.get("explainerOverlay") or [],
+                "highlightWords": b.get("highlightWords") or [],
+                "topPillLabel": b.get("topPillLabel"),
+                "cutawayVisual": b.get("cutawayVisual") or as_dict(b.get("visual")).get("cutawayVisual"),
                 "captions": b.get("captions") or [],
                 "rmsEnvelope": b.get("rmsEnvelope") or [],
             }

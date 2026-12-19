@@ -339,8 +339,8 @@ function buildScaleRulerModifier(
 function buildDiegeticScreenModifier(
   spec: ModifierSpecV7,
   targetObj: AssembledObjectV7 | undefined,
-  channelBrand: string,
-  bag: DisposableBag
+  bag: DisposableBag,
+  svgCache: Map<string, HTMLImageElement>
 ): ActiveModifierHandleV7 {
   const group = new THREE.Group();
   group.name = `mod_screen_${spec.id}`;
@@ -350,8 +350,13 @@ function buildDiegeticScreenModifier(
   }
 
   // Thick cel-shaded industrial LED cabinet mounted on stand (`y = 2.25m`)
-  const cabinetMat = createToonMaterial('#1E293B', bag);
-  const cabinet = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(2.65, 2.05, 0.34)), cabinetMat);
+  const isPolaroid = spec.displayMode === 'polaroid';
+  const isScientificDiagram = spec.displayMode === 'scientific_diagram';
+  const cabinetMat = createToonMaterial(isPolaroid ? '#F8FAFC' : isScientificDiagram ? '#16345C' : '#1E293B', bag);
+  const cabinet = new THREE.Mesh(
+    bag.trackGeometry(new THREE.BoxGeometry(2.65, isPolaroid ? 2.52 : 2.05, 0.34)),
+    cabinetMat
+  );
   cabinet.position.set(0, 2.25, 0);
   cabinet.castShadow = true;
   addToonOutline(cabinet, bag);
@@ -366,7 +371,7 @@ function buildDiegeticScreenModifier(
   tex.colorSpace = THREE.SRGBColorSpace;
 
   const screenMesh = new THREE.Mesh(
-    bag.trackGeometry(new THREE.PlaneGeometry(2.38, 1.78)),
+    bag.trackGeometry(new THREE.PlaneGeometry(isPolaroid ? 2.34 : 2.38, isPolaroid ? 1.76 : 1.78)),
     bag.trackMaterial(new THREE.MeshBasicMaterial({ map: tex }))
   );
   screenMesh.position.set(0, 2.25, 0.19);
@@ -384,15 +389,123 @@ function buildDiegeticScreenModifier(
   beaconBulb.position.y = 0.22;
   addToonOutline(beaconBulb, bag);
   beaconGroup.add(beaconBase, beaconBulb);
-  beaconGroup.visible = Boolean(spec.beaconAlarm);
+  beaconGroup.visible = Boolean(spec.beaconAlarm) && !isPolaroid;
   group.add(beaconGroup);
 
-  const drawScreen = (beatNorm: number, timeSec: number) => {
-    const fromVal = spec.fromValue ?? 0;
-    const toVal = spec.toValue ?? 100;
+  const drawScreen = (screenSpec: ModifierSpecV7, beatNorm: number, timeSec: number) => {
+    const fromVal = screenSpec.fromValue ?? 0;
+    const toVal = screenSpec.toValue ?? 100;
     const curVal = fromVal + (toVal - fromVal) * easeOutCubic(beatNorm);
-    const maxGauge = Math.max(1, spec.maxGauge ?? Math.max(toVal, 100));
+    const maxGauge = Math.max(1, screenSpec.maxGauge ?? Math.max(toVal, 100));
     const ratio = Math.max(0, Math.min(1, curVal / maxGauge));
+    ctx.clearRect(0, 0, 512, 384);
+
+    if (screenSpec.mode === 'visual_feed') {
+      const art = screenSpec.screenSvg ? svgCache.get(screenSpec.screenSvg) : undefined;
+      if (screenSpec.displayMode === 'polaroid') {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, 512, 384);
+        if (art) ctx.drawImage(art, 18, 14, 476, 278);
+        ctx.fillStyle = '#18212B';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let captionFont = 21;
+        const caption = (screenSpec.captionText || '').trim();
+        const wrapCaption = () => {
+          ctx.font = `800 ${captionFont}px Arial, sans-serif`;
+          const rows: string[] = [];
+          let row = '';
+          for (const word of caption.split(/\s+/).filter(Boolean)) {
+            const candidate = row ? `${row} ${word}` : word;
+            if (row && ctx.measureText(candidate).width > 450) {
+              rows.push(row);
+              row = word;
+            } else row = candidate;
+          }
+          if (row) rows.push(row);
+          return rows;
+        };
+        let rows = wrapCaption();
+        while (rows.length > 2 && captionFont > 14) {
+          captionFont -= 1;
+          rows = wrapCaption();
+        }
+        const lineHeight = captionFont + 5;
+        const firstY = 326 - ((rows.length - 1) * lineHeight) / 2;
+        rows.forEach((line, i) => ctx.fillText(line, 256, firstY + i * lineHeight, 452));
+      } else if (screenSpec.displayMode === 'scientific_diagram') {
+        ctx.fillStyle = '#071A36';
+        ctx.fillRect(0, 0, 512, 384);
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.18)';
+        ctx.lineWidth = 1;
+        for (let x = 16; x < 512; x += 24) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 384); ctx.stroke();
+        }
+        for (let y = 8; y < 384; y += 24) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+        }
+        ctx.fillStyle = '#0F2A4E';
+        ctx.fillRect(12, 12, 488, 48);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.font = '900 22px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (screenSpec.screenTitle) {
+          ctx.fillText(screenSpec.screenTitle.toUpperCase(), 24, 36, 460);
+        }
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(18, 68, 476, 246);
+        if (art) ctx.drawImage(art, 28, 78, 456, 226);
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = '700 16px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((screenSpec.captionText || screenSpec.tickerText || '').toUpperCase(), 256, 344, 472);
+      } else {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, 0, 512, 384);
+        ctx.fillStyle = '#1E293B';
+        ctx.fillRect(12, 12, 488, 58);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '900 29px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (screenSpec.screenTitle) {
+          ctx.fillText(screenSpec.screenTitle.toUpperCase(), 26, 41, 440);
+        }
+        if (art) ctx.drawImage(art, 18, 80, 476, 222);
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(0, 306, 512, 78);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'left';
+        let tickerFont = 18;
+        const ticker = (screenSpec.tickerText || '').toUpperCase().trim();
+        const wrapTicker = () => {
+          ctx.font = `900 ${tickerFont}px Arial, sans-serif`;
+          const rows: string[] = [];
+          let row = '';
+          for (const word of ticker.split(/\s+/).filter(Boolean)) {
+            const candidate = row ? `${row} ${word}` : word;
+            if (row && ctx.measureText(candidate).width > 476) {
+              rows.push(row);
+              row = word;
+            } else row = candidate;
+          }
+          if (row) rows.push(row);
+          return rows;
+        };
+        let rows = wrapTicker();
+        while (rows.length > 2 && tickerFont > 12) {
+          tickerFont -= 1;
+          rows = wrapTicker();
+        }
+        const lineHeight = tickerFont + 4;
+        const firstY = 345 - ((rows.length - 1) * lineHeight) / 2;
+        rows.forEach((line, i) => ctx.fillText(line, 18, firstY + i * lineHeight, 476));
+      }
+      tex.needsUpdate = true;
+      return;
+    }
 
     // Background dark monitor screen
     ctx.fillStyle = '#0F172A';
@@ -408,13 +521,9 @@ function buildDiegeticScreenModifier(
     ctx.font = '900 30px "Arial Rounded MT Bold", Arial, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText((spec.screenTitle || 'CHỈ SỐ').toUpperCase(), 30, 44);
-
-    // Diegetic Channel Brand top-right
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '800 22px "Arial Rounded MT Bold", Arial, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(channelBrand.toUpperCase(), 482, 44);
+    if (screenSpec.screenTitle) {
+      ctx.fillText(screenSpec.screenTitle.toUpperCase(), 30, 44);
+    }
 
     // Color ramp: green -> yellow -> orange -> red
     let valColor = '#22C55E';
@@ -422,7 +531,7 @@ function buildDiegeticScreenModifier(
     else if (ratio >= 0.78) valColor = '#F97316';
     else if (ratio >= 0.64) valColor = '#FACC15';
 
-    if (spec.mode === 'line_chart') {
+    if (screenSpec.mode === 'line_chart') {
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2;
       for (let gy = 100; gy <= 300; gy += 50) {
@@ -444,9 +553,9 @@ function buildDiegeticScreenModifier(
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
-    } else if (spec.mode === 'status_card') {
+    } else if (screenSpec.mode === 'status_card') {
       const switched = beatNorm >= 0.45;
-      const cardText = switched ? spec.toStatus || 'CẢNH BÁO' : spec.fromStatus || 'AN TOÀN';
+      const cardText = switched ? screenSpec.toStatus || 'CẢNH BÁO' : screenSpec.fromStatus || 'AN TOÀN';
       ctx.fillStyle = switched ? '#EF4444' : '#22C55E';
       ctx.beginPath();
       ctx.roundRect(46, 120, 420, 150, 22);
@@ -461,7 +570,7 @@ function buildDiegeticScreenModifier(
       ctx.font = '900 108px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(curVal)}${spec.unit ?? '%'}`, 256, 168);
+      ctx.fillText(`${Math.round(curVal)}${screenSpec.unit ?? '%'}`, 256, 168);
 
       // Segmented progress bar
       const barX = 36;
@@ -496,7 +605,7 @@ function buildDiegeticScreenModifier(
       ctx.fillText(`${Math.round(maxGauge)}`, barX + barW, 322);
 
       // Countdown dots if specified
-      const dots = spec.countdownDots ?? 0;
+      const dots = screenSpec.countdownDots ?? 0;
       if (dots > 0) {
         for (let d = 0; d < dots; d++) {
           const lit = d < Math.ceil(beatNorm * dots);
@@ -518,16 +627,18 @@ function buildDiegeticScreenModifier(
     }
   };
 
-  drawScreen(0, 0);
+  drawScreen(spec, 0, 0);
 
   return {
     id: spec.id,
     spec,
     group,
-    update: (active, beatNorm, timeSec) => {
+    update: (active, beatNorm, timeSec, override) => {
       // Keep LED stand visible when present in zone, animate value aggressively when active!
-      group.visible = true;
-      drawScreen(active ? beatNorm : 0.0, timeSec);
+      const isCutawayScreen = spec.displayMode === 'tv_news' || spec.displayMode === 'polaroid' || spec.displayMode === 'scientific_diagram';
+      group.visible = isCutawayScreen ? active : true;
+      const activeSpec = override ? ({ ...spec, ...override } as ModifierSpecV7) : spec;
+      drawScreen(activeSpec, active ? beatNorm : 0.0, timeSec);
     },
   };
 }
@@ -535,8 +646,8 @@ function buildDiegeticScreenModifier(
 export function buildZoneModifiersV7(
   specs: ModifierSpecV7[],
   objectsById: Map<string, AssembledObjectV7>,
-  channelBrand: string,
-  bag: DisposableBag
+  bag: DisposableBag,
+  svgCache: Map<string, HTMLImageElement>
 ): Map<string, ActiveModifierHandleV7> {
   const map = new Map<string, ActiveModifierHandleV7>();
   for (const spec of specs) {
@@ -557,7 +668,7 @@ export function buildZoneModifiersV7(
         break;
       case 'diegetic_screen':
       default:
-        handle = buildDiegeticScreenModifier(spec, targetObj, channelBrand, bag);
+        handle = buildDiegeticScreenModifier(spec, targetObj, bag, svgCache);
         break;
     }
     map.set(spec.id, handle);

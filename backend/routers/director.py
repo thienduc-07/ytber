@@ -1,7 +1,10 @@
-"""AI Director Router for 2.5D Story Studio (Engine V1 /story-25d/* and Engine V2 /v2/*)."""
+"""Master Studio router plus backwards-compatible legacy planning/import aliases."""
+
+from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import logging
 import os
 import re
@@ -9,12 +12,11 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.config import settings
 from backend.providers.story_art_director import LLMConfig, StoryArtDirector
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/director", tags=["AI Director 2.5D Studio"])
@@ -232,8 +234,12 @@ class DirectorV2BeatsBatchRequest(BaseModel):
 
 
 class DirectorV2ImportRequest(BaseModel):
-    raw_json_text: str = Field(..., min_length=10)
+    raw_json_text: Optional[str] = None
+    storyboard: Optional[Dict[str, Any]] = None
     pacing_mode: Optional[str] = None
+    auto_director: bool = True
+    enable_explainer: bool = True
+    enable_ai_auto_adapt: bool = True
 
 
 class DirectorV2AudioRequest(BaseModel):
@@ -300,91 +306,88 @@ async def create_v2_beats_batch(req: DirectorV2BeatsBatchRequest):
 
 @router.post("/v2/import-json")
 async def import_v2_json(req: DirectorV2ImportRequest):
-    """Import StoryboardV2 JSON or legacy Story25DManifest JSON with auto-conversion & semantic guardrails."""
-    from backend.providers.director_v2 import DirectorV2Engine
+    """Legacy V6 import alias forwarding old JSON to the Master Studio importer."""
+    from backend.routers import director_v7 as master
 
-    try:
-        engine = DirectorV2Engine()
-        storyboard, warnings = engine.import_v2_or_v1_json(
-            raw_text=req.raw_json_text,
-            pacing_mode_override=req.pacing_mode,
-        )
-        return {"storyboard": storyboard, "warnings": warnings}
-    except ValueError as ve:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as exc:
-        logger.error("Director V2 import-json failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+    payload = req.storyboard if req.storyboard is not None else (req.raw_json_text or "")
+    result = await master._run_universal_v7_import(
+        raw_payload=payload,
+        enable_ai_auto_adapt=req.enable_ai_auto_adapt,
+        auto_director=req.auto_director,
+        enable_explainer=req.enable_explainer,
+        compile_ai_assets=True,
+    )
+    if isinstance(result, JSONResponse):
+        return result
+    return {**result, "importReport": result.get("normalization")}
+
+
+async def _normalize_legacy_storyboard_for_master(storyboard: Dict[str, Any]):
+    from backend.routers import director_v7 as master
+
+    return await master._run_universal_v7_import(
+        raw_payload=storyboard,
+        enable_ai_auto_adapt=False,
+        auto_director=True,
+        enable_explainer=True,
+        compile_ai_assets=False,
+    )
+
+
+async def _consume_master_audio_stream(req: DirectorV2AudioRequest) -> Dict[str, Any] | JSONResponse:
+    from backend.routers import director_v7 as master
+
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    response = await master.api_v7_audio_stream(master.AudioV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narrator_voice,
+        personaId=req.persona_id,
+        bgmPack=req.bgm_pack,
+    ))
+    final_payload: Optional[Dict[str, Any]] = None
+    async for chunk in response.body_iterator:
+        raw = chunk.decode("utf-8") if isinstance(chunk, bytes) else str(chunk)
+        for line in raw.splitlines():
+            if not line.startswith("data: "):
+                continue
+            try:
+                final_payload = json.loads(line[6:])
+            except json.JSONDecodeError:
+                continue
+    if not final_payload or final_payload.get("event") == "error":
+        raise HTTPException(status_code=500, detail=(final_payload or {}).get("detail", "Không thể tổng hợp audio Master Studio."))
+    return final_payload
 
 
 @router.post("/v2/audio/stream")
 async def synthesize_v2_audio_sse(req: DirectorV2AudioRequest):
-    """
-    Synthesizes V2 audio sequentially (locked single narrator + separate dialogue voices + RMS envelope),
-    streaming progress events via SSE (`text/event-stream`) so 20-32 beats never hit browser fetch timeout.
-    """
-    import json as _json
-    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
+    """Legacy V6 audio route forwarding to the Master Studio audio pipeline."""
+    from backend.routers import director_v7 as master
 
-    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
-    os.makedirs(audio_dir, exist_ok=True)
-    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or "storyv2"))
-    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
-
-    async def event_gen():
-        try:
-            async for item in synthesize_v2_storyboard_audio_stream(
-                storyboard=req.storyboard,
-                output_m4a_path=out_path,
-                narrator_voice=req.narrator_voice,
-                persona_id=req.persona_id,
-                bgm_pack=req.bgm_pack,
-                target_lufs=req.target_lufs,
-            ):
-                if item.get("event") in ("done", "complete") and isinstance(item.get("storyboard"), dict):
-                    item["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
-                yield f"data: {_json.dumps(item, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            logger.error("V2 audio SSE error: %s", exc, exc_info=True)
-            yield f"data: {_json.dumps({'event': 'error', 'detail': str(exc)}, ensure_ascii=False)}\n\n"
-
-    return StreamingResponse(
-        event_gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    return await master.api_v7_audio_stream(master.AudioV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narrator_voice,
+        personaId=req.persona_id,
+        bgmPack=req.bgm_pack,
+    ))
 
 
 @router.post("/v2/audio")
 async def synthesize_v2_audio_json(req: DirectorV2AudioRequest):
-    """Non-streaming variant returning final storyboard + audio metadata once synthesis completes."""
-    from backend.providers.director_v2 import synthesize_v2_storyboard_audio_stream
-
-    audio_dir = os.path.join(settings.AUDIO_STORAGE_PATH, "story25d")
-    os.makedirs(audio_dir, exist_ok=True)
-    story_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(req.storyboard.get("storyId") or "storyv2"))
-    out_path = os.path.join(audio_dir, f"{story_id}.m4a")
-
-    final_payload: Optional[Dict[str, Any]] = None
-    async for item in synthesize_v2_storyboard_audio_stream(
-        storyboard=req.storyboard,
-        output_m4a_path=out_path,
-        narrator_voice=req.narrator_voice,
-        persona_id=req.persona_id,
-        bgm_pack=req.bgm_pack,
-        target_lufs=req.target_lufs,
-    ):
-        if item.get("event") in ("done", "complete"):
-            final_payload = item
-
-    if not final_payload:
-        raise HTTPException(status_code=500, detail="Không thể tổng hợp audio Engine V2")
-    if isinstance(final_payload.get("storyboard"), dict):
-        final_payload["storyboard"]["audioUrl"] = f"/api/v1/director/story-25d/audio/{story_id}"
+    """Legacy JSON audio route consuming the same Master Studio SSE job."""
+    final_payload = await _consume_master_audio_stream(req)
+    if isinstance(final_payload, JSONResponse):
+        return final_payload
+    audio_meta = final_payload.get("audio_meta") or final_payload.get("audioMeta") or {}
     return {
         "storyboard": final_payload["storyboard"],
-        "audio_meta": final_payload["audio_meta"],
-        "tts_engine_used": final_payload["audio_meta"].get("tts_engine_used", "edge_tts_neural"),
+        "audio_meta": audio_meta,
+        "tts_engine_used": final_payload.get("ttsEngineUsed") or audio_meta.get("tts_engine_used", "none"),
     }
 
 
@@ -458,3 +461,69 @@ async def preview_zone_scenery(req: ZoneSceneryPreviewRequest):
     png_bytes = render_zone_thumbnail_png_bytes(req.zone, thumb_w=req.width, thumb_h=req.height)
     b64 = base64.b64encode(png_bytes).decode("ascii")
     return {"dataUrl": f"data:image/png;base64,{b64}"}
+
+
+# ---------------------------------------------------------------------------
+# Engine V6 2D Legacy: Isolated Async MP4 Export + Range Preview + Download
+# ---------------------------------------------------------------------------
+
+
+class RenderV6Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Dict[str, Any]
+    narratorVoice: str = "vi-VN-NamMinhNeural"
+    personaId: Optional[str] = None
+    bgmPack: Optional[str] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    fps: int = 30
+    skipAudioSynthesis: bool = False
+    watermark: Optional[Dict[str, Any]] = None
+
+
+@router.post("/v2/render-mp4/start")
+async def api_v6_render_mp4_start(req: RenderV6Request):
+    """Legacy V6 export alias forwarding the storyboard to the Master Studio renderer."""
+    from backend.routers import director_v7 as master
+
+    normalized = await _normalize_legacy_storyboard_for_master(req.storyboard)
+    if isinstance(normalized, JSONResponse):
+        return normalized
+    return await master.api_v7_render_mp4_start(master.RenderV7Request(
+        storyboard=normalized["storyboard"],
+        narratorVoice=req.narratorVoice,
+        personaId=req.personaId,
+        bgmPack=req.bgmPack,
+        width=req.width,
+        height=req.height,
+        fps=req.fps,
+        skipAudioSynthesis=req.skipAudioSynthesis,
+    ))
+
+
+@router.get("/v2/render-mp4/status/{job_id}")
+async def api_v6_render_mp4_status(job_id: str):
+    """Legacy polling alias for Master Studio export jobs."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_render_mp4_status(job_id)
+
+
+@router.post("/v2/render-mp4/cancel/{job_id}")
+async def api_v6_render_mp4_cancel(job_id: str):
+    """Legacy cancel alias for Master Studio export jobs."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_render_mp4_cancel(job_id)
+
+
+@router.get("/v2/videos/preview/{filename}")
+async def api_v6_preview_video(filename: str):
+    """Legacy Range-preview alias for Master Studio MP4 files."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_preview_video(filename)
+
+
+@router.get("/v2/videos/download/{filename}")
+async def api_v6_download_video(filename: str):
+    """Legacy download alias for Master Studio MP4 files."""
+    from backend.routers import director_v7 as master
+    return await master.api_v7_download_video(filename)

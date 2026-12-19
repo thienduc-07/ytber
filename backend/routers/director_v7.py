@@ -15,18 +15,25 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import shutil
+import threading
+import time
+import traceback
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from backend.core.asset_scene_compiler import compile_visual_svgs_with_gemini_cached
 from backend.core.config import settings
+from backend.core.json_extractor import as_dict, as_list, extract_json_from_text
+from backend.core.universal_adapter import adapt_to_v7, build_universal_prompt_blueprint
 from backend.director_v7.audio_pipeline import (
     load_dashboard_channel_brand,
     synthesize_v7_storyboard_audio_stream,
@@ -37,22 +44,53 @@ from backend.director_v7.validator import (
     validate_and_repair_v7_storyboard,
     validate_v7_with_normalization,
 )
+from backend.shared.video_export_jobs import (
+    EXPORT_TMP_DIR,
+    EXPORT_V7_DIR,
+    ensure_export_dirs,
+    export_job_store,
+    serve_mp4_download_response,
+    serve_mp4_preview_response,
+    validate_safe_mp4_name,
+    verify_valid_mp4_file,
+)
 from backend.threads_studio.paths import STATIC_DIR
 from backend.v7_normalizer import (
+    _resolve_gemini_api_key,
     ai_auto_adapt_to_v7_with_gemini,
+    ai_upgrade_sparse_v7_with_gemini,
     build_v7_prompt_template_from_schema,
+    enforce_verbatim_speeches_on_v7,
     format_pydantic_errors_vi,
 )
 
 router = APIRouter(prefix="/api/v1/director/v7", tags=["Engine V7 Infinite 3D Hybrid"])
 v7_short_router = APIRouter(prefix="/api/v7", tags=["Engine V7 Infinite 3D Hybrid"])
+blueprint_router = APIRouter(prefix="/api", tags=["Universal Prompt Blueprint"])
+
+_V7_IMPORT_JOBS: Dict[str, Dict[str, Any]] = {}
+_V7_IMPORT_JOBS_LOCK = threading.Lock()
+
+
+def _update_v7_import_job(job_id: str, **fields: Any) -> Optional[Dict[str, Any]]:
+    with _V7_IMPORT_JOBS_LOCK:
+        job = _V7_IMPORT_JOBS.get(job_id)
+        if job is None:
+            return None
+        job.update(fields)
+        job["updatedAt"] = time.time()
+        return dict(job)
 
 
 class ValidateV7Request(BaseModel):
     model_config = ConfigDict(extra="allow")
-    storyboard: Optional[Dict[str, Any]] = None
+    storyboard: Optional[Any] = None
+    raw_json_text: Optional[str] = None
     channelBrand: Optional[str] = None
+    autoDirector: bool = True
+    enableExplainer: bool = True
     enableAiAutoAdapt: bool = True
+    compileAiAssets: bool = True
 
 
 class AudioV7Request(BaseModel):
@@ -76,36 +114,194 @@ class RenderV7Request(BaseModel):
 
 
 async def _run_universal_v7_import(
-    raw_payload: Dict[str, Any],
+    raw_payload: Any,
     channel_brand: Optional[str] = None,
     enable_ai_auto_adapt: bool = True,
+    auto_director: bool = True,
+    enable_explainer: bool = True,
+    compile_ai_assets: bool = True,
+    progress_callback: Optional[Callable[[int, str], None]] = None,
 ):
     """
-    Core V7 Import pipeline shared by `/api/v1/director/v7/validate` and `/api/v7/import`:
-      1. Runs `v7_normalizer` + `StoryboardV7` validation.
+    Isolated 3D V7 Import pipeline shared by `/api/v1/director/v7/validate` and `/api/v7/import`:
+      1. Runs `json_extractor` + `universal_adapter.adapt_to_v7()` (`v7_normalizer` + Auto-Director +
+         Explainer Overlays + 7 Mood VFX/SFX + `StoryboardV7` validation).
       2. If `ValidationError` still occurs AND `GEMINI_API_KEY` is configured, triggers
          1-step Gemini AI Auto-Adapt with `StoryboardV7.model_json_schema()` and re-validates.
       3. Returns clean HTTP 422 with Vietnamese field-level details on irrecoverable JSON — NEVER HTTP 500!
     """
-    if not isinstance(raw_payload, dict):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": "JSON storyboard phải là một đối tượng `{...}` hợp lệ.",
-                "errors": [{"field": "root", "message": "Dữ liệu đầu vào phải là JSON object `{...}`."}],
-            },
-        )
-
     brand = (channel_brand or "").strip() or load_dashboard_channel_brand("YTBER")
     first_exc: Optional[Exception] = None
+    if progress_callback:
+        progress_callback(5, "Đang đọc JSON và lập kế hoạch nhập cảnh...")
+
+    # Compile custom visual assets independently of Auto-Director/JSON repair.
+    # Built-in scenery and known props stay procedural; Gemini only receives uncatalogued items.
+    asset_compilation = {"enabled": bool(compile_ai_assets), "requested": 0, "ready": 0, "source": "procedural"}
+    gem_key = _resolve_gemini_api_key() if compile_ai_assets else ""
+    if gem_key:
+        asset_compilation["source"] = "gemini+procedural-cache"
+        if progress_callback:
+            progress_callback(12, "Đang kiểm tra cache và chuẩn bị biên dịch SVG...")
+        try:
+            peek_obj, _ = extract_json_from_text(raw_payload)
+            zones = [z for z in as_list(as_dict(peek_obj.get("world")).get("zones") or peek_obj.get("zones")) if isinstance(z, dict)]
+            beats = [b for b in as_list(peek_obj.get("beats") or peek_obj.get("scenes") or peek_obj.get("shots")) if isinstance(b, dict)]
+
+            def descriptor_text(value: Any, *, allow_description: bool = True) -> str:
+                if isinstance(value, str):
+                    return " ".join(value.split())[:220]
+                if not isinstance(value, dict):
+                    return ""
+                keys = ("visualPrompt", "visual", "label", "name", "title", "description", "content") if allow_description else ("label", "name", "title")
+                for key in keys:
+                    candidate = value.get(key)
+                    if isinstance(candidate, str) and candidate.strip():
+                        return " ".join(candidate.split())[:220]
+                return ""
+
+            def is_builtin_visual(label: str) -> bool:
+                low = label.casefold()
+                terms = (
+                    "umbrella", "ô che", "cây dừa", "palm", "ghế bãi biển", "ghế tắm nắng", "stopwatch", "đồng hồ",
+                    "ozone", "trái đất", "earth", "phân tử", "molecule", "nguyên tử", "vapor", "hơi nước", "bốc hơi",
+                    "tòa nhà", "skyscraper", "bê tông", "concrete", "ô tô", "xe hơi", "car", "máy bay", "airplane",
+                    "đại dương", "bãi biển", "beach", "thành phố", "city", "cầu vượt", "mây", "cloud", "cây", "tree",
+                    "đường phố", "asphalt", "mặt cắt địa chất", "vỏ trái đất", "lab", "phòng thí nghiệm", "bình thí nghiệm",
+                    "màn hình phân tích", "tinh vân", "sao băng", "hành tinh", "planet", "đồng hồ bấm giờ",
+                )
+                return any(term in low for term in terms)
+
+            beat_assets_by_zone: Dict[str, List[str]] = {}
+            all_zone_ids = {str(z.get("id") or z.get("zoneId") or "") for z in zones}
+            default_zone_id = str((zones[0].get("id") or zones[0].get("zoneId") or "") if zones else "")
+            for beat in beats:
+                zone_id = str(beat.get("zoneId") or beat.get("locationId") or beat.get("zone") or default_zone_id)
+                if zone_id not in all_zone_ids:
+                    zone_id = default_zone_id
+                visual = as_dict(beat.get("visual") or beat.get("visuals"))
+                candidates = [visual.get("focusObject"), beat.get("focusObject")]
+                candidates.extend(as_list(visual.get("props") or beat.get("props") or beat.get("keyProps")))
+                for key in ("cutaway_visual", "cutawayVisual", "screenVisual", "screenContent", "polaroidVisual"):
+                    candidates.append(visual.get(key) or beat.get(key))
+                camera = as_dict(beat.get("camera"))
+                for key in ("cutawayVisual", "cutawayContent", "screenContent", "cutawayLabel"):
+                    candidates.append(camera.get(key))
+                for stage in as_list(beat.get("staging")):
+                    stage_obj = as_dict(stage)
+                    hand_action = as_dict(stage_obj.get("twoHandAction"))
+                    candidates.extend((
+                        stage_obj.get("heldPropLabel"),
+                        hand_action.get("propLabel"),
+                    ))
+                    cast_id = str(stage_obj.get("characterId") or "")
+                    cast_member = next((c for c in as_list(peek_obj.get("cast")) if str(as_dict(c).get("id") or "") == cast_id), {})
+                    candidates.append(as_dict(cast_member).get("heldPropLabel"))
+                for item in candidates:
+                    label = descriptor_text(item)
+                    if label and not is_builtin_visual(label):
+                        beat_assets_by_zone.setdefault(zone_id, []).append(label)
+
+            for zi, zone in enumerate(zones):
+                zone_id = str(zone.get("id") or zone.get("zoneId") or f"zone_{zi + 1}")
+                palette = zone.get("palette") or {}
+                labels: List[str] = []
+                for key in ("keyProps", "props", "elements", "landmarks"):
+                    labels.extend(filter(None, (descriptor_text(v, allow_description=False) for v in as_list(zone.get(key)))))
+                labels.extend(beat_assets_by_zone.get(zone_id, []))
+                labels = list(dict.fromkeys(x for x in labels if not is_builtin_visual(x)))
+                if labels:
+                    asset_compilation["requested"] += len(labels)
+                    compiled = await compile_visual_svgs_with_gemini_cached(
+                        topic=str(peek_obj.get("title") or zone.get("name") or ""),
+                        prop_names=labels,
+                        gemini_api_key=gem_key,
+                        palette=palette,
+                        asset_kind="prop",
+                    )
+                    asset_compilation["ready"] += len(compiled)
+
+                zone_text = " ".join(str(zone.get(k) or "") for k in ("name", "description", "visualDescription")).strip()
+                if zone_text and not is_builtin_visual(zone_text):
+                    asset_compilation["requested"] += 1
+                    compiled_bg = await compile_visual_svgs_with_gemini_cached(
+                        topic=str(peek_obj.get("title") or ""),
+                        prop_names=[zone_text[:220]],
+                        gemini_api_key=gem_key,
+                        palette=palette,
+                        asset_kind="zone_bg",
+                    )
+                    asset_compilation["ready"] += len(compiled_bg)
+                if progress_callback:
+                    done = zi + 1
+                    total = max(1, len(zones))
+                    progress_callback(15 + int(50 * done / total), f"Đã biên dịch xong {done}/{total} zone và tài sản của zone đó...")
+        except Exception as exc:
+            # Asset compilation is optional; retain the deterministic procedural scene and report it.
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            asset_compilation["error"] = f"{type(exc).__name__}" + (f" (HTTP {status})" if status else "")
+            if progress_callback:
+                progress_callback(65, "Gemini không trả tài sản; tiếp tục với thư viện SVG procedural...")
+    elif progress_callback:
+        progress_callback(65, "Đang dùng thư viện SVG procedural và cache cục bộ...")
 
     try:
-        sb, warnings, variety, norm_report = validate_v7_with_normalization(raw_payload, channel_brand=brand)
+        if progress_callback:
+            progress_callback(72, "Đang chuẩn hóa scenes/beats, thoại và chuyển cảnh...")
+        sb, warnings, variety, norm_report = adapt_to_v7(
+            raw_payload,
+            channel_brand=brand,
+            auto_director=auto_director,
+            enable_explainer=enable_explainer,
+            validator_fn=validate_v7_with_normalization,
+        )
+
+        # Tier-2 Optional AI Director Upgrade (ONLY when autoDirector=True, sparse zones were procedurally
+        # compiled, AND GEMINI_API_KEY is available). Strictly locks 100% verbatim Vietnamese speech!
+        if (
+            auto_director
+            and enable_ai_auto_adapt
+            and int(norm_report.get("proceduralCompiledZones") or 0) > 0
+        ):
+            orig_speeches = [
+                dict(b.get("speech") or {})
+                for b in (sb.get("beats") or [])
+                if isinstance(b, dict)
+            ]
+            upgraded = await ai_upgrade_sparse_v7_with_gemini(
+                base_v7_sb=sb,
+                raw_source=raw_payload if isinstance(raw_payload, dict) else {},
+                channel_brand=brand,
+            )
+            if isinstance(upgraded, dict):
+                try:
+                    upgraded = enforce_verbatim_speeches_on_v7(upgraded, orig_speeches)
+                    sb2, w2, v2, nr2 = adapt_to_v7(
+                        upgraded,
+                        channel_brand=brand,
+                        auto_director=auto_director,
+                        enable_explainer=enable_explainer,
+                        validator_fn=validate_v7_with_normalization,
+                    )
+                    if len(sb2.get("beats") or []) == len(orig_speeches):
+                        sb = enforce_verbatim_speeches_on_v7(sb2, orig_speeches)
+                        warnings = w2
+                        variety = v2
+                        norm_report["usedAiAutoAdapt"] = True
+                        norm_report.setdefault("actions", []).append(
+                            "Tier-2 Gemini AI Director: đã nâng cấp vật thể 3D & SVG (giữ nguyên văn 100% lời thoại tiếng Việt)."
+                        )
+                except Exception:
+                    pass
+
+        if progress_callback:
+            progress_callback(94, "Storyboard đã chuẩn hóa; đang hoàn tất kiểm định...")
+
         return {
             "storyboard": sb,
             "warnings": warnings,
             "shotVariety": variety,
-            "normalization": norm_report,
+            "normalization": {**norm_report, "assetCompilation": asset_compilation},
         }
     except ValidationError as exc:
         first_exc = exc
@@ -113,7 +309,7 @@ async def _run_universal_v7_import(
     except ValueError as exc:
         first_exc = exc
         err_payload = {
-            "detail": f"Cấu trúc JSON V7 không hợp lệ: {exc}",
+            "detail": str(exc),
             "errors": [{"field": "root", "message": str(exc)}],
         }
     except Exception as exc:
@@ -124,7 +320,7 @@ async def _run_universal_v7_import(
         }
 
     # Step 2: Gemini AI Auto-Adapt fallback if deterministic normalization still failed
-    if enable_ai_auto_adapt:
+    if enable_ai_auto_adapt and isinstance(raw_payload, dict):
         adapted = await ai_auto_adapt_to_v7_with_gemini(
             raw_json=raw_payload,
             error_summary=err_payload["detail"],
@@ -132,7 +328,13 @@ async def _run_universal_v7_import(
         )
         if isinstance(adapted, dict):
             try:
-                sb, warnings, variety, norm_report = validate_v7_with_normalization(adapted, channel_brand=brand)
+                sb, warnings, variety, norm_report = adapt_to_v7(
+                    adapted,
+                    channel_brand=brand,
+                    auto_director=auto_director,
+                    enable_explainer=enable_explainer,
+                    validator_fn=validate_v7_with_normalization,
+                )
                 norm_report["normalized"] = True
                 norm_report["usedAiAutoAdapt"] = True
                 norm_report["actions"].append(
@@ -199,24 +401,128 @@ async def api_v7_short_prompt_template(
     return build_v7_prompt_template_from_schema(channel_brand=brand, topic_hint=topic)
 
 
+@blueprint_router.get("/prompt-blueprint")
+async def api_universal_prompt_blueprint(
+    mode: str = Query(default="3d", description="2d hoặc 3d"),
+    topic: Optional[str] = Query(default=None),
+    channelBrand: Optional[str] = Query(default=None),
+):
+    """Unified `GET /api/prompt-blueprint?mode=2d|3d` returning live schema-synced AI Prompt + JSON blueprint."""
+    brand = (channelBrand or "").strip() or load_dashboard_channel_brand("YTBER")
+    return build_universal_prompt_blueprint(mode=mode, channel_brand=brand, topic_hint=topic)
+
+
+def _raw_v7_import_request(req: ValidateV7Request) -> Any:
+    if req.raw_json_text is not None:
+        return req.raw_json_text
+    if req.storyboard is not None:
+        return req.storyboard
+    return req.model_dump(exclude={
+        "channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "raw_json_text",
+    })
+
+
+async def _execute_v7_import_job(job_id: str, req: ValidateV7Request) -> None:
+    def report_progress(percent: int, message: str) -> None:
+        _update_v7_import_job(job_id, progress=max(0, min(99, int(percent))), message=message)
+
+    try:
+        _update_v7_import_job(job_id, status="running", progress=3, message="Đang bắt đầu Universal Import...")
+        result = await _run_universal_v7_import(
+            raw_payload=_raw_v7_import_request(req),
+            channel_brand=req.channelBrand,
+            enable_ai_auto_adapt=req.enableAiAutoAdapt,
+            auto_director=req.autoDirector,
+            enable_explainer=req.enableExplainer,
+            compile_ai_assets=req.compileAiAssets,
+            progress_callback=report_progress,
+        )
+        if isinstance(result, JSONResponse):
+            body = json.loads(result.body.decode("utf-8"))
+            _update_v7_import_job(
+                job_id,
+                status="failed",
+                httpStatus=result.status_code,
+                error=body.get("detail") or "JSON chưa hợp lệ.",
+                errors=body.get("errors") or [],
+                message="Universal Import không thể kiểm định JSON.",
+            )
+            return
+        _update_v7_import_job(
+            job_id,
+            status="completed",
+            progress=100,
+            message="Universal Import và biên dịch tài sản đã hoàn tất.",
+            result=result,
+        )
+    except Exception as exc:
+        _update_v7_import_job(
+            job_id,
+            status="failed",
+            error=f"{type(exc).__name__}: {exc}",
+            message="Universal Import gặp lỗi.",
+        )
+
+
+@router.post("/validate/start")
+async def api_start_v7_import(req: ValidateV7Request):
+    """Starts async universal JSON import so the client can show measured stage progress."""
+    job_id = f"v7i_{uuid.uuid4().hex[:12]}"
+    now = time.time()
+    with _V7_IMPORT_JOBS_LOCK:
+        if len(_V7_IMPORT_JOBS) >= 120:
+            oldest = min(_V7_IMPORT_JOBS, key=lambda key: _V7_IMPORT_JOBS[key].get("updatedAt", 0))
+            _V7_IMPORT_JOBS.pop(oldest, None)
+        _V7_IMPORT_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "progress": 0,
+            "message": "Đã nhận JSON, đang xếp hàng nhập...",
+            "createdAt": now,
+            "updatedAt": now,
+        }
+    asyncio.create_task(_execute_v7_import_job(job_id, req))
+    return {"job_id": job_id, "status": "queued", "progress": 0}
+
+
+@router.get("/validate/status/{job_id}")
+async def api_v7_import_status(job_id: str):
+    with _V7_IMPORT_JOBS_LOCK:
+        job = _V7_IMPORT_JOBS.get(job_id)
+        snapshot = dict(job) if job else None
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ Universal Import ({job_id}).")
+    return snapshot
+
+
 @router.post("/validate")
 async def api_validate_v7_storyboard(req: ValidateV7Request):
-    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
     return await _run_universal_v7_import(
-        raw_payload=raw_sb,
+        raw_payload=_raw_v7_import_request(req),
         channel_brand=req.channelBrand,
         enable_ai_auto_adapt=req.enableAiAutoAdapt,
+        auto_director=req.autoDirector,
+        enable_explainer=req.enableExplainer,
+        compile_ai_assets=req.compileAiAssets,
     )
 
 
 @v7_short_router.post("/import")
 async def api_v7_short_import(req: ValidateV7Request):
-    """Shorthand alias `POST /api/v7/import` accepting either `{storyboard: {...}}` or raw JSON directly."""
-    raw_sb = req.storyboard if req.storyboard is not None else req.model_dump(exclude={"channelBrand", "enableAiAutoAdapt"})
+    """Shorthand alias `POST /api/v7/import` accepting `{raw_json_text}`, `{storyboard}`, or raw JSON directly."""
+    if req.raw_json_text is not None:
+        raw_sb: Any = req.raw_json_text
+    elif req.storyboard is not None:
+        raw_sb = req.storyboard
+    else:
+        raw_sb = req.model_dump(exclude={"channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "raw_json_text"})
     return await _run_universal_v7_import(
         raw_payload=raw_sb,
         channel_brand=req.channelBrand,
         enable_ai_auto_adapt=req.enableAiAutoAdapt,
+        auto_director=req.autoDirector,
+        enable_explainer=req.enableExplainer,
+        compile_ai_assets=req.compileAiAssets,
     )
 
 
@@ -230,32 +536,309 @@ async def api_v7_audio_stream(req: AudioV7Request):
     out_m4a = str(audio_dir / m4a_name)
 
     async def _gen():
-        try:
-            async for evt in synthesize_v7_storyboard_audio_stream(
-                storyboard=req.storyboard,
-                output_m4a_path=out_m4a,
-                narrator_voice=req.narratorVoice,
-                persona_id=req.personaId,
-                bgm_pack=req.bgmPack,
-            ):
-                if evt.get("event") == "complete":
-                    STATIC_DIR.mkdir(parents=True, exist_ok=True)
-                    static_dst = STATIC_DIR / m4a_name
-                    shutil.copy2(out_m4a, static_dst)
-                    evt["audioUrl"] = f"/static/{m4a_name}"
-                    if isinstance(evt.get("storyboard"), dict):
-                        evt["storyboard"]["audioUrl"] = f"/static/{m4a_name}"
-                yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            err_evt = {"event": "error", "detail": f"Lỗi tạo âm thanh V7: {exc}"}
-            yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n"
+        import asyncio as _asyncio
+        queue = _asyncio.Queue()
+        sentinel = object()
 
-    return StreamingResponse(_gen(), media_type="text/event-stream")
+        async def _producer():
+            try:
+                async for evt in synthesize_v7_storyboard_audio_stream(
+                    storyboard=req.storyboard,
+                    output_m4a_path=out_m4a,
+                    narrator_voice=req.narratorVoice,
+                    persona_id=req.personaId,
+                    bgm_pack=req.bgmPack,
+                ):
+                    if evt.get("event") == "complete":
+                        STATIC_DIR.mkdir(parents=True, exist_ok=True)
+                        static_dst = STATIC_DIR / m4a_name
+                        shutil.copy2(out_m4a, static_dst)
+                        evt["audioUrl"] = f"/static/{m4a_name}"
+                        if isinstance(evt.get("storyboard"), dict):
+                            evt["storyboard"]["audioUrl"] = f"/static/{m4a_name}"
+                    await queue.put(f"data: {json.dumps(evt, ensure_ascii=False)}\n\n")
+            except Exception as exc:
+                err_evt = {"event": "error", "detail": f"Lỗi tạo âm thanh V7: {exc}"}
+                await queue.put(f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n")
+            finally:
+                await queue.put(sentinel)
+
+        task = _asyncio.create_task(_producer())
+        try:
+            while True:
+                try:
+                    item = await _asyncio.wait_for(queue.get(), timeout=4.0)
+                except _asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if item is sentinel:
+                    break
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+def _resolve_existing_v7_audio_path(audio_url: Optional[str]) -> Optional[str]:
+    if not audio_url:
+        return None
+    cand_name = Path(str(audio_url).split("?", 1)[0]).name
+    for d in (EXPORT_TMP_DIR, EXPORT_V7_DIR, STATIC_DIR, Path(settings.AUDIO_STORAGE_PATH), Path(settings.AUDIO_STORAGE_PATH) / "story25d"):
+        cand = (d / cand_name).resolve()
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+async def _execute_v7_export_job(
+    job_id: str,
+    sb: Dict[str, Any],
+    req: RenderV7Request,
+    warnings: list,
+    variety: Dict[str, Any],
+) -> None:
+    """Background worker executing Audio Synthesis + Playwright WebGL -> FFmpeg libx264/yuv420p/aac/+faststart."""
+    try:
+        if _v7_export_cancel_requested(job_id):
+            raise RuntimeError("EXPORT_CANCELLED")
+        ensure_export_dirs()
+        export_job_store.update_job(
+            job_id,
+            status="running",
+            progress=5,
+            stage="preparing",
+            message="Đang chuẩn bị môi trường kết xuất 3D V7...",
+        )
+        story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+        run_id = job_id.split("_")[-1][:8]
+
+        audio_m4a_path: Optional[str] = None
+        if not req.skipAudioSynthesis:
+            export_job_store.update_job(
+                job_id,
+                progress=10,
+                stage="audio",
+                message="Đang tổng hợp giọng đọc & âm thanh 3D V7 (-14 LUFS)...",
+            )
+            audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
+            async def _synthesize_audio_for_job() -> Optional[Dict[str, Any]]:
+                last_evt: Optional[Dict[str, Any]] = None
+                async for evt in synthesize_v7_storyboard_audio_stream(
+                    storyboard=sb,
+                    output_m4a_path=audio_m4a_path,
+                    narrator_voice=req.narratorVoice,
+                    persona_id=req.personaId,
+                    bgm_pack=req.bgmPack,
+                ):
+                    if evt.get("event") == "progress":
+                        p = int(evt.get("percent") or 0)
+                        export_job_store.update_job(
+                            job_id,
+                            progress=min(32, 10 + int(p * 0.22)),
+                            stage="audio",
+                            message=str(evt.get("message") or "Đang tạo giọng đọc V7..."),
+                        )
+                    elif evt.get("event") == "complete":
+                        last_evt = evt
+                return last_evt
+
+            audio_task = asyncio.create_task(_synthesize_audio_for_job())
+            while not audio_task.done():
+                if _v7_export_cancel_requested(job_id):
+                    audio_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await audio_task
+                    raise RuntimeError("EXPORT_CANCELLED")
+                await asyncio.sleep(0.08)
+            last_complete = audio_task.result()
+            if last_complete and isinstance(last_complete.get("storyboard"), dict):
+                sb = last_complete["storyboard"]
+                warnings = list(last_complete.get("warnings") or warnings)
+                variety = dict(last_complete.get("shotVariety") or variety)
+            if not last_complete:
+                raise RuntimeError("Tổng hợp âm thanh V7 kết thúc mà không trả về kết quả hoàn tất.")
+            audio_file = Path(audio_m4a_path)
+            if not audio_file.is_file() or audio_file.stat().st_size < 1024:
+                raise RuntimeError("Tổng hợp âm thanh V7 không tạo được tệp AAC hợp lệ.")
+            if str(sb.get("ttsEngineUsed") or "none") == "none":
+                raise RuntimeError("Tổng hợp âm thanh V7 không tạo được giọng đọc.")
+        else:
+            audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
+
+        out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
+        out_mp4 = EXPORT_V7_DIR / out_fname
+
+        def _on_frame_progress(frame_idx: int, total_frames: int, msg: str) -> None:
+            pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
+            export_job_store.update_job(
+                job_id,
+                progress=min(96, pct),
+                stage="rendering",
+                message=msg,
+            )
+
+        export_job_store.update_job(
+            job_id,
+            progress=35,
+            stage="rendering",
+            message="Đang render 3D WebGL & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
+        )
+        render_res = await asyncio.to_thread(
+            render_v7_mp4,
+            sb,
+            str(out_mp4),
+            audio_m4a_path,
+            req.width,
+            req.height,
+            req.fps,
+            _on_frame_progress,
+            lambda: _v7_export_cancel_requested(job_id),
+        )
+        if _v7_export_cancel_requested(job_id):
+            raise RuntimeError("EXPORT_CANCELLED")
+        qa = render_res.get("qa") if isinstance(render_res, dict) else None
+        if not req.skipAudioSynthesis and isinstance(qa, dict) and not qa.get("passed", False):
+            out_mp4.unlink(missing_ok=True)
+            raise RuntimeError(str(qa.get("summary") or "Kiểm tra chất lượng MP4/âm thanh V7 không đạt."))
+        file_size = verify_valid_mp4_file(out_mp4)
+        preview_url = f"/api/studio/videos/preview/{out_fname}"
+        download_url = f"/api/studio/videos/download/{out_fname}"
+
+        export_job_store.update_job(
+            job_id,
+            status="completed",
+            progress=100,
+            stage="completed",
+            message=f"Xuất MP4 3D V7 thành công ({render_res['durationSec']}s · {round(file_size / (1024 * 1024), 2)} MB)!",
+            error=None,
+            filename=out_fname,
+            preview_url=preview_url,
+            download_url=download_url,
+            videoUrl=preview_url,
+            durationSec=render_res["durationSec"],
+            totalFrames=render_res["totalFrames"],
+            width=render_res["width"],
+            height=render_res["height"],
+            fileSizeBytes=file_size,
+            qa=render_res["qa"],
+            warnings=warnings,
+            shotVariety=variety,
+            consoleErrors=render_res["consoleErrors"],
+            storyboard=sb,
+        )
+    except Exception as exc:
+        cancelled = _v7_export_cancel_requested(job_id) or str(exc) == "EXPORT_CANCELLED"
+        if cancelled:
+            partial_audio = locals().get("audio_m4a_path")
+            if isinstance(partial_audio, str):
+                Path(partial_audio).unlink(missing_ok=True)
+            partial_mp4 = locals().get("out_mp4")
+            if isinstance(partial_mp4, Path):
+                partial_mp4.unlink(missing_ok=True)
+        if not cancelled:
+            traceback.print_exc()
+        export_job_store.update_job(
+            job_id,
+            status="cancelled" if cancelled else "failed",
+            stage="cancelled" if cancelled else "failed",
+            error=None if cancelled else f"{type(exc).__name__}: {exc}",
+            message="Đã hủy tác vụ xuất MP4 V7." if cancelled else f"Lỗi xuất MP4 V7: {exc}",
+        )
+
+
+def _v7_export_cancel_requested(job_id: str) -> bool:
+    job = export_job_store.get_job(job_id)
+    return bool(job and job.get("cancelRequested"))
+
+
+@router.post("/render-mp4/start")
+async def api_v7_render_mp4_start(req: RenderV7Request):
+    """Starts an isolated Async V7 MP4 Export Job and immediately returns `{job_id}` (<1s, HTTP 200)."""
+    brand = load_dashboard_channel_brand("YTBER")
+    try:
+        sb, warnings, variety = validate_and_repair_v7_storyboard(req.storyboard, channel_brand=brand)
+    except ValidationError as exc:
+        return JSONResponse(status_code=422, content=format_pydantic_errors_vi(exc))
+    except Exception as exc:
+        return JSONResponse(status_code=422, content={"detail": f"JSON V7 không hợp lệ trước khi render: {exc}"})
+
+    ensure_export_dirs()
+    story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
+    w = int(req.width or sb.get("width") or 1080)
+    h = int(req.height or sb.get("height") or 1920)
+    fps = int(req.fps or sb.get("fps") or 30)
+    job = export_job_store.create_job(engine="v7", story_id=story_id, width=w, height=h, fps=fps)
+    asyncio.create_task(_execute_v7_export_job(job["job_id"], sb, req, warnings, variety))
+    return {
+        "job_id": job["job_id"],
+        "status": "queued",
+        "progress": 0,
+        "status_url": f"/api/studio/render-mp4/status/{job['job_id']}",
+    }
+
+
+@router.get("/render-mp4/status/{job_id}")
+async def api_v7_render_mp4_status(job_id: str):
+    """Polls status, progress, error details, and final `preview_url` + `download_url` of a V7 export job."""
+    job = export_job_store.get_job(job_id)
+    if not job or job.get("engine") != "v7":
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video V7 ({job_id}).")
+    return job
+
+
+@router.post("/render-mp4/cancel/{job_id}")
+async def api_v7_render_mp4_cancel(job_id: str):
+    """Requests cancellation; the Playwright/FFmpeg worker stops at the next frame boundary."""
+    job = export_job_store.get_job(job_id)
+    if not job or job.get("engine") != "v7":
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy tác vụ xuất video V7 ({job_id}).")
+    if job.get("status") in ("completed", "failed", "cancelled"):
+        return job
+    updated = export_job_store.update_job(
+        job_id,
+        cancelRequested=True,
+        message="Đang dừng tác vụ xuất V7 sau frame hiện tại...",
+    )
+    return updated or job
+
+
+@router.get("/videos/preview/{filename}")
+async def api_v7_preview_video(filename: str):
+    """Inline HTTP Range-compatible MP4 streaming for `<video>` preview on Chrome/Safari."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V7_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_preview_response(cand)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video V7 để xem trước.")
+
+
+@router.get("/videos/download/{filename}")
+async def api_v7_download_video(filename: str):
+    """Dedicated attachment download route (`Content-Disposition: attachment`) for V7 MP4."""
+    clean = validate_safe_mp4_name(filename)
+    for d in (EXPORT_V7_DIR, Path(settings.RENDER_STORAGE_PATH) / "story25d"):
+        base = d.resolve()
+        cand = (base / clean).resolve()
+        if cand.is_file() and cand.is_relative_to(base):
+            return serve_mp4_download_response(cand, clean)
+    raise HTTPException(status_code=404, detail="Không tìm thấy video V7 để tải xuống.")
 
 
 @router.post("/render-mp4")
 async def api_v7_render_mp4(req: RenderV7Request):
-    """Headless Three.js WebGL + Playwright -> FFmpeg VideoToolbox MP4 export with QA Gate."""
+    """Backward-compatible synchronous V7 MP4 export (writes strictly to isolated temp dir outside source tree)."""
     brand = load_dashboard_channel_brand("YTBER")
     try:
         sb, warnings, variety = validate_and_repair_v7_storyboard(req.storyboard, channel_brand=brand)
@@ -267,11 +850,11 @@ async def api_v7_render_mp4(req: RenderV7Request):
     story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
     run_id = uuid.uuid4().hex[:6]
 
-    V7_RENDERS_DIR.mkdir(parents=True, exist_ok=True)
+    ensure_export_dirs()
     audio_m4a_path: Optional[str] = None
 
     if not req.skipAudioSynthesis:
-        audio_m4a_path = str(V7_RENDERS_DIR / f"{story_id}_{run_id}.m4a")
+        audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
         last_complete: Optional[Dict[str, Any]] = None
         async for evt in synthesize_v7_storyboard_audio_stream(
             storyboard=sb,
@@ -286,11 +869,8 @@ async def api_v7_render_mp4(req: RenderV7Request):
             sb = last_complete["storyboard"]
             warnings = list(last_complete.get("warnings") or warnings)
             variety = dict(last_complete.get("shotVariety") or variety)
-    elif sb.get("audioUrl"):
-        cand_name = Path(str(sb["audioUrl"])).name
-        cand_static = STATIC_DIR / cand_name
-        if cand_static.is_file():
-            audio_m4a_path = str(cand_static)
+    else:
+        audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
 
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname
@@ -304,15 +884,16 @@ async def api_v7_render_mp4(req: RenderV7Request):
         req.height,
         req.fps,
     )
-
-    dashboard_dir = Path(settings.RENDER_STORAGE_PATH) / "story25d"
-    dashboard_dir.mkdir(parents=True, exist_ok=True)
-    dashboard_copy = dashboard_dir / out_fname
-    shutil.copy2(out_mp4, dashboard_copy)
+    file_size = verify_valid_mp4_file(out_mp4)
+    preview_url = f"/api/studio/videos/preview/{out_fname}"
+    download_url = f"/api/studio/videos/download/{out_fname}"
 
     return {
         "filename": out_fname,
-        "videoUrl": f"/api/v1/dashboard/videos/file/{out_fname}",
+        "preview_url": preview_url,
+        "download_url": download_url,
+        "videoUrl": preview_url,
+        "fileSizeBytes": file_size,
         "durationSec": render_res["durationSec"],
         "totalFrames": render_res["totalFrames"],
         "width": render_res["width"],

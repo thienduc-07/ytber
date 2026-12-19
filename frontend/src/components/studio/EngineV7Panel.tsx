@@ -1,13 +1,13 @@
 /**
- * Engine V7 ("INFINITE 3D HYBRID STUDIO") Interactive Studio Workspace
+ * Master Studio Engine interactive workspace
  * (`frontend/src/components/studio/EngineV7Panel.tsx`).
  *
  * Features:
  *   - 3 Infinite 3D JSON Demo Loaders (Wing Test, Deep Ocean, Saigon Alley)
- *   - Copy AI Director V7 Prompt (0đ) + Paste V7 / Legacy V6 JSON Import & Validation
- *   - Live Three.js WebGL 3D Hybrid Preview (`EngineV7Runtime`) with Play/Pause & Scrub
+ *   - Copy the unified prompt + import Universal, legacy, or external AI JSON
+ *   - Live Three.js WebGL 2.5D/3D preview with Play/Pause & Scrub
  *   - Shot Variety Meter (`>= 60%` 3D Spatial/Mechanism Rule)
- *   - SSE V7 Audio Synthesis + Headless WebGL -> FFmpeg VideoToolbox MP4 Export + QA Gate
+ *   - SSE audio synthesis + headless WebGL -> FFmpeg MP4 export + QA gate
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -28,7 +28,7 @@ import {
 import { buildDirectorV7Prompt } from '../../ai/directorV7Prompt';
 import { EngineV7Runtime } from '../../engine3d/EngineV7Runtime';
 import type { DebugStateV7, StoryboardV7 } from '../../engine3d/typesV7';
-import { safeReadJson } from '../../utils/safeFetch';
+import { downloadVideoViaBlob, resolveApiUrl, safeReadJson, type SafeJsonResult } from '../../utils/safeFetch';
 
 interface ShotVarietyReport {
   totalBeats: number;
@@ -51,9 +51,14 @@ interface NormalizationReport {
   sourceKind?: string;
   sourceSceneCount?: number;
   outputBeatCount?: number;
+  estimatedDurationSec?: number;
+  explainerOverlayCount?: number;
+  moodPresetsApplied?: string[];
+  autoDirectorEnabled?: boolean;
   summary?: string;
   actions?: string[];
   usedAiAutoAdapt?: boolean;
+  assetCompilation?: { enabled?: boolean; requested?: number; ready?: number; source?: string; error?: string };
 }
 
 interface FieldValidationError {
@@ -61,12 +66,62 @@ interface FieldValidationError {
   message: string;
 }
 
-export const EngineV7Panel: React.FC = () => {
+interface V7ImportResult {
+  storyboard?: StoryboardV7;
+  warnings?: string[];
+  shotVariety?: ShotVarietyReport;
+  normalization?: NormalizationReport;
+  errors?: FieldValidationError[];
+}
+
+interface PreviewPipelineProgress {
+  percent: number;
+  step: string;
+  beatsDone: number;
+  totalBeats: number;
+  message: string;
+}
+
+interface AudioStreamComplete {
+  event: 'complete';
+  storyboard?: StoryboardV7;
+  audioUrl?: string;
+  durationSec?: number;
+  ttsEngineUsed?: string;
+  completedBeats?: number;
+  totalBeats?: number;
+}
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  return `${Math.floor(safe / 60).toString().padStart(2, '0')}:${(safe % 60).toString().padStart(2, '0')}`;
+}
+
+function buildScriptTextFromV7Storyboard(sb: StoryboardV7): string {
+  const castNameById = new Map<string, string>();
+  for (const cm of sb.cast || []) {
+    if (cm?.id) castNameById.set(cm.id, cm.name || cm.id);
+  }
+  const lines: string[] = [];
+  for (const beat of sb.beats || []) {
+    const txt = String(beat.speech?.text || '').trim();
+    if (!txt) continue;
+    if (beat.speech?.mode === 'dialogue' && (beat.speech.speakerId || beat.speech.lipSyncTargetId)) {
+      const spkId = beat.speech.speakerId || beat.speech.lipSyncTargetId || '';
+      const spkName = castNameById.get(spkId) || spkId;
+      lines.push(`[THOẠI - ${spkName}]: "${txt}"`);
+    } else {
+      lines.push(`[KỂ]: ${txt}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export const MasterStudioPanel: React.FC = () => {
   const [demos, setDemos] = useState<V7DemoMeta[]>([]);
+  const [activeDemoId, setActiveDemoId] = useState<string | null>(null);
   const [channelBrand, setChannelBrand] = useState('YTBER');
-  const [scriptText, setScriptText] = useState(
-    'Vì sao đôi cánh máy bay có thể uốn cong hơn 7 mét mà không hề gãy trong cơn giông bão?'
-  );
+  const [scriptText, setScriptText] = useState('');
   const [pastedJson, setPastedJson] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -76,14 +131,23 @@ export const EngineV7Panel: React.FC = () => {
   const [fieldErrors, setFieldErrors] = useState<FieldValidationError[]>([]);
   const [shotVariety, setShotVariety] = useState<ShotVarietyReport | null>(null);
   const [debugState, setDebugState] = useState<DebugStateV7 | null>(null);
-  const [statusMsg, setStatusMsg] = useState('Chọn 1 trong 3 Demo 3D Vô Hạn hoặc dán JSON V7 để xem trước 3D.');
+  const [statusMsg, setStatusMsg] = useState('Chọn một mẫu hoặc dán JSON để mở dự án trong Master Studio Engine.');
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [isBusy, setIsBusy] = useState(false);
   const [backendOffline, setBackendOffline] = useState(false);
+  const [autoDirector, setAutoDirector] = useState(true);
+  const [enableExplainer, setEnableExplainer] = useState(true);
+  const [compileAiAssets, setCompileAiAssets] = useState(true);
+  const [importProgress, setImportProgress] = useState<{ percent: number; message: string } | null>(null);
+  const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
+  const [previewProgress, setPreviewProgress] = useState<PreviewPipelineProgress | null>(null);
+  const [previewVolume, setPreviewVolume] = useState(1);
+  const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
   const [exportResult, setExportResult] = useState<{
-    videoUrl: string;
+    previewUrl: string;
+    downloadUrl: string;
     filename: string;
     durationSec: number;
     qa?: Record<string, unknown>;
@@ -93,6 +157,8 @@ export const EngineV7Panel: React.FC = () => {
   const runtimeRef = useRef<EngineV7Runtime | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const activeExportJobIdRef = useRef<string | null>(null);
+  const cancelExportRequestedRef = useRef(false);
   const playStartWallRef = useRef<number>(0);
   const playStartOffsetRef = useRef<number>(0);
 
@@ -109,12 +175,12 @@ export const EngineV7Panel: React.FC = () => {
     };
   }, []);
 
-  // Load 3 Infinite Demos catalog & auto-load Demo 1 on mount
+  // Load the demo catalog without mounting a story-specific scene as the default project.
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const res = await safeReadJson(await fetch('/api/v1/director/v7/demos'));
+        const res = await safeReadJson(await fetch('/api/studio/demos'));
         if (!alive) return;
         if (!res.ok) {
           if (res.status >= 500 || res.status === 0) setBackendOffline(true);
@@ -124,9 +190,7 @@ export const EngineV7Panel: React.FC = () => {
         const list = (res.data?.demos || []) as V7DemoMeta[];
         setDemos(list);
         if (res.data?.channelBrand) setChannelBrand(String(res.data.channelBrand));
-        if (list.length > 0) {
-          await loadDemo(list[0].id);
-        }
+        setStatusMsg('Chọn một demo hoặc nhập JSON để mở dự án trong Master Studio Engine.');
       } catch {
         if (alive) setBackendOffline(true);
       }
@@ -135,6 +199,23 @@ export const EngineV7Panel: React.FC = () => {
       alive = false;
     };
   }, []);
+
+  const clearStaleAudioAndExports = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setExportResult(null);
+    const aud = audioRef.current;
+    if (aud) {
+      aud.pause();
+      aud.currentTime = 0;
+      aud.removeAttribute('src');
+      aud.load();
+    }
+  };
 
   const mountStoryboardIntoRuntime = async (sb: StoryboardV7) => {
     setStoryboard(sb);
@@ -149,15 +230,19 @@ export const EngineV7Panel: React.FC = () => {
 
   const loadDemo = async (demoId: string) => {
     setIsBusy(true);
+    clearStaleAudioAndExports();
     setStatusMsg(`Đang nạp Demo 3D "${demoId}"...`);
     try {
-      const res = await safeReadJson(await fetch(`/api/v1/director/v7/demos/${demoId}`));
-      if (!res.ok) throw new Error(res.errorMessage || 'Không tải được demo V7');
-      const sb = res.data.storyboard as StoryboardV7;
+      const res = await safeReadJson(await fetch(`/api/studio/demos/${demoId}`));
+      if (!res.ok) throw new Error(res.errorMessage || 'Không tải được mẫu dự án');
+      const sb = { ...(res.data.storyboard as StoryboardV7), audioUrl: undefined };
+      setActiveDemoId(demoId);
       setWarnings(res.data.warnings || []);
       setNormalization(res.data.normalization || null);
       setFieldErrors([]);
       setShotVariety(res.data.shotVariety || null);
+      const joinedScript = buildScriptTextFromV7Storyboard(sb);
+      if (joinedScript) setScriptText(joinedScript);
       setPastedJson(JSON.stringify(sb, null, 2));
       await mountStoryboardIntoRuntime(sb);
       setStatusMsg(`Đã nạp "${sb.title}" (${sb.world.zones.length} zone 3D · ${sb.beats.length} beats).`);
@@ -171,10 +256,10 @@ export const EngineV7Panel: React.FC = () => {
   const handleCopyPrompt = async () => {
     let prompt = '';
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ mode: '3d' });
       if (scriptText.trim()) params.set('topic', scriptText.trim());
       if (channelBrand) params.set('channelBrand', channelBrand);
-      const res = await safeReadJson(await fetch(`/api/v7/prompt-template?${params.toString()}`));
+      const res = await safeReadJson(await fetch(`/api/studio/prompt-blueprint?${params.toString()}`));
       if (res.ok && typeof res.data?.prompt === 'string' && res.data.prompt.length > 80) {
         prompt = res.data.prompt;
         setBackendOffline(false);
@@ -183,60 +268,116 @@ export const EngineV7Panel: React.FC = () => {
       // Fallback to local template when backend is temporarily offline
     }
     if (!prompt) {
-      prompt = buildDirectorV7Prompt(scriptText, 'explainer_science', channelBrand);
+      prompt = buildDirectorV7Prompt(scriptText, 'explainer_science');
     }
     await navigator.clipboard.writeText(prompt);
     setCopiedPrompt(true);
-    setStatusMsg('Đã copy Prompt Chuẩn V7 (đồng bộ trực tiếp từ schemas.py) — dán sang Gemini / ChatGPT / Claude để tạo JSON!');
+    setStatusMsg('Đã copy Prompt Chuẩn của Master Studio — dán vào AI để tạo JSON!');
     setTimeout(() => setCopiedPrompt(false), 2400);
   };
 
   const handleImportV7Json = async () => {
     if (!pastedJson.trim()) {
-      setStatusMsg('Vui lòng dán JSON V7 (hoặc JSON từ AI bên ngoài / V2–V6 cũ) trước khi nạp.');
+      setStatusMsg('Vui lòng dán JSON Universal, storyboard cũ hoặc JSON do AI tạo trước khi nạp.');
       return;
     }
     setIsBusy(true);
+    setImportProgress({ percent: 1, message: 'Đang khởi tạo Universal Import...' });
     setFieldErrors([]);
     setNormalization(null);
-    setStatusMsg('Đang tự động chuẩn hóa & kiểm định JSON V7 3D...');
-    let parsed: any = null;
-    try {
-      let cleaned = pastedJson
-        .trim()
-        .replace(/^```(?:json)?/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      // Gracefully extract outermost `{ ... }` if LLM added prose before/after JSON
-      const firstBrace = cleaned.indexOf('{');
-      const lastBrace = cleaned.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace > firstBrace) {
-        cleaned = cleaned.slice(firstBrace, lastBrace + 1);
-      }
-      parsed = JSON.parse(cleaned);
-    } catch (parseErr: any) {
-      setFieldErrors([{ field: 'json_syntax', message: `Cú pháp JSON không hợp lệ: ${parseErr?.message || String(parseErr)}` }]);
-      setStatusMsg(`Lỗi cú pháp JSON: ${parseErr?.message || String(parseErr)}`);
-      setIsBusy(false);
-      return;
-    }
+    setStatusMsg('Đang kiểm định JSON; TTS và biên dịch cảnh sẽ chạy trong Build Preview...');
 
+    // Send raw text directly so `backend/core/json_extractor.py` strips AI prose, multiple fences,
+    // comments, trailing commas, single quotes, and wraps top-level arrays `[...]` automatically!
     try {
-      const res = await safeReadJson(
-        await fetch('/api/v1/director/v7/validate', {
+      let res: SafeJsonResult<V7ImportResult> | null = null;
+      let startRes: SafeJsonResult<{ job_id?: string }>;
+      try {
+        startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/studio/import/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ storyboard: parsed, channelBrand, enableAiAutoAdapt: true }),
-        })
-      );
+          body: JSON.stringify({
+            raw_json_text: pastedJson,
+            channelBrand,
+            autoDirector,
+            enableExplainer,
+            enableAiAutoAdapt: true,
+            // Import validates and normalizes only. Gemini scene compilation runs in
+            // Build Preview after TTS so the displayed pipeline follows its real stages.
+            compileAiAssets: false,
+          }),
+        }));
+      } catch (err: any) {
+        startRes = {
+          ok: false,
+          status: 503,
+          data: null,
+          errorMessage: err?.message || 'Backend Import không phản hồi.',
+        };
+      }
+      if (!startRes.ok || !startRes.data?.job_id) {
+        res = {
+          ok: false,
+          status: startRes.status,
+          data: null,
+          errorMessage: startRes.errorMessage,
+        };
+      } else {
+        const jobId = startRes.data.job_id;
+        const deadline = Date.now() + 600_000;
+        let finalResult: any = null;
+        while (Date.now() < deadline) {
+          const statusRes = await safeReadJson<any>(await fetch(
+            `/api/studio/import/status/${encodeURIComponent(jobId)}`,
+            { cache: 'no-store' },
+          ));
+          if (!statusRes.ok || !statusRes.data) {
+            throw new Error(statusRes.errorMessage || 'Mất kết nối khi theo dõi Universal Import.');
+          }
+          const job = statusRes.data;
+          const percent = Math.max(0, Math.min(100, Number(job.progress || 0)));
+          const message = String(job.message || `Đang nhập JSON (${percent}%)...`);
+          setImportProgress({ percent, message });
+          setStatusMsg(`[${percent}%] ${message}`);
+          if (job.status === 'completed') {
+            finalResult = job.result;
+            break;
+          }
+          if (job.status === 'failed') {
+            res = {
+              ok: false,
+              status: Number(job.httpStatus || 500),
+              data: { errors: job.errors || [] },
+              errorMessage: job.error || message,
+            };
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        if (finalResult) {
+          res = { ok: true, status: 200, data: finalResult, errorMessage: null };
+        } else if (!res) {
+          throw new Error('Hết thời gian chờ Universal Import (timeout 10 phút).');
+        }
+      }
+      if (!res) throw new Error('Universal Import không trả về kết quả.');
       if (!res.ok) {
-        // Show structured Vietnamese field errors cleanly on HTTP 422 (never raw HTTP 500)
         if (res.status === 422 && Array.isArray(res.data?.errors)) {
           setFieldErrors(res.data.errors as FieldValidationError[]);
-          setStatusMsg(`JSON chưa khớp chuẩn V7: ${res.errorMessage || 'Vui lòng kiểm tra các trường báo đỏ bên dưới.'}`);
+          setStatusMsg(`JSON chưa hợp lệ: ${res.errorMessage || 'Vui lòng kiểm tra các trường báo đỏ bên dưới.'}`);
           return;
         }
-        // If Backend port 8000 is down (proxy empty 500/502/503/504), still allow local 3D preview!
+        // Offline client-side fallback when Backend port 8000 is down
+        let parsed: any = null;
+        try {
+          let cleaned = pastedJson.trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+          const fb = cleaned.indexOf('{');
+          const lb = cleaned.lastIndexOf('}');
+          if (fb !== -1 && lb > fb) cleaned = cleaned.slice(fb, lb + 1);
+          parsed = JSON.parse(cleaned);
+        } catch {
+          parsed = null;
+        }
         const rawZones = parsed?.world?.zones || parsed?.zones || [];
         const rawSeq = (Array.isArray(parsed?.beats) && parsed.beats.length > 0)
           ? parsed.beats
@@ -253,27 +394,56 @@ export const EngineV7Panel: React.FC = () => {
                 modifiers: z.modifiers || [],
               }))
             : [{ id: 'zone_default', name: 'Stage 3D', topology: { type: 'enclosed_box' }, atmosphere: {}, objects3D: [], modifiers: [] }];
-          const normBeats = rawSeq.map((b: any, bi: number) => ({
-            beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
-            beatIndex: bi,
-            zoneId: b.zoneId || b.locationId || normZones[0].id,
-            durationSec: Number(b.durationSec || 2.4),
-            startSec: bi * 2.4,
-            endSec: (bi + 1) * 2.4,
-            speech: typeof b.speech === 'object' && b.speech ? b.speech : { mode: 'narrator', speakerId: null, lipSyncTargetId: null, text: String(b.narration || b.text || b.title || '') },
-            camera: b.camera || { shotType: 'crane_wide_3d' },
-            staging: b.staging || b.actors || [],
-          }));
+          const normBeats = rawSeq.map((b: any, bi: number) => {
+            const vo = b.voiceover;
+            const rawSp = b.speech && typeof b.speech === 'object' && b.speech.text ? b.speech : vo;
+            const speechObj =
+              rawSp && typeof rawSp === 'object' && rawSp.text
+                ? {
+                    mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
+                    speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
+                    lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
+                    text: String(rawSp.text),
+                  }
+                : {
+                    mode: 'narrator' as const,
+                    speakerId: null,
+                    lipSyncTargetId: null,
+                    text: String(
+                      (typeof rawSp === 'string' ? rawSp : '') ||
+                        b.narration ||
+                        b.text ||
+                        (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
+                        ''
+                    ),
+                  };
+            return {
+              beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
+              beatIndex: bi,
+              zoneId: b.zoneId || b.locationId || normZones[0].id,
+              durationSec: Number(b.durationSec || 2.4),
+              startSec: bi * 2.4,
+              endSec: (bi + 1) * 2.4,
+              speech: speechObj,
+              camera: b.camera || { shotType: 'crane_wide_3d' },
+              staging: b.staging || b.actors || [],
+            };
+          });
           const localSb: StoryboardV7 = {
             version: '7.0',
             engine: 'v7_3d_hybrid',
             storyId: parsed.storyId || 'local_preview_v7',
             title: parsed.title || 'Local 3D Preview',
             channelBrand: parsed.channelBrand || channelBrand,
+            audioUrl: undefined,
             world: { zones: normZones },
             cast: parsed.cast || parsed.characters || [],
             beats: normBeats,
           };
+          clearStaleAudioAndExports();
+          setActiveDemoId(null);
+          const importedScriptOffline = buildScriptTextFromV7Storyboard(localSb);
+          if (importedScriptOffline) setScriptText(importedScriptOffline);
           setWarnings([
             'Backend API (cổng 8000) hiện đang tắt — đã dựng xem trước 3D trực tiếp trên trình duyệt. Hãy chạy Backend để chuẩn hóa đầy đủ, tạo giọng đọc TTS & xuất MP4.',
           ]);
@@ -285,73 +455,235 @@ export const EngineV7Panel: React.FC = () => {
         }
         throw new Error(res.errorMessage || 'JSON không hợp lệ');
       }
+      if (!res.data?.storyboard) throw new Error('Universal Import hoàn tất nhưng không trả về storyboard.');
       setBackendOffline(false);
-      const sb = res.data.storyboard as StoryboardV7;
+      clearStaleAudioAndExports();
+      setActiveDemoId(null);
+      const sb: StoryboardV7 = {
+        ...(res.data.storyboard as StoryboardV7),
+        audioUrl: undefined,
+      };
       const norm = (res.data.normalization || null) as NormalizationReport | null;
       setWarnings(res.data.warnings || []);
       setNormalization(norm);
       setFieldErrors([]);
       setShotVariety(res.data.shotVariety || null);
-      await mountStoryboardIntoRuntime(sb);
+      // Immediately overwrite Vietnamese script textarea with ALL imported beats' text!
+      const importedScript = buildScriptTextFromV7Storyboard(sb);
+      if (importedScript) {
+        setScriptText(importedScript);
+      }
+      setStoryboard(sb);
+      setCurrentTime(0);
+      const assets = norm?.assetCompilation;
+      const assetNote = assets?.enabled
+        ? ` · Tài sản hình ảnh ${assets.ready ?? 0}/${assets.requested ?? 0} (Gemini/cache + procedural)`
+        : ' · Tài sản procedural';
       setStatusMsg(
-        norm?.normalized && norm.summary
-          ? `${norm.summary} (${sb.world.zones.length} zones 3D).`
-          : `Đã nạp JSON V7 thành công: ${sb.beats.length} beats · ${sb.world.zones.length} zones 3D.`
+        `${norm?.summary || `Đã nhập ${sb.beats.length} beats · ${sb.world.zones.length} zones`}${assetNote}. Nhấn “Build Preview” để tạo giọng đọc, biên dịch hình ảnh và nạp timeline.`
       );
     } catch (err: any) {
-      setStatusMsg(`Lỗi Import JSON V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi Import JSON: ${err?.message || String(err)}`);
     } finally {
+      setImportProgress(null);
       setIsBusy(false);
     }
+  };
+
+  const synthesizeAudioForStoryboard = async (
+    targetSb: StoryboardV7,
+    onProgress?: (payload: Record<string, unknown>) => void,
+  ): Promise<StoryboardV7> => {
+    const resp = await fetch('/api/studio/audio-stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storyboard: targetSb,
+        narratorVoice: targetSb.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+      }),
+    });
+    if (!resp.ok || !resp.body) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let completed: AudioStreamComplete | null = null;
+    let streamError = '';
+    const consumeEvent = (chunk: string) => {
+      const line = chunk.trim().split('\n').find((part) => part.trim().startsWith('data:'));
+      if (!line) return;
+      const payload = JSON.parse(line.trim().slice(5).trim()) as Record<string, unknown>;
+      if (payload.event === 'progress') {
+        onProgress?.(payload);
+      } else if (payload.event === 'complete') {
+        completed = payload as AudioStreamComplete;
+      } else if (payload.event === 'error') {
+        streamError = String(payload.detail || 'Lỗi audio stream');
+      }
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buf += dec.decode();
+        break;
+      }
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop() || '';
+      for (const chunk of parts) consumeEvent(chunk);
+    }
+    if (buf.trim()) consumeEvent(buf);
+    if (streamError) throw new Error(streamError);
+    if (!completed?.storyboard || !(completed.audioUrl || completed.storyboard.audioUrl)) {
+      throw new Error('TTS chưa trả về storyboard và tệp âm thanh hoàn chỉnh.');
+    }
+    const result = {
+      ...completed.storyboard,
+      audioUrl: completed.audioUrl || completed.storyboard.audioUrl,
+    } as StoryboardV7;
+    setWarnings((completed as any).warnings || []);
+    setShotVariety((completed as any).shotVariety || null);
+    setStoryboard(result);
+    return result;
   };
 
   const handleSynthesizeAudio = async () => {
     if (!storyboard) return;
     setIsBusy(true);
-    setStatusMsg('Đang tổng hợp giọng đọc V7 (Khóa giọng nam/nữ + SFX vật lý + BGM)...');
     try {
-      const resp = await fetch('/api/v1/director/v7/audio-stream', {
+      const voiced = await synthesizeAudioForStoryboard(storyboard, (payload) => {
+        const done = Number(payload.completedBeats || 0);
+        const total = Number(payload.totalBeats || storyboard.beats.length);
+        const percent = Math.min(35, Math.max(1, Math.round(Number(payload.percent || 0) * 0.35)));
+        setStatusMsg(`[${percent}%] ${String(payload.message || 'Đang tổng hợp TTS...')}`);
+        setPreviewProgress({ percent, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: done, totalBeats: total, message: String(payload.message || '') });
+      });
+      await mountStoryboardIntoRuntime(voiced);
+      setStatusMsg(`Đã tạo voice + BGM/SFX (${Number(voiced.totalDurationSec || 0).toFixed(1)}s).`);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi tạo âm thanh: ${err?.message || String(err)}`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handlePreviewV7 = async () => {
+    if (!storyboard || isBusy) return;
+    setIsBusy(true);
+    setExportResult(null);
+    let sourceSb = storyboard;
+    const totalBeats = storyboard.beats.length;
+    try {
+      setPreviewProgress({ percent: 0, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: 0, totalBeats, message: 'Chuẩn bị tạo giọng đọc cho toàn bộ beats...' });
+      if (!sourceSb.audioUrl) {
+        sourceSb = await synthesizeAudioForStoryboard(sourceSb, (payload) => {
+          const done = Math.max(0, Math.min(totalBeats, Number(payload.completedBeats || 0)));
+          const total = Math.max(1, Number(payload.totalBeats || totalBeats));
+          const percent = Math.min(35, Math.max(1, Math.round(Number(payload.percent || 0) * 0.35)));
+          const message = String(payload.message || 'Đang tổng hợp TTS và đo thời lượng thật...');
+          setPreviewProgress({ percent, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: done, totalBeats: total, message });
+          setStatusMsg(`[${percent}%] ${message}`);
+        });
+      }
+
+      setPreviewProgress({ percent: 35, step: 'Bước 2/3 · Biên dịch cảnh Gemini', beatsDone: totalBeats, totalBeats, message: 'Đang kiểm tra cache hình ảnh theo zone và beat...' });
+      const startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/studio/import/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          storyboard,
-          narratorVoice: storyboard.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+          raw_json_text: JSON.stringify(sourceSb),
+          channelBrand: sourceSb.channelBrand || channelBrand,
+          autoDirector,
+          enableExplainer,
+          enableAiAutoAdapt: true,
+          compileAiAssets,
         }),
-      });
-      if (!resp.ok || !resp.body) {
-        throw new Error(`HTTP ${resp.status}`);
+      }));
+      if (!startRes.ok || !startRes.data?.job_id) {
+        throw new Error(startRes.errorMessage || 'Không thể bắt đầu biên dịch cảnh.');
       }
-      const reader = resp.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const parts = buf.split('\n\n');
-        buf = parts.pop() || '';
-        for (const chunk of parts) {
-          const line = chunk.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = JSON.parse(line.slice(5).trim());
-          if (payload.event === 'progress') {
-            setStatusMsg(`[${payload.percent || 0}%] ${payload.message || ''}`);
-          } else if (payload.event === 'complete' && payload.storyboard) {
-            setWarnings(payload.warnings || []);
-            setShotVariety(payload.shotVariety || null);
-            await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
-            setStatusMsg(
-              `Hoàn tất âm thanh V7 (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng phát hoặc xuất MP4!`
-            );
-          } else if (payload.event === 'error') {
-            throw new Error(payload.detail || 'Lỗi audio stream');
-          }
+      const jobId = startRes.data.job_id;
+      const deadline = Date.now() + 600_000;
+      let finalImport: any = null;
+      while (Date.now() < deadline) {
+        const statusRes = await safeReadJson<any>(await fetch(`/api/studio/import/status/${encodeURIComponent(jobId)}`, { cache: 'no-store' }));
+        if (!statusRes.ok || !statusRes.data) throw new Error(statusRes.errorMessage || 'Mất kết nối khi biên dịch cảnh.');
+        const job = statusRes.data;
+        const stagePercent = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        const percent = 35 + Math.round(stagePercent * 0.45);
+        const message = String(job.message || 'Đang biên dịch visual assets...');
+        setPreviewProgress({ percent, step: 'Bước 2/3 · Biên dịch cảnh Gemini', beatsDone: totalBeats, totalBeats, message });
+        setStatusMsg(`[${percent}%] ${message}`);
+        if (job.status === 'completed') {
+          finalImport = job.result;
+          break;
         }
+        if (job.status === 'failed') throw new Error(job.error || message);
+        await new Promise((resolve) => setTimeout(resolve, 350));
       }
+      if (!finalImport?.storyboard) throw new Error('Hết thời gian chờ biên dịch cảnh.');
+
+      const compiledSb = finalImport.storyboard as StoryboardV7;
+      if (compiledSb.beats.length !== sourceSb.beats.length) {
+        throw new Error(`Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.`);
+      }
+      // Keep the measured audio timeline and word timings verbatim while using the
+      // compiler's themed scenes, props, lighting, and zone cache.
+      compiledSb.beats = compiledSb.beats.map((beat, index) => {
+        const timed = sourceSb.beats[index];
+        if (beat.beatId !== timed.beatId) throw new Error(`Beat ${index + 1} bị đổi ID khi biên dịch.`);
+        return {
+          ...beat,
+          durationSec: timed.durationSec,
+          startSec: timed.startSec,
+          endSec: timed.endSec,
+          audioEndSec: timed.audioEndSec,
+          startFrame: timed.startFrame,
+          endFrame: timed.endFrame,
+          speech: timed.speech,
+          captions: timed.captions,
+          rmsEnvelope: timed.rmsEnvelope,
+          bgmMood: timed.bgmMood,
+        };
+      });
+      compiledSb.audioUrl = sourceSb.audioUrl;
+      compiledSb.totalDurationSec = sourceSb.totalDurationSec;
+      compiledSb.totalFrames = sourceSb.totalFrames;
+      compiledSb.expectedVoiceEndSec = sourceSb.expectedVoiceEndSec;
+      (compiledSb as any).ttsEngineUsed = (sourceSb as any).ttsEngineUsed;
+      (compiledSb as any).bgmPack = (sourceSb as any).bgmPack || compiledSb.bgmPack;
+      setWarnings(finalImport.warnings || []);
+      setNormalization(finalImport.normalization || null);
+      setShotVariety(finalImport.shotVariety || null);
+
+      setPreviewProgress({ percent: 82, step: 'Bước 3/3 · Nạp audio master & preview', beatsDone: totalBeats, totalBeats, message: 'Đang nạp audio đã ghép cùng timeline 9:16, voice, BGM/SFX, phụ đề và hình ảnh...' });
+      setStoryboard(compiledSb);
+      await mountStoryboardIntoRuntime(compiledSb);
+      setPreviewProgress({ percent: 100, step: 'Hoàn tất · Preview sẵn sàng', beatsDone: totalBeats, totalBeats, message: 'Audio master và hình ảnh đã đồng bộ; có thể Play hoặc tua tới từng beat.' });
+      setStatusMsg(`Build Preview sẵn sàng · ${Number(compiledSb.totalDurationSec || 0).toFixed(1)}s · ${totalBeats} beats · ${compiledSb.world.zones.length} zones.`);
     } catch (err: any) {
-      setStatusMsg(`Lỗi tạo âm thanh V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi dựng preview: ${err?.message || String(err)}`);
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const handleCancelExportV7 = async () => {
+    const jobId = activeExportJobIdRef.current;
+    if (!jobId || cancelExportRequestedRef.current) return;
+    cancelExportRequestedRef.current = true;
+    setStatusMsg('Đang gửi yêu cầu hủy xuất MP4...');
+    try {
+      const response = await safeReadJson(await fetch(
+        resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+        { method: 'POST' },
+      ));
+      if (!response.ok) throw new Error(response.errorMessage || 'Không gửi được yêu cầu hủy.');
+      setStatusMsg('Đã nhận yêu cầu hủy. Renderer sẽ dừng tại frame kế tiếp.');
+    } catch (err: any) {
+      cancelExportRequestedRef.current = false;
+      setStatusMsg(`Lỗi hủy xuất MP4: ${err?.message || String(err)}`);
     }
   };
 
@@ -359,10 +691,13 @@ export const EngineV7Panel: React.FC = () => {
     if (!storyboard) return;
     setIsBusy(true);
     setExportResult(null);
-    setStatusMsg('Đang render MP4 3D (Playwright Headless WebGL -> FFmpeg VideoToolbox + QA Gate)...');
+    activeExportJobIdRef.current = null;
+    cancelExportRequestedRef.current = false;
+    setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4...' });
+    setStatusMsg('Đang khởi chạy tác vụ xuất MP4 bất đồng bộ với FFmpeg...');
     try {
-      const res = await safeReadJson(
-        await fetch('/api/v1/director/v7/render-mp4', {
+      const startRes = await safeReadJson<{ job_id?: string; status?: string; detail?: string }>(
+        await fetch(resolveApiUrl('/api/studio/render-mp4/start'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -375,25 +710,81 @@ export const EngineV7Panel: React.FC = () => {
           }),
         })
       );
-      if (!res.ok) throw new Error(res.errorMessage || 'Render V7 thất bại');
+      if (!startRes.ok || !startRes.data?.job_id) {
+        throw new Error(startRes.errorMessage || 'Không thể khởi tạo tác vụ xuất MP4');
+      }
+
+      const jobId = startRes.data.job_id;
+      activeExportJobIdRef.current = jobId;
+      let finalJob: any = null;
+      const pollStart = Date.now();
+      while (Date.now() - pollStart < 600_000) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const stRes = await safeReadJson<any>(
+          await fetch(resolveApiUrl(`/api/studio/render-mp4/status/${encodeURIComponent(jobId)}`), {
+            cache: 'no-store',
+          })
+        );
+        if (!stRes.ok || !stRes.data) {
+          throw new Error(stRes.errorMessage || 'Mất kết nối khi theo dõi tiến trình xuất MP4');
+        }
+        const job = stRes.data;
+        const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        const msg = String(job.message || `Đang xử lý (${pct}%)...`);
+        setExportProgress({ percent: pct, message: msg });
+        setStatusMsg(`[${pct}%] ${msg}`);
+
+        if (job.status === 'completed') {
+          finalJob = job;
+          break;
+        }
+        if (job.status === 'cancelled') {
+          setStatusMsg(job.message || 'Đã hủy tác vụ xuất MP4.');
+          return;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || job.message || 'Render thất bại');
+        }
+      }
+      if (!finalJob) {
+        throw new Error('Hết thời gian chờ xuất MP4 (timeout 10 phút).');
+      }
+
+      const previewUrl = resolveApiUrl(finalJob.preview_url || finalJob.videoUrl, true);
+      const downloadUrl = resolveApiUrl(finalJob.download_url || finalJob.preview_url || finalJob.videoUrl, false);
       setExportResult({
-        videoUrl: res.data.videoUrl,
-        filename: res.data.filename,
-        durationSec: res.data.durationSec,
-        qa: res.data.qa,
+        previewUrl,
+        downloadUrl,
+        filename: finalJob.filename || 'video_v7.mp4',
+        durationSec: Number(finalJob.durationSec || 0),
+        qa: finalJob.qa,
       });
-      if (res.data.storyboard) {
-        await mountStoryboardIntoRuntime(res.data.storyboard as StoryboardV7);
+      if (finalJob.storyboard) {
+        await mountStoryboardIntoRuntime(finalJob.storyboard as StoryboardV7);
       }
       setStatusMsg(
-        `Xuất MP4 V7 3D thành công (${res.data.durationSec}s · ${res.data.width}×${res.data.height} · QA: ${
-          res.data.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
+        `Xuất MP4 thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
+          finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
         })!`
       );
     } catch (err: any) {
-      setStatusMsg(`Lỗi xuất MP4 V7: ${err?.message || String(err)}`);
+      setStatusMsg(`Lỗi xuất MP4: ${err?.message || String(err)}`);
     } finally {
+      activeExportJobIdRef.current = null;
+      cancelExportRequestedRef.current = false;
       setIsBusy(false);
+    }
+  };
+
+  const handleDownloadMp4V7 = async () => {
+    if (!exportResult || isDownloadingMp4) return;
+    setIsDownloadingMp4(true);
+    try {
+      await downloadVideoViaBlob(exportResult.downloadUrl, exportResult.filename);
+    } catch (err: any) {
+      setStatusMsg(`Lỗi tải xuống MP4: ${err?.message || String(err)}`);
+    } finally {
+      setIsDownloadingMp4(false);
     }
   };
 
@@ -436,6 +827,10 @@ export const EngineV7Panel: React.FC = () => {
     };
   }, [isPlaying, storyboard]);
 
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = Math.max(0, Math.min(1, previewVolume));
+  }, [previewVolume, storyboard?.audioUrl]);
+
   const handleScrub = (val: number) => {
     setIsPlaying(false);
     setCurrentTime(val);
@@ -449,9 +844,11 @@ export const EngineV7Panel: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-      {storyboard?.audioUrl && <audio ref={audioRef} src={storyboard.audioUrl} preload="auto" />}
+      {storyboard?.audioUrl && (
+        <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
+      )}
 
-      {/* LEFT COLUMN: Infinite 3D Controls, 3 Demos & AI Bridge V7 */}
+      {/* Unified Master Studio controls, samples, import, and preview actions */}
       <section className="xl:col-span-7 space-y-4">
         <div className="bg-[#191626] border border-[#2f2746] rounded-2xl p-5 space-y-4 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -459,16 +856,13 @@ export const EngineV7Panel: React.FC = () => {
               <Box className="w-5 h-5 text-amber-400" />
               <div>
                 <h2 className="text-sm font-extrabold text-white">
-                  Engine V7 · Infinite 3D Hybrid Studio (Three.js Cel-Shaded)
+                  Master Studio Engine · WebGL 2.5D/3D Cinematic
                 </h2>
                 <p className="text-[11px] text-[#b8aed0]">
                   5 Topology · 15 Họa tiết · Đùn khối `extrude_svg` · 5 Modifier vật lý · Khóa 60%+ góc máy 3D
                 </p>
               </div>
             </div>
-            <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200">
-              Brand 3D: {channelBrand}
-            </span>
           </div>
 
           {backendOffline && (
@@ -500,7 +894,7 @@ export const EngineV7Panel: React.FC = () => {
                   data-testid={`btn-v7-demo-${d.id}`}
                   onClick={() => loadDemo(d.id)}
                   className={`text-left p-2.5 rounded-xl border transition ${
-                    storyboard?.storyId === d.id
+                    activeDemoId === d.id
                       ? 'bg-amber-400/15 border-amber-400/60 text-white'
                       : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
                   }`}
@@ -514,10 +908,10 @@ export const EngineV7Panel: React.FC = () => {
             </div>
           </div>
 
-          {/* Script + Copy V7 Director Prompt */}
+          {/* Script prompt helper */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-bold text-white">Ý tưởng / Kịch bản bất kỳ (Free AI Bridge V7)</label>
+              <label className="text-xs font-bold text-white">Ý tưởng / Kịch bản bất kỳ</label>
               <button
                 type="button"
                 data-testid="btn-copy-v7-prompt"
@@ -525,24 +919,27 @@ export const EngineV7Panel: React.FC = () => {
                 className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition"
               >
                 {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedPrompt ? 'Đã Copy Prompt V7!' : 'Copy Prompt Đạo diễn AI V7 (0đ)'}
+                {copiedPrompt ? 'Đã Copy Prompt!' : 'Copy Prompt Chuẩn (0đ)'}
               </button>
             </div>
             <textarea
               rows={3}
               value={scriptText}
-              onChange={(e) => setScriptText(e.target.value)}
+              onChange={(e) => {
+                setScriptText(e.target.value);
+                setActiveDemoId(null);
+              }}
               className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-xs text-[#f4eee5] focus:outline-none focus:border-amber-400"
               placeholder="Nhập bất kỳ chủ đề nào (khoa học, đại dương, hẻm phố, y học, vũ trụ, lịch sử)..."
             />
           </div>
 
-          {/* Paste & Validate V7 / External AI / Legacy V6 JSON */}
+          {/* One universal JSON import field */}
           <div className="bg-[#120f1e] border border-[#372d58] rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
                 <FileJson className="w-3.5 h-3.5 text-amber-300" />
-                Import JSON V7 (nhận mọi JSON AI ngoài: scenes, actors, audio.tracks, V2–V6)
+                Import JSON (nhận UniversalShortsV1, storyboard cũ và JSON AI ngoài)
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -552,7 +949,7 @@ export const EngineV7Panel: React.FC = () => {
                   className="px-2.5 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/45 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition"
                 >
                   {copiedPrompt ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn V7'}
+                  {copiedPrompt ? 'Đã Copy!' : 'Copy Prompt Chuẩn'}
                 </button>
                 <button
                   type="button"
@@ -562,35 +959,99 @@ export const EngineV7Panel: React.FC = () => {
                   className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Nạp & Dựng 3D
+                  Nhập JSON
                 </button>
               </div>
+            </div>
+
+            {/* Import options; TTS and scene compilation run as Build Preview stages. */}
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#d6cde8] bg-[#181429] border border-[#2f274a] rounded-lg px-2.5 py-1.5">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoDirector}
+                  onChange={(e) => setAutoDirector(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Tự động nâng cấp đạo diễn (Auto-Director)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableExplainer}
+                  onChange={(e) => setEnableExplainer(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Chèn chữ giải thích (Explainer)</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={compileAiAssets}
+                  onChange={(e) => setCompileAiAssets(e.target.checked)}
+                  className="accent-amber-400"
+                />
+                <span>Biên dịch cảnh và đạo cụ bằng Gemini khi Build Preview</span>
+              </label>
             </div>
             <textarea
               rows={6}
               value={pastedJson}
               onChange={(e) => setPastedJson(e.target.value)}
               className="w-full rounded-lg bg-[#191529] border border-[#362c54] p-2.5 text-[11px] font-mono text-[#e9e3f8] focus:outline-none focus:border-indigo-400"
-              placeholder="Dán JSON V7 hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây (tự chuẩn hóa scenes -> beats, topology string, tách beat 1.5–2.8s)..."
+              placeholder="Dán JSON Universal, storyboard V6/V7 cũ hoặc JSON do Gemini / ChatGPT / Claude tạo vào đây..."
             />
 
-            {normalization?.normalized && normalization.summary && (
+            {importProgress && isBusy && (
+              <div className="rounded-lg bg-[#120f1e] border border-violet-400/40 p-2.5 space-y-1.5 text-[11px] font-mono">
+                <div className="flex items-center justify-between gap-2 text-violet-100">
+                  <span className="truncate">{importProgress.message}</span>
+                  <span className="font-extrabold shrink-0">{importProgress.percent}%</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-[#2a2340] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-violet-400 to-sky-400 transition-all duration-300"
+                    style={{ width: `${importProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {normalization && (normalization.normalized || normalization.summary || (normalization.explainerOverlayCount ?? 0) > 0) && (
               <div
                 data-testid="v7-normalization-banner"
-                className="rounded-lg bg-sky-950/50 border border-sky-400/45 p-2.5 text-[11px] text-sky-100 space-y-1"
+                className="rounded-lg bg-sky-950/50 border border-sky-400/45 p-2.5 text-[11px] text-sky-100 space-y-1.5"
               >
                 <div className="flex flex-wrap items-center gap-2 font-bold text-sky-200">
                   <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{normalization.summary}</span>
+                  <span>{normalization.summary || `Đã nạp ${normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} cảnh vào Master Studio`}</span>
                   {normalization.usedAiAutoAdapt && (
                     <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-mono">
                       Gemini AI Auto-Adapt
                     </span>
                   )}
                 </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-sky-500/30 text-sky-200">
+                    {normalization.outputBeatCount ?? storyboard?.beats.length ?? 0} beats · ~{normalization.estimatedDurationSec ?? 0}s
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-amber-400/30 text-amber-200">
+                    Thẻ giải thích: {normalization.explainerOverlayCount ?? 0}
+                  </span>
+                  {normalization.assetCompilation && (
+                    <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-violet-400/30 text-violet-200">
+                      Tài sản AI/cache: {normalization.assetCompilation.ready ?? 0}/{normalization.assetCompilation.requested ?? 0}
+                    </span>
+                  )}
+                  {normalization.moodPresetsApplied && normalization.moodPresetsApplied.length > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-slate-900/70 border border-emerald-400/30 text-emerald-200">
+                      Mood VFX: {normalization.moodPresetsApplied.slice(0, 4).join(', ')}
+                    </span>
+                  )}
+                </div>
                 {normalization.actions && normalization.actions.length > 0 && (
                   <ul className="list-disc pl-5 text-[10px] text-sky-200/85 space-y-0.5">
-                    {normalization.actions.slice(0, 5).map((act, idx) => (
+                    {normalization.actions.slice(0, 4).map((act, idx) => (
                       <li key={idx}>{act}</li>
                     ))}
                   </ul>
@@ -618,8 +1079,18 @@ export const EngineV7Panel: React.FC = () => {
             )}
           </div>
 
-          {/* Action Buttons: Audio + Export MP4 */}
+          {/* Shared workflow: assets, preview, voice, then async MP4 export */}
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="btn-v7-preview"
+              disabled={isBusy || !storyboard}
+              onClick={handlePreviewV7}
+              className="flex-1 min-w-[150px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <Play className="w-4 h-4 text-sky-300" />
+              Build Preview
+            </button>
             <button
               type="button"
               data-testid="btn-v7-synthesize-audio"
@@ -628,7 +1099,7 @@ export const EngineV7Panel: React.FC = () => {
               className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
             >
               <Volume2 className="w-4 h-4 text-amber-300" />
-              1. Tạo Giọng Đọc + SFX Vật Lý V7
+              Tạo Giọng Đọc + SFX
             </button>
             <button
               type="button"
@@ -638,9 +1109,64 @@ export const EngineV7Panel: React.FC = () => {
               className="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg transition"
             >
               <Film className="w-4 h-4" />
-              2. Xuất MP4 3D (WebGL + VideoToolbox)
+              Xuất MP4
             </button>
           </div>
+
+          {previewProgress && (
+            <div className="bg-[#120f1e] border border-sky-400/40 rounded-xl p-3 space-y-2 text-xs font-mono" aria-live="polite" data-testid="v7-preview-pipeline-progress">
+              <div className="flex items-center justify-between gap-2 text-sky-100">
+                <span className="font-bold">{previewProgress.step}</span>
+                <span className="font-extrabold text-amber-200">{previewProgress.percent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-300" style={{ width: `${previewProgress.percent}%` }} />
+              </div>
+              <div className="text-[10px] text-[#cfc5e0]">
+                {previewProgress.beatsDone}/{previewProgress.totalBeats} beats · {previewProgress.message}
+              </div>
+            </div>
+          )}
+
+          {storyboard && (
+            <details className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3" open>
+              <summary className="cursor-pointer text-xs font-bold text-white">
+                Timeline / Beats · {storyboard.beats.length} cảnh · chỉnh nhanh lời thoại
+              </summary>
+              <div className="mt-2 max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                {storyboard.beats.map((beat, index) => (
+                  <div key={beat.beatId} className="grid grid-cols-[70px_1fr] gap-2 items-start rounded-lg bg-[#191626] p-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        handleScrub(beat.startSec);
+                      }}
+                      className="text-left text-[10px] font-mono text-amber-200 hover:text-white"
+                      title="Tới beat này trong preview"
+                    >
+                      {beat.beatId}<br />{beat.startSec.toFixed(1)}s
+                    </button>
+                    <textarea
+                      aria-label={`Lời thoại ${beat.beatId}`}
+                      rows={2}
+                      value={beat.speech?.text || ''}
+                      onChange={(event) => {
+                        const text = event.target.value;
+                        setStoryboard((current) => current ? {
+                          ...current,
+                          beats: current.beats.map((item, beatIndex) => beatIndex === index
+                            ? { ...item, speech: { ...item.speech, text } }
+                            : item),
+                        } : current);
+                      }}
+                      className="w-full resize-y rounded-md bg-[#110f1a] border border-[#342c4e] px-2 py-1 text-[11px] text-[#e9e3f8] focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
 
           {/* Status & Shot Variety QA Bar */}
           <div className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3 space-y-2 text-xs">
@@ -676,26 +1202,59 @@ export const EngineV7Panel: React.FC = () => {
             )}
           </div>
 
+          {/* Real-time Async Export Progress Bar */}
+          {exportProgress && isBusy && (
+            <div className="bg-[#120f1e] border border-amber-400/40 rounded-xl p-3 space-y-1.5 text-xs font-mono">
+              <div className="flex items-center justify-between text-amber-200 gap-2">
+                <span className="truncate">{exportProgress.message}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-extrabold">{exportProgress.percent}%</span>
+                  {activeExportJobIdRef.current && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelExportV7()}
+                      disabled={cancelExportRequestedRef.current}
+                      className="px-2 py-1 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 disabled:opacity-50"
+                    >
+                      {cancelExportRequestedRef.current ? 'Đang hủy…' : 'Hủy'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-300"
+                  style={{ width: `${exportProgress.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Rendered MP4 Output Card */}
           {exportResult && (
             <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4" />
+                <span className="text-xs font-extrabold text-emerald-200 flex items-center gap-1.5 truncate">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
                   Đã xuất & lưu vào Creator Hub: {exportResult.filename}
                 </span>
-                <a
-                  href={exportResult.videoUrl}
-                  download={exportResult.filename}
-                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1"
+                <button
+                  type="button"
+                  data-testid="btn-download-v7-mp4"
+                  disabled={isDownloadingMp4}
+                  onClick={() => void handleDownloadMp4V7()}
+                  className="shrink-0 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center gap-1"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Tải MP4
-                </a>
+                  {isDownloadingMp4 ? 'Đang tải...' : 'Tải MP4'}
+                </button>
               </div>
               <video
-                src={exportResult.videoUrl}
+                key={exportResult.previewUrl}
+                src={exportResult.previewUrl}
                 controls
+                playsInline
+                preload="metadata"
                 className="w-full max-h-[340px] rounded-lg bg-black"
               />
             </div>
@@ -720,22 +1279,39 @@ export const EngineV7Panel: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              disabled={!storyboard}
+              disabled={!storyboard?.audioUrl}
+              title={storyboard?.audioUrl ? 'Play preview có âm thanh' : 'Build Preview để tạo giọng đọc trước'}
               className="p-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold"
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={totalDur}
-              step={0.033}
-              value={Math.min(currentTime, totalDur)}
-              onChange={(e) => handleScrub(Number(e.target.value))}
-              className="flex-1 accent-amber-400"
-            />
+            <div className="flex-1 flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={totalDur}
+                step={0.033}
+                value={Math.min(currentTime, totalDur)}
+                onChange={(e) => handleScrub(Number(e.target.value))}
+                className="flex-1 accent-amber-400"
+                aria-label="Tua timeline preview"
+              />
+              <div className="flex items-center gap-1.5" title="Âm lượng xem trước">
+                <Volume2 className="w-3.5 h-3.5 text-sky-300" />
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={previewVolume}
+                  onChange={(e) => setPreviewVolume(Number(e.target.value))}
+                  className="w-16 accent-sky-400"
+                  aria-label="Âm lượng preview"
+                />
+              </div>
+            </div>
             <span className="text-[11px] font-mono text-[#d4cbe8] w-20 text-right">
-              {currentTime.toFixed(1)}s / {totalDur.toFixed(1)}s
+              {formatClock(currentTime)} / {formatClock(totalDur)}
             </span>
           </div>
 

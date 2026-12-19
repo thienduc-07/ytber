@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "svgGeometryValidated": 12,
+  "placeholderTextSvgCount": 0,
+  "cutoffTickerCount": 0,
+  "wrongZoneBackgroundCount": 0,
+  "faceSafeStagingChecks": {
+    "b01": true,
+    "b04": true,
+    "b05": true,
+    "b06": true
+  },
+  "notes": "Frame pixels also visually inspected; character/screen shot framings have no actor inside the TV or Polaroid plane."
+}

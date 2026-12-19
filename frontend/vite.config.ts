@@ -11,8 +11,8 @@ export default defineConfig({
         target: process.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000',
         changeOrigin: true,
         secure: false,
-        timeout: 240000,
-        proxyTimeout: 240000,
+        timeout: 900000,
+        proxyTimeout: 900000,
       },
       '/static': {
         target: process.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000',

@@ -358,6 +358,8 @@ async def synthesize_v7_storyboard_audio_stream(
         "event": "progress",
         "stage": "prepare",
         "percent": 5,
+        "completedBeats": 0,
+        "totalBeats": len(beats),
         "message": f"V7 3D Hybrid: Chuẩn bị tổng hợp giọng đọc cho {len(beats)} beats...",
     }
 
@@ -399,6 +401,12 @@ async def synthesize_v7_storyboard_audio_stream(
                 beat_pcms[b_idx] = pcm_u
                 tts_engine_used = eng_u
                 locked_voice_used = vid_u
+                yield {
+                    "event": "progress", "stage": "tts",
+                    "percent": 5 + int(27 * (k + 1) / max(1, len(narrator_jobs))),
+                    "completedBeats": len(beat_pcms), "totalBeats": len(beats),
+                    "message": f"Đang tạo giọng đọc {k + 1}/{len(narrator_jobs)}...",
+                }
         elif narrator_jobs:
             narr_texts = [t for _, t in narrator_jobs]
             n_chunks = max(1, min(len(narr_texts), int(math.ceil(len(narr_texts) / 4.5))))
@@ -409,12 +417,17 @@ async def synthesize_v7_storyboard_audio_stream(
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
                 num_chunks=n_chunks,
-                timeout_sec=14.0,
+                timeout_sec=30.0,
                 max_attempts=3,
             )
             if batch_pcms is not None and len(batch_pcms) == len(narrator_jobs):
                 for (b_idx, _), pcm in zip(narrator_jobs, batch_pcms):
                     beat_pcms[b_idx] = pcm
+                yield {
+                    "event": "progress", "stage": "tts", "percent": 32,
+                    "completedBeats": len(beat_pcms), "totalBeats": len(beats),
+                    "message": f"Đã tạo giọng đọc cho {len(beat_pcms)}/{len(beats)} beats...",
+                }
             else:
                 recovered: List[Optional[np.ndarray]] = []
                 for k, (b_idx, n_txt) in enumerate(narrator_jobs):
@@ -428,10 +441,16 @@ async def synthesize_v7_storyboard_audio_stream(
                         tmp_dir=tmp_dir,
                         scene_idx=k,
                         sample_rate=sr,
-                        timeout_sec=8.0,
+                        timeout_sec=22.0,
                         max_attempts=1,
                     )
                     recovered.append(pcm)
+                    yield {
+                        "event": "progress", "stage": "tts",
+                        "percent": 5 + int(27 * (k + 1) / max(1, len(narrator_jobs))),
+                        "completedBeats": k + 1, "totalBeats": len(beats),
+                        "message": f"Đang tổng hợp giọng đọc beat {k + 1}/{len(narrator_jobs)}...",
+                    }
                 if any(p is None for p in recovered):
                     uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
                         narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
@@ -443,34 +462,51 @@ async def synthesize_v7_storyboard_audio_stream(
                 else:
                     for (b_idx, _), pcm in zip(narrator_jobs, recovered):
                         beat_pcms[b_idx] = pcm  # type: ignore
+                yield {
+                    "event": "progress", "stage": "tts", "percent": 32,
+                    "completedBeats": len(beat_pcms), "totalBeats": len(beats),
+                    "message": f"Đã tạo giọng đọc cho {len(beat_pcms)}/{len(beats)} beats...",
+                }
 
         dialogue_voices_used: List[str] = []
         if dialogue_jobs:
             dlg_rate = "-4%" if is_slow_dread else "+4%"
-            by_voice: Dict[str, List[Tuple[int, str, str, float, str]]] = {}
+            by_voice: Dict[Tuple[str, str], List[Tuple[int, str, str, float, str]]] = {}
             male_order: List[str] = []
             male_palette = [(-1.4, "deep_radio"), (1.6, "crisp_bright"), (-2.2, "vintage_mid")]
             for b_idx, d_txt, spk_id, sp in dialogue_jobs:
                 c_spec = cast_by_id.get(spk_id)
                 rv = resolve_v7_dialogue_voice_preserving_gender(c_spec, unified_cfg)
                 dv = rv["edgeVoiceId"]
-                shift = float(sp["voicePitchShift"]) if sp.get("voicePitchShift") is not None else float(rv["pitchShift"])
+                pitch_value = sp.get("voicePitchShift", sp.get("pitch"))
+                shift = float(pitch_value) if pitch_value is not None else float(rv["pitchShift"])
                 eq_p = str(rv["eqProfile"])
-                if rv["gender"] == "male" and sp.get("voicePitchShift") is None:
+                if rv["gender"] == "male" and pitch_value is None:
                     if spk_id not in male_order:
                         male_order.append(spk_id)
                     m_rank = male_order.index(spk_id)
                     if abs(shift) < 0.6 or m_rank > 0:
                         shift, eq_p = male_palette[m_rank % len(male_palette)]
-                by_voice.setdefault(dv, []).append((b_idx, d_txt, spk_id, shift, eq_p))
+                rate_value = str(
+                    sp.get("rate")
+                    or sp.get("ttsRateOffset")
+                    or beats[b_idx].get("ttsRateOffset")
+                    or (c_spec or {}).get("rate")
+                    or dlg_rate
+                ).strip()
+                if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", rate_value):
+                    rate_value = f"{float(rate_value):+g}%"
+                if not re.fullmatch(r"[+-]\d+(?:\.\d+)?%", rate_value):
+                    rate_value = dlg_rate
+                by_voice.setdefault((dv, rate_value), []).append((b_idx, d_txt, spk_id, shift, eq_p))
 
-            for dv, grp in by_voice.items():
+            for (dv, dialogue_rate), grp in by_voice.items():
                 await asyncio.sleep(0.25)
                 dv_texts = [g[1] for g in grp]
                 dv_pcms = await _synthesize_batch_chunks_locked(
                     scene_texts=dv_texts,
                     locked_voice=dv,
-                    rate=dlg_rate,
+                    rate=dialogue_rate,
                     tmp_dir=tmp_dir,
                     sample_rate=sr,
                     num_chunks=1 if len(dv_texts) <= 8 else 2,
@@ -481,7 +517,7 @@ async def synthesize_v7_storyboard_audio_stream(
                     dv_pcms = []
                     for gi, g in enumerate(grp):
                         p = await _synthesize_sentence_edge_tts_locked(
-                            g[1], dv, dlg_rate, tmp_dir, 600 + gi, sr,
+                            g[1], dv, dialogue_rate, tmp_dir, 600 + gi, sr,
                             timeout_sec=8.0, max_attempts=1,
                         )
                         if p is None:
@@ -494,6 +530,11 @@ async def synthesize_v7_storyboard_audio_stream(
                     beats[b_idx]["speech"]["voiceId"] = dv
                     if dv not in dialogue_voices_used:
                         dialogue_voices_used.append(dv)
+                yield {
+                    "event": "progress", "stage": "tts", "percent": 38,
+                    "completedBeats": len(beat_pcms), "totalBeats": len(beats),
+                    "message": f"Đã tạo đủ giọng cho {len(beat_pcms)}/{len(beats)} beats...",
+                }
 
         # Exact Audio-to-Beat Boundary Lock + 0.85s Final Tail Padding
         cursor_frame = 0
@@ -509,20 +550,18 @@ async def synthesize_v7_storyboard_audio_stream(
             is_last_beat = idx == len(beats) - 1
             raw_pcm = beat_pcms.get(idx)
             if raw_pcm is None or len(raw_pcm) < int(0.2 * sr):
-                raw_pcm = np.zeros(int(1.6 * sr), dtype=np.float32)
+                raise RuntimeError(f"Không có lời đọc TTS hợp lệ cho beat {b.get('beatId') or idx + 1}; từ chối tạo preview câm.")
 
             trimmed = trim_silence_pcm_max_pause(raw_pcm, sample_rate=sr, max_pause_sec=max_pause)
-            cur_mode = str((b.get("speech") or {}).get("mode") or "narrator")
-            next_mode = str((beats[idx + 1].get("speech") or {}).get("mode") or "narrator") if idx + 1 < len(beats) else cur_mode
-            is_handoff = (cur_mode != next_mode) and (not is_slow_dread)
             lead_sec = 0.08 if is_slow_dread else 0.04
-            beat_pause_sec = 0.36 if is_slow_dread else (0.16 if is_handoff else 0.20)
+            beat_pause_sec = 0.36 if is_slow_dread else 0.25
             tail_extra_sec = 0.85 if is_last_beat else 0.0
             tts_audio_dur = max(0.35, len(trimmed) / float(sr))
 
-            declared_dur = float(b.get("durationSec") or 1.4)
             min_audio_slot = lead_sec + tts_audio_dur + beat_pause_sec + tail_extra_sec
-            actual_beat_dur = min_audio_slot if is_handoff else max(min_audio_slot, declared_dur + tail_extra_sec)
+            # Use measured speech length plus the requested 250 ms breath. Declared
+            # placeholder durations must not stretch or truncate the audio timeline.
+            actual_beat_dur = min_audio_slot
 
             frame_count = max(30, int(math.ceil(actual_beat_dur * fps)))
             target_samples = int(round(frame_count * sr / float(fps)))
@@ -553,6 +592,8 @@ async def synthesize_v7_storyboard_audio_stream(
             b["endSec"] = end_sec
             b["audioEndSec"] = round(speech_end, 3)
             b["durationSec"] = round(frame_count / float(fps), 3)
+            b["speech"]["audioDurationSec"] = round(tts_audio_dur, 3)
+            b["speech"]["actualDurationSec"] = round(tts_audio_dur + beat_pause_sec, 3)
             b["bgmMood"] = beat_moods[idx] if idx < len(beat_moods) else "explainer_bright"
             b["speech"]["startSec"] = round(speech_start, 3)
             b["speech"]["endSec"] = round(speech_end, 3)
@@ -594,6 +635,14 @@ async def synthesize_v7_storyboard_audio_stream(
             beat_meta_for_sfx.append((idx, captions, b))
             padded_clips.append(clip)
             cursor_frame += frame_count
+            yield {
+                "event": "progress",
+                "stage": "timing",
+                "percent": 40 + int(50 * (idx + 1) / max(1, len(beats))),
+                "completedBeats": idx + 1,
+                "totalBeats": len(beats),
+                "message": f"Đã đo thời lượng và khóa timeline {idx + 1}/{len(beats)} beats...",
+            }
 
         sb["totalFrames"] = cursor_frame
         sb["totalDurationSec"] = round(cursor_frame / float(fps), 3)
@@ -707,6 +756,10 @@ async def synthesize_v7_storyboard_audio_stream(
         "event": "complete",
         "stage": "done",
         "percent": 100,
+        "completedBeats": len(beats),
+        "totalBeats": len(beats),
+        "durationSec": sb["totalDurationSec"],
+        "ttsEngineUsed": tts_engine_used,
         "message": f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s)",
         "storyboard": sb,
         "audio_meta": {

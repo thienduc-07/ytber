@@ -281,6 +281,7 @@ export interface Object3DSpecV7 {
 export interface ZoneV7 {
   id: string;
   name: string;
+  palette?: { wall?: string; floor?: string; accent?: string; trim?: string };
   topology: TopologySpecV7 & { groundType?: string };
   atmosphere?: AtmosphereSpecV7;
   environment?: EnvironmentSpecV7;

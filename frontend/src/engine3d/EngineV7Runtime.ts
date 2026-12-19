@@ -15,12 +15,11 @@
 import * as THREE from 'three';
 import type {
   BeatV7,
-  CharacterStagingV7,
   DebugStateV7,
   StoryboardV7,
   ZoneV7,
 } from './typesV7';
-import { CameraDirectorV7 } from './CameraDirectorV7';
+import { CameraDirectorV7, resolveCharacterStagingPositions } from './CameraDirectorV7';
 import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
@@ -175,25 +174,23 @@ export class EngineV7Runtime {
       })
     );
 
-    const channelBrand = sb.channelBrand || 'YTBER';
-
     // 2. Build all zones up-front (isolated via `zone.root.visible = false` except active zone!)
     for (const z of sb.world?.zones || []) {
       const zRoot = new THREE.Group();
       zRoot.name = `zone_root_${z.id}`;
       zRoot.visible = false;
 
-      const topology = buildZoneTopologyV7(z, channelBrand, this.bag, this.svgCache);
+      const topology = buildZoneTopologyV7(z, this.bag, this.svgCache);
       zRoot.add(topology.group);
 
       const objects = new Map<string, AssembledObjectV7>();
       for (const objSpec of z.objects3D || []) {
-        const assembled = assembleObject3DV7(objSpec, channelBrand, this.bag, this.svgCache);
+        const assembled = assembleObject3DV7(objSpec, this.bag, this.svgCache);
         zRoot.add(assembled.root);
         objects.set(objSpec.id, assembled);
       }
 
-      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, channelBrand, this.bag, this.svgCache);
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache);
       for (const handle of modifiers.values()) {
         zRoot.add(handle.group);
       }
@@ -276,8 +273,6 @@ export class EngineV7Runtime {
 
     const sb = this.storyboard;
     const { beat, prevBeat, beatNorm, isLastBeat } = this.findBeatAtTime(timeSec);
-    const channelBrand = sb.channelBrand || 'YTBER';
-
     // 1. ACTIVE ZONE ISOLATION 100% — ONLY `beat.zoneId` is visible!
     const visibleZoneIds: string[] = [];
     let activeZone: MountedZoneV7 | undefined;
@@ -354,9 +349,6 @@ export class EngineV7Runtime {
     }
 
     const renderedCharacterIds: string[] = [];
-    const seenChars = new Set<string>();
-    const rawStaging = beat.staging || [];
-
     // Compute RMS amplitude deterministically from `beat.rmsEnvelope`
     const rmsArr = beat.rmsEnvelope || [];
     let rmsAmp = 0.0;
@@ -373,35 +365,7 @@ export class EngineV7Runtime {
       beat.speech?.mode === 'dialogue' ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null : null;
 
     // Position every staged character (enforcing `|dx| >= 0.58m` clearance!)
-    const placedX: number[] = [];
-    const stagingWithPos: Array<{ st: CharacterStagingV7; pos: [number, number, number] }> = [];
-    for (const st of rawStaging) {
-      if (seenChars.has(st.characterId)) continue; // Zero-Regression: Strict Single-Instance Lock!
-      seenChars.add(st.characterId);
-      const p0 = st.position || [0, 0, 1.5];
-      const p1 = st.endPosition || p0;
-      let px = p0[0] + (p1[0] - p0[0]) * beatNorm;
-      const py = p0[1] + (p1[1] - p0[1]) * beatNorm;
-      const pz = p0[2] + (p1[2] - p0[2]) * beatNorm;
-
-      // Apply entry/exit motion
-      if (st.entryMotion === 'exit_offscreen') {
-        const dir = st.entryDirection === 'left' ? -1 : 1;
-        px += dir * beatNorm * beatNorm * 9.0;
-      } else if (st.entryMotion === 'enter_from_side') {
-        const dir = st.entryDirection === 'right' ? 1 : -1;
-        px += dir * Math.pow(1 - beatNorm, 2) * 6.0;
-      }
-
-      // Enforce `|dx| >= 0.58m` minimum horizontal clearance
-      for (const ox of placedX) {
-        if (Math.abs(px - ox) < 0.58) {
-          px = ox + (px >= ox ? 0.62 : -0.62);
-        }
-      }
-      placedX.push(px);
-      stagingWithPos.push({ st, pos: [px, py, pz] });
-    }
+    const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
@@ -426,7 +390,6 @@ export class EngineV7Runtime {
         isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId),
         rmsAmplitude: rmsAmp,
         closeNeighbor,
-        channelBrand,
         svgCache: this.svgCache,
       });
       renderedCharacterIds.push(st.characterId);
@@ -475,7 +438,7 @@ export class EngineV7Runtime {
       ctx.stroke();
 
       const badgeR = Math.round(W * 0.082);
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = activeZone?.spec.palette?.accent || '#FACC15';
       ctx.strokeStyle = INK_HEX;
       ctx.lineWidth = Math.max(8, Math.round(W * 0.01));
       ctx.beginPath();
@@ -518,12 +481,19 @@ export class EngineV7Runtime {
 
     // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
     if (beat.topPillLabel) {
-      this.drawTopYellowPill(ctx, W, H, beat.topPillLabel);
+      this.drawTopAccentPill(ctx, W, H, beat.topPillLabel, activeZone?.spec.palette?.accent);
     }
 
     // 5.5 Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
     if (!beat.explainerDisabled && beat.explainerOverlays?.length) {
-      drawExplainerOverlaysLayer(ctx, W, H, beat.explainerOverlays, beatNorm);
+      const accent = activeZone?.spec.palette?.accent;
+      drawExplainerOverlaysLayer(
+        ctx,
+        W,
+        H,
+        beat.explainerOverlays.map((overlay) => ({ ...overlay, accentColor: overlay.accentColor || accent })),
+        beatNorm,
+      );
     }
 
     // 6. Safe Action Overlays (clamped strictly inside `[10%, 90%] x [12%, 34%]` above character heads!)
@@ -580,7 +550,7 @@ export class EngineV7Runtime {
     };
   }
 
-  private drawTopYellowPill(ctx: CanvasRenderingContext2D, W: number, H: number, text: string): void {
+  private drawTopAccentPill(ctx: CanvasRenderingContext2D, W: number, H: number, text: string, accentColor?: string): void {
     const label = text.trim().toUpperCase();
     if (!label) return;
     const fontSize = Math.round(W * 0.056);
@@ -600,8 +570,8 @@ export class EngineV7Runtime {
     ctx.roundRect(x + 6, y + 8, pillW, pillH, pillH * 0.45);
     ctx.fill();
 
-    // Crisp yellow pill + thick `#18181D` border
-    ctx.fillStyle = '#FACC15';
+    // Palette-led accent pill + thick `#18181D` border.
+    ctx.fillStyle = accentColor || '#FACC15';
     ctx.strokeStyle = INK_HEX;
     ctx.lineWidth = Math.max(6, Math.round(W * 0.008));
     ctx.beginPath();
@@ -703,7 +673,8 @@ export class EngineV7Runtime {
     const speakerLabel = speakerId
       ? this.storyboard?.cast?.find((character) => character.id === speakerId)?.name || speakerId
       : null;
-    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel);
+    const accent = this.mountedZones.get(beat.zoneId)?.spec.palette?.accent || '#FACC15';
+    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent);
     return words.join(' ');
   }
 

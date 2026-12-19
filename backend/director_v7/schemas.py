@@ -291,7 +291,7 @@ class ModifierSpecV7(BaseModel):
     rulerOrientation: Literal["vertical", "horizontal"] = "vertical"
     rulerOffset: List[float] = Field(default_factory=lambda: [2.2, 0.0, 0.0])
     # `diegetic_screen` params
-    screenTitle: str = "CHỈ SỐ"
+    screenTitle: str = ""
     fromValue: float = 0.0
     toValue: float = 100.0
     unit: str = "%"
@@ -349,7 +349,7 @@ class CastMemberV7(BaseModel):
     headgear: str = "none"
     customHeadgearSvg: Optional[str] = None
     customBadgeSvg: Optional[str] = None
-    outfitStyle: str = "worker_vest"
+    outfitStyle: str = "casual_street"
     primaryColor: str = "#1E3A5F"
     secondaryColor: str = "#F8FAFC"
     accentColor: str = "#FACC15"

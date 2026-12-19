@@ -9,7 +9,7 @@
  *   - STRICT Lip-Sync Gate: mouth ONLY opens when `isSpeaking === true` (`lipSyncTargetId === id`).
  *   - ALL 7 Two-Hand Prop Actions (`twirl_prop`, `bend_and_snap_back`, `snap_in_half`,
  *     `hold_and_squeeze`, `present_board`, `pass_to_character`, `count_fingers`).
- *   - Cap synced 100% to `primaryColor` + `accentColor` badge, `hard_hat` with `<BRAND>`,
+ *   - Cap synced 100% to `primaryColor` + `accentColor` badge, with no injected channel text,
  *     `customHeadgearSvg`, `customBadgeSvg`, and `attachSlot: "seated"` + `seatbelt`.
  */
 
@@ -24,7 +24,6 @@ export interface CharacterRenderParamsV7 {
   isSpeaking: boolean;
   rmsAmplitude: number;
   closeNeighbor: boolean;
-  channelBrand: string;
   svgCache?: Map<string, HTMLImageElement>;
 }
 
@@ -107,7 +106,7 @@ export class CharacterRigV7 {
    * Deterministically redraws the 2D expressive cartoon rig for the exact frame state.
    */
   renderFrame(params: CharacterRenderParamsV7): void {
-    const { staging, beatNorm, timeSec, isSpeaking, rmsAmplitude, closeNeighbor, channelBrand, svgCache } = params;
+    const { staging, beatNorm, timeSec, isSpeaking, rmsAmplitude, closeNeighbor, svgCache } = params;
     const ctx = this.ctx;
     const W = 768;
     const H = 1024;
@@ -115,7 +114,7 @@ export class CharacterRigV7 {
 
     const cx = W / 2;
     const isSeated = staging.attachSlot === 'seated';
-    const primary = this.spec.primaryColor || '#1D4ED8';
+    const primary = String(staging.appearanceOverride?.primaryColor || this.spec.primaryColor || '#1D4ED8');
     const secondary = this.spec.secondaryColor || '#F8FAFC';
     const accent = this.spec.accentColor || '#FACC15';
     const tintOverride = FACE_TINT_COLORS[staging.faceTint || 'normal'];
@@ -138,6 +137,14 @@ export class CharacterRigV7 {
       pose = 'point_up';
     } else if (/(hold_tablet|holding_tablet|tablet|clipboard|hold_prop|present|máy tính bảng)/.test(combinedPose)) {
       pose = 'hold_tablet';
+    } else if (/(hold_flashlight|flashlight|đèn pin)/.test(combinedPose)) {
+      pose = 'hold_flashlight';
+    } else if (/(hold_doll|ôm búp bê|búp bê|cradle_doll)/.test(combinedPose)) {
+      pose = 'hold_doll';
+    } else if (/(run_crouch|running|chạy|quay đầu chạy)/.test(combinedPose)) {
+      pose = 'run_crouch';
+    } else if (/(fear_crouch|khụy gối|khuỵu gối|co rúm)/.test(combinedPose)) {
+      pose = 'fear_crouch';
     } else if (/(deep_breath|breathing|inhale|relieved|relief|celebrat|arms_wide|thở phào|hít sâu)/.test(combinedPose)) {
       pose = 'deep_breath';
     } else if (/(idle_confident|confident|hands_on_hips|akimbo|tự tin|chống nạnh)/.test(combinedPose)) {
@@ -153,7 +160,8 @@ export class CharacterRigV7 {
     }
 
     const isFalling = pose === 'panic_fall';
-    const isCrouching = pose === 'cover_ears' || pose === 'shield_head';
+    const isRunning = pose === 'run_crouch';
+    const isCrouching = pose === 'cover_ears' || pose === 'shield_head' || pose === 'fear_crouch';
     const isBreathRelief = pose === 'deep_breath';
     const isPointingUp = pose === 'point_up';
 
@@ -166,8 +174,11 @@ export class CharacterRigV7 {
         : 0;
     let bodyTilt = 0;
     if (isCrouching) {
-      actionBounce += 28 + Math.sin(timeSec * 28) * 3.5;
-      bodyTilt = pose === 'shield_head' ? -0.07 : Math.sin(timeSec * 24) * 0.05;
+      actionBounce += (pose === 'fear_crouch' ? 48 : 28) + Math.sin(timeSec * 8) * 2.2;
+      bodyTilt = pose === 'shield_head' ? -0.07 : pose === 'fear_crouch' ? 0.10 : Math.sin(timeSec * 8) * 0.015;
+    } else if (isRunning) {
+      actionBounce += Math.sin(timeSec * 16) * 11;
+      bodyTilt = 0.17;
     } else if (isFalling) {
       actionBounce -= 38 + Math.sin(timeSec * 14) * 14;
       bodyTilt = Math.sin(timeSec * 7.5) * 0.24;
@@ -203,7 +214,9 @@ export class CharacterRigV7 {
     for (const side of [-1, 1]) {
       const lx = cx + side * legSpread;
       const kickOffY = isFalling ? (side < 0 ? -36 + Math.sin(timeSec * 18) * 18 : -18 - Math.sin(timeSec * 18) * 18) : 0;
-      const kickRot = isFalling ? side * (0.28 + Math.sin(timeSec * 16) * 0.14) : 0;
+      const runSwing = isRunning ? Math.sin(timeSec * 16 + side * Math.PI) : 0;
+      const runOffset = isRunning ? runSwing * 36 : 0;
+      const kickRot = isFalling ? side * (0.28 + Math.sin(timeSec * 16) * 0.14) : isRunning ? runSwing * 0.24 : 0;
       ctx.save();
       if (kickRot !== 0) {
         ctx.translate(lx, hipY);
@@ -212,21 +225,23 @@ export class CharacterRigV7 {
       }
       ctx.fillStyle = '#1E293B';
       ctx.beginPath();
-      ctx.roundRect(lx - 22, hipY - 12, 44, shoeY + kickOffY - hipY + 10, 18);
+      ctx.roundRect(lx - 22, hipY - 12, 44, shoeY + kickOffY + runOffset - hipY + 10, 18);
       ctx.fill();
       ctx.stroke();
 
       // Clean cartoon rounded shoe
       ctx.fillStyle = '#334155';
       ctx.beginPath();
-      ctx.ellipse(lx + side * 12, shoeY + kickOffY, 38, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(lx + side * 12, shoeY + kickOffY + runOffset, 38, 18, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
 
-    // 2. TORSO (clean smooth pill/tapered cartoon body; `lab_coat` ALWAYS crisp white coat + lapels + pocket!)
-    const outfit = (this.spec.outfitStyle || 'casual_street').toLowerCase();
+    // 2. TORSO (outfit is derived from the cast description and stays consistent across beats)
+    const outfit = String(staging.appearanceOverride?.outfitStyle || this.spec.outfitStyle || 'casual_street').toLowerCase();
+    const isAoDai = outfit === 'ao_dai';
+    const isGuardUniform = outfit === 'guard_uniform';
     const torsoColor = outfit === 'lab_coat' ? '#F8FAFC' : primary;
     ctx.fillStyle = torsoColor;
     ctx.strokeStyle = INK_HEX;
@@ -236,8 +251,70 @@ export class CharacterRigV7 {
     ctx.fill();
     ctx.stroke();
 
+    if (isAoDai) {
+      // Traditional long tunic with two split front panels over visible trousers.
+      const robeBottom = Math.min(footY - 118, hipY + 122);
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + side * 70, hipY - 4);
+        ctx.lineTo(cx + side * 94, hipY + 42);
+        ctx.lineTo(cx + side * 82, robeBottom);
+        ctx.lineTo(cx + side * 28, robeBottom - 9);
+        ctx.lineTo(cx + side * 34, hipY + 28);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.fillStyle = secondary || '#F8FAFC';
+      ctx.beginPath();
+      ctx.moveTo(cx - 26, shoulderY - 10);
+      ctx.lineTo(cx + 26, shoulderY - 10);
+      ctx.lineTo(cx + 18, shoulderY + 56);
+      ctx.lineTo(cx, shoulderY + 74);
+      ctx.lineTo(cx - 18, shoulderY + 56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Outfit detail: shirt collar / lapel / lab coat pockets / worker vest stripes / tie
-    if (outfit === 'worker_vest') {
+    if (isGuardUniform) {
+      // Pale-blue security shirt with shoulder boards, chest pocket, and simple badge.
+      ctx.fillStyle = secondary || '#EAF5FA';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 7;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.roundRect(cx + side * 54 - 28, shoulderY + 4, 56, 20, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(cx + 28, shoulderY + 58, 44, 42);
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.arc(cx + 50, shoulderY + 79, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = secondary || '#EAF5FA';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, shoulderY - 8);
+      ctx.lineTo(cx, shoulderY + 28);
+      ctx.lineTo(cx + 18, shoulderY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1E3A5F';
+      ctx.beginPath();
+      ctx.arc(cx, shoulderY + 108, 8, 0, Math.PI * 2);
+      ctx.arc(cx, shoulderY + 148, 8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (outfit === 'worker_vest') {
       ctx.fillStyle = accent;
       ctx.fillRect(cx - 72, shoulderY + 30, 26, hipY - shoulderY - 24);
       ctx.fillRect(cx + 46, shoulderY + 30, 26, hipY - shoulderY - 24);
@@ -374,9 +451,14 @@ export class CharacterRigV7 {
     ctx.fill();
     ctx.stroke();
 
-    // Soft rosy pink cheeks (authentic `video_1.mp4` charm!)
-    ctx.fillStyle =
-      staging.faceTint === 'sick_green' ? 'rgba(101, 163, 13, 0.35)' : 'rgba(244, 114, 182, 0.42)';
+    // Match cheek color to the current expression tint; fear removes the warm blush.
+    ctx.fillStyle = staging.faceTint === 'sick_green'
+      ? 'rgba(101, 163, 13, 0.35)'
+      : staging.faceTint === 'pale_blue'
+        ? 'rgba(96, 165, 250, 0.20)'
+        : staging.faceTint === 'normal'
+          ? 'rgba(244, 114, 182, 0.42)'
+          : 'rgba(244, 114, 182, 0.18)';
     ctx.beginPath();
     ctx.ellipse(cx - 64, headY + 34, 24, 14, 0, 0, Math.PI * 2);
     ctx.ellipse(cx + 64, headY + 34, 24, 14, 0, 0, Math.PI * 2);
@@ -659,11 +741,6 @@ export class CharacterRigV7 {
       ctx.roundRect(cx - headR - 22, headY - 52, (headR + 22) * 2, 26, 12);
       ctx.fill();
       ctx.stroke();
-      // Diegetic channel brand on helmet front!
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '900 22px "Arial Rounded MT Bold", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(channelBrand.toUpperCase().slice(0, 8), cx, headY - 82);
     } else if (hg === 'bowler_hat') {
       ctx.fillStyle = '#1E1B18';
       ctx.strokeStyle = INK_HEX;
@@ -792,6 +869,74 @@ export class CharacterRigV7 {
         const hy = headY - headR - 18;
         drawArmPath(sx, sy, ex, ey, hx, hy, 28);
       }
+      return;
+    }
+
+    if (pose === 'fear_crouch') {
+      const tremble = Math.sin(timeSec * 8) * 3;
+      drawArmPath(cx - 96, shoulderY + 34, cx - 82, shoulderY + 118, cx - 36, shoulderY + 146 + tremble, 25);
+      drawArmPath(cx + 96, shoulderY + 34, cx + 82, shoulderY + 118, cx + 36, shoulderY + 146 - tremble, 25);
+      return;
+    }
+
+    if (pose === 'run_crouch') {
+      const swing = Math.sin(timeSec * 16) * 30;
+      drawArmPath(cx - 96, shoulderY + 30, cx - 156, shoulderY + 88 - swing, cx - 128, shoulderY + 138 - swing, 25);
+      drawArmPath(cx + 96, shoulderY + 30, cx + 156, shoulderY + 88 + swing, cx + 128, shoulderY + 138 + swing, 25);
+      return;
+    }
+
+    if (pose === 'hold_flashlight') {
+      const hx = cx + 198;
+      const hy = shoulderY + 66;
+      drawArmPath(cx + 96, shoulderY + 34, cx + 158, shoulderY + 56, hx, hy, 24);
+      ctx.save();
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.moveTo(hx + 14, hy - 14);
+      ctx.lineTo(hx + 172, hy - 70);
+      ctx.lineTo(hx + 172, hy + 70);
+      ctx.lineTo(hx + 14, hy + 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.roundRect(hx - 22, hy - 14, 78, 28, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.roundRect(hx + 42, hy - 10, 16, 20, 5);
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    if (pose === 'hold_doll') {
+      const dollY = shoulderY + 156;
+      drawArmPath(cx - 96, shoulderY + 34, cx - 130, shoulderY + 114, cx - 66, dollY + 8, 25);
+      drawArmPath(cx + 96, shoulderY + 34, cx + 130, shoulderY + 114, cx + 66, dollY + 8, 25);
+      ctx.fillStyle = '#F1C7A5';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(cx, dollY - 22, 31, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.roundRect(cx - 30, dollY + 8, 60, 78, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK_HEX;
+      ctx.beginPath();
+      ctx.arc(cx - 10, dollY - 25, 3.5, 0, Math.PI * 2);
+      ctx.arc(cx + 10, dollY - 25, 3.5, 0, Math.PI * 2);
+      ctx.fill();
       return;
     }
 
@@ -1072,10 +1217,16 @@ export class CharacterRigV7 {
       if (propImg) {
         ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
       } else {
-        ctx.fillStyle = INK_HEX;
-        ctx.font = '900 38px "Arial Rounded MT Bold", Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText((tha.propLabel || 'BẢNG DỮ LIỆU').slice(0, 16), cx, propY + 12);
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(cx - 96, propY - 28);
+        ctx.lineTo(cx + 72, propY - 28);
+        ctx.moveTo(cx - 96, propY + 8);
+        ctx.lineTo(cx + 48, propY + 8);
+        ctx.moveTo(cx - 96, propY + 44);
+        ctx.lineTo(cx + 88, propY + 44);
+        ctx.stroke();
       }
     } else if (tha.kind === 'count_fingers') {
       const count = Math.max(1, Math.min(tha.countMax ?? 3, Math.ceil(beatNorm * (tha.countMax ?? 3))));

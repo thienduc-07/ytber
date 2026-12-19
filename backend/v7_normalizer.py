@@ -29,7 +29,6 @@ from backend.core.asset_scene_compiler import (
     GEMINI_GENERATE_CONTENT_URL,
     build_parallax_backdrop_layers,
     compile_real_prop_to_object3d,
-    default_scenery_props_for_ground_type,
     infer_beat_vfx_effects,
     infer_environment_spec,
     is_surface_or_sky_descriptor,
@@ -145,14 +144,11 @@ _SHOT_CAMERA_PRESETS: Dict[str, Dict[str, Any]] = {
 _TOPOLOGY_STRING_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "enclosed_box": {
         "type": "enclosed_box",
-        "dimensions": [16.0, 8.5, 18.0],
-        "ceilingStyle": "truss_beams",
-        "openings": [
-            {"wall": "back", "shape": "rect", "position": [0.0, 4.2], "size": [4.2, 2.2], "frameColor": "#1E293B", "mullions": 3}
-        ],
-        "floorSurface": {"pattern": "concrete_stripes", "baseColor": "#5B7B8C", "accentColor": "#FACC15", "scale": 1.5},
-        "wallSurface": {"pattern": "metal_panels", "baseColor": "#234876", "accentColor": "#1E3A5F", "scale": 1.4},
-        "ceilingSurface": {"pattern": "metal_panels", "baseColor": "#162B4D", "accentColor": "#0F1D36", "scale": 1.2},
+        "dimensions": [12.0, 7.0, 14.0],
+        "ceilingStyle": "flat",
+        "floorSurface": {"pattern": "solid", "baseColor": "#8B8177", "accentColor": "#A89D91", "scale": 1.5},
+        "wallSurface": {"pattern": "solid", "baseColor": "#77716B", "accentColor": "#938B82", "scale": 1.4},
+        "ceilingSurface": {"pattern": "solid", "baseColor": "#81796F", "accentColor": "#938B82", "scale": 1.2},
     },
     "open_horizon": {
         "type": "open_horizon",
@@ -222,7 +218,7 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
     """
     pal = normalize_palette_to_dict(zone_hint.get("palette"))
     env_spec = infer_environment_spec(zone_hint)
-    ground_type = str(env_spec.get("groundType") or "lab_floor")
+    ground_type = str(env_spec.get("groundType") or "wood_interior")
     env_blob = " ".join(
         str(zone_hint.get(k) or "")
         for k in ("environmentType", "setting", "locationType", "topologyType", "shellType", "theme", "name", "description")
@@ -314,6 +310,16 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
                 expanded["floorSurface"]["pattern"] = "tiles"
                 expanded["wallSurface"]["pattern"] = "solid"
                 expanded["ceilingStyle"] = "flat"
+        # Semantic defaults above choose a suitable material family; the input zone
+        # palette always supplies its final colors so no prior topic's grade leaks in.
+        if pal.get("floor") and expanded.get("floorSurface"):
+            expanded["floorSurface"]["baseColor"] = pal["floor"]
+        if pal.get("accent") and expanded.get("floorSurface"):
+            expanded["floorSurface"]["accentColor"] = pal["accent"]
+        if pal.get("wall") and expanded.get("wallSurface"):
+            expanded["wallSurface"]["baseColor"] = pal["wall"]
+        if pal.get("trim") and expanded.get("wallSurface"):
+            expanded["wallSurface"]["accentColor"] = pal["trim"]
         return expanded
 
     if isinstance(raw_topo, str):
@@ -379,9 +385,9 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
     """
     palette_presets = (
         ("#2563EB", "#F8FAFC", "#FACC15", "casual_street", "short"),
-        ("#F8FAFC", "#1E3A8A", "#0284C7", "lab_coat", "short"),
+        ("#7C3AED", "#F8FAFC", "#38BDF8", "casual_street", "short"),
         ("#EA580C", "#FEF3C7", "#FACC15", "casual_street", "messy"),
-        ("#1E293B", "#F8FAFC", "#FACC15", "modern_suit", "short"),
+        ("#1E293B", "#F8FAFC", "#FACC15", "casual_street", "short"),
         ("#15803D", "#FEF9C3", "#F97316", "casual_street", "short"),
     )
     p_col, s_col, a_col, def_outfit, def_hair = palette_presets[idx % len(palette_presets)]
@@ -389,7 +395,7 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
     name_str = str(c.get("name") or "")
     appearance_str = " ".join(
         str(c.get(k) or "")
-        for k in ("name", "role", "appearance", "description", "outfit", "outfitStyle", "clothing", "visualDescription")
+        for k in ("name", "role", "appearance", "description", "outfit", "outfitStyle", "clothing", "uniform", "visualDescription")
     ).lower()
 
     # 1. Strict Gender Resolution (explicit `gender` ALWAYS wins; word-boundary regex fallback!)
@@ -400,7 +406,7 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
         gender = "female"
     elif _MALE_WORD_RE.search(name_str) or _MALE_WORD_RE.search(appearance_str):
         gender = "male"
-    elif _FEMALE_WORD_RE.search(name_str) or _FEMALE_WORD_RE.search(appearance_str):
+    elif _FEMALE_WORD_RE.search(name_str) or _FEMALE_WORD_RE.search(appearance_str) or any(k in appearance_str for k in ("tiểu thư", "cô gái", "nữ sinh")):
         gender = "female"
     else:
         gender = "male"
@@ -410,8 +416,14 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
         c["voiceId"] = "vi-VN-HoaiMyNeural" if gender == "female" else "vi-VN-NamMinhNeural"
 
     # 2. Strict Outfit Style Resolution
-    if not c.get("outfitStyle"):
-        if any(k in appearance_str for k in ("lab coat", "lab_coat", "blouse", "áo khoác trắng", "áo choàng trắng", "doctor", "bác sĩ", "tiến sĩ", "scientist", "nhà khoa học", "lab")):
+    # Explicit Vietnamese costume descriptions beat broad role defaults. In particular,
+    # a white áo dài is not a lab coat and a security guard is not a scientist.
+    if "áo dài" in appearance_str or "ao dai" in appearance_str:
+        c["outfitStyle"] = "ao_dai"
+    elif any(k in appearance_str for k in ("bảo vệ", "security guard", "guard uniform", "đồng phục bảo vệ")):
+        c["outfitStyle"] = "guard_uniform"
+    elif not c.get("outfitStyle") or c.get("outfitStyle") in ("casual_street", "worker_vest"):
+        if any(k in appearance_str for k in ("áo khoác lab", "lab coat", "lab_coat", "tiến sĩ", "scientist", "nhà khoa học", "bác sĩ", "doctor", "blouse", "phòng thí nghiệm")):
             c["outfitStyle"] = "lab_coat"
         elif any(k in appearance_str for k in ("ceo", "boss", "giám đốc", "lawyer", "luật sư", "suit", "vest", "doanh nhân", "banker")):
             c["outfitStyle"] = "modern_suit"
@@ -452,12 +464,16 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
     char_pal = normalize_palette_to_dict(c.get("palette") or c.get("colors"))
     c.setdefault("skinTone", "#F4C9A8")
     c.setdefault("hairColor", "#1E1B18")
-    if not c.get("primaryColor"):
+    if "áo dài trắng" in appearance_str or "white áo dài" in appearance_str or "white ao dai" in appearance_str:
+        c["primaryColor"] = "#F8FAFC"
+    elif any(k in appearance_str for k in ("đồng phục xanh", "áo bảo vệ xanh", "xanh nhạt", "light blue uniform")):
+        c["primaryColor"] = "#7DB7D8"
+    elif not c.get("primaryColor"):
         if c["outfitStyle"] == "lab_coat":
             c["primaryColor"] = "#F8FAFC"
             c.setdefault("secondaryColor", "#1E3A8A")
             c.setdefault("accentColor", "#0284C7")
-        elif any(k in appearance_str for k in ("áo vàng", "yellow", "hawaii", "cam", "orange")):
+        elif any(k in appearance_str for k in ("áo vàng", "yellow shirt", "áo cam", "orange shirt", "hawaii")):
             c["primaryColor"] = "#F59E0B"
         elif any(k in appearance_str for k in ("áo đỏ", "red")):
             c["primaryColor"] = "#DC2626"
@@ -504,7 +520,7 @@ def _compile_procedural_3d_zone(
     # Attach structured real `environment` spec onto zone
     zone_env = infer_environment_spec(zone)
     zone["environment"] = zone_env
-    ground_type = str(zone_env.get("groundType") or "lab_floor")
+    ground_type = str(zone_env.get("groundType") or "wood_interior")
 
     if not zone.get("atmosphere") or not isinstance(zone.get("atmosphere"), dict) or not zone["atmosphere"].get("skyHorizon"):
         zone["atmosphere"] = _build_procedural_atmosphere(zone, topo_type)
@@ -536,6 +552,7 @@ def _compile_procedural_3d_zone(
         unique_base_hints.append(ph)
 
     beat_only_map: Dict[str, Tuple[Any, List[str]]] = {}
+    hand_props: List[Tuple[Dict[str, Any], Dict[str, Any], str]] = []
     for bi_local, rb in enumerate(raw_beats_in_zone):
         rb_id = str(rb.get("beatId") or rb.get("sceneId") or rb.get("shotId") or rb.get("id") or f"beat_{bi_local + 1:02d}")
         vis = as_dict(rb.get("visual"))
@@ -546,6 +563,12 @@ def _compile_procedural_3d_zone(
         for vp in as_list(vis.get("props") or rb.get("keyProps")):
             if vp is not None and str(vp).strip():
                 cands.append(vp)
+        for stage in as_list(rb.get("staging")):
+            stage_obj = as_dict(stage)
+            action = as_dict(stage_obj.get("twoHandAction"))
+            prop_label = str(action.get("propLabel") or stage_obj.get("heldPropLabel") or "").strip()
+            if prop_label:
+                hand_props.append((stage_obj, action, prop_label))
         for ph in cands:
             lbl = str(ph.get("label") or ph.get("name") or ph.get("id") or "").strip() if isinstance(ph, dict) else str(ph).strip()
             key = lbl.lower()
@@ -566,10 +589,20 @@ def _compile_procedural_3d_zone(
     ]
     ai_svg_map = load_cached_visual_svgs(
         topic_title or str(zone.get("name") or ""),
-        str_labels,
+        str_labels + [label for _, _, label in hand_props],
         palette=pal,
         asset_kind="prop",
     )
+
+    for stage_obj, action, prop_label in hand_props:
+        svg = ai_svg_map.get(prop_label.casefold())
+        if svg:
+            if action:
+                action.setdefault("propSvg", svg)
+                stage_obj["twoHandAction"] = action
+            else:
+                stage_obj.setdefault("heldPropSvg", svg)
+
 
     # Compile real flat-cartoon 3D/SVG props (ZERO plinths, ZERO text cards!)
     if len(objs) < 2:
@@ -602,15 +635,8 @@ def _compile_procedural_3d_zone(
                 slot += 1
                 compiled = True
 
-        # Still < 2 objects? Add authentic scenic props for this `groundType` (NEVER zone-name text signs!)
-        for def_prop in default_scenery_props_for_ground_type(ground_type):
-            if len(objs) >= 2:
-                break
-            synthesized = compile_real_prop_to_object3d(def_prop, len(objs), zone_idx, pal, ai_svg_map=ai_svg_map)
-            if synthesized["id"] not in existing_ids:
-                objs.append(synthesized)
-                existing_ids.add(synthesized["id"])
-                compiled = True
+        # Empty zones stay visually quiet and use their own topology/palette. Do not
+        # seed them with category props such as screens, coffee cups, or aircraft.
 
     # Attach real parallax `backdropSvg` / `backdropLayers` (clean illustration, ZERO giant text board!)
     bl = list(zone.get("backdropLayers") or []) if isinstance(zone.get("backdropLayers"), list) else []
@@ -624,13 +650,13 @@ def _compile_procedural_3d_zone(
     if not bl and (compiled or len(objs) < 2):
         bl = build_parallax_backdrop_layers(ground_type, pal)
         # Mount clean far parallax horizon SVG ONLY for indoor/space/cracked zones where 3D horizon isn't already drawn
-        if ground_type in ("lab_floor", "space_void") and bl and bl[0].get("svgMarkup"):
+        if ground_type == "space_void" and bl and bl[0].get("svgMarkup"):
             lid = bl[0]["id"]
             if f"obj_{lid}" not in existing_ids:
                 objs.append({
                     "id": f"obj_{lid}",
                     "label": lid,
-                    "position": [0.0, 3.2, -7.8 if ground_type == "lab_floor" else -14.0],
+                    "position": [0.0, 3.2, -14.0],
                     "rotation": [0.0, 0.0, 0.0],
                     "scale": [1.0, 1.0, 1.0],
                     "visible": True,
@@ -699,8 +725,7 @@ def _compile_procedural_3d_zone(
             "durationNorm": 1.0,
             "mode": "visual_feed",
             "displayMode": display_mode,
-            "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else ("SƠ ĐỒ KHOA HỌC" if display_mode == "scientific_diagram" else ""),
-            "beaconAlarm": display_mode == "tv_news",
+            "beaconAlarm": False,
         })
         existing_modifier_ids.add(modifier_id)
         compiled = True
@@ -1456,6 +1481,21 @@ def normalize_external_v7_json(
         normalized = True
     data["version"] = "7.0"
     data["engine"] = "v7_3d_hybrid"
+    story_meta = as_dict(data.get("meta"))
+    story_genre = str(story_meta.get("genre") or data.get("genre") or "").strip()
+    story_mood = str(story_meta.get("mood") or data.get("mood") or "").strip()
+    if story_genre:
+        data["genre"] = story_genre
+    elif not data.get("genre"):
+        data["genre"] = "explainer_general"
+    if not data.get("pacingMode"):
+        genre_hint = f"{story_genre} {story_mood}".lower()
+        if any(k in genre_hint for k in ("horror", "kinh dị", "urban_legend", "truyền thuyết đô thị", "mystery", "bí ẩn")):
+            data["pacingMode"] = "slow_dread"
+        elif any(k in genre_hint for k in ("science", "khoa học", "comedy", "hài", "short", "ngắn")):
+            data["pacingMode"] = "fast_viral"
+        else:
+            data["pacingMode"] = "balanced"
     if not data.get("storyId"):
         data["storyId"] = str(data.get("projectId") or data.get("id") or "story_v7_imported")
     if not data.get("title"):
@@ -1499,6 +1539,10 @@ def normalize_external_v7_json(
         if not isinstance(z_raw, dict):
             continue
         z = copy.deepcopy(z_raw)
+        if story_genre and not z.get("_storyGenre"):
+            z["_storyGenre"] = story_genre
+        if story_mood and not z.get("_storyMood"):
+            z["_storyMood"] = story_mood
         zid = str(z.get("id") or z.get("zoneId") or z.get("locationId") or f"zone_{zi + 1}")
         z["id"] = zid
         z["name"] = str(z.get("name") or z.get("title") or zid)
@@ -1596,6 +1640,15 @@ def normalize_external_v7_json(
                 zone_ids_seen.add(inline_zid)
                 sc["zoneId"] = inline_zid
                 normalized = True
+
+    # Inline zones created from scene data receive the same story-wide style context.
+    for z in norm_zones:
+        if story_genre and not z.get("_storyGenre"):
+            z["_storyGenre"] = story_genre
+        if story_mood and not z.get("_storyMood"):
+            z["_storyMood"] = story_mood
+
+    for si, sc in enumerate(raw_items):
         # Also pick up scene-level `custom3DBlocks` / `customSvgSceneryLayers` into the referenced zone
         ref_zid = str(sc.get("zoneId") or sc.get("locationId") or sc.get("zone") or (norm_zones[0]["id"] if norm_zones else "zone_1"))
         target_z = next((z for z in norm_zones if z["id"] == ref_zid), None)
@@ -1622,6 +1675,12 @@ def normalize_external_v7_json(
         zone_ids_seen.add("zone_default")
         actions.append("Tạo `zone_default` (`enclosed_box`) do JSON thiếu định nghĩa không gian.")
         normalized = True
+
+    for z in norm_zones:
+        if story_genre and not z.get("_storyGenre"):
+            z["_storyGenre"] = story_genre
+        if story_mood and not z.get("_storyMood"):
+            z["_storyMood"] = story_mood
 
     # Auto-register any actors referenced in scenes/beats that weren't listed in `cast[]`
     for sc in raw_items:
@@ -1675,9 +1734,35 @@ def normalize_external_v7_json(
         z, was_compiled = _compile_procedural_3d_zone(
             z, zi, raw_beats_by_zone.get(z["id"], []), topic_title=str(data.get("title") or "")
         )
+        z.pop("_storyGenre", None)
+        z.pop("_storyMood", None)
         if was_compiled:
             procedural_compiled_zones += 1
             normalized = True
+
+    # Attach any cached Gemini prop artwork to cast members who carry it.
+    for cast_member in norm_cast:
+        held_label = str(cast_member.get("heldPropLabel") or "").strip()
+        if not held_label or cast_member.get("heldPropSvg"):
+            continue
+        for zone in norm_zones:
+            zone_id = str(zone.get("id") or "")
+            staged_here = any(
+                str(as_dict(stage).get("characterId") or "") == str(cast_member.get("id") or "")
+                for raw_beat in raw_beats_by_zone.get(zone_id, [])
+                for stage in as_list(raw_beat.get("staging"))
+            )
+            if not staged_here:
+                continue
+            cached_prop = load_cached_visual_svgs(
+                str(data.get("title") or zone.get("name") or ""),
+                [held_label],
+                palette=normalize_palette_to_dict(zone.get("palette")),
+                asset_kind="prop",
+            ).get(held_label.casefold())
+            if cached_prop:
+                cast_member["heldPropSvg"] = cached_prop
+                break
     if procedural_compiled_zones > 0:
         actions.append(
             f"Asset & Scene Compiler: đã dựng bối cảnh thật, vật dụng 3D/SVG & nền parallax cho {procedural_compiled_zones} zone."
@@ -1861,7 +1946,8 @@ def normalize_external_v7_json(
         beat_action_blob = f"{visual_obj.get('actionDescription', '')} {beat_text_preview}".lower()
         cutaway_info = _extract_cutaway_fields(sc)
         canonical_poses = {
-            "cover_ears", "shield_head", "panic_fall", "point_up", "hold_tablet", "deep_breath", "idle_confident"
+            "cover_ears", "shield_head", "panic_fall", "point_up", "hold_tablet", "deep_breath", "idle_confident",
+            "fear_crouch", "run_crouch", "hold_flashlight", "hold_doll",
         }
         for st in scene_staging:
             raw_pose = str(st.get("pose") or "").strip().lower()
@@ -1882,6 +1968,14 @@ def normalize_external_v7_json(
                     st.setdefault("gazeTarget", "up")
                 elif any(k in pose_blob for k in ("hold_tablet", "holding_tablet", "tablet", "clipboard", "hold_prop", "present", "máy tính bảng")):
                     st["pose"] = "hold_tablet"
+                elif any(k in pose_blob for k in ("flashlight", "đèn pin", "rọi đèn")):
+                    st["pose"] = "hold_flashlight"
+                elif any(k in pose_blob for k in ("ôm búp bê", "búp bê", "hold_doll", "cradle_doll")):
+                    st["pose"] = "hold_doll"
+                elif any(k in pose_blob for k in ("chạy", "running", "run_crouch")):
+                    st["pose"] = "run_crouch"
+                elif any(k in pose_blob for k in ("khụy gối", "khuỵu gối", "co rúm", "fear_crouch")):
+                    st["pose"] = "fear_crouch"
                 elif any(k in pose_blob for k in ("deep_breath", "breathing", "inhale", "relieved", "relief", "celebrat", "arms_wide", "thở phào", "hít sâu")):
                     st["pose"] = "deep_breath"
                 elif any(k in pose_blob for k in ("idle_confident", "confident", "hands_on_hips", "akimbo", "smug", "tự tin", "chống nạnh")):
@@ -1900,11 +1994,30 @@ def normalize_external_v7_json(
                     st["pose"] = "hold_tablet"
                 elif any(k in beat_action_blob for k in ("thở phào", "hít sâu", "deep_breath", "trở lại bình thường")):
                     st["pose"] = "deep_breath"
+                elif any(k in beat_action_blob for k in ("đèn pin", "rọi đèn")):
+                    st["pose"] = "hold_flashlight"
+                elif any(k in beat_action_blob for k in ("ôm búp bê", "búp bê")):
+                    st["pose"] = "hold_doll"
+                elif any(k in beat_action_blob for k in ("chạy", "bỏ chạy", "quay đầu chạy")):
+                    st["pose"] = "run_crouch"
+                elif any(k in beat_action_blob for k in ("khụy gối", "khuỵu gối", "co rúm")):
+                    st["pose"] = "fear_crouch"
                 elif any(k in beat_action_blob for k in ("tự tin", "chống nạnh", "khoanh tay", "idle_confident", "tự đắc")):
                     st["pose"] = "idle_confident"
             if st.get("pose") == "point_up":
                 st.setdefault("gazeTarget", "up")
-            if not cur_expr or cur_expr in ("neutral", "calm_smile"):
+            emotion_blob = f"{cur_expr} {beat_action_blob}"
+            if any(k in emotion_blob for k in ("kinh hoàng", "hoảng loạn", "sợ hãi", "hoảng sợ", "bóng trắng", "ma xuất hiện", "terrified", "horrified")):
+                st["expression"] = "panic"
+                st["faceTint"] = "pale_blue"
+                st["faceEffect"] = "sweat_drop"
+            elif any(k in emotion_blob for k in ("bàng hoàng", "sốc", "giật mình", "shocked", "stunned")):
+                st["expression"] = "shocked"
+            elif any(k in emotion_blob for k in ("u uất", "u ám", "nghiêm túc", "đau buồn", "serious")):
+                st["expression"] = "serious"
+                if "u uất" in emotion_blob or "u ám" in emotion_blob:
+                    st["faceTint"] = "pale_blue"
+            elif not cur_expr or cur_expr in ("neutral", "calm_smile"):
                 if any(k in beat_action_blob for k in ("ôm tai", "màng nhĩ", "đau đớn", "nhăn mặt", "cháy nắng", "rát", "pain")):
                     st["expression"] = "pain"
                 elif any(k in beat_action_blob for k in ("hoảng loạn", "hét", "rơi tự do", "panic", "kinh hoàng")):
@@ -1924,6 +2037,9 @@ def normalize_external_v7_json(
             zone_ref = zones_by_id_norm.get(zid) or {}
             beat_env = infer_environment_spec(sc, base_env=as_dict(zone_ref.get("environment")), text_hint=sub_sp["text"])
             dyn_effects = infer_beat_vfx_effects(sc, text_hint=sub_sp["text"])
+            horror_style = any(k in f"{story_genre} {story_mood}".lower() for k in ("horror", "kinh dị", "urban_legend", "truyền thuyết đô thị", "dark_fantasy"))
+            if horror_style and "vignette_focus" not in dyn_effects:
+                dyn_effects.append("vignette_focus")
             beat_vfx_out = copy.deepcopy(scene_vfx) if scene_vfx else {}
             if dyn_effects:
                 prev_effs = [str(e) for e in as_list(beat_vfx_out.get("effects")) if e]
@@ -1937,13 +2053,16 @@ def normalize_external_v7_json(
                 beat_vfx_out.setdefault("desaturate", 0.35)
                 beat_vfx_out.setdefault("transitionFlashSec", 0.07)
             if "vignette_focus" in dyn_effects:
-                beat_vfx_out.setdefault("vignette", 0.28)
+                beat_vfx_out.setdefault("vignette", 0.38 if horror_style else 0.28)
             # Choose shotType: keep native shot on sub_i == 0 if specified, rotate 3D spatial shots on split sub-beats!
             if sub_i == 0 and base_shot:
                 chosen_shot = base_shot
                 cam_out = _aim_camera_at_beat_subject(
                     base_cam, scene_staging, zones_by_id_norm.get(zid), chosen_shot, len(norm_beats), beat_env=beat_env
                 )
+                if horror_style:
+                    cam_out.setdefault("microDrift", 0.006)
+                    cam_out.setdefault("ease", "cubic")
             else:
                 if sub_sp["mode"] == "dialogue" and sub_i % 2 == 1:
                     chosen_shot = "character_two_hand_demo"
@@ -1996,7 +2115,6 @@ def normalize_external_v7_json(
                     "mode": "visual_feed",
                     "displayMode": display_mode,
                     "screenSvg": cached_cutaway,
-                    "screenTitle": "TIN NÓNG" if display_mode == "tv_news" else ("SƠ ĐỒ KHOA HỌC" if display_mode == "scientific_diagram" else ""),
                     "tickerText": cutaway_info["tickerText"],
                     "captionText": cutaway_info["captionText"],
                 })
@@ -2408,10 +2526,9 @@ def build_v7_prompt_template_from_schema(
         "engine": "v7_3d_hybrid",
         "storyId": "story_v7_custom",
         "title": "Tiêu đề ngắn gọn, cuốn hút",
-        "genre": "explainer_science",
-        "pacingMode": "fast_viral",
+        "genre": "theo_kich_ban",
+        "pacingMode": "balanced",
         "bgmPack": "auto_story",
-        "channelBrand": channel_brand,
         "lockedNarratorVoice": "vi-VN-NamMinhNeural",
         "fps": 30,
         "width": 1080,
@@ -2420,63 +2537,24 @@ def build_v7_prompt_template_from_schema(
             "zones": [
                 {
                     "id": "zone_1",
-                    "name": "Tên khu vực 3D",
+                    "name": "Bối cảnh được suy ra từ kịch bản",
                     "topology": {
                         "type": "enclosed_box",
-                        "dimensions": [16.0, 8.5, 18.0],
-                        "ceilingStyle": "truss_beams",
-                        "openings": [
-                            {"wall": "back", "shape": "rect", "position": [0.0, 4.2], "size": [4.0, 2.2], "mullions": 3}
-                        ],
-                        "floorSurface": {"pattern": "concrete_stripes", "baseColor": "#5B7B8C", "accentColor": "#FACC15"},
-                        "wallSurface": {"pattern": "metal_panels", "baseColor": "#234876", "accentColor": "#1E3A5F"},
+                        "dimensions": [12.0, 7.0, 14.0],
+                        "floorSurface": {"pattern": "solid", "baseColor": "#777777", "accentColor": "#AAAAAA"},
+                        "wallSurface": {"pattern": "solid", "baseColor": "#888888", "accentColor": "#AAAAAA"},
                     },
-                    "atmosphere": {
-                        "skyTop": "#0284C7",
-                        "skyHorizon": "#BAE6FD",
-                        "fogDensity": 0.005,
-                        "ambientParticles": "dust",
-                        "particleOpacity": 0.16,
-                    },
-                    "objects3D": [
-                        {
-                            "id": "obj_main",
-                            "label": "Vật thể 3D trung tâm",
-                            "position": [0.0, 1.2, -1.5],
-                            "diegeticBrandSlot": "A-01",
-                            "parts": [
-                                {"shape": "rounded_box", "position": [0.0, 0.5, 0.0], "scale": [2.4, 1.2, 1.2], "color": "#F8FAFC"},
-                                {"shape": "truss_beam", "position": [0.0, -0.5, 0.0], "scale": [0.35, 1.2, 0.35], "color": "#F59E0B"},
-                            ],
-                        }
-                    ],
-                    "modifiers": [
-                        {
-                            "id": "mod_led",
-                            "kind": "diegetic_screen",
-                            "targetObjectId": "obj_main",
-                            "screenTitle": "CHỈ SỐ",
-                            "fromValue": 0,
-                            "toValue": 100,
-                            "unit": "%",
-                            "maxGauge": 100,
-                            "beaconAlarm": True,
-                            "mode": "gauge",
-                        }
-                    ],
+                    "palette": {"wall": "#888888", "floor": "#777777", "accent": "#AAAAAA"},
+                    "objects3D": [],
+                    "modifiers": [],
                 }
             ]
         },
         "cast": [
             {
                 "id": "char_1",
-                "name": "Nhân vật chính",
-                "gender": "male",
-                "headgear": "hard_hat",
-                "outfitStyle": "worker_vest",
-                "primaryColor": "#1D4ED8",
-                "secondaryColor": "#F8FAFC",
-                "accentColor": "#FACC15",
+                "name": "Nhân vật theo kịch bản",
+                "gender": "neutral",
                 "voiceId": "vi-VN-NamMinhNeural",
             }
         ],
@@ -2490,7 +2568,7 @@ def build_v7_prompt_template_from_schema(
                     "mode": "narrator",
                     "speakerId": None,
                     "lipSyncTargetId": None,
-                    "text": "Câu mở màn ngắn gọn 10–15 chữ giới thiệu bối cảnh 3D.",
+                    "text": "Giữ nguyên câu kể đầu tiên của beat này.",
                 },
                 "camera": {
                     "shotType": "crane_wide_3d",
@@ -2500,10 +2578,10 @@ def build_v7_prompt_template_from_schema(
                     "toTarget": [0.0, 1.8, -1.5],
                     "fov": 44.0,
                 },
-                "staging": [{"characterId": "char_1", "position": [1.8, 0.0, 2.0], "expression": "calm_smile"}],
+                "staging": [{"characterId": "char_1", "position": [0.0, 0.0, 1.5], "expression": "calm_smile"}],
                 "activeModifiers": [],
                 "sfx": [{"kind": "wind_whoosh_soft", "atNorm": 0.1}],
-                "bgmMood": "explainer_bright",
+                "bgmMood": "genre_appropriate",
             },
             {
                 "beatId": "b2",
@@ -2514,33 +2592,32 @@ def build_v7_prompt_template_from_schema(
                     "mode": "dialogue",
                     "speakerId": "char_1",
                     "lipSyncTargetId": "char_1",
-                    "text": "Nhìn màn hình chỉ số nhảy vọt ngay trước mắt kìa!",
+                    "text": "Giữ nguyên câu thoại của đúng nhân vật trong beat này.",
                 },
                 "camera": {
-                    "shotType": "diegetic_screen_push",
-                    "fromPos": [1.8, 2.4, 6.2],
-                    "toPos": [2.2, 2.3, 5.2],
-                    "fromTarget": [0.0, 2.0, -1.5],
-                    "toTarget": [0.0, 2.0, -1.5],
-                    "fov": 40.0,
+                    "shotType": "character_two_hand_demo",
+                    "fromPos": [0.0, 3.1, 9.2],
+                    "toPos": [0.0, 3.0, 8.8],
+                    "fromTarget": [0.0, 1.6, 1.5],
+                    "toTarget": [0.0, 1.6, 1.5],
+                    "fov": 44.0,
                 },
-                "staging": [{"characterId": "char_1", "position": [1.8, 0.0, 2.0], "expression": "wide_shock", "gazeTarget": "prop"}],
-                "activeModifiers": ["mod_led"],
-                "topPillLabel": "100% TẢI",
+                "staging": [{"characterId": "char_1", "position": [0.0, 0.0, 1.5], "expression": "calm_smile"}],
+                "activeModifiers": [],
                 "transitionType": "iris_wipe",
-                "sfx": [{"kind": "digital_tick_rise", "atNorm": 0.15}],
-                "bgmMood": "tension_build",
+                "sfx": [],
+                "bgmMood": "genre_appropriate",
             },
         ],
     }
 
     script_block = (topic_hint or "").strip() or "(Dán kịch bản / ý tưởng tiếng Việt của bạn vào đây)"
-    prompt_text = f"""Bạn là Đạo Diễn Phim Hoạt Hình 3D Cel-Shaded cho **Engine V7 (`v7_3d_hybrid`, 1080×1920 @ 30fps)**.
+    prompt_text = f"""Bạn là Đạo diễn hoạt hình **2.5D Hybrid** cho Engine V7 (`v7_3d_hybrid`, 1080×1920 @ 30fps).
 Hãy chuyển kịch bản dưới đây thành **DUY NHẤT 1 JSON object hợp lệ** khớp 100% schema `StoryboardV7` (KHÔNG viết thêm lời giải thích ngoài JSON).
 
 ## 1. QUY TẮC CỐT LÕI (BẮT BUỘC ĐỂ QUA KIỂM ĐỊNH V7)
 - **Dùng đúng tên trường gốc:** `world.zones[]`, `cast[]`, `beats[]` (KHÔNG dùng `scenes`, `actors`, `audio.tracks`, `schemaVersion`).
-- **Nhịp dựng Visual Beats:** Chia thành **16–28 `beats[]` ngắn**, mỗi beat dài **`1.5s – 2.8s`** khớp đúng từng mệnh đề lời kể/thoại.
+- **Nhịp dựng linh hoạt:** Số beat và thời lượng theo độ dài lời thoại/tổng thời lượng; nhanh gọn cho kịch bản ngắn, chậm có khoảng nghỉ cho kinh dị/kể chuyện dài, cân bằng cho thể loại còn lại. Mỗi beat bám một mệnh đề có nghĩa.
 - **Luật Đa dạng Góc máy 3D (CHỐNG ZOOM MẶT NGƯỜI):**
   - Tối thiểu **60% số beat** PHẢI dùng góc máy 3D/cơ chế/minh họa (`crane_wide_3d`, `macro_detail_3d`, `diegetic_screen_push`, `explainer_diagram_3d`, `scale_compare_3d`, `metaphor_aerial_3d`, `character_two_hand_demo`, `split_screen_vs`).
   - Tối đa **40% số beat** dùng `character_reaction`, và **KHÔNG lặp quá 2 beat liên tiếp** cùng một `shotType`.
@@ -2548,6 +2625,12 @@ Hãy chuyển kịch bản dưới đây thành **DUY NHẤT 1 JSON object hợp
   - Beat dẫn chuyện (`mode: "narrator"`): BẮT BUỘC `"speakerId": null, "lipSyncTargetId": null` (khóa miệng 100% nhân vật).
   - Beat lời thoại (`mode: "dialogue"`): BẮT BUỘC ghi đúng `"speakerId": "<id>"` và `"lipSyncTargetId": "<id>"`. Nhân vật nữ ghi `"gender": "female", "voiceId": "vi-VN-HoaiMyNeural"`.
 - **Beat cuối cùng** đặt `"transitionType": "iris_wipe"`.
+- **Phong cách chung:** nền 3D cel-shaded sạch, mảng màu rõ và ánh sáng nhất quán; nhân vật 2D viền đen, biểu cảm rõ và cầm đúng đạo cụ của beat.
+- Chọn bối cảnh, kiến trúc, đạo cụ và focus object từ chính dữ liệu kịch bản. Không thêm cảnh trí, màn hình, chữ nền, thương hiệu hoặc tài sản của chủ đề khác nếu JSON không yêu cầu.
+- Đưa mô tả môi trường cụ thể và `palette` phù hợp vào từng zone để visual compiler dựng đúng cảnh, ánh sáng và màu.
+- Chọn ánh sáng, grading và màu nhấn theo `genre`/`meta.genre`, mood và `world.zones[].palette`. Horror có thể tối, sương và vignette; lịch sử dùng sắc ấm; khoa học dùng sáng tương phản cao. Không ép một chủ đề hay bảng màu cho toàn bộ video.
+- Luân phiên toàn cảnh, trung cảnh giữ trọn người trong vùng an toàn giữa khung, và cận cảnh vật thể/biểu cảm. Camera êm, không để vật thể tiền cảnh chắn ống kính. Nhịp cắt, khoảng nghỉ và transition phải phù hợp genre/thời lượng.
+- Narrator không nhép miệng; chỉ nhân vật của beat `dialogue` được nhép miệng. Phụ đề ngắn 2–4 từ mỗi nhịp, rõ ở vùng 1/3 dưới và đồng bộ speech; số năm lịch sử không dùng dấu phân tách hàng nghìn.
 
 ## 2. DANH SÁCH ENUM HỢP LỆ (ĐỒNG BỘ TRỰC TIẾP TỪ `schemas.py`)
 - **`topology.type` (object, không dùng string đơn):** {", ".join(f"`{x}`" for x in topologies)}
@@ -2560,7 +2643,7 @@ Hãy chuyển kịch bản dưới đây thành **DUY NHẤT 1 JSON object hợp
 - **`staging[].expression`:** {", ".join(f"`{x}`" for x in expressions)} | **`faceTint`:** {", ".join(f"`{x}`" for x in face_tints)}
 - **`twoHandAction.kind`:** {", ".join(f"`{x}`" for x in two_hands)}
 
-## 3. CẤU TRÚC JSON MẪU CHUẨN V7 (RÚT TRỰC TIẾP TỪ `StoryboardV7`)
+## 3. CẤU TRÚC JSON MẪU CHUẨN V7 (CHỈ MINH HỌA CẤU TRÚC; thay toàn bộ nội dung theo kịch bản)
 ```json
 {json.dumps(sample_json, ensure_ascii=False, indent=2)}
 ```

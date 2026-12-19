@@ -187,6 +187,16 @@ async def _run_universal_v7_import(
                 camera = as_dict(beat.get("camera"))
                 for key in ("cutawayVisual", "cutawayContent", "screenContent", "cutawayLabel"):
                     candidates.append(camera.get(key))
+                for stage in as_list(beat.get("staging")):
+                    stage_obj = as_dict(stage)
+                    hand_action = as_dict(stage_obj.get("twoHandAction"))
+                    candidates.extend((
+                        stage_obj.get("heldPropLabel"),
+                        hand_action.get("propLabel"),
+                    ))
+                    cast_id = str(stage_obj.get("characterId") or "")
+                    cast_member = next((c for c in as_list(peek_obj.get("cast")) if str(as_dict(c).get("id") or "") == cast_id), {})
+                    candidates.append(as_dict(cast_member).get("heldPropLabel"))
                 for item in candidates:
                     label = descriptor_text(item)
                     if label and not is_builtin_visual(label):
@@ -526,27 +536,57 @@ async def api_v7_audio_stream(req: AudioV7Request):
     out_m4a = str(audio_dir / m4a_name)
 
     async def _gen():
-        try:
-            async for evt in synthesize_v7_storyboard_audio_stream(
-                storyboard=req.storyboard,
-                output_m4a_path=out_m4a,
-                narrator_voice=req.narratorVoice,
-                persona_id=req.personaId,
-                bgm_pack=req.bgmPack,
-            ):
-                if evt.get("event") == "complete":
-                    STATIC_DIR.mkdir(parents=True, exist_ok=True)
-                    static_dst = STATIC_DIR / m4a_name
-                    shutil.copy2(out_m4a, static_dst)
-                    evt["audioUrl"] = f"/static/{m4a_name}"
-                    if isinstance(evt.get("storyboard"), dict):
-                        evt["storyboard"]["audioUrl"] = f"/static/{m4a_name}"
-                yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            err_evt = {"event": "error", "detail": f"Lỗi tạo âm thanh V7: {exc}"}
-            yield f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n"
+        import asyncio as _asyncio
+        queue = _asyncio.Queue()
+        sentinel = object()
 
-    return StreamingResponse(_gen(), media_type="text/event-stream")
+        async def _producer():
+            try:
+                async for evt in synthesize_v7_storyboard_audio_stream(
+                    storyboard=req.storyboard,
+                    output_m4a_path=out_m4a,
+                    narrator_voice=req.narratorVoice,
+                    persona_id=req.personaId,
+                    bgm_pack=req.bgmPack,
+                ):
+                    if evt.get("event") == "complete":
+                        STATIC_DIR.mkdir(parents=True, exist_ok=True)
+                        static_dst = STATIC_DIR / m4a_name
+                        shutil.copy2(out_m4a, static_dst)
+                        evt["audioUrl"] = f"/static/{m4a_name}"
+                        if isinstance(evt.get("storyboard"), dict):
+                            evt["storyboard"]["audioUrl"] = f"/static/{m4a_name}"
+                    await queue.put(f"data: {json.dumps(evt, ensure_ascii=False)}\n\n")
+            except Exception as exc:
+                err_evt = {"event": "error", "detail": f"Lỗi tạo âm thanh V7: {exc}"}
+                await queue.put(f"data: {json.dumps(err_evt, ensure_ascii=False)}\n\n")
+            finally:
+                await queue.put(sentinel)
+
+        task = _asyncio.create_task(_producer())
+        try:
+            while True:
+                try:
+                    item = await _asyncio.wait_for(queue.get(), timeout=4.0)
+                except _asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if item is sentinel:
+                    break
+                yield item
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 def _resolve_existing_v7_audio_path(audio_url: Optional[str]) -> Optional[str]:

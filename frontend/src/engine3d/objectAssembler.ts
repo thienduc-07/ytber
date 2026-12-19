@@ -5,7 +5,7 @@
  *   `box`, `rounded_box`, `cylinder`, `capsule`, `sphere`, `cone`, `torus`, `arch`,
  *   `truss_beam`, `tube_spline`, `curved_ribbon`, `extrude_svg` (Three.js `SVGLoader` ->
  *   `ExtrudeGeometry`), and `plane_svg` (RGBA transparent texture rejecting grey rectangles),
- *   plus `instancedScatter` (`grid`, `along_path`, `scatter`) and Diegetic Channel Branding!
+ *   plus `instancedScatter` (`grid`, `along_path`, `scatter`).
  */
 
 import * as THREE from 'three';
@@ -13,7 +13,6 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { InstanceRuleV7, Object3DSpecV7, ObjectPartV7, PropOverrideV7 } from './typesV7';
 import {
   addToonOutline,
-  createBrandBadgeMesh,
   createToonMaterial,
   DisposableBag,
   INK_HEX,
@@ -233,7 +232,6 @@ function createPlaneSvgTexture(
 
 function buildSingleObjectInstance(
   spec: Object3DSpecV7,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
 ): {
@@ -390,20 +388,6 @@ function buildSingleObjectInstance(
     group.add(mesh);
   }
 
-  // Diegetic channel branding slot (e.g. seat headrest `YTBER / 6A` or aircraft fuselage `YTBER / A-07`)
-  if (spec.diegeticBrandSlot) {
-    const badge = createBrandBadgeMesh(
-      `${channelBrand.toUpperCase()} / ${spec.diegeticBrandSlot}`,
-      bag,
-      1.25,
-      0.34,
-      '#0F172A',
-      '#FACC15'
-    );
-    badge.position.set(0, 1.55, 0.38);
-    group.add(badge);
-  }
-
   return { group, flexMeshes, planeMaterials };
 }
 
@@ -456,7 +440,6 @@ function buildInstanceTransforms(rule: InstanceRuleV7): Array<{ pos: [number, nu
 
 export function assembleObject3DV7(
   spec: Object3DSpecV7,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
 ): AssembledObjectV7 {
@@ -469,7 +452,7 @@ export function assembleObject3DV7(
   if (spec.instanceRule) {
     const transforms = buildInstanceTransforms(spec.instanceRule);
     for (const tr of transforms) {
-      const built = buildSingleObjectInstance(spec, channelBrand, bag, svgCache);
+      const built = buildSingleObjectInstance(spec, bag, svgCache);
       built.group.position.set(tr.pos[0], tr.pos[1], tr.pos[2]);
       built.group.rotation.y = tr.yaw;
       built.group.scale.setScalar(tr.scale);
@@ -478,7 +461,7 @@ export function assembleObject3DV7(
       planeMaterials.push(...built.planeMaterials);
     }
   } else {
-    const built = buildSingleObjectInstance(spec, channelBrand, bag, svgCache);
+    const built = buildSingleObjectInstance(spec, bag, svgCache);
     root.add(built.group);
     flexMeshes.push(...built.flexMeshes);
     planeMaterials.push(...built.planeMaterials);

@@ -339,7 +339,6 @@ function buildScaleRulerModifier(
 function buildDiegeticScreenModifier(
   spec: ModifierSpecV7,
   targetObj: AssembledObjectV7 | undefined,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache: Map<string, HTMLImageElement>
 ): ActiveModifierHandleV7 {
@@ -451,7 +450,9 @@ function buildDiegeticScreenModifier(
         ctx.font = '900 22px Arial, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText((screenSpec.screenTitle || 'SƠ ĐỒ KHOA HỌC').toUpperCase(), 24, 36, 460);
+        if (screenSpec.screenTitle) {
+          ctx.fillText(screenSpec.screenTitle.toUpperCase(), 24, 36, 460);
+        }
         ctx.strokeStyle = '#38BDF8';
         ctx.lineWidth = 2;
         ctx.strokeRect(18, 68, 476, 246);
@@ -469,11 +470,9 @@ function buildDiegeticScreenModifier(
         ctx.font = '900 29px Arial, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText((screenSpec.screenTitle || 'TIN NÓNG').toUpperCase(), 26, 41, 330);
-        ctx.fillStyle = '#FACC15';
-        ctx.font = '800 20px Arial, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(channelBrand.toUpperCase(), 486, 41, 140);
+        if (screenSpec.screenTitle) {
+          ctx.fillText(screenSpec.screenTitle.toUpperCase(), 26, 41, 440);
+        }
         if (art) ctx.drawImage(art, 18, 80, 476, 222);
         ctx.fillStyle = '#DC2626';
         ctx.fillRect(0, 306, 512, 78);
@@ -522,13 +521,9 @@ function buildDiegeticScreenModifier(
     ctx.font = '900 30px "Arial Rounded MT Bold", Arial, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText((screenSpec.screenTitle || 'CHỈ SỐ').toUpperCase(), 30, 44);
-
-    // Diegetic Channel Brand top-right
-    ctx.fillStyle = '#FACC15';
-    ctx.font = '800 22px "Arial Rounded MT Bold", Arial, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(channelBrand.toUpperCase(), 482, 44);
+    if (screenSpec.screenTitle) {
+      ctx.fillText(screenSpec.screenTitle.toUpperCase(), 30, 44);
+    }
 
     // Color ramp: green -> yellow -> orange -> red
     let valColor = '#22C55E';
@@ -651,7 +646,6 @@ function buildDiegeticScreenModifier(
 export function buildZoneModifiersV7(
   specs: ModifierSpecV7[],
   objectsById: Map<string, AssembledObjectV7>,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache: Map<string, HTMLImageElement>
 ): Map<string, ActiveModifierHandleV7> {
@@ -674,7 +668,7 @@ export function buildZoneModifiersV7(
         break;
       case 'diegetic_screen':
       default:
-        handle = buildDiegeticScreenModifier(spec, targetObj, channelBrand, bag, svgCache);
+        handle = buildDiegeticScreenModifier(spec, targetObj, bag, svgCache);
         break;
     }
     map.set(spec.id, handle);

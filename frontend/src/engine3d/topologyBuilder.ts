@@ -17,7 +17,6 @@ import * as THREE from 'three';
 import type { AtmosphereSpecV7, EnvironmentSpecV7, OpeningSpecV7, TopologySpecV7, ZoneV7 } from './typesV7';
 import {
   addToonOutline,
-  createBrandBadgeMesh,
   createToonMaterial,
   DisposableBag,
   seededRand,
@@ -420,7 +419,6 @@ function buildAmbientParticles(
 
 export function buildZoneTopologyV7(
   zone: ZoneV7,
-  channelBrand: string,
   bag: DisposableBag,
   svgCache?: Map<string, HTMLImageElement>
 ): BuiltTopologyV7 {
@@ -443,22 +441,22 @@ export function buildZoneTopologyV7(
   const groundType = String(zone.environment?.groundType || (topo as any).groundType || '');
 
   // Floor & Wall materials
-  const floorMat = createToonMaterial(topo.floorSurface?.baseColor || '#5B7B8C', bag, {
+  const floorMat = createToonMaterial(topo.floorSurface?.baseColor || '#8B8177', bag, {
     surface: topo.floorSurface || {
       pattern: 'concrete_stripes',
-      baseColor: '#5B7B8C',
-      accentColor: '#FACC15',
+      baseColor: '#8B8177',
+      accentColor: '#A89D91',
       scale: 1.5,
     },
     svgCache,
     repeatX: Math.max(2, Math.round(W / 4)),
     repeatY: Math.max(2, Math.round(D / 4)),
   });
-  const wallMat = createToonMaterial(topo.wallSurface?.baseColor || '#234876', bag, {
+  const wallMat = createToonMaterial(topo.wallSurface?.baseColor || '#77716B', bag, {
     surface: topo.wallSurface || {
       pattern: 'metal_panels',
-      baseColor: '#234876',
-      accentColor: '#1E3A5F',
+      baseColor: '#77716B',
+      accentColor: '#938B82',
       scale: 1.4,
     },
     svgCache,
@@ -531,10 +529,6 @@ export function buildZoneTopologyV7(
         group.add(lamp);
       }
 
-      // Diegetic channel branding sign mounted cleanly on the rear truss!
-      const sign = createBrandBadgeMesh(channelBrand.toUpperCase(), bag, 2.8, 0.65, '#0F172A', '#FACC15');
-      sign.position.set(0, H - 1.45, -D / 2 + 0.45);
-      group.add(sign);
     } else if (topo.ceilingStyle === 'arched' || topo.ceilingStyle === 'domed') {
       const archGeo = bag.trackGeometry(
         new THREE.CylinderGeometry(W / 2, W / 2, D, 18, 1, true, 0, Math.PI)
@@ -855,7 +849,7 @@ export function buildZoneTopologyV7(
     skyBottom: zone.environment?.skyBottom || atmo.skyBottom || '#E0F2FE',
     horizonColor: zone.environment?.horizonColor || atmo.skyHorizon || '#7DD3FC',
     starfieldOpacity: zone.environment?.starfieldOpacity ?? (atmo.ambientParticles === 'stars' ? 1.0 : 0.0),
-    groundType: groundType || 'lab_floor',
+    groundType: groundType || 'wood_interior',
     groundColor: zone.environment?.groundColor || topo.floorSurface?.baseColor || '#CBD5E1',
     ambientLight: zone.environment?.ambientLight ?? 0.88,
     sunIntensity: zone.environment?.sunIntensity ?? (atmo.sunIntensity ?? 1.6),

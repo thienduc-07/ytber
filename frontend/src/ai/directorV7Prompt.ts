@@ -1,73 +1,31 @@
-/**
- * AI Director V7 Prompt Generator (`frontend/src/ai/directorV7Prompt.ts`).
- * Free AI Bridge ("Copy Prompt -> Paste JSON") for Infinite 3D Hybrid Storyboard V7!
- */
+/** Builds a topic-neutral prompt for authoring data-driven Engine V7 storyboards. */
 
 export function buildDirectorV7Prompt(
   rawScript: string,
-  genre = 'explainer_science',
-  channelBrand = 'YTBER'
+  genre = 'auto'
 ): string {
   const cleanScript = (rawScript || '').trim() || '(Dán kịch bản tiếng Việt của bạn vào đây)';
-  return `Bạn là Đạo Diễn Phim Hoạt Hình 3D Cel-Shaded (chuẩn kênh khoa học / kể chuyện viral 9:16).
-Hãy chuyển kịch bản tiếng Việt dưới đây thành **1 khối JSON duy nhất** chuẩn **Engine V7 ("v7_3d_hybrid")** để dựng hình trực tiếp bằng Three.js WebGL (KHÔNG dùng ảnh tĩnh, KHÔNG hardcode chủ đề).
+  return `Bạn là đạo diễn hoạt hình 2.5D Hybrid cho Engine V7 (v7_3d_hybrid, khung dọc 9:16).
+Hãy chuyển kịch bản bên dưới thành đúng một JSON object theo schema StoryboardV7. Chỉ dùng trường và enum được Engine V7 hỗ trợ; giữ nguyên lời thoại tiếng Việt.
 
-## QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM)
-1. **Ngữ pháp Thế giới 3D Vô Hạn (\`world.zones[]\`):**
-   - Mỗi zone chọn 1 trong 5 **Topology** vật lý gốc:
-     - \`enclosed_box\`: phòng/nhà xưởng/phòng mổ/hangar có 4 vách, cửa sổ đục lỗ thật (\`openings[]\`) và trần (\`flat | arched | truss_beams | domed | open_rafters\`).
-     - \`open_horizon\`: không gian ngoài trời vô tận (\`groundStyle\`: \`flat | rolling_hills | water_ripples | road_marked\`, \`horizonProfile\`: \`none | mountains | city_skyline | sand_dunes | coastline | forest\`).
-     - \`corridor_tunnel\`: hành lang, con hẻm, hầm mỏ, đường ống lặp mô-đun theo chiều sâu \`-Z\`.
-     - \`aerial_void\`: bầu trời, đáy đại dương, vũ trụ, mạch máu với \`floatingElements\` (\`cloud | island | planet | bubble | cell | molecule | debris\`).
-     - \`windowed_interior\`: khoang máy bay/tàu/xe có ô cửa sổ đục lỗ nhìn ra thế giới chuyển động bên ngoài.
-   - Bề mặt (\`floorSurface\`, \`wallSurface\`) dùng 15 họa tiết: \`solid | tiles | wood_planks | bricks | metal_panels | concrete_stripes | road_asphalt | water_ripples | grass_field | sand_dunes | stone_blocks | striped_awning | circuit_grid | organic_membrane | custom_svg\`.
-   - Tuyệt đối KHÔNG đặt \`ambientParticles: "stars"\` trong không gian kín (\`enclosed_box\`, \`windowed_interior\`, \`corridor_tunnel\`).
+## Hình ảnh và đạo diễn
+- Bối cảnh là 3D cel-shaded sạch, mảng màu rõ, ánh sáng/bóng đổ thống nhất. Nhân vật là cutout hoạt hình 2D viền đen rõ, tỷ lệ dễ đọc, diễn xuất biểu cảm và cầm đúng đạo cụ mà kịch bản yêu cầu.
+- Chọn bối cảnh, kiến trúc, đạo cụ và focus object từ nội dung từng zone/beat. Không thêm vật thể trang trí, màn hình, thương hiệu, chữ nền hoặc tài sản thuộc chủ đề khác nếu kịch bản không yêu cầu.
+- Dùng \`genre\` (hoặc \`meta.genre\` nếu nguồn có metadata) cùng \`world.zones[].palette\` và mood của lời kể để quyết định color grading, ánh sáng, màu thẻ giải thích và màu nhấn. Kinh dị dùng tối/sương/vignette khi hợp bối cảnh; lịch sử dùng grade ấm; khoa học có tương phản sáng rõ. Không ép cùng một bảng màu cho mọi câu chuyện.
+- Luân phiên toàn cảnh không gian, trung cảnh nhân vật trọn người và cận cảnh vật thể/biểu cảm. Khi có người, giữ nhân vật trong vùng an toàn trung tâm, tránh cắt cụt đầu/chân hoặc vật thể chắn ống kính. Chuyển động máy êm; nhịp cắt, khoảng nghỉ và chuyển cảnh thích ứng với genre và thời lượng.
+- Thể hiện sợ hãi bằng tint xanh nhạt, mồ hôi, miệng run; sốc bằng mắt mở và đồng tử nhỏ; tự tin bằng nháy mắt/nụ cười nếu beat phù hợp. Hành động và đạo cụ phải đổi theo beat.
+- Khóa lip-sync: narrator chỉ làm biểu cảm/mắt/tay, không nhép miệng; chỉ nhân vật được chỉ định trong beat dialogue mới nhép miệng.
+- Phụ đề ngắn theo nhịp lời nói, thường 2–4 từ, ở vùng 1/3 dưới, chữ đậm có viền dễ đọc; nhấn từ khóa bằng màu phù hợp palette và không che mặt/đạo cụ trọng tâm.
+- Khi có số liệu, dùng callout hoặc infographic rõ nét, viền đậm, chữ không bị cắt. Giữ năm lịch sử ở dạng số năm, không thêm dấu phân tách hàng nghìn.
 
-2. **Lắp ghép Vật thể 3D Vô Hạn (\`objects3D[]\`):**
-   - Dựng bất kỳ vật thể nào từ 13 hình học gốc: \`box\`, \`rounded_box\`, \`cylinder\`, \`capsule\`, \`sphere\`, \`cone\`, \`torus\`, \`arch\`, \`truss_beam\`, \`tube_spline\`, \`curved_ribbon\`, \`extrude_svg\` (đùn \`svgPath\` thành khối 3D thật!), \`plane_svg\`.
-   - Hỗ trợ nhân bản mảng \`instanceRule\` (\`grid | along_path | scatter\`) để dựng hàng nhà phố, hàng cây, đám đông, cột trụ.
-   - Gắn \`diegeticBrandSlot\` (VD: \`"A-07"\`, \`"6A"\`) để tự in thương hiệu kênh \`${channelBrand}\` vào đồ vật 3D.
+## JSON đầu ra
+- Gồm metadata Engine V7, \`world.zones[]\`, \`cast[]\`, và \`beats[]\`; mỗi beat phải liên kết đúng zone, staging, camera và speech.
+- Chia lời thoại thành beat ngắn theo nhịp nói và tổng thời lượng. Đặt \`genre\` theo thể loại suy ra từ kịch bản${genre === 'auto' ? '' : ` (gợi ý: ${genre})`}; chọn \`pacingMode\` nhanh cho nội dung ngắn/khoa học/hài, chậm có khoảng nghỉ cho kinh dị/kể chuyện dài, cân bằng cho các thể loại còn lại.
+- Dùng đúng tên trường và enum từ schema. Không tạo schema/field mới; không rút gọn, diễn giải lại hoặc thay lời thoại bằng nhãn beat.
+- Narrator: \`speech.mode="narrator"\`, \`speakerId=null\`, \`lipSyncTargetId=null\`. Dialogue: cả hai ID trỏ tới đúng nhân vật đang nói.
+- Nếu input đã có \`meta.genre\`, palette, cast, zone hoặc focus object, giữ và dùng chúng làm nguồn chuẩn.
 
-3. **5 Bộ Biến Đổi Vật Lý / Đồ Họa (\`modifiers[]\`):**
-   - \`flex_bend\` (uốn cong cánh/dầm theo đường parabol, gắn \`flexRole: "left_wing" | "right_wing" | "beam"\`),
-   - \`crack_spread\` (vết nứt đen lan dần trên vật thể),
-   - \`force_arrows_3d\` (mũi tên lực 3D chuyển động dọc spline),
-   - \`scale_ruler_compare\` (thước đo vàng so sánh tỷ lệ, VD \`"7 m"\`, \`"3.800 m"\`),
-   - \`diegetic_screen\` (màn hình LED 3D nhảy số \`fromValue -> toValue\`, thanh màu xanh→vàng→đỏ, đèn báo xoay \`beaconAlarm: true\`).
-
-4. **Quy tắc Đa dạng Góc máy 3D (CHỐNG "ZOOM VÀO MẶT NGƯỜI"):**
-   - **TỐI THIỂU 60% số beat** phải là các góc máy 3D/cơ chế/minh họa: \`crane_wide_3d\`, \`macro_detail_3d\`, \`diegetic_screen_push\`, \`explainer_diagram_3d\`, \`scale_compare_3d\`, \`metaphor_aerial_3d\`, \`character_two_hand_demo\`, \`split_screen_vs\`.
-   - **TỐI ĐA 40% số beat** dùng \`character_reaction\`, và không quá 2 beat liên tiếp cùng \`shotType\`.
-   - Tận dụng \`twoHandAction\` khi nhân vật giảng giải: \`twirl_prop | bend_and_snap_back | snap_in_half | hold_and_squeeze | present_board | pass_to_character | count_fingers\`.
-   - Dùng \`topPillLabel\` ngắn 2–4 chữ (VD: \`"HƠN 7 MÉT"\`) ở beat đắt giá. Beat cuối dùng \`transitionType: "iris_wipe"\`.
-
-5. **Khóa Lip-Sync & Phân Vai Giọng Nam/Nữ:**
-   - Lời dẫn chuyện: \`"speech": { "mode": "narrator", "speakerId": null, "lipSyncTargetId": null, "text": "..." }\` (KHÔNG nhân vật nào được nhép miệng!).
-   - Lời thoại nhân vật: \`"speech": { "mode": "dialogue", "speakerId": "char_...", "lipSyncTargetId": "char_...", "text": "..." }\`. Nhân vật nữ ghi rõ \`"gender": "female", "voiceId": "vi-VN-HoaiMyNeural"\`.
-   - Chia kịch bản thành **16–28 beats ngắn** (mỗi beat 1.8s–3.0s).
-
-## CẤU TRÚC JSON ĐẦU RA (CHỈ TRẢ VỀ JSON HỢP LỆ, KHÔNG GIẢI THÍCH THÊM)
-\`\`\`json
-{
-  "version": "7.0",
-  "engine": "v7_3d_hybrid",
-  "storyId": "story_v7_custom",
-  "title": "Tiêu đề ngắn hấp dẫn",
-  "genre": "${genre}",
-  "pacingMode": "fast_viral",
-  "bgmPack": "auto_story",
-  "channelBrand": "${channelBrand}",
-  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
-  "fps": 30,
-  "width": 1080,
-  "height": 1920,
-  "world": { "zones": [ ... ] },
-  "cast": [ ... ],
-  "beats": [ ... ]
-}
-\`\`\`
-
-## KỊCH BẢN TIẾNG VIỆT CẦN DỰNG PHIM:
+## Kịch bản cần dựng
 ${cleanScript}
 `;
 }

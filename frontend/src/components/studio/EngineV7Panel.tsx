@@ -74,6 +74,29 @@ interface V7ImportResult {
   errors?: FieldValidationError[];
 }
 
+interface PreviewPipelineProgress {
+  percent: number;
+  step: string;
+  beatsDone: number;
+  totalBeats: number;
+  message: string;
+}
+
+interface AudioStreamComplete {
+  event: 'complete';
+  storyboard?: StoryboardV7;
+  audioUrl?: string;
+  durationSec?: number;
+  ttsEngineUsed?: string;
+  completedBeats?: number;
+  totalBeats?: number;
+}
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  return `${Math.floor(safe / 60).toString().padStart(2, '0')}:${(safe % 60).toString().padStart(2, '0')}`;
+}
+
 function buildScriptTextFromV7Storyboard(sb: StoryboardV7): string {
   const castNameById = new Map<string, string>();
   for (const cm of sb.cast || []) {
@@ -98,9 +121,7 @@ export const MasterStudioPanel: React.FC = () => {
   const [demos, setDemos] = useState<V7DemoMeta[]>([]);
   const [activeDemoId, setActiveDemoId] = useState<string | null>(null);
   const [channelBrand, setChannelBrand] = useState('YTBER');
-  const [scriptText, setScriptText] = useState(
-    'Vì sao đôi cánh máy bay có thể uốn cong hơn 7 mét mà không hề gãy trong cơn giông bão?'
-  );
+  const [scriptText, setScriptText] = useState('');
   const [pastedJson, setPastedJson] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -117,11 +138,12 @@ export const MasterStudioPanel: React.FC = () => {
   const [isBusy, setIsBusy] = useState(false);
   const [backendOffline, setBackendOffline] = useState(false);
   const [autoDirector, setAutoDirector] = useState(true);
-  const [enableTtsOnImport, setEnableTtsOnImport] = useState(false);
   const [enableExplainer, setEnableExplainer] = useState(true);
   const [compileAiAssets, setCompileAiAssets] = useState(true);
   const [importProgress, setImportProgress] = useState<{ percent: number; message: string } | null>(null);
   const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
+  const [previewProgress, setPreviewProgress] = useState<PreviewPipelineProgress | null>(null);
+  const [previewVolume, setPreviewVolume] = useState(1);
   const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
   const [exportResult, setExportResult] = useState<{
     previewUrl: string;
@@ -153,7 +175,7 @@ export const MasterStudioPanel: React.FC = () => {
     };
   }, []);
 
-  // Load 3 Infinite Demos catalog & auto-load Demo 1 on mount
+  // Load the demo catalog without mounting a story-specific scene as the default project.
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -168,9 +190,7 @@ export const MasterStudioPanel: React.FC = () => {
         const list = (res.data?.demos || []) as V7DemoMeta[];
         setDemos(list);
         if (res.data?.channelBrand) setChannelBrand(String(res.data.channelBrand));
-        if (list.length > 0) {
-          await loadDemo(list[0].id);
-        }
+        setStatusMsg('Chọn một demo hoặc nhập JSON để mở dự án trong Master Studio Engine.');
       } catch {
         if (alive) setBackendOffline(true);
       }
@@ -248,7 +268,7 @@ export const MasterStudioPanel: React.FC = () => {
       // Fallback to local template when backend is temporarily offline
     }
     if (!prompt) {
-      prompt = buildDirectorV7Prompt(scriptText, 'explainer_science', channelBrand);
+      prompt = buildDirectorV7Prompt(scriptText, 'explainer_science');
     }
     await navigator.clipboard.writeText(prompt);
     setCopiedPrompt(true);
@@ -265,9 +285,7 @@ export const MasterStudioPanel: React.FC = () => {
     setImportProgress({ percent: 1, message: 'Đang khởi tạo Universal Import...' });
     setFieldErrors([]);
     setNormalization(null);
-    setStatusMsg(compileAiAssets
-      ? 'Đang nhập JSON, biên dịch tài sản hình ảnh còn thiếu, rồi kiểm định storyboard...'
-      : 'Đang nhập JSON, dựng tài sản procedural, rồi kiểm định storyboard...');
+    setStatusMsg('Đang kiểm định JSON; TTS và biên dịch cảnh sẽ chạy trong Build Preview...');
 
     // Send raw text directly so `backend/core/json_extractor.py` strips AI prose, multiple fences,
     // comments, trailing commas, single quotes, and wraps top-level arrays `[...]` automatically!
@@ -284,7 +302,9 @@ export const MasterStudioPanel: React.FC = () => {
             autoDirector,
             enableExplainer,
             enableAiAutoAdapt: true,
-            compileAiAssets,
+            // Import validates and normalizes only. Gemini scene compilation runs in
+            // Build Preview after TTS so the displayed pipeline follows its real stages.
+            compileAiAssets: false,
           }),
         }));
       } catch (err: any) {
@@ -460,11 +480,8 @@ export const MasterStudioPanel: React.FC = () => {
         ? ` · Tài sản hình ảnh ${assets.ready ?? 0}/${assets.requested ?? 0} (Gemini/cache + procedural)`
         : ' · Tài sản procedural';
       setStatusMsg(
-        `${norm?.summary || `Đã nhập ${sb.beats.length} beats · ${sb.world.zones.length} zones`}${assetNote}. Nhấn “Xem trước 9:16” để phát preview.`
+        `${norm?.summary || `Đã nhập ${sb.beats.length} beats · ${sb.world.zones.length} zones`}${assetNote}. Nhấn “Build Preview” để tạo giọng đọc, biên dịch hình ảnh và nạp timeline.`
       );
-      if (enableTtsOnImport) {
-        await synthesizeAudioForStoryboard(sb);
-      }
     } catch (err: any) {
       setStatusMsg(`Lỗi Import JSON: ${err?.message || String(err)}`);
     } finally {
@@ -473,8 +490,10 @@ export const MasterStudioPanel: React.FC = () => {
     }
   };
 
-  const synthesizeAudioForStoryboard = async (targetSb: StoryboardV7) => {
-    setStatusMsg('Đang tổng hợp giọng đọc đa vai, auto-ducking và mastering âm thanh...');
+  const synthesizeAudioForStoryboard = async (
+    targetSb: StoryboardV7,
+    onProgress?: (payload: Record<string, unknown>) => void,
+  ): Promise<StoryboardV7> => {
     const resp = await fetch('/api/studio/audio-stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -489,75 +508,59 @@ export const MasterStudioPanel: React.FC = () => {
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
+    let completed: AudioStreamComplete | null = null;
+    let streamError = '';
+    const consumeEvent = (chunk: string) => {
+      const line = chunk.trim().split('\n').find((part) => part.trim().startsWith('data:'));
+      if (!line) return;
+      const payload = JSON.parse(line.trim().slice(5).trim()) as Record<string, unknown>;
+      if (payload.event === 'progress') {
+        onProgress?.(payload);
+      } else if (payload.event === 'complete') {
+        completed = payload as AudioStreamComplete;
+      } else if (payload.event === 'error') {
+        streamError = String(payload.detail || 'Lỗi audio stream');
+      }
+    };
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buf += dec.decode();
+        break;
+      }
       buf += dec.decode(value, { stream: true });
       const parts = buf.split('\n\n');
       buf = parts.pop() || '';
-      for (const chunk of parts) {
-        const line = chunk.trim();
-        if (!line.startsWith('data:')) continue;
-        const payload = JSON.parse(line.slice(5).trim());
-        if (payload.event === 'progress') {
-          setStatusMsg(`[${payload.percent || 0}%] ${payload.message || ''}`);
-        } else if (payload.event === 'complete' && payload.storyboard) {
-          setWarnings(payload.warnings || []);
-          setShotVariety(payload.shotVariety || null);
-          await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
-          setStatusMsg(
-            `Hoàn tất âm thanh (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng xem trước hoặc xuất MP4!`
-          );
-        } else if (payload.event === 'error') {
-          throw new Error(payload.detail || 'Lỗi audio stream');
-        }
-      }
+      for (const chunk of parts) consumeEvent(chunk);
     }
+    if (buf.trim()) consumeEvent(buf);
+    if (streamError) throw new Error(streamError);
+    if (!completed?.storyboard || !(completed.audioUrl || completed.storyboard.audioUrl)) {
+      throw new Error('TTS chưa trả về storyboard và tệp âm thanh hoàn chỉnh.');
+    }
+    const result = {
+      ...completed.storyboard,
+      audioUrl: completed.audioUrl || completed.storyboard.audioUrl,
+    } as StoryboardV7;
+    setWarnings((completed as any).warnings || []);
+    setShotVariety((completed as any).shotVariety || null);
+    setStoryboard(result);
+    return result;
   };
 
   const handleSynthesizeAudio = async () => {
     if (!storyboard) return;
     setIsBusy(true);
-    setStatusMsg('Đang tổng hợp giọng đọc, hiệu ứng âm thanh và nhạc nền...');
     try {
-      const resp = await fetch('/api/studio/audio-stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          storyboard,
-          narratorVoice: storyboard.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
-        }),
+      const voiced = await synthesizeAudioForStoryboard(storyboard, (payload) => {
+        const done = Number(payload.completedBeats || 0);
+        const total = Number(payload.totalBeats || storyboard.beats.length);
+        const percent = Math.min(35, Math.max(1, Math.round(Number(payload.percent || 0) * 0.35)));
+        setStatusMsg(`[${percent}%] ${String(payload.message || 'Đang tổng hợp TTS...')}`);
+        setPreviewProgress({ percent, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: done, totalBeats: total, message: String(payload.message || '') });
       });
-      if (!resp.ok || !resp.body) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
-      const reader = resp.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const parts = buf.split('\n\n');
-        buf = parts.pop() || '';
-        for (const chunk of parts) {
-          const line = chunk.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = JSON.parse(line.slice(5).trim());
-          if (payload.event === 'progress') {
-            setStatusMsg(`[${payload.percent || 0}%] ${payload.message || ''}`);
-          } else if (payload.event === 'complete' && payload.storyboard) {
-            setWarnings(payload.warnings || []);
-            setShotVariety(payload.shotVariety || null);
-            await mountStoryboardIntoRuntime(payload.storyboard as StoryboardV7);
-            setStatusMsg(
-              `Hoàn tất âm thanh (${Number(payload.durationSec || 0).toFixed(1)}s · ${payload.ttsEngineUsed}). Sẵn sàng xem trước hoặc xuất MP4!`
-            );
-          } else if (payload.event === 'error') {
-            throw new Error(payload.detail || 'Lỗi audio stream');
-          }
-        }
-      }
+      await mountStoryboardIntoRuntime(voiced);
+      setStatusMsg(`Đã tạo voice + BGM/SFX (${Number(voiced.totalDurationSec || 0).toFixed(1)}s).`);
     } catch (err: any) {
       setStatusMsg(`Lỗi tạo âm thanh: ${err?.message || String(err)}`);
     } finally {
@@ -568,9 +571,97 @@ export const MasterStudioPanel: React.FC = () => {
   const handlePreviewV7 = async () => {
     if (!storyboard || isBusy) return;
     setIsBusy(true);
+    setExportResult(null);
+    let sourceSb = storyboard;
+    const totalBeats = storyboard.beats.length;
     try {
-      await mountStoryboardIntoRuntime(storyboard);
-      setStatusMsg(`Preview WebGL 9:16 đã sẵn sàng · ${storyboard.beats.length} beats · ${storyboard.world.zones.length} zones.`);
+      setPreviewProgress({ percent: 0, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: 0, totalBeats, message: 'Chuẩn bị tạo giọng đọc cho toàn bộ beats...' });
+      if (!sourceSb.audioUrl) {
+        sourceSb = await synthesizeAudioForStoryboard(sourceSb, (payload) => {
+          const done = Math.max(0, Math.min(totalBeats, Number(payload.completedBeats || 0)));
+          const total = Math.max(1, Number(payload.totalBeats || totalBeats));
+          const percent = Math.min(35, Math.max(1, Math.round(Number(payload.percent || 0) * 0.35)));
+          const message = String(payload.message || 'Đang tổng hợp TTS và đo thời lượng thật...');
+          setPreviewProgress({ percent, step: 'Bước 1/3 · TTS & đo timeline', beatsDone: done, totalBeats: total, message });
+          setStatusMsg(`[${percent}%] ${message}`);
+        });
+      }
+
+      setPreviewProgress({ percent: 35, step: 'Bước 2/3 · Biên dịch cảnh Gemini', beatsDone: totalBeats, totalBeats, message: 'Đang kiểm tra cache hình ảnh theo zone và beat...' });
+      const startRes = await safeReadJson<{ job_id?: string }>(await fetch('/api/studio/import/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          raw_json_text: JSON.stringify(sourceSb),
+          channelBrand: sourceSb.channelBrand || channelBrand,
+          autoDirector,
+          enableExplainer,
+          enableAiAutoAdapt: true,
+          compileAiAssets,
+        }),
+      }));
+      if (!startRes.ok || !startRes.data?.job_id) {
+        throw new Error(startRes.errorMessage || 'Không thể bắt đầu biên dịch cảnh.');
+      }
+      const jobId = startRes.data.job_id;
+      const deadline = Date.now() + 600_000;
+      let finalImport: any = null;
+      while (Date.now() < deadline) {
+        const statusRes = await safeReadJson<any>(await fetch(`/api/studio/import/status/${encodeURIComponent(jobId)}`, { cache: 'no-store' }));
+        if (!statusRes.ok || !statusRes.data) throw new Error(statusRes.errorMessage || 'Mất kết nối khi biên dịch cảnh.');
+        const job = statusRes.data;
+        const stagePercent = Math.max(0, Math.min(100, Number(job.progress || 0)));
+        const percent = 35 + Math.round(stagePercent * 0.45);
+        const message = String(job.message || 'Đang biên dịch visual assets...');
+        setPreviewProgress({ percent, step: 'Bước 2/3 · Biên dịch cảnh Gemini', beatsDone: totalBeats, totalBeats, message });
+        setStatusMsg(`[${percent}%] ${message}`);
+        if (job.status === 'completed') {
+          finalImport = job.result;
+          break;
+        }
+        if (job.status === 'failed') throw new Error(job.error || message);
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      if (!finalImport?.storyboard) throw new Error('Hết thời gian chờ biên dịch cảnh.');
+
+      const compiledSb = finalImport.storyboard as StoryboardV7;
+      if (compiledSb.beats.length !== sourceSb.beats.length) {
+        throw new Error(`Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.`);
+      }
+      // Keep the measured audio timeline and word timings verbatim while using the
+      // compiler's themed scenes, props, lighting, and zone cache.
+      compiledSb.beats = compiledSb.beats.map((beat, index) => {
+        const timed = sourceSb.beats[index];
+        if (beat.beatId !== timed.beatId) throw new Error(`Beat ${index + 1} bị đổi ID khi biên dịch.`);
+        return {
+          ...beat,
+          durationSec: timed.durationSec,
+          startSec: timed.startSec,
+          endSec: timed.endSec,
+          audioEndSec: timed.audioEndSec,
+          startFrame: timed.startFrame,
+          endFrame: timed.endFrame,
+          speech: timed.speech,
+          captions: timed.captions,
+          rmsEnvelope: timed.rmsEnvelope,
+          bgmMood: timed.bgmMood,
+        };
+      });
+      compiledSb.audioUrl = sourceSb.audioUrl;
+      compiledSb.totalDurationSec = sourceSb.totalDurationSec;
+      compiledSb.totalFrames = sourceSb.totalFrames;
+      compiledSb.expectedVoiceEndSec = sourceSb.expectedVoiceEndSec;
+      (compiledSb as any).ttsEngineUsed = (sourceSb as any).ttsEngineUsed;
+      (compiledSb as any).bgmPack = (sourceSb as any).bgmPack || compiledSb.bgmPack;
+      setWarnings(finalImport.warnings || []);
+      setNormalization(finalImport.normalization || null);
+      setShotVariety(finalImport.shotVariety || null);
+
+      setPreviewProgress({ percent: 82, step: 'Bước 3/3 · Nạp audio master & preview', beatsDone: totalBeats, totalBeats, message: 'Đang nạp audio đã ghép cùng timeline 9:16, voice, BGM/SFX, phụ đề và hình ảnh...' });
+      setStoryboard(compiledSb);
+      await mountStoryboardIntoRuntime(compiledSb);
+      setPreviewProgress({ percent: 100, step: 'Hoàn tất · Preview sẵn sàng', beatsDone: totalBeats, totalBeats, message: 'Audio master và hình ảnh đã đồng bộ; có thể Play hoặc tua tới từng beat.' });
+      setStatusMsg(`Build Preview sẵn sàng · ${Number(compiledSb.totalDurationSec || 0).toFixed(1)}s · ${totalBeats} beats · ${compiledSb.world.zones.length} zones.`);
     } catch (err: any) {
       setStatusMsg(`Lỗi dựng preview: ${err?.message || String(err)}`);
     } finally {
@@ -736,6 +827,10 @@ export const MasterStudioPanel: React.FC = () => {
     };
   }, [isPlaying, storyboard]);
 
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = Math.max(0, Math.min(1, previewVolume));
+  }, [previewVolume, storyboard?.audioUrl]);
+
   const handleScrub = (val: number) => {
     setIsPlaying(false);
     setCurrentTime(val);
@@ -768,9 +863,6 @@ export const MasterStudioPanel: React.FC = () => {
                 </p>
               </div>
             </div>
-            <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200">
-              Brand 3D: {channelBrand}
-            </span>
           </div>
 
           {backendOffline && (
@@ -867,12 +959,12 @@ export const MasterStudioPanel: React.FC = () => {
                   className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Tạo tài sản AI
+                  Nhập JSON
                 </button>
               </div>
             </div>
 
-            {/* Quick Options Toolbar: Auto-Director + TTS + Explainer */}
+            {/* Import options; TTS and scene compilation run as Build Preview stages. */}
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#d6cde8] bg-[#181429] border border-[#2f274a] rounded-lg px-2.5 py-1.5">
               <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                 <input
@@ -882,15 +974,6 @@ export const MasterStudioPanel: React.FC = () => {
                   className="accent-amber-400"
                 />
                 <span>Tự động nâng cấp đạo diễn (Auto-Director)</span>
-              </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={enableTtsOnImport}
-                  onChange={(e) => setEnableTtsOnImport(e.target.checked)}
-                  className="accent-amber-400"
-                />
-                <span>Lồng tiếng (TTS)</span>
               </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                 <input
@@ -908,7 +991,7 @@ export const MasterStudioPanel: React.FC = () => {
                   onChange={(e) => setCompileAiAssets(e.target.checked)}
                   className="accent-amber-400"
                 />
-                <span>Biên dịch SVG Gemini cho tài sản chưa có trong thư viện</span>
+                <span>Biên dịch cảnh và đạo cụ bằng Gemini khi Build Preview</span>
               </label>
             </div>
             <textarea
@@ -1006,7 +1089,7 @@ export const MasterStudioPanel: React.FC = () => {
               className="flex-1 min-w-[150px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
             >
               <Play className="w-4 h-4 text-sky-300" />
-              Xem trước 9:16
+              Build Preview
             </button>
             <button
               type="button"
@@ -1029,6 +1112,21 @@ export const MasterStudioPanel: React.FC = () => {
               Xuất MP4
             </button>
           </div>
+
+          {previewProgress && (
+            <div className="bg-[#120f1e] border border-sky-400/40 rounded-xl p-3 space-y-2 text-xs font-mono" aria-live="polite" data-testid="v7-preview-pipeline-progress">
+              <div className="flex items-center justify-between gap-2 text-sky-100">
+                <span className="font-bold">{previewProgress.step}</span>
+                <span className="font-extrabold text-amber-200">{previewProgress.percent}%</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-[#2a2340] overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all duration-300" style={{ width: `${previewProgress.percent}%` }} />
+              </div>
+              <div className="text-[10px] text-[#cfc5e0]">
+                {previewProgress.beatsDone}/{previewProgress.totalBeats} beats · {previewProgress.message}
+              </div>
+            </div>
+          )}
 
           {storyboard && (
             <details className="bg-[#120f1e] border border-[#2d2644] rounded-xl p-3" open>
@@ -1181,22 +1279,39 @@ export const MasterStudioPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              disabled={!storyboard}
+              disabled={!storyboard?.audioUrl}
+              title={storyboard?.audioUrl ? 'Play preview có âm thanh' : 'Build Preview để tạo giọng đọc trước'}
               className="p-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-bold"
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={totalDur}
-              step={0.033}
-              value={Math.min(currentTime, totalDur)}
-              onChange={(e) => handleScrub(Number(e.target.value))}
-              className="flex-1 accent-amber-400"
-            />
+            <div className="flex-1 flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={totalDur}
+                step={0.033}
+                value={Math.min(currentTime, totalDur)}
+                onChange={(e) => handleScrub(Number(e.target.value))}
+                className="flex-1 accent-amber-400"
+                aria-label="Tua timeline preview"
+              />
+              <div className="flex items-center gap-1.5" title="Âm lượng xem trước">
+                <Volume2 className="w-3.5 h-3.5 text-sky-300" />
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={previewVolume}
+                  onChange={(e) => setPreviewVolume(Number(e.target.value))}
+                  className="w-16 accent-sky-400"
+                  aria-label="Âm lượng preview"
+                />
+              </div>
+            </div>
             <span className="text-[11px] font-mono text-[#d4cbe8] w-20 text-right">
-              {currentTime.toFixed(1)}s / {totalDur.toFixed(1)}s
+              {formatClock(currentTime)} / {formatClock(totalDur)}
             </span>
           </div>
 

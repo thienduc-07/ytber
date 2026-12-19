@@ -51,7 +51,7 @@ function easeOutCubic(x: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
-function formatNumberWithCommas(val: number, decimals = 0): string {
+function formatNumberWithCommas(val: number, decimals = 0, preserveCalendarYears = false): string {
   if (!Number.isFinite(val)) return '0';
   const sign = val < 0 ? '-' : '';
   const absV = Math.abs(val);
@@ -59,7 +59,7 @@ function formatNumberWithCommas(val: number, decimals = 0): string {
     return `${sign}${absV.toFixed(decimals)}`;
   }
   const rounded = Math.round(absV);
-  if (rounded >= 1000) {
+  if (rounded >= 1000 && !preserveCalendarYears) {
     return `${sign}${rounded.toLocaleString('en-US')}`;
   }
   return `${sign}${rounded}`;
@@ -571,7 +571,8 @@ export function drawExplainerOverlaysLayer(
       let bigStatText = headlineRaw.toUpperCase();
       if (parsed.hasNumber) {
         const curNum = parsed.targetNum * countP;
-        const formattedNum = `${parsed.prefix}${formatNumberWithCommas(curNum, parsed.decimals)}`;
+        const hasCalendarYear = /(?<!\d)(?:1\d{3}|20\d{2}|2100)(?!\d)/u.test(headlineRaw);
+        const formattedNum = `${parsed.prefix}${formatNumberWithCommas(curNum, parsed.decimals, hasCalendarYear)}`;
         const unitGap = parsed.unit === '%' || parsed.unit.startsWith('°') ? '' : parsed.unit ? ' ' : '';
         const numPart = `${formattedNum}${unitGap}${parsed.unit}`.trim();
         bigStatText = parsed.suffixText ? `${numPart} ${parsed.suffixText.toUpperCase()}` : numPart;
@@ -816,6 +817,7 @@ export function drawKineticSubtitlesLayer(
   highlightWords: string[] | null | undefined,
   isDialogue: boolean,
   speakerLabel?: string | null,
+  accentColor = '#FACC15',
 ): void {
   if (!words || words.length === 0) return;
 
@@ -839,7 +841,7 @@ export function drawKineticSubtitlesLayer(
     const badgeY = Math.round(H * 0.705 - badgeH / 2);
     ctx.beginPath();
     ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.96)';
+    ctx.fillStyle = accentColor;
     ctx.fill();
     ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
     ctx.fillStyle = '#17151C';
@@ -869,11 +871,11 @@ export function drawKineticSubtitlesLayer(
 
     const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
     const fillHex = isKeyword
-      ? '#FACC15'
+      ? accentColor
       : isActive
       ? isDialogue
-        ? '#FDE047'
-        : '#38BDF8'
+        ? accentColor
+        : accentColor
       : isDialogue
       ? '#FEF08A'
       : '#FFFFFF';

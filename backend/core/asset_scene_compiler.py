@@ -396,17 +396,9 @@ def build_parallax_backdrop_layers(ground_type: str, pal: Dict[str, str]) -> Lis
         )
         return [{"id": "far_cracked_earth", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
 
-    # Lab / indoor clean architectural wall graphic (NO text!)
-    far_svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
-        f'<rect x="30" y="34" width="240" height="148" rx="14" fill="#0F172A" stroke="#18181D" stroke-width="7"/>'
-        f'<polyline points="48,142 92,110 132,126 184,74 246,96" fill="none" stroke="{accent}" stroke-width="7" stroke-linecap="round"/>'
-        f'<rect x="312" y="34" width="296" height="148" rx="14" fill="{wall}" stroke="#18181D" stroke-width="7"/>'
-        '<circle cx="460" cy="108" r="46" fill="none" stroke="#38BDF8" stroke-width="7"/>'
-        '<circle cx="460" cy="108" r="22" fill="#38BDF8" opacity="0.5"/>'
-        '</svg>'
-    )
-    return [{"id": "far_lab_panel", "depth": "far_bg", "z": -8.0, "svgMarkup": far_svg}]
+    # Generic interiors get their walls and palette from the topology. Never invent
+    # laboratory monitors, charts, or story props for underspecified input.
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -433,6 +425,8 @@ def infer_environment_spec(
             str(zone_or_beat.get("locationType") or ""),
             str(zone_or_beat.get("name") or ""),
             str(zone_or_beat.get("description") or ""),
+            str(zone_or_beat.get("_storyGenre") or zone_or_beat.get("genre") or ""),
+            str(zone_or_beat.get("_storyMood") or zone_or_beat.get("mood") or ""),
             str(as_dict(zone_or_beat.get("visual")).get("actionDescription") or ""),
             str(as_dict(zone_or_beat.get("visual")).get("lighting") or ""),
             str(text_hint or ""),
@@ -534,12 +528,39 @@ def infer_environment_spec(
                 "skyBottom": "#E0F2FE",
                 "horizonColor": "#BAE6FD",
                 "starfieldOpacity": 0.0,
-                "groundType": "lab_floor",
-                "groundColor": pal.get("floor") or "#CBD5E1",
+                # Unknown settings use a neutral stage; missing context must never
+                # turn into a laboratory scene.
+                "groundType": "wood_interior",
+                "groundColor": pal.get("floor") or "#8B8177",
                 "ambientLight": 0.92,
                 "sunIntensity": 1.60,
                 "fogDensity": 0.003,
             }
+
+    genre_blob = " ".join((str(zone_or_beat.get("_storyGenre") or ""), str(zone_or_beat.get("genre") or ""), str(zone_or_beat.get("_storyMood") or ""), str(zone_or_beat.get("mood") or ""))).lower()
+    if any(k in genre_blob for k in ("horror", "kinh dị", "urban_legend", "truyền thuyết đô thị", "dark_fantasy")):
+        env.update({
+            "skyTop": "#111827", "skyBottom": "#263449", "horizonColor": "#526172",
+            "ambientLight": 0.34, "sunIntensity": 0.55, "fogDensity": 0.022,
+        })
+    elif any(k in genre_blob for k in ("history", "historical", "lịch sử", "cổ trang")):
+        env.update({
+            "skyTop": "#704214", "skyBottom": "#E9C98A", "horizonColor": "#C78A50",
+            "ambientLight": 0.86, "sunIntensity": 1.12, "fogDensity": 0.003,
+        })
+    elif any(k in genre_blob for k in ("science", "khoa học", "explainer")):
+        env.update({"ambientLight": 0.96, "sunIntensity": 1.75, "fogDensity": 0.0025})
+
+    # A zone palette is the visual source of truth for sky, horizon, and floor colors.
+    # Explicit environment values still take final precedence below.
+    if pal.get("wall"):
+        env["skyTop"] = pal["wall"]
+        env["skyBottom"] = pal["wall"]
+        env["horizonColor"] = pal.get("accent") or pal["wall"]
+    if pal.get("floor"):
+        env["groundColor"] = pal["floor"]
+    if pal.get("accent") and "horror" in genre_blob:
+        env["horizonColor"] = pal["accent"]
 
     # Dramatic per-beat sky darkening / black starry daytime sky detection!
     dark_sky_cues = (
@@ -970,7 +991,7 @@ def _asset_cache_key(asset_kind: str, description: str, palette: Dict[str, str])
         "kind": str(asset_kind or "prop").strip().lower(),
         "description": " ".join(str(description or "").casefold().split()),
         "palette": dict(sorted(normalize_palette_to_dict(palette).items())),
-        "style": "flat-cartoon-ink-18181d-v1",
+        "style": "cinematic-hybrid-ink-18181d-v2",
     }
     raw = json.dumps(canonical, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -980,7 +1001,7 @@ def _asset_cache_path(asset_kind: str, description: str, palette: Dict[str, str]
     return VISUAL_CACHE_DIR / f"asset_{_asset_cache_key(asset_kind, description, palette)}.json"
 
 
-def _is_quality_svg(svg_markup: Optional[str]) -> bool:
+def _is_quality_svg(svg_markup: Optional[str], asset_kind: str = "prop") -> bool:
     """Accept only well-formed, visibly drawn SVGs; text labels cannot pass as artwork."""
     if not svg_markup:
         return False
@@ -1014,15 +1035,26 @@ def _is_quality_svg(svg_markup: Optional[str]) -> bool:
             if len(d) >= 30 and len(re.findall(r"[MmLlHhVvCcSsQqTtAaZz]", d)) >= 5:
                 complex_paths += 1
         geometry.append(el)
+    if asset_kind == "zone_bg":
+        # Scene plates need actual layered artwork, not a generic icon, UI, chart, or
+        # monitor. Text is rejected above; reject six-sided polygon motifs as well.
+        for el in geometry:
+            if el.tag.rsplit("}", 1)[-1].lower() != "polygon":
+                continue
+            pts = re.findall(r"[-+]?\d+(?:\.\d+)?\s*,\s*[-+]?\d+(?:\.\d+)?", el.attrib.get("points", ""))
+            if len(pts) == 6:
+                return False
+        rich_geometry = sum(el.tag.rsplit("}", 1)[-1].lower() in {"path", "polygon"} for el in geometry)
+        return len(geometry) >= 25 and rich_geometry >= 12 and complex_paths >= 4
     # Multiple primitives or one sufficiently detailed path; a lone box/circle is a placeholder.
     return len(geometry) >= 3 or (len(geometry) >= 1 and complex_paths >= 1)
 
 
-def _read_svg_cache(path: Path) -> Optional[str]:
+def _read_svg_cache(path: Path, asset_kind: str = "prop") -> Optional[str]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         svg = sanitize_svg_markup(data.get("svg") if isinstance(data, dict) else None)
-        return svg if _is_quality_svg(svg) else None
+        return svg if _is_quality_svg(svg, asset_kind=asset_kind) else None
     except Exception:
         return None
 
@@ -1050,7 +1082,7 @@ def load_cached_visual_svgs(
     for name in prop_names:
         if not isinstance(name, str) or not name.strip():
             continue
-        cached = _read_svg_cache(_asset_cache_path(asset_kind, name, clean_palette))
+        cached = _read_svg_cache(_asset_cache_path(asset_kind, name, clean_palette), asset_kind=asset_kind)
         if cached:
             out[name.strip().lower()] = cached
 
@@ -1065,7 +1097,7 @@ def load_cached_visual_svgs(
             if isinstance(data, dict):
                 for key, raw in data.items():
                     safe = sanitize_svg_markup(raw) if isinstance(raw, str) else None
-                    if safe and _is_quality_svg(safe):
+                    if safe and _is_quality_svg(safe, asset_kind=asset_kind):
                         out.setdefault(str(key).strip().lower(), safe)
         except Exception:
             continue
@@ -1119,21 +1151,34 @@ async def compile_visual_svgs_with_gemini_cached(
     result = dict(cached)
 
     async def request_svg_map(names: List[str], retry: bool = False) -> Dict[str, str]:
+        is_scene = asset_kind == "zone_bg"
         detail_instruction = (
-            "RETRY: Previous artwork failed quality validation. Draw a detailed, recognizable silhouette with at least "
-            "6 visible geometric elements, layered shapes, internal details, and a grounded composition. Do not use a single icon.\n"
+            ("RETRY: Previous scene did not pass validation. Build a full layered architectural illustration with at least 25 drawn shapes, including at least 4 detailed paths.\n"
+             if is_scene else "RETRY: Previous prop was too sparse. Draw a recognizable layered object with at least 6 visible details.\n")
             if retry else ""
         )
+        if is_scene:
+            art_instruction = (
+                "Create a full-bleed 9:16 cinematic illustrated environment plate, viewBox=\"0 0 360 640\". "
+                "Use a clean 2.5D cel-shaded hybrid style, crisp ink outlines, clear shapes, atmospheric lighting, "
+                "and the supplied palette. Build distinct sky, architecture, light/shadow, and ground depth layers. "
+                "Use at least 25 drawn geometric elements and at least 4 detailed path elements. Keep the scene specific "
+                "to the supplied description. Absolutely no text, letters, labels, logo, interface, monitor, chart, graph, "
+                "lab grid, hexagon motif, foreground obstruction, or character.\n"
+            )
+        else:
+            art_instruction = (
+                "Draw each described prop as clean 2.5D cel-shaded hybrid artwork with a crisp #18181D outline, "
+                "transparent background, viewBox=\"0 0 256 256\", and grounded object proportions. No text, label, logo, "
+                "display plinth, script, or external URL. Each prop needs at least 3 visible geometric details.\n"
+            )
         prompt = (
-            "Bạn là họa sĩ SVG hoạt hình điện ảnh, nét viền #18181D, hình khối sạch, không phải bảng icon.\n"
-            f"Chủ đề phim: {topic or 'phim hoạt hình khoa học'}. Loại tài sản: {asset_kind}.\n"
-            f"Bảng màu: {json.dumps(clean_palette, ensure_ascii=False)}.\n"
-            f"Vẽ đúng từng mô tả sau, nền trong suốt, viewBox=\"0 0 256 256\": {json.dumps(names, ensure_ascii=False)}\n"
-            f"{detail_instruction}"
-            "Trả DUY NHẤT JSON object, key giữ nguyên chính xác mô tả gốc, value là SVG hoàn chỉnh. "
-            "Chỉ dùng hình học thật như path/circle/ellipse/rect/polygon/polyline/line. "
-            "CẤM text, chữ cái, nhãn, logo, bục trưng bày, script và external URL. "
-            "Mỗi hình cần tối thiểu 3 thành phần hình học rõ ràng (hoặc một path nhiều đoạn chi tiết)."
+            "You are a production illustrator for a cohesive 2D/2.5D animated short.\n"
+            f"Story context: {topic or 'use only the supplied scene descriptions'}. Asset type: {asset_kind}.\n"
+            f"Palette: {json.dumps(clean_palette, ensure_ascii=False)}.\n"
+            f"For every exact source description below, return a matching SVG. Descriptions: {json.dumps(names, ensure_ascii=False)}\n"
+            f"{detail_instruction}{art_instruction}"
+            "Return ONLY a JSON object; preserve each source description exactly as its key and put a complete SVG string as its value."
         )
         async with httpx.AsyncClient(timeout=timeout_sec) as client:
             resp = await client.post(
@@ -1156,7 +1201,7 @@ async def compile_visual_svgs_with_gemini_cached(
             for name in batch:
                 raw_svg = generated.get(name.lower())
                 safe = sanitize_svg_markup(raw_svg) if raw_svg else None
-                if safe and _is_quality_svg(safe):
+                if safe and _is_quality_svg(safe, asset_kind=asset_kind):
                     result[name.lower()] = safe
                     _write_svg_cache(asset_kind, name, clean_palette, safe)
                 else:
@@ -1166,7 +1211,7 @@ async def compile_visual_svgs_with_gemini_cached(
                 retried = await request_svg_map(invalid, retry=True)
                 for name in invalid:
                     safe = sanitize_svg_markup(retried.get(name.lower()))
-                    if safe and _is_quality_svg(safe):
+                    if safe and _is_quality_svg(safe, asset_kind=asset_kind):
                         result[name.lower()] = safe
                         _write_svg_cache(asset_kind, name, clean_palette, safe)
         except Exception as exc:

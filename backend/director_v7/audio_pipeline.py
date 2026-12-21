@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import os
 import re
@@ -38,10 +39,14 @@ from backend.providers.audio_mastering import (
     _apply_dialogue_character_fx,
     _sanitize_vietnamese_tts_text,
     _synthesize_batch_chunks_locked,
+    _synthesize_sentence_edge_tts_detailed,
     _synthesize_sentence_edge_tts_locked,
     _synthesize_uniform_macos_fallback,
+    describe_tts_diag,
     trim_silence_pcm_max_pause,
 )
+
+logger = logging.getLogger(__name__)
 from backend.providers.director_v2 import compute_30fps_rms_envelope
 from backend.providers.sfx_library import find_trigger_word_time_sec, get_sfx_library
 from backend.shared.audio_director import (
@@ -316,6 +321,7 @@ async def synthesize_v7_storyboard_audio_stream(
     persona_id: Optional[str] = None,
     bgm_pack: Optional[str] = None,
     target_lufs: float = -14.0,
+    beat_fallback_policy: str = "raise",
 ) -> AsyncIterator[Dict[str, Any]]:
     """
     Engine V7 Audio-First Synthesis & Mastering Pipeline:
@@ -385,6 +391,10 @@ async def synthesize_v7_storyboard_audio_stream(
     tts_engine_used = "edge_tts_neural"
     tts_fallback_reason: Optional[str] = None
     locked_voice_used = active_persona.voiceId if use_unified_per_beat else effective_narrator_voice
+    fb_policy = str(beat_fallback_policy or "raise").strip().lower()
+    if fb_policy not in ("raise", "fill_failed", "uniform"):
+        logger.warning("beat_fallback_policy không hợp lệ (%r) → dùng 'raise' (không âm thầm hạ giọng).", beat_fallback_policy)
+        fb_policy = "raise"
 
     with tempfile.TemporaryDirectory(prefix="ytber_v7_audio_") as tmp_dir:
         if narrator_jobs and use_unified_per_beat:
@@ -410,6 +420,10 @@ async def synthesize_v7_storyboard_audio_stream(
                 }
         elif narrator_jobs:
             narr_texts = [t for _, t in narrator_jobs]
+            beat_alt_rates = [
+                resolve_beat_tts_rate(pacing_mode, beats[b_idx].get("energy"))
+                for b_idx, _ in narrator_jobs
+            ]
             n_chunks = max(1, min(len(narr_texts), int(math.ceil(len(narr_texts) / 4.5))))
             batch_pcms = await _synthesize_batch_chunks_locked(
                 scene_texts=narr_texts,
@@ -418,75 +432,155 @@ async def synthesize_v7_storyboard_audio_stream(
                 tmp_dir=tmp_dir,
                 sample_rate=sr,
                 num_chunks=n_chunks,
-                timeout_sec=30.0,
-                max_attempts=3,
+                timeout_sec=60.0,
+                max_attempts=4,
+                alternate_rates_by_beat=beat_alt_rates,
             )
+            recovered: List[Optional[np.ndarray]] = [None] * len(narrator_jobs)
             if batch_pcms is not None and len(batch_pcms) == len(narrator_jobs):
-                for (b_idx, _), pcm in zip(narrator_jobs, batch_pcms):
-                    beat_pcms[b_idx] = pcm
+                for k, pcm in enumerate(batch_pcms):
+                    recovered[k] = pcm
+                    beat_pcms[narrator_jobs[k][0]] = pcm
+                logger.info(
+                    "V7 TTS narrator: batch đủ %d/%d beat (voice=%s rate=%s)",
+                    len(narrator_jobs), len(narrator_jobs), effective_narrator_voice, tts_rate,
+                )
                 yield {
                     "event": "progress", "stage": "tts", "percent": 32,
-                    "completedBeats": len(beat_pcms), "totalBeats": len(beats),
-                    "message": f"Đã tạo giọng đọc cho {len(beat_pcms)}/{len(beats)} beats...",
+                    "completedBeats": len(narrator_jobs), "totalBeats": len(beats),
+                    "message": f"Đã tạo giọng đọc cho {len(narrator_jobs)}/{len(beats)} beats...",
                 }
             else:
-                recovered: List[Optional[np.ndarray]] = []
-                for k, (b_idx, n_txt) in enumerate(narrator_jobs):
-                    if k > 0:
-                        await asyncio.sleep(0.28)
-                    b_rate = resolve_beat_tts_rate(pacing_mode, beats[b_idx].get("energy"))
-                    pcm = await _synthesize_sentence_edge_tts_locked(
+                # The batch helper caches every successfully sliced beat immediately,
+                # even if some other beat failed. Load those hits from disk so we ONLY
+                # call Edge-TTS for the truly failed beat(s) (never re-run 32 good beats).
+                from backend.providers.audio_mastering import _read_tts_beat_cache
+
+                cached_ok = 0
+                for k, n_txt in enumerate(narr_texts):
+                    cached_k = _read_tts_beat_cache(
+                        n_txt, effective_narrator_voice, tts_rate,
+                        sample_rate=sr, allow_default_rate_fallback=True,
+                        candidate_rates=[beat_alt_rates[k]],
+                    )
+                    if cached_k is not None:
+                        recovered[k] = cached_k
+                        beat_pcms[narrator_jobs[k][0]] = cached_k
+                        cached_ok += 1
+                missing_k = [k for k, p in enumerate(recovered) if p is None]
+                if cached_ok:
+                    logger.info(
+                        "V7 TTS narrator: batch thiếu beat → tận dụng cache %d/%d beat, chỉ tổng hợp lại %d beat lỗi",
+                        cached_ok, len(narrator_jobs), len(missing_k),
+                    )
+                beat_diags: Dict[int, Dict[str, Any]] = {}
+                consecutive_fail = 0
+                for j, k in enumerate(missing_k):
+                    b_idx, n_txt = narrator_jobs[k]
+                    b_rate = beat_alt_rates[k]
+                    if j > 0:
+                        await asyncio.sleep(0.35)
+                    pcm, diag = await _synthesize_sentence_edge_tts_detailed(
                         norm_text=n_txt,
                         locked_voice=effective_narrator_voice,
                         rate=b_rate,
                         tmp_dir=tmp_dir,
                         scene_idx=k,
                         sample_rate=sr,
-                        timeout_sec=22.0,
-                        max_attempts=1,
+                        timeout_sec=35.0,
+                        max_attempts=5,
+                        beat_label=f"#{b_idx + 1}({beats[b_idx].get('beatId') or k + 1})",
                     )
-                    recovered.append(pcm)
+                    beat_diags[k] = diag
+                    recovered[k] = pcm
+                    if pcm is None:
+                        consecutive_fail += 1
+                        if consecutive_fail >= 3 and (j + 1) < len(missing_k):
+                            logger.error(
+                                "Edge-TTS thất bại liên tiếp %d beat → dừng sớm để báo lỗi thay vì treo; "
+                                "các beat Neural đã thành công vẫn nằm nguyên trong cache.",
+                                consecutive_fail,
+                            )
+                            break
+                    else:
+                        consecutive_fail = 0
                     yield {
                         "event": "progress", "stage": "tts",
-                        "percent": 5 + int(27 * (k + 1) / max(1, len(narrator_jobs))),
-                        "completedBeats": k + 1, "totalBeats": len(beats),
-                        "message": f"Đang tổng hợp giọng đọc beat {k + 1}/{len(narrator_jobs)}...",
+                        "percent": 5 + int(27 * (j + 1) / max(1, len(missing_k))),
+                        "completedBeats": sum(1 for p in recovered if p is not None),
+                        "totalBeats": len(beats),
+                        "message": f"Đang tổng hợp giọng đọc beat {j + 1}/{len(missing_k)} (cache/retry từng beat)...",
                     }
-                failed_indices = [k for k, p in enumerate(recovered) if p is None]
-                if failed_indices:
-                    # Retry missing beats with full backoff + default rate before falling back
-                    for fk in list(failed_indices):
-                        fb_idx, fn_txt = narrator_jobs[fk]
-                        await asyncio.sleep(0.45)
-                        retry_pcm = await _synthesize_sentence_edge_tts_locked(
-                            norm_text=fn_txt,
-                            locked_voice=effective_narrator_voice,
-                            rate=None,
-                            tmp_dir=tmp_dir,
-                            scene_idx=100 + fk,
-                            sample_rate=sr,
-                            timeout_sec=24.0,
-                            max_attempts=3,
-                        )
-                        if retry_pcm is not None:
-                            recovered[fk] = retry_pcm
+
                 still_failed = [k for k, p in enumerate(recovered) if p is None]
                 if still_failed:
-                    uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
-                        narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                    failed_details: List[str] = []
+                    for k in still_failed:
+                        b_idx, n_txt = narrator_jobs[k]
+                        reason = describe_tts_diag(beat_diags.get(k))
+                        failed_details.append(
+                            f"beat #{b_idx + 1} ({beats[b_idx].get('beatId') or k + 1}) «{n_txt[:64]}»: {reason}"
+                        )
+                    ok_count = len(narrator_jobs) - len(still_failed)
+                    details_txt = " | ".join(failed_details)
+                    logger.error(
+                        "V7 TTS narrator THẤT BẠI %d/%d beat (voice=%s); giữ cache %d beat Neural thành công. %s",
+                        len(still_failed), len(narrator_jobs), effective_narrator_voice, ok_count, details_txt,
                     )
-                    tts_engine_used = "macos_fallback"
-                    tts_fallback_reason = (
-                        f"Edge-TTS ({effective_narrator_voice}) thất bại ở {len(still_failed)}/{len(narrator_jobs)} beats; "
-                        f"đã chuyển toàn bộ sang giọng dự phòng {fb_voice}."
-                    )
-                    warnings.append(f"⚠️ {tts_fallback_reason}")
-                    locked_voice_used = fb_voice
-                    for (b_idx, _), pcm in zip(narrator_jobs, uniform_pcms):
-                        beat_pcms[b_idx] = pcm
+                    if fb_policy == "uniform":
+                        # Explicit user choice only: replace ALL narrator beats uniformly.
+                        uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
+                            narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                        )
+                        tts_engine_used = "macos_fallback"
+                        tts_fallback_reason = (
+                            f"Edge-TTS ({effective_narrator_voice}) thất bại ở {len(still_failed)}/{len(narrator_jobs)} beats; "
+                            f"người dùng chọn fallback đồng nhất — đã chuyển toàn bộ sang {fb_voice}. Chi tiết: {details_txt}"
+                        )
+                        warnings.append(f"⚠️ {tts_fallback_reason}")
+                        locked_voice_used = fb_voice
+                        for (b_idx, _), pcm in zip(narrator_jobs, uniform_pcms):
+                            beat_pcms[b_idx] = pcm
+                    elif fb_policy == "fill_failed":
+                        # Explicit user choice: KEEP all successful Neural beats, only fill failed beats.
+                        fb_voice = "macos_Linh"
+                        filled = 0
+                        for k in still_failed:
+                            b_idx, n_txt = narrator_jobs[k]
+                            fb_l, fb_v = _synthesize_uniform_macos_fallback(
+                                [n_txt], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                            )
+                            beat_pcms[b_idx] = fb_l[0]
+                            fb_voice = fb_v
+                            filled += 1
+                        for k, pcm in enumerate(recovered):
+                            if pcm is not None:
+                                b_idx, _ = narrator_jobs[k]
+                                beat_pcms[b_idx] = pcm
+                        tts_engine_used = "edge_tts_neural_partial_fallback"
+                        tts_fallback_reason = (
+                            f"Edge-TTS ({effective_narrator_voice}) thất bại ở {len(still_failed)}/{len(narrator_jobs)} beat; "
+                            f"giữ nguyên {ok_count} beat Neural, chỉ thay {filled} beat lỗi bằng {fb_voice}. "
+                            f"Chi tiết: {details_txt}"
+                        )
+                        warnings.append(f"⚠️ {tts_fallback_reason}")
+                        locked_voice_used = f"{effective_narrator_voice} + {fb_voice} (partial)"
+                    else:
+                        # DEFAULT: fail loudly with exact beat + reason. NEVER silently downgrade
+                        # 32 good Neural beats to macOS fallback; successful beats stay cached so
+                        # a retry only re-synthesizes the failed beats.
+                        raise RuntimeError(
+                            f"Edge-TTS ({effective_narrator_voice}) không tổng hợp được {len(still_failed)}/{len(narrator_jobs)} beat. "
+                            f"Đã cache {ok_count}/{len(narrator_jobs)} beat Neural thành công — bấm tạo lại sẽ chỉ chạy lại beat lỗi. "
+                            f"Chi tiết: {details_txt}"
+                        )
                 else:
-                    for (b_idx, _), pcm in zip(narrator_jobs, recovered):
-                        beat_pcms[b_idx] = pcm  # type: ignore
+                    for k, (b_idx, _) in enumerate(narrator_jobs):
+                        beat_pcms[b_idx] = recovered[k]  # type: ignore
+                    logger.info(
+                        "V7 TTS narrator: hoàn tất %d/%d beat Neural (voice=%s)",
+                        len(narrator_jobs), len(narrator_jobs), effective_narrator_voice,
+                    )
                 yield {
                     "event": "progress", "stage": "tts", "percent": 32,
                     "completedBeats": len(beat_pcms), "totalBeats": len(beats),
@@ -528,34 +622,71 @@ async def synthesize_v7_storyboard_audio_stream(
             for (dv, dialogue_rate), grp in by_voice.items():
                 await asyncio.sleep(0.25)
                 dv_texts = [g[1] for g in grp]
-                dv_pcms = await _synthesize_batch_chunks_locked(
+                dv_batch = await _synthesize_batch_chunks_locked(
                     scene_texts=dv_texts,
                     locked_voice=dv,
                     rate=dialogue_rate,
                     tmp_dir=tmp_dir,
                     sample_rate=sr,
                     num_chunks=1 if len(dv_texts) <= 8 else 2,
-                    timeout_sec=14.0,
+                    timeout_sec=45.0,
                     max_attempts=3,
                 )
-                if dv_pcms is None or len(dv_pcms) != len(grp):
-                    dv_pcms = []
+                dv_recovered: List[Optional[np.ndarray]] = [None] * len(grp)
+                if dv_batch is not None and len(dv_batch) == len(grp):
+                    dv_recovered = list(dv_batch)
+                else:
+                    dlg_failed_details: List[str] = []
                     for gi, g in enumerate(grp):
-                        p = await _synthesize_sentence_edge_tts_locked(
-                            g[1], dv, dialogue_rate, tmp_dir, 600 + gi, sr,
-                            timeout_sec=14.0, max_attempts=3,
+                        if gi > 0:
+                            await asyncio.sleep(0.35)
+                        p, ddiag = await _synthesize_sentence_edge_tts_detailed(
+                            norm_text=g[1],
+                            locked_voice=dv,
+                            rate=dialogue_rate,
+                            tmp_dir=tmp_dir,
+                            scene_idx=600 + gi,
+                            sample_rate=sr,
+                            timeout_sec=30.0,
+                            max_attempts=5,
+                            beat_label=f"thoại #{g[0] + 1}({g[2]})",
                         )
+                        dv_recovered[gi] = p
                         if p is None:
-                            tts_engine_used = "macos_fallback"
-                            tts_fallback_reason = (
-                                tts_fallback_reason
-                                or f"Edge-TTS thoại ({dv}) thất bại; đang dùng giọng dự phòng cho beat {g[0] + 1}."
+                            dlg_failed_details.append(
+                                f"beat #{g[0] + 1} ({g[2]}) «{g[1][:64]}»: {describe_tts_diag(ddiag)}"
                             )
-                            warnings.append(f"⚠️ {tts_fallback_reason}")
-                            fb_l, _ = _synthesize_uniform_macos_fallback([g[1]], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr)
-                            p = fb_l[0]
-                        dv_pcms.append(p)
-                for (b_idx, _, _, shift, eq_p), rpcm in zip(grp, dv_pcms):
+                    still_dlg = [gi for gi, p in enumerate(dv_recovered) if p is None]
+                    if still_dlg:
+                        details_txt = " | ".join(dlg_failed_details)
+                        logger.error(
+                            "V7 TTS thoại THẤT BẠI %d/%d beat (voice=%s): %s",
+                            len(still_dlg), len(grp), dv, details_txt,
+                        )
+                        if fb_policy == "raise":
+                            raise RuntimeError(
+                                f"Edge-TTS thoại ({dv}) không tổng hợp được {len(still_dlg)}/{len(grp)} beat. "
+                                f"Các beat thoại Neural thành công đã được cache. Chi tiết: {details_txt}"
+                            )
+                        # Explicit user opt-in fallback: fill ONLY failed dialogue beats.
+                        fb_voice = "macos_Linh"
+                        for gi in still_dlg:
+                            g = grp[gi]
+                            fb_l, fb_v = _synthesize_uniform_macos_fallback(
+                                [g[1]], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
+                            )
+                            dv_recovered[gi] = fb_l[0]
+                            fb_voice = fb_v
+                        if tts_engine_used == "edge_tts_neural":
+                            tts_engine_used = "edge_tts_neural_partial_fallback"
+                        reason = (
+                            f"Edge-TTS thoại ({dv}) thất bại ở {len(still_dlg)}/{len(grp)} beat; "
+                            f"chỉ thay beat thoại lỗi bằng {fb_voice}. Chi tiết: {details_txt}"
+                        )
+                        tts_fallback_reason = f"{tts_fallback_reason} | {reason}" if tts_fallback_reason else reason
+                        warnings.append(f"⚠️ {reason}")
+                for (b_idx, _, _, shift, eq_p), rpcm in zip(grp, dv_recovered):
+                    assert rpcm is not None
                     styled = _apply_dialogue_character_fx(rpcm, sr, shift, eq_p, tmp_dir, f"v7d{b_idx}")
                     beat_pcms[b_idx] = styled
                     beats[b_idx]["speech"]["voiceId"] = dv
@@ -799,7 +930,7 @@ async def synthesize_v7_storyboard_audio_stream(
         "shotVariety": variety_report,
         "message": (
             f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s · CẢNH BÁO fallback {locked_voice_used})"
-            if tts_engine_used == "macos_fallback"
+            if tts_engine_used != "edge_tts_neural"
             else f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s)"
         ),
         "storyboard": sb,

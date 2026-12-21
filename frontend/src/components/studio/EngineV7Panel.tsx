@@ -143,6 +143,7 @@ export const MasterStudioPanel: React.FC = () => {
   const [autoDirector, setAutoDirector] = useState(true);
   const [enableExplainer, setEnableExplainer] = useState(true);
   const [compileAiAssets, setCompileAiAssets] = useState(true);
+  const [allowPartialTtsFallback, setAllowPartialTtsFallback] = useState(false);
   const [importProgress, setImportProgress] = useState<{ percent: number; message: string } | null>(null);
   const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
   const [previewProgress, setPreviewProgress] = useState<PreviewPipelineProgress | null>(null);
@@ -503,6 +504,7 @@ export const MasterStudioPanel: React.FC = () => {
       body: JSON.stringify({
         storyboard: targetSb,
         narratorVoice: targetSb.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+        fallbackPolicy: allowPartialTtsFallback ? 'fill_failed' : 'raise',
       }),
     });
     if (!resp.ok || !resp.body) {
@@ -767,6 +769,7 @@ export const MasterStudioPanel: React.FC = () => {
             height: 1920,
             fps: 30,
             skipAudioSynthesis: Boolean(storyboard.audioUrl),
+            fallbackPolicy: allowPartialTtsFallback ? 'fill_failed' : 'raise',
           }),
         })
       );
@@ -923,11 +926,14 @@ export const MasterStudioPanel: React.FC = () => {
         />
       )}
 
-      {(storyboard as any)?.ttsEngineUsed === 'macos_fallback' && (
+      {(storyboard as any)?.ttsEngineUsed &&
+        (storyboard as any)?.ttsEngineUsed !== 'edge_tts_neural' && (
         <div className="xl:col-span-12 rounded-xl bg-amber-950/50 border border-amber-400/60 p-3 text-xs text-amber-100 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
           <div>
-            <span className="font-extrabold">Cảnh báo giọng đọc dự phòng (macOS fallback): </span>
+            <span className="font-extrabold">
+              Cảnh báo giọng đọc dự phòng ({(storyboard as any)?.ttsEngineUsed}):{' '}
+            </span>
             <span>
               {(storyboard as any)?.ttsFallbackReason ||
                 'Edge-TTS Neural gặp lỗi mạng hoặc rate-limit nên hệ thống tạm dùng giọng macOS Linh. Hãy kiểm tra mạng và bấm Build Preview lại để dùng giọng Edge-TTS Neural chất lượng cao.'}
@@ -1199,6 +1205,20 @@ export const MasterStudioPanel: React.FC = () => {
               Xuất MP4
             </button>
           </div>
+
+          <label className="flex items-start gap-2 text-[11px] text-[#cfc5e0] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={allowPartialTtsFallback}
+              disabled={isBusy}
+              onChange={(e) => setAllowPartialTtsFallback(e.target.checked)}
+              className="mt-0.5 accent-amber-400"
+              data-testid="chk-v7-partial-tts-fallback"
+            />
+            <span>
+              Cho phép thay <b>chỉ beat lỗi</b> bằng giọng macOS dự phòng (giữ nguyên các beat Edge-TTS Neural đã thành công). Mặc định tắt: hệ thống báo rõ beat lỗi và cache beat tốt để bấm lại chỉ chạy tiếp beat lỗi.
+            </span>
+          </label>
 
           {previewProgress && (
             <div className="bg-[#120f1e] border border-sky-400/40 rounded-xl p-3 space-y-2 text-xs font-mono" aria-live="polite" data-testid="v7-preview-pipeline-progress">

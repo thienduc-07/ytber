@@ -101,6 +101,8 @@ class AudioV7Request(BaseModel):
     narratorVoice: str = "vi-VN-NamMinhNeural"
     personaId: Optional[str] = None
     bgmPack: Optional[str] = None
+    # "raise" (default: never silently downgrade Neural beats) | "fill_failed" | "uniform"
+    fallbackPolicy: str = "raise"
 
 
 class RenderV7Request(BaseModel):
@@ -113,6 +115,7 @@ class RenderV7Request(BaseModel):
     height: Optional[int] = None
     fps: int = 30
     skipAudioSynthesis: bool = False
+    fallbackPolicy: str = "raise"
 
 
 async def _run_universal_v7_import(
@@ -660,6 +663,7 @@ async def api_v7_audio_stream(req: AudioV7Request):
                     narrator_voice=req.narratorVoice,
                     persona_id=req.personaId,
                     bgm_pack=req.bgmPack,
+                    beat_fallback_policy=req.fallbackPolicy,
                 ):
                     if evt.get("event") == "complete":
                         STATIC_DIR.mkdir(parents=True, exist_ok=True)
@@ -751,6 +755,7 @@ async def _execute_v7_export_job(
                     narrator_voice=req.narratorVoice,
                     persona_id=req.personaId,
                     bgm_pack=req.bgmPack,
+                    beat_fallback_policy=req.fallbackPolicy,
                 ):
                     if evt.get("event") == "progress":
                         p = int(evt.get("percent") or 0)
@@ -786,6 +791,11 @@ async def _execute_v7_export_job(
                 raise RuntimeError("Tổng hợp âm thanh V7 không tạo được giọng đọc.")
         else:
             audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
+            if sb.get("audioUrl") and not audio_m4a_path:
+                raise RuntimeError(
+                    f"Không tìm thấy tệp audio đã tạo cho storyboard (audioUrl={sb.get('audioUrl')!r}). "
+                    "Hãy bấm Tạo Giọng Đọc lại để xuất audio mới trước khi render MP4."
+                )
 
         out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
         out_mp4 = EXPORT_V7_DIR / out_fname
@@ -974,6 +984,7 @@ async def api_v7_render_mp4(req: RenderV7Request):
             narrator_voice=req.narratorVoice,
             persona_id=req.personaId,
             bgm_pack=req.bgmPack,
+            beat_fallback_policy=req.fallbackPolicy,
         ):
             if evt.get("event") == "complete":
                 last_complete = evt
@@ -983,6 +994,14 @@ async def api_v7_render_mp4(req: RenderV7Request):
             variety = dict(last_complete.get("shotVariety") or variety)
     else:
         audio_m4a_path = _resolve_existing_v7_audio_path(sb.get("audioUrl"))
+        if sb.get("audioUrl") and not audio_m4a_path:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Không tìm thấy tệp audio đã tạo cho storyboard (audioUrl={sb.get('audioUrl')!r}). "
+                    "Hãy tạo lại giọng đọc trước khi render MP4."
+                ),
+            )
 
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname

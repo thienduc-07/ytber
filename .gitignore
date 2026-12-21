@@ -53,5 +53,6 @@ assets/backgrounds/yt_*.mp4
 data/threads_studio/cache/
 data/threads_studio/jobs/
 data/renders_v7/
+data/cache/
 data/audio/
 static/*.mp4

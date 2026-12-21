@@ -13,12 +13,19 @@ Implements real broadcast-standard audio production:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import logging
 import os
 import json
 import math
+import random
 import subprocess
-from typing import List, Dict, Any, Optional, Tuple
+import time
+from typing import List, Dict, Any, Optional, Sequence, Tuple
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 def vietnamese_word_to_visemes(word: str) -> List[str]:
     """Maps a Vietnamese word/syllable into a deterministic sequence of visemes."""
@@ -427,13 +434,217 @@ def _sanitize_vietnamese_tts_text(raw_text: str, scene_idx: int) -> str:
     # Preserve clean spoken pauses at colons, semicolons, quotes, ellipses, dashes
     txt = txt.replace("…", ". ").replace("...", ". ").replace("—", ", ").replace("–", ", ")
     txt = _re.sub(r'["""\'`*_#\[\]()]', " ", txt)
-    txt = _re.sub(r"\s+", " ", txt).strip()
+    txt = _re.sub(r"\s+", " ", txt)
+    txt = _re.sub(r"\s+([,.;:!?])", r"\1", txt)
+    txt = _re.sub(r"([,.;:!?])(?:\s*\1)+", r"\1", txt)
+    txt = txt.strip()
     txt = _re.sub(r"[,;:\-\s]+$", "", txt)
-    if not txt:
+    # Empty or punctuation-only text (e.g. "…", "!", "—") makes Edge-TTS return zero audio
+    # (`NoAudioReceived`). Always fall back to a short speakable Vietnamese sentence.
+    if not txt or not _re.search(r"[^\W_]", txt, flags=_re.UNICODE):
+        logger.warning("Beat #%d có lời đọc rỗng/chỉ có dấu câu (%r) → dùng câu đệm an toàn.", scene_idx + 1, raw_text)
         return f"Cảnh số {scene_idx + 1}."
+    # Capitalize after sentence punctuation created from "..." / "…" (cleaner prosody, avoids
+    # Edge-TTS rejecting lowercase-start sentence fragments in some beats).
+    txt = _capitalize_sentence_starts(txt)
     if txt[-1] not in (".", "!", "?"):
         txt += "."
     return txt
+
+
+def _capitalize_sentence_starts(text: str) -> str:
+    import re as _re
+
+    return _re.sub(
+        r"(^|[.!?]\s+)([a-zà-ỹđ])",
+        lambda m: m.group(1) + m.group(2).upper(),
+        str(text or ""),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2B. Per-Beat Edge-TTS Cache + Detailed Diagnostics (Lỗi A hardening)
+# ---------------------------------------------------------------------------
+
+_V7_TTS_CACHE_VERSION = "v7beat-v1"
+_V7_TTS_CACHE_DIR_ENV = "YTBSHORTS_TTS_CACHE_DIR"
+
+
+def _tts_cache_root() -> str:
+    env_dir = str(os.getenv(_V7_TTS_CACHE_DIR_ENV) or "").strip()
+    if env_dir:
+        return env_dir
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(repo_root, "data", "cache", "v7_tts_beats")
+
+
+def _tts_cache_key(text: str, voice: str, rate: Optional[str]) -> str:
+    norm_rate = (str(rate).strip() if rate is not None else "") or "+0%"
+    payload = f"{_V7_TTS_CACHE_VERSION}|{voice}|{norm_rate}|{str(text or '').strip()}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:40]
+
+
+def _tts_cache_paths(text: str, voice: str, rate: Optional[str]) -> Tuple[str, str, str]:
+    key = _tts_cache_key(text, voice, rate)
+    root = _tts_cache_root()
+    return key, os.path.join(root, f"{key}.mp3"), os.path.join(root, f"{key}.json")
+
+
+def _read_tts_beat_cache(
+    text: str,
+    voice: str,
+    rate: Optional[str],
+    sample_rate: int = 48000,
+    min_sec: float = 0.15,
+    allow_default_rate_fallback: bool = True,
+    candidate_rates: Optional[Sequence[Optional[str]]] = None,
+) -> Optional[np.ndarray]:
+    """Reads exact-`rate` cached beat; if allowed and missing, reuses a default-rate (+0%)
+    or alternate-rate (e.g. per-beat energy rate) beat so no beat is ever re-synthesized twice."""
+    ordered_rates: List[Tuple[str, Optional[str]]] = [(rate or "+0%", rate)]
+    seen = {(rate or "+0%")}
+    if allow_default_rate_fallback and rate not in (None, "", "+0%"):
+        ordered_rates.append(("+0% (fallback)", None))
+        seen.add("+0%")
+    for alt in candidate_rates or []:
+        label = (str(alt).strip() if alt is not None else "") or "+0%"
+        if label in seen:
+            continue
+        ordered_rates.append((f"{label} (alt rate)", alt))
+        seen.add(label)
+    candidates: List[Tuple[str, str, str, str]] = []
+    for rate_label, cand_rate in ordered_rates:
+        c_key, c_mp3, c_meta = _tts_cache_paths(text, voice, cand_rate)
+        candidates.append((rate_label, c_key, c_mp3, c_meta))
+    for rate_label, key, mp3_path, meta_path in candidates:
+        if not os.path.isfile(mp3_path):
+            continue
+        try:
+            size = os.path.getsize(mp3_path)
+            if size < 512:
+                raise RuntimeError(f"tệp cache quá nhỏ ({size} bytes)")
+            pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
+            if len(pcm) < int(min_sec * sample_rate):
+                raise RuntimeError(f"audio cache quá ngắn ({len(pcm) / float(sample_rate):.2f}s)")
+            logger.info(
+                "TTS beat cache HIT key=%s voice=%s rate=%s text=%r",
+                key[:10], voice, rate_label, str(text)[:40],
+            )
+            return pcm
+        except Exception as exc:
+            logger.warning("TTS beat cache hỏng, xoá và tổng hợp lại key=%s: %s", key[:10], exc)
+            for p in (mp3_path, meta_path):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+    return None
+
+
+def _write_tts_beat_cache_bytes(
+    text: str,
+    voice: str,
+    rate: Optional[str],
+    mp3_bytes: bytes,
+    source: str = "edge_tts",
+) -> None:
+    if len(mp3_bytes) < 512:
+        return
+    key, mp3_path, meta_path = _tts_cache_paths(text, voice, rate)
+    try:
+        os.makedirs(os.path.dirname(mp3_path), exist_ok=True)
+        tmp_mp3 = f"{mp3_path}.{os.getpid()}.{time.time_ns()}.tmp"
+        with open(tmp_mp3, "wb") as f:
+            f.write(mp3_bytes)
+        os.replace(tmp_mp3, mp3_path)
+        meta = {
+            "key": key,
+            "text": text,
+            "voice": voice,
+            "rate": (str(rate).strip() if rate is not None else "") or "+0%",
+            "bytes": len(mp3_bytes),
+            "source": source,
+            "createdAt": round(time.time(), 3),
+        }
+        tmp_meta = f"{meta_path}.{os.getpid()}.{time.time_ns()}.tmp"
+        with open(tmp_meta, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        os.replace(tmp_meta, meta_path)
+    except Exception as exc:
+        logger.warning("Không ghi được cache TTS beat key=%s: %s", key[:10], exc)
+
+
+def _encode_pcm_to_mp3_bytes(pcm: np.ndarray, sample_rate: int = 48000) -> bytes:
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "f32le", "-ar", str(sample_rate), "-ac", "1", "-i", "-",
+            "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "-",
+        ],
+        input=np.asarray(pcm, dtype=np.float32).tobytes(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=25,
+    )
+    if proc.returncode != 0 or len(proc.stdout) < 512:
+        raise RuntimeError(f"ffmpeg encode mp3 cache thất bại: {proc.stderr.decode(errors='ignore')[:160]}")
+    return proc.stdout
+
+
+def _write_tts_beat_cache_pcm(
+    text: str,
+    voice: str,
+    rate: Optional[str],
+    pcm: np.ndarray,
+    sample_rate: int = 48000,
+    source: str = "edge_tts_batch",
+) -> None:
+    try:
+        mp3_bytes = _encode_pcm_to_mp3_bytes(pcm, sample_rate=sample_rate)
+        _write_tts_beat_cache_bytes(text, voice, rate, mp3_bytes, source=source)
+    except Exception as exc:
+        logger.warning("Không cache được beat TTS (voice=%s rate=%s text=%r): %s", voice, rate, str(text)[:40], exc)
+
+
+def _tts_exception_info(exc: BaseException) -> Dict[str, Any]:
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return {"type": "TimeoutError", "message": str(exc)[:240] or "timeout", "closeCode": None}
+    close_code = getattr(exc, "close_code", None)
+    return {
+        "type": type(exc).__name__,
+        "message": str(exc).replace("\n", " ")[:240],
+        "closeCode": close_code,
+    }
+
+
+def _simplify_tts_text_for_retry(text: str) -> str:
+    import re as _re
+
+    t = _re.sub(r'["""\'`*_#\[\]()]', " ", str(text or ""))
+    t = _re.sub(r"[^\w\sÀ-ỹĐđ,.]", " ", t, flags=_re.UNICODE)
+    t = _re.sub(r"\s+", " ", t).strip()
+    t = _re.sub(r"[,;\s]+$", "", t)
+    t = _capitalize_sentence_starts(t)
+    if t and t[-1] not in ".!?":
+        t += "."
+    return t or str(text or "").strip()
+
+
+def describe_tts_diag(diag: Optional[Dict[str, Any]]) -> str:
+    """Human-readable reason summary from a `_synthesize_sentence_edge_tts_detailed` diag dict."""
+    if not diag:
+        return "chưa chạy do dừng sớm (các beat trước lỗi liên tiếp)"
+    attempts = diag.get("attempts") or []
+    if not attempts:
+        return "không có attempt nào được thực hiện"
+    last = attempts[-1]
+    parts = [f"{last.get('errorType') or 'UnknownError'}"]
+    if last.get("closeCode") is not None:
+        parts.append(f"close={last.get('closeCode')}")
+    msg = str(last.get("errorMessage") or "").strip()
+    if msg:
+        parts.append(msg[:140])
+    return f"thử {len(attempts)} lần · " + " · ".join(parts)
 
 
 async def _edge_tts_stream_with_boundaries(
@@ -444,15 +655,19 @@ async def _edge_tts_stream_with_boundaries(
     boundary: Optional[str] = None,
 ) -> Tuple[bytes, List[Dict[str, Any]]]:
     """Streams Edge-TTS audio AND optional SentenceBoundary timestamps without breaking Vietnamese voices."""
-    import asyncio as _asyncio
     import edge_tts
 
     async def _collect() -> Tuple[bytes, List[Dict[str, Any]]]:
         kwargs: Dict[str, Any] = {}
-        if boundary:
+        if boundary in ("SentenceBoundary", "WordBoundary"):
             kwargs["boundary"] = boundary
         if rate and rate != "+0%":
             kwargs["rate"] = rate
+        # Disable edge-tts' hidden internal retries so our caller owns backoff,
+        # logging and per-beat diagnostics (no silent 3x hangs inside one attempt).
+        kwargs["connect_timeout"] = max(5, min(15, int(max(5, timeout_sec))))
+        kwargs["receive_timeout"] = max(10, int(max(10, timeout_sec)))
+        kwargs["max_retries"] = 0
         comm = edge_tts.Communicate(text=text, voice=voice, **kwargs)
         out = bytearray()
         boundaries: List[Dict[str, Any]] = []
@@ -471,7 +686,150 @@ async def _edge_tts_stream_with_boundaries(
                 )
         return bytes(out), boundaries
 
-    return await _asyncio.wait_for(_collect(), timeout=timeout_sec)
+    try:
+        return await asyncio.wait_for(_collect(), timeout=timeout_sec)
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        raise TimeoutError(
+            f"Edge-TTS timeout sau {timeout_sec:.1f}s (voice={voice}, rate={rate}, text={str(text)[:48]!r})"
+        ) from exc
+
+
+def _decode_mp3_bytes_to_pcm(mp3_bytes: bytes, tmp_dir: str, tag: str, sample_rate: int) -> np.ndarray:
+    mp3_path = os.path.join(tmp_dir, f"{tag}.mp3")
+    try:
+        with open(mp3_path, "wb") as f:
+            f.write(mp3_bytes)
+        return FourBusAudioMaster._decode_to_mono_f32(mp3_path)
+    finally:
+        try:
+            os.remove(mp3_path)
+        except OSError:
+            pass
+
+
+async def _synthesize_sentence_edge_tts_detailed(
+    norm_text: str,
+    locked_voice: str,
+    rate: Optional[str],
+    tmp_dir: str,
+    scene_idx: int,
+    sample_rate: int = 48000,
+    timeout_sec: float = 35.0,
+    max_attempts: int = 5,
+    use_cache: bool = True,
+    beat_label: Optional[str] = None,
+    min_sec: float = 0.15,
+) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
+    """
+    Strict single-voice Neural Edge-TTS synthesizer with:
+      - Per-beat disk cache keyed by SHA-256(`text|voice|rate`).
+      - Exponential backoff + jitter retries (rate -> rate=None -> boundary variants -> simplified text).
+      - Exact failure diagnostics for every attempt (never swallowed silently).
+      - NEVER switches to an alternate voice or opposite gender.
+    Returns `(pcm_or_None, diag_dict)`.
+    """
+    diag: Dict[str, Any] = {
+        "beatIndex": scene_idx,
+        "beatLabel": beat_label or f"#{scene_idx + 1}",
+        "textPreview": str(norm_text or "")[:90],
+        "textLength": len(str(norm_text or "")),
+        "voice": locked_voice,
+        "requestedRate": rate,
+        "cached": False,
+        "attempts": [],
+        "ok": False,
+    }
+    if use_cache:
+        cached_pcm = _read_tts_beat_cache(norm_text, locked_voice, rate, sample_rate=sample_rate, min_sec=min_sec)
+        if cached_pcm is not None:
+            diag["cached"] = True
+            diag["ok"] = True
+            diag["usedRate"] = rate
+            return cached_pcm, diag
+
+    simplified_text = _simplify_tts_text_for_retry(norm_text)
+    schedule = [
+        (rate, "SentenceBoundary", 0.0, norm_text),
+        (rate, None, 0.75, norm_text),
+        (None, "SentenceBoundary", 1.7, norm_text),
+        (None, "WordBoundary", 3.4, norm_text),
+        (None, "SentenceBoundary", 5.8, simplified_text),
+        (None, None, 8.5, norm_text),
+    ]
+    n_attempts = max(1, min(len(schedule), int(max_attempts)))
+    for att_i in range(n_attempts):
+        v_rate, v_boundary, wait_s, v_text = schedule[att_i]
+        if wait_s > 0:
+            await asyncio.sleep(wait_s + random.uniform(0.08, 0.35))
+        elif att_i > 0:
+            await asyncio.sleep(random.uniform(0.08, 0.30))
+        t0 = time.monotonic()
+        try:
+            audio_bytes, _ = await _edge_tts_stream_with_boundaries(
+                v_text,
+                voice=locked_voice,
+                rate=v_rate,
+                timeout_sec=timeout_sec,
+                boundary=v_boundary,
+            )
+            elapsed = round(time.monotonic() - t0, 2)
+            if len(audio_bytes) < 512:
+                raise RuntimeError(f"Edge-TTS trả audio rỗng/quá ngắn ({len(audio_bytes)} bytes)")
+            pcm = _decode_mp3_bytes_to_pcm(
+                audio_bytes, tmp_dir, f"scene_{scene_idx:02d}_att{att_i}", sample_rate
+            )
+            if len(pcm) < int(min_sec * sample_rate):
+                raise RuntimeError(f"Edge-TTS audio quá ngắn ({len(pcm) / float(sample_rate):.2f}s < {min_sec:.2f}s)")
+            if use_cache:
+                # Cache under the ACTUAL rate used for synthesis (prosody-accurate key).
+                _write_tts_beat_cache_bytes(
+                    norm_text, locked_voice, v_rate, audio_bytes,
+                    source=f"single:{v_rate or '+0%'}:{v_boundary or 'default'}",
+                )
+            diag["attempts"].append({
+                "attempt": att_i + 1,
+                "ok": True,
+                "rate": v_rate,
+                "boundary": v_boundary,
+                "elapsedSec": elapsed,
+                "textLength": len(v_text),
+            })
+            diag["ok"] = True
+            diag["usedRate"] = v_rate
+            if att_i > 0:
+                logger.info(
+                    "Edge-TTS beat=%s thành công ở lần %d/%d (voice=%s rate=%s boundary=%s, %.1fs)",
+                    diag["beatLabel"], att_i + 1, n_attempts, locked_voice, v_rate, v_boundary or "default", elapsed,
+                )
+            return pcm, diag
+        except Exception as exc:
+            elapsed = round(time.monotonic() - t0, 2)
+            info = _tts_exception_info(exc)
+            diag["attempts"].append({
+                "attempt": att_i + 1,
+                "ok": False,
+                "rate": v_rate,
+                "boundary": v_boundary,
+                "elapsedSec": elapsed,
+                "errorType": info["type"],
+                "errorMessage": info["message"],
+                "closeCode": info["closeCode"],
+                "textPreview": str(v_text)[:60],
+                "textLength": len(v_text),
+            })
+            logger.warning(
+                "Edge-TTS thất bại beat=%s voice=%s lần %d/%d rate=%s boundary=%s timeout=%.0fs len=%d text=%r → %s%s (%s)",
+                diag["beatLabel"], locked_voice, att_i + 1, n_attempts, v_rate,
+                v_boundary or "default", timeout_sec, len(v_text), str(v_text)[:48],
+                info["type"],
+                f" close={info['closeCode']}" if info["closeCode"] is not None else "",
+                info["message"][:120],
+            )
+    logger.error(
+        "Edge-TTS HẾT LƯỢT beat=%s voice=%s: %d lần thất bại; text=%r",
+        diag["beatLabel"], locked_voice, len(diag["attempts"]), str(norm_text)[:80],
+    )
+    return None, diag
 
 
 async def _synthesize_sentence_edge_tts_locked(
@@ -485,43 +843,82 @@ async def _synthesize_sentence_edge_tts_locked(
     max_attempts: int = 3,
 ) -> Optional[np.ndarray]:
     """
-    Strict single-voice Neural Edge-TTS synthesizer (concurrency=1 caller):
-    - Retries up to 4 times with jittered exponential backoff strictly on `locked_voice`.
-    - NEVER switches to an alternate voice or opposite gender!
+    Backward-compatible wrapper (same signature for V2.5D & unit test mocks).
+    Uses per-beat cache + detailed diagnostics + backoff retries under the hood.
     """
-    import asyncio as _asyncio
-    import hashlib as _hashlib
+    pcm, _diag = await _synthesize_sentence_edge_tts_detailed(
+        norm_text=norm_text,
+        locked_voice=locked_voice,
+        rate=rate,
+        tmp_dir=tmp_dir,
+        scene_idx=scene_idx,
+        sample_rate=sample_rate,
+        timeout_sec=timeout_sec,
+        max_attempts=max_attempts,
+        use_cache=True,
+    )
+    return pcm
 
-    # Deterministic micro-jitter per scene/attempt (0.05..0.28s) so retries never burst identically
-    def _jitter(att: int) -> float:
-        h = int(_hashlib.md5(f"{scene_idx}:{att}:{norm_text[:16]}".encode()).hexdigest()[:6], 16)
-        return 0.06 + (h % 220) / 1000.0
 
-    backoff_schedule = [
-        (rate, 0.0),
-        (rate, 0.45 + _jitter(1)),
-        (None, 0.95 + _jitter(2)),
-    ]
+def _build_clean_combined_tts_text(sub_texts: List[str]) -> str:
+    import re as _re
 
-    attempt_schedule = backoff_schedule[: max(1, min(len(backoff_schedule), int(max_attempts)))]
-    for att_i, (v_rate, wait_s) in enumerate(attempt_schedule):
-        if wait_s > 0:
-            await _asyncio.sleep(wait_s)
-        try:
-            audio_bytes, _ = await _edge_tts_stream_with_boundaries(
-                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=timeout_sec, boundary=None
-            )
-            if len(audio_bytes) >= 512:
-                mp3_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_att{att_i}.mp3")
-                with open(mp3_path, "wb") as f:
-                    f.write(audio_bytes)
-                pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
-                if len(pcm) > int(0.15 * sample_rate):
-                    return pcm
-        except Exception:
+    clean_sub: List[str] = []
+    for st in sub_texts:
+        st_s = str(st or "").strip()
+        if not st_s:
             continue
+        term = st_s[-1] if st_s[-1] in ".!?" else "."
+        body = st_s[:-1] if st_s[-1] in ".!?,;:" else st_s
+        inner = _re.sub(r"[.!?]+", ",", body).strip(" ,") + term
+        clean_sub.append(inner)
+    return " ".join(clean_sub)
 
-    return None
+
+def _slice_chunk_pcm_to_sentences(
+    chunk_pcm: np.ndarray,
+    sub_texts: List[str],
+    boundaries: List[Dict[str, Any]],
+    sample_rate: int = 48000,
+) -> List[np.ndarray]:
+    total_len = len(chunk_pcm)
+    sent_bounds = [b for b in boundaries if b.get("type") == "SentenceBoundary"]
+    if len(sent_bounds) == len(sub_texts) and sent_bounds:
+        out: List[np.ndarray] = []
+        for si, sb in enumerate(sent_bounds):
+            s_start = max(0, int(round((sb["offset_sec"] - 0.03) * sample_rate))) if si > 0 else 0
+            if si == len(sent_bounds) - 1:
+                s_end = total_len
+            else:
+                next_off = sent_bounds[si + 1]["offset_sec"]
+                cur_end = sb["offset_sec"] + sb["duration_sec"]
+                mid_t = 0.5 * (cur_end + next_off) if next_off >= cur_end else next_off
+                s_end = min(total_len, max(s_start + int(0.25 * sample_rate), int(round(mid_t * sample_rate))))
+            out.append(chunk_pcm[s_start:s_end].copy())
+        return out
+
+    # Proportional split refined to nearest quiet energy valley (+/- 220ms)
+    word_counts = [max(1, len(st.split())) for st in sub_texts]
+    total_words = sum(word_counts)
+    out2: List[np.ndarray] = []
+    cursor_s = 0
+    for si, wc in enumerate(word_counts):
+        if si == len(word_counts) - 1:
+            end_s = total_len
+        else:
+            approx = cursor_s + int(round(total_len * (wc / float(total_words))))
+            win_lo = max(cursor_s + int(0.25 * sample_rate), approx - int(0.22 * sample_rate))
+            win_hi = min(total_len - int(0.25 * sample_rate), approx + int(0.22 * sample_rate))
+            if win_hi > win_lo + 480:
+                seg_sq = chunk_pcm[win_lo:win_hi] ** 2
+                k_e = np.ones(480, dtype=np.float32) / 480.0
+                energy = np.convolve(seg_sq, k_e, mode="same")
+                end_s = win_lo + int(np.argmin(energy))
+            else:
+                end_s = min(total_len, max(cursor_s + int(0.25 * sample_rate), approx))
+        out2.append(chunk_pcm[cursor_s:end_s].copy())
+        cursor_s = end_s
+    return out2
 
 
 async def _synthesize_batch_chunks_locked(
@@ -533,114 +930,171 @@ async def _synthesize_batch_chunks_locked(
     num_chunks: int = 2,
     timeout_sec: float = 35.0,
     max_attempts: int = 6,
+    alternate_rates_by_beat: Optional[Sequence[Optional[str]]] = None,
 ) -> Optional[List[np.ndarray]]:
     """
     Combined-chunk Neural Edge-TTS synthesizer using the EXACT SAME `locked_voice`:
-    Synthesizes the full script in 2–3 combined chunks using `SentenceBoundary`
-    timestamps (millisecond-exact per-sentence slicing!) — drastically reducing
-    Edge-TTS WebSocket handshakes and guaranteeing 100% locked single-voice prosody.
+      - Checks per-beat disk cache first (cache hits need ZERO network calls!).
+      - Combines missing beats into 2–3 chunks using `SentenceBoundary` slicing.
+      - Detailed retry logging + exponential backoff / rate=None / boundary variants.
+      - On persistent chunk failure, recursively splits the chunk so ONLY failed beats
+        are retried; every successful beat slice is cached immediately.
+    Returns `List[np.ndarray]` in original order only if ALL beats succeeded, else `None`
+    (successful beats remain cached for the caller's per-beat recovery pass).
     """
-    import asyncio as _asyncio
-    import re as _re
-
     n = len(scene_texts)
     if n == 0:
         return []
-    k_chunks = max(1, min(10, num_chunks, n))
-    chunk_size = math.ceil(n / float(k_chunks))
-    recovered: List[np.ndarray] = []
+    results: List[Optional[np.ndarray]] = [None] * n
+    missing_idx: List[int] = []
+    cache_hits = 0
+    for i, txt in enumerate(scene_texts):
+        alt_rate = (
+            alternate_rates_by_beat[i]
+            if alternate_rates_by_beat is not None and i < len(alternate_rates_by_beat)
+            else None
+        )
+        cached = _read_tts_beat_cache(
+            txt, locked_voice, rate, sample_rate=sample_rate, min_sec=0.15,
+            candidate_rates=[alt_rate] if alt_rate is not None else None,
+        )
+        if cached is not None:
+            results[i] = cached
+            cache_hits += 1
+        else:
+            missing_idx.append(i)
+    if not missing_idx:
+        logger.info(
+            "Edge-TTS batch: %d/%d beat lấy từ cache (voice=%s rate=%s) — 0 network call",
+            cache_hits, n, locked_voice, rate,
+        )
+        return [r for r in results if r is not None]
 
-    for c_idx in range(k_chunks):
-        sub_texts = scene_texts[c_idx * chunk_size : (c_idx + 1) * chunk_size]
-        if not sub_texts:
-            continue
-        # Ensure each beat is 1 clean terminal sentence so SentenceBoundary maps 1-to-1!
-        clean_sub: List[str] = []
-        for st in sub_texts:
-            st_s = st.strip()
-            if not st_s:
-                continue
-            term = st_s[-1] if st_s[-1] in ".!?" else "."
-            body = st_s[:-1] if st_s[-1] in ".!?,;:" else st_s
-            inner = _re.sub(r"[.!?]+", ",", body).strip(" ,") + term
-            clean_sub.append(inner)
-        combined = " ".join(clean_sub)
-        if c_idx > 0:
-            await _asyncio.sleep(0.65)
+    if cache_hits:
+        logger.info(
+            "Edge-TTS batch: %d/%d beat cache HIT, còn %d beat cần tổng hợp (voice=%s rate=%s)",
+            cache_hits, n, len(missing_idx), locked_voice, rate,
+        )
 
+    attempts_cap = max(1, min(6, int(max_attempts)))
+
+    async def _synth_chunk(idxs: List[int], attempts_allowed: int, depth: int = 0) -> bool:
+        sub_texts = [scene_texts[i] for i in idxs]
+        combined = _build_clean_combined_tts_text(sub_texts)
+        attempts_total = max(1, min(attempts_cap, int(attempts_allowed)))
         audio_bytes = b""
         boundaries: List[Dict[str, Any]] = []
-        attempts_total = max(1, min(6, int(max_attempts)))
+        used_rate: Optional[str] = None
+        chunk_label = f"[{idxs[0] + 1}..{idxs[-1] + 1}]"
         for att in range(attempts_total):
             if att > 0:
-                await _asyncio.sleep(0.55 + 0.35 * att)
+                await asyncio.sleep(min(10.0, 1.0 * (2 ** (att - 1))) + random.uniform(0.15, 0.55))
+            if att == 0:
+                a_rate, a_boundary, a_text = rate, "SentenceBoundary", combined
+            elif att == 1:
+                a_rate, a_boundary, a_text = rate, None, combined
+            elif att == 2:
+                a_rate, a_boundary, a_text = None, "SentenceBoundary", combined
+            elif att == 3:
+                a_rate, a_boundary, a_text = None, "WordBoundary", combined
+            elif att == 4:
+                a_rate, a_boundary, a_text = None, "SentenceBoundary", _simplify_tts_text_for_retry(combined)
+            else:
+                a_rate, a_boundary, a_text = None, None, combined
+            t0 = time.monotonic()
             try:
-                use_rate = rate if att < max(1, attempts_total - 1) else None
-                use_boundary = "SentenceBoundary" if att % 2 == 0 else None
-                audio_bytes, boundaries = await _edge_tts_stream_with_boundaries(
-                    combined,
+                trial_bytes, trial_bounds = await _edge_tts_stream_with_boundaries(
+                    a_text,
                     voice=locked_voice,
-                    rate=use_rate,
+                    rate=a_rate,
                     timeout_sec=timeout_sec,
-                    boundary=use_boundary,
+                    boundary=a_boundary,
                 )
-                if len(audio_bytes) >= 1024:
-                    break
-            except Exception:
-                continue
+                elapsed = round(time.monotonic() - t0, 2)
+                if len(trial_bytes) < 1024:
+                    raise RuntimeError(f"Edge-TTS batch trả audio rỗng/quá ngắn ({len(trial_bytes)} bytes)")
+                audio_bytes = trial_bytes
+                boundaries = trial_bounds
+                used_rate = a_rate
+                if att > 0:
+                    logger.info(
+                        "Edge-TTS batch chunk %s (%d beat) thành công ở lần %d/%d (rate=%s boundary=%s, %.1fs)",
+                        chunk_label, len(idxs), att + 1, attempts_total, a_rate, a_boundary or "default", elapsed,
+                    )
+                break
+            except Exception as exc:
+                elapsed = round(time.monotonic() - t0, 2)
+                info = _tts_exception_info(exc)
+                logger.warning(
+                    "Edge-TTS batch chunk %s (%d beat) thất bại lần %d/%d voice=%s rate=%s boundary=%s timeout=%.0fs len=%d → %s%s (%s)",
+                    chunk_label, len(idxs), att + 1, attempts_total, locked_voice, a_rate,
+                    a_boundary or "default", timeout_sec, len(a_text), info["type"],
+                    f" close={info['closeCode']}" if info["closeCode"] is not None else "",
+                    info["message"][:120],
+                )
+                audio_bytes = b""
 
         if len(audio_bytes) < 1024:
-            return None
+            if len(idxs) > 1:
+                logger.warning(
+                    "Edge-TTS batch chunk %s thất bại sau %d lần → tách %d beat để chỉ retry phần lỗi",
+                    chunk_label, attempts_total, len(idxs),
+                )
+                mid = len(idxs) // 2
+                left_ok = await _synth_chunk(idxs[:mid], max(2, attempts_total - 2), depth + 1)
+                right_ok = await _synth_chunk(idxs[mid:], max(2, attempts_total - 2), depth + 1)
+                return left_ok and right_ok
+            return False
 
-        mp3_path = os.path.join(tmp_dir, f"batch_chunk_{c_idx:02d}.mp3")
-        with open(mp3_path, "wb") as f:
-            f.write(audio_bytes)
-        chunk_pcm = FourBusAudioMaster._decode_to_mono_f32(mp3_path)
-        total_len = len(chunk_pcm)
-        if total_len < int(0.3 * sample_rate):
-            return None
+        try:
+            chunk_pcm = _decode_mp3_bytes_to_pcm(
+                audio_bytes, tmp_dir, f"batch_chunk_{depth}_{idxs[0]:02d}", sample_rate
+            )
+            if len(chunk_pcm) < int(0.3 * sample_rate):
+                raise RuntimeError(f"audio batch quá ngắn ({len(chunk_pcm) / float(sample_rate):.2f}s)")
+            slices = (
+                [chunk_pcm]
+                if len(sub_texts) == 1
+                else _slice_chunk_pcm_to_sentences(chunk_pcm, sub_texts, boundaries, sample_rate=sample_rate)
+            )
+            if len(slices) != len(idxs):
+                raise RuntimeError(f"chia đoạn không khớp ({len(slices)} vs {len(idxs)})")
+        except Exception as exc:
+            logger.warning(
+                "Edge-TTS batch chunk %s decode/chia đoạn lỗi: %s → %s",
+                chunk_label, type(exc).__name__, str(exc)[:160],
+            )
+            if len(idxs) > 1:
+                mid = len(idxs) // 2
+                left_ok = await _synth_chunk(idxs[:mid], max(2, attempts_total - 2), depth + 1)
+                right_ok = await _synth_chunk(idxs[mid:], max(2, attempts_total - 2), depth + 1)
+                return left_ok and right_ok
+            return False
 
-        if len(sub_texts) == 1:
-            recovered.append(chunk_pcm)
-            continue
+        for i, pcm_slice in zip(idxs, slices):
+            results[i] = pcm_slice
+            _write_tts_beat_cache_pcm(
+                scene_texts[i], locked_voice, used_rate, pcm_slice,
+                sample_rate=sample_rate, source=f"batch:{used_rate or '+0%'}",
+            )
+        return True
 
-        # Exact 1-to-1 SentenceBoundary slicing!
-        sent_bounds = [b for b in boundaries if b.get("type") == "SentenceBoundary"]
-        if len(sent_bounds) == len(sub_texts):
-            for si, sb in enumerate(sent_bounds):
-                s_start = max(0, int(round((sb["offset_sec"] - 0.03) * sample_rate))) if si > 0 else 0
-                if si == len(sent_bounds) - 1:
-                    s_end = total_len
-                else:
-                    next_off = sent_bounds[si + 1]["offset_sec"]
-                    cur_end = sb["offset_sec"] + sb["duration_sec"]
-                    mid_t = 0.5 * (cur_end + next_off) if next_off >= cur_end else next_off
-                    s_end = min(total_len, max(s_start + int(0.25 * sample_rate), int(round(mid_t * sample_rate))))
-                recovered.append(chunk_pcm[s_start:s_end].copy())
-            continue
+    k_chunks = max(1, min(10, int(num_chunks), len(missing_idx)))
+    chunk_size = math.ceil(len(missing_idx) / float(k_chunks))
+    for c_i in range(0, len(missing_idx), chunk_size):
+        chunk_idxs = missing_idx[c_i : c_i + chunk_size]
+        if c_i > 0:
+            await asyncio.sleep(0.65)
+        await _synth_chunk(chunk_idxs, attempts_cap)
 
-        # Fallback: proportional split refined to nearest quiet energy valley (+/- 220ms)
-        word_counts = [max(1, len(st.split())) for st in sub_texts]
-        total_words = sum(word_counts)
-        cursor_s = 0
-        for si, wc in enumerate(word_counts):
-            if si == len(word_counts) - 1:
-                end_s = total_len
-            else:
-                approx = cursor_s + int(round(total_len * (wc / float(total_words))))
-                win_lo = max(cursor_s + int(0.25 * sample_rate), approx - int(0.22 * sample_rate))
-                win_hi = min(total_len - int(0.25 * sample_rate), approx + int(0.22 * sample_rate))
-                if win_hi > win_lo + 480:
-                    seg_sq = chunk_pcm[win_lo:win_hi] ** 2
-                    k_e = np.ones(480, dtype=np.float32) / 480.0
-                    energy = np.convolve(seg_sq, k_e, mode="same")
-                    end_s = win_lo + int(np.argmin(energy))
-                else:
-                    end_s = min(total_len, max(cursor_s + int(0.25 * sample_rate), approx))
-            recovered.append(chunk_pcm[cursor_s:end_s].copy())
-            cursor_s = end_s
-
-    return recovered if len(recovered) == n else None
+    if any(r is None for r in results):
+        ok_count = sum(1 for r in results if r is not None)
+        logger.warning(
+            "Edge-TTS batch chưa đủ: %d/%d beat thành công (đã cache các beat thành công; caller sẽ retry riêng beat lỗi)",
+            ok_count, n,
+        )
+        return None
+    return [r for r in results if r is not None]
 
 
 def _synthesize_uniform_macos_fallback(

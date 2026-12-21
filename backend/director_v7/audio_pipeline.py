@@ -352,7 +352,7 @@ async def synthesize_v7_storyboard_audio_stream(
     pacing_mode = str(sb.get("pacingMode") or "fast_viral")
     is_slow_dread = pacing_mode == "slow_dread"
     max_pause = 0.45 if is_slow_dread else 0.16
-    tts_rate = "-8%" if is_slow_dread else ("+7%" if pacing_mode == "fast_viral" else "+2%")
+    tts_rate = "-8%" if is_slow_dread else ("+4%" if pacing_mode == "fast_viral" else "+0%")
 
     yield {
         "event": "progress",
@@ -383,6 +383,7 @@ async def synthesize_v7_storyboard_audio_stream(
 
     beat_pcms: Dict[int, np.ndarray] = {}
     tts_engine_used = "edge_tts_neural"
+    tts_fallback_reason: Optional[str] = None
     locked_voice_used = active_persona.voiceId if use_unified_per_beat else effective_narrator_voice
 
     with tempfile.TemporaryDirectory(prefix="ytber_v7_audio_") as tmp_dir:
@@ -451,11 +452,35 @@ async def synthesize_v7_storyboard_audio_stream(
                         "completedBeats": k + 1, "totalBeats": len(beats),
                         "message": f"Đang tổng hợp giọng đọc beat {k + 1}/{len(narrator_jobs)}...",
                     }
-                if any(p is None for p in recovered):
+                failed_indices = [k for k, p in enumerate(recovered) if p is None]
+                if failed_indices:
+                    # Retry missing beats with full backoff + default rate before falling back
+                    for fk in list(failed_indices):
+                        fb_idx, fn_txt = narrator_jobs[fk]
+                        await asyncio.sleep(0.45)
+                        retry_pcm = await _synthesize_sentence_edge_tts_locked(
+                            norm_text=fn_txt,
+                            locked_voice=effective_narrator_voice,
+                            rate=None,
+                            tmp_dir=tmp_dir,
+                            scene_idx=100 + fk,
+                            sample_rate=sr,
+                            timeout_sec=24.0,
+                            max_attempts=3,
+                        )
+                        if retry_pcm is not None:
+                            recovered[fk] = retry_pcm
+                still_failed = [k for k, p in enumerate(recovered) if p is None]
+                if still_failed:
                     uniform_pcms, fb_voice = _synthesize_uniform_macos_fallback(
                         narr_texts, pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr
                     )
                     tts_engine_used = "macos_fallback"
+                    tts_fallback_reason = (
+                        f"Edge-TTS ({effective_narrator_voice}) thất bại ở {len(still_failed)}/{len(narrator_jobs)} beats; "
+                        f"đã chuyển toàn bộ sang giọng dự phòng {fb_voice}."
+                    )
+                    warnings.append(f"⚠️ {tts_fallback_reason}")
                     locked_voice_used = fb_voice
                     for (b_idx, _), pcm in zip(narrator_jobs, uniform_pcms):
                         beat_pcms[b_idx] = pcm
@@ -518,9 +543,15 @@ async def synthesize_v7_storyboard_audio_stream(
                     for gi, g in enumerate(grp):
                         p = await _synthesize_sentence_edge_tts_locked(
                             g[1], dv, dialogue_rate, tmp_dir, 600 + gi, sr,
-                            timeout_sec=8.0, max_attempts=1,
+                            timeout_sec=14.0, max_attempts=3,
                         )
                         if p is None:
+                            tts_engine_used = "macos_fallback"
+                            tts_fallback_reason = (
+                                tts_fallback_reason
+                                or f"Edge-TTS thoại ({dv}) thất bại; đang dùng giọng dự phòng cho beat {g[0] + 1}."
+                            )
+                            warnings.append(f"⚠️ {tts_fallback_reason}")
                             fb_l, _ = _synthesize_uniform_macos_fallback([g[1]], pacing_mode=pacing_mode, tmp_dir=tmp_dir, sample_rate=sr)
                             p = fb_l[0]
                         dv_pcms.append(p)
@@ -594,6 +625,9 @@ async def synthesize_v7_storyboard_audio_stream(
             b["durationSec"] = round(frame_count / float(fps), 3)
             b["speech"]["audioDurationSec"] = round(tts_audio_dur, 3)
             b["speech"]["actualDurationSec"] = round(tts_audio_dur + beat_pause_sec, 3)
+            if is_last_beat:
+                from backend.director_v7.schemas import compute_storyboard_speech_hash
+                storyboard["audioSpeechHash"] = compute_storyboard_speech_hash(storyboard)
             b["bgmMood"] = beat_moods[idx] if idx < len(beat_moods) else "explainer_bright"
             b["speech"]["startSec"] = round(speech_start, 3)
             b["speech"]["endSec"] = round(speech_end, 3)
@@ -760,7 +794,14 @@ async def synthesize_v7_storyboard_audio_stream(
         "totalBeats": len(beats),
         "durationSec": sb["totalDurationSec"],
         "ttsEngineUsed": tts_engine_used,
-        "message": f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s)",
+        "ttsFallbackReason": tts_fallback_reason,
+        "warnings": warnings,
+        "shotVariety": variety_report,
+        "message": (
+            f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s · CẢNH BÁO fallback {locked_voice_used})"
+            if tts_engine_used == "macos_fallback"
+            else f"V7 Audio sẵn sàng ({len(beats)} beats · {sb['totalDurationSec']:.1f}s)"
+        ),
         "storyboard": sb,
         "audio_meta": {
             "output_path": output_m4a_path,
@@ -768,6 +809,7 @@ async def synthesize_v7_storyboard_audio_stream(
             "expected_voice_end_sec": sb["expectedVoiceEndSec"],
             "total_frames": sb["totalFrames"],
             "tts_engine_used": tts_engine_used,
+            "tts_fallback_reason": tts_fallback_reason,
             "locked_narrator_voice": locked_voice_used,
             "dialogue_voices_used": dialogue_voices_used,
             "bgm_segments": bgm_segments,

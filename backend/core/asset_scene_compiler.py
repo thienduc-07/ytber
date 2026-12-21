@@ -319,6 +319,68 @@ def svg_coffee_cup() -> str:
     )
 
 
+def svg_glowing_sword() -> str:
+    """Crisp flat-cartoon glowing golden sword SVG (`Thuận Thiên`)."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<circle cx="128" cy="118" r="76" fill="#FEF08A" opacity="0.45"/>'
+        '<circle cx="128" cy="118" r="52" fill="#38BDF8" opacity="0.28"/>'
+        '<polygon points="128,22 144,54 140,158 116,158 112,54" fill="#E0F2FE" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<line x1="128" y1="36" x2="128" y2="152" stroke="#38BDF8" stroke-width="6" stroke-linecap="round"/>'
+        '<path d="M84,158 Q128,144 172,158 L166,174 Q128,162 90,174 Z" fill="#FACC15" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<rect x="119" y="170" width="18" height="44" rx="6" fill="#92400E" stroke="#18181D" stroke-width="7"/>'
+        '<circle cx="128" cy="222" r="14" fill="#FACC15" stroke="#18181D" stroke-width="7"/>'
+        '<polygon points="62,68 68,82 82,88 68,94 62,108 56,94 42,88 56,82" fill="#FEF08A" stroke="#18181D" stroke-width="4"/>'
+        '<polygon points="196,48 201,60 213,65 201,70 196,82 191,70 179,65 191,60" fill="#FEF08A" stroke="#18181D" stroke-width="4"/>'
+        '</svg>'
+    )
+
+
+def svg_golden_turtle() -> str:
+    """Crisp flat-cartoon Golden Turtle (`Rùa Vàng / Kim Quy`) on lake ripples."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="196" rx="98" ry="22" fill="#0EA5E9" opacity="0.45" stroke="#BAE6FD" stroke-width="5"/>'
+        '<ellipse cx="128" cy="196" rx="74" ry="14" fill="none" stroke="#E0F2FE" stroke-width="5"/>'
+        '<path d="M52,166 C52,104 92,76 132,76 C174,76 206,104 206,166 Z" fill="#D97706" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M74,158 C78,116 104,94 132,94 C160,94 184,116 188,158 Z" fill="#FACC15" stroke="#18181D" stroke-width="6"/>'
+        '<polygon points="132,98 154,116 146,144 118,144 110,116" fill="#F59E0B" stroke="#18181D" stroke-width="5"/>'
+        '<path d="M188,144 Q224,132 232,110 Q236,92 214,88 Q196,86 186,112 Z" fill="#FDE047" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<circle cx="216" cy="102" r="5" fill="#18181D"/>'
+        '<ellipse cx="76" cy="176" rx="22" ry="12" fill="#F59E0B" stroke="#18181D" stroke-width="6"/>'
+        '<ellipse cx="176" cy="176" rx="22" ry="12" fill="#F59E0B" stroke="#18181D" stroke-width="6"/>'
+        '</svg>'
+    )
+
+
+def svg_wooden_dragon_boat() -> str:
+    """Crisp cel-shaded wooden / dragon river boat SVG."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<ellipse cx="128" cy="196" rx="108" ry="18" fill="#0284C7" opacity="0.5"/>'
+        '<path d="M24,156 Q50,192 128,192 Q206,192 232,156 L212,134 L44,134 Z" fill="#92400E" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M40,148 L216,148" stroke="#FACC15" stroke-width="8" stroke-linecap="round"/>'
+        '<path d="M24,156 Q16,120 38,98 Q52,92 52,114 L44,134 Z" fill="#FACC15" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '<rect x="86" y="96" width="84" height="38" rx="6" fill="#DC2626" stroke="#18181D" stroke-width="7"/>'
+        '<path d="M72,98 L128,68 L184,98 Z" fill="#FACC15" stroke="#18181D" stroke-width="7" stroke-linejoin="round"/>'
+        '</svg>'
+    )
+
+
+def svg_historical_camp_or_lantern() -> str:
+    """Warm timber mountain camp / historical pavilion & lantern SVG."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<path d="M26,204 L128,74 L230,204 Z" fill="#78350F" stroke="#18181D" stroke-width="8" stroke-linejoin="round"/>'
+        '<path d="M52,204 L128,106 L204,204 Z" fill="#B45309" stroke="#18181D" stroke-width="6"/>'
+        '<polygon points="104,204 128,136 152,204" fill="#1E1B18" stroke="#18181D" stroke-width="6"/>'
+        '<circle cx="194" cy="116" r="22" fill="#EF4444" stroke="#18181D" stroke-width="6"/>'
+        '<rect x="184" y="90" width="20" height="8" rx="3" fill="#FACC15" stroke="#18181D" stroke-width="4"/>'
+        '<path d="M188,186 Q194,158 202,186 Q208,168 212,196 L176,196 Z" fill="#F97316" stroke="#18181D" stroke-width="5"/>'
+        '</svg>'
+    )
+
+
 def svg_stylized_emblem_fallback(primary: str, accent: str) -> str:
     """Clean geometric cel-shaded emblem with ZERO printed text (never a text plaque!)."""
     return (
@@ -396,6 +458,29 @@ def build_parallax_backdrop_layers(ground_type: str, pal: Dict[str, str]) -> Lis
         )
         return [{"id": "far_cracked_earth", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
 
+    if ground_type == "water_lake":
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            '<polygon points="0,236 118,118 248,236" fill="#115E59" stroke="#18181D" stroke-width="6"/>'
+            '<polygon points="164,236 332,96 492,236" fill="#0F766E" stroke="#18181D" stroke-width="6"/>'
+            '<polygon points="390,236 532,126 640,236" fill="#115E59" stroke="#18181D" stroke-width="6"/>'
+            '<path d="M0,236 L640,236 L640,320 L0,320 Z" fill="#0E7490" stroke="#18181D" stroke-width="5"/>'
+            '<path d="M24,268 Q160,254 310,268 T620,268" fill="none" stroke="#99F6E4" stroke-width="6" stroke-linecap="round"/>'
+            '</svg>'
+        )
+        return [{"id": "far_lake_mountains", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
+
+    if ground_type in ("forest_grass", "historic_courtyard"):
+        fill_hill = "#166534" if ground_type == "forest_grass" else "#92400E"
+        fill_mid = "#15803D" if ground_type == "forest_grass" else "#B45309"
+        far_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">'
+            f'<path d="M0,230 Q140,118 300,210 Q460,110 640,216 L640,320 L0,320 Z" fill="{fill_hill}" stroke="#18181D" stroke-width="6"/>'
+            f'<path d="M0,258 Q190,178 380,248 Q520,188 640,252 L640,320 L0,320 Z" fill="{fill_mid}" stroke="#18181D" stroke-width="5"/>'
+            '</svg>'
+        )
+        return [{"id": f"far_{ground_type}", "depth": "far_bg", "z": -16.0, "svgMarkup": far_svg}]
+
     # Generic interiors get their walls and palette from the topology. Never invent
     # laboratory monitors, charts, or story props for underspecified input.
     return []
@@ -422,13 +507,20 @@ def infer_environment_spec(
         [
             str(zone_or_beat.get("environmentType") or ""),
             str(zone_or_beat.get("setting") or ""),
+            str(zone_or_beat.get("location") or ""),
             str(zone_or_beat.get("locationType") or ""),
             str(zone_or_beat.get("name") or ""),
             str(zone_or_beat.get("description") or ""),
+            str(zone_or_beat.get("visual_prompt") or ""),
+            str(zone_or_beat.get("visualPrompt") or ""),
+            str(zone_or_beat.get("narration") or ""),
             str(zone_or_beat.get("_storyGenre") or zone_or_beat.get("genre") or ""),
             str(zone_or_beat.get("_storyMood") or zone_or_beat.get("mood") or ""),
             str(as_dict(zone_or_beat.get("visual")).get("actionDescription") or ""),
+            str(as_dict(zone_or_beat.get("visual")).get("visual_prompt") or ""),
+            str(as_dict(zone_or_beat.get("visual")).get("visualPrompt") or ""),
             str(as_dict(zone_or_beat.get("visual")).get("lighting") or ""),
+            str(as_dict(zone_or_beat.get("speech")).get("text") or ""),
             str(text_hint or ""),
         ]
     ).lower()
@@ -449,6 +541,19 @@ def infer_environment_spec(
                 "ambientLight": 0.96,
                 "sunIntensity": 1.65,
                 "fogDensity": 0.0025,
+            }
+        elif any(k in blob for k in ("hồ gươm", "lục thủy", "mặt hồ", "trên hồ", "dưới sông", "kéo lưới", "trên sông", "thuyền rồng", "bến nước", "rùa vàng", "lake", "river", "pond", "sampan")):
+            is_night_water = any(k in blob for k in ("ban đêm", "đêm", "trăng", "night", "moonlight"))
+            env = {
+                "skyTop": "#0F172A" if is_night_water else "#0284C7",
+                "skyBottom": "#1E3A8A" if is_night_water else "#BAE6FD",
+                "horizonColor": "#38BDF8" if is_night_water else "#5EEAD4",
+                "starfieldOpacity": 0.72 if is_night_water else 0.0,
+                "groundType": "water_lake",
+                "groundColor": "#0E7490",
+                "ambientLight": 0.65 if is_night_water else 0.92,
+                "sunIntensity": 1.15 if is_night_water else 1.62,
+                "fogDensity": 0.004 if is_night_water else 0.0025,
             }
         elif any(k in blob for k in ("beach", "bãi biển", "coast", "biển", "ocean", "đại dương", "sand_ocean", "shore", "island", "đảo")):
             env = {
@@ -486,6 +591,19 @@ def infer_environment_spec(
                 "sunIntensity": 1.55,
                 "fogDensity": 0.005,
             }
+        elif any(k in blob for k in ("forest", "rừng", "núi rừng", "lam sơn", "lán trại", "jungle", "woodland", "park", "công viên", "meadow", "đồng cỏ", "chiến trường")):
+            is_gloomy = any(k in blob for k in ("u ám", "đêm", "khó khăn", "mù", "tối"))
+            env = {
+                "skyTop": "#1E293B" if is_gloomy else "#0284C7",
+                "skyBottom": "#94A3B8" if is_gloomy else "#DBEAFE",
+                "horizonColor": "#CBD5E1" if is_gloomy else "#93C5FD",
+                "starfieldOpacity": 0.0,
+                "groundType": "forest_grass",
+                "groundColor": "#365314" if is_gloomy else "#4D7C0F",
+                "ambientLight": 0.72 if is_gloomy else 0.90,
+                "sunIntensity": 1.25 if is_gloomy else 1.60,
+                "fogDensity": 0.008 if is_gloomy else 0.0035,
+            }
         elif any(k in blob for k in ("city", "thành phố", "street", "phố", "urban", "highway", "cao tốc", "building", "tòa nhà", "concrete", "bê tông", "road", "đường")):
             env = {
                 "skyTop": "#0EA5E9",
@@ -498,19 +616,19 @@ def infer_environment_spec(
                 "sunIntensity": 1.65,
                 "fogDensity": 0.0035,
             }
-        elif any(k in blob for k in ("forest", "rừng", "jungle", "woodland", "park", "công viên", "meadow", "đồng cỏ")):
+        elif any(k in blob for k in ("cổ trang", "lịch sử", "sự tích", "truyền thuyết", "hoàng cung", "cung điện", "triều đình", "đền", "chùa", "đình", "làng", "lê lợi", "ancient", "palace", "historic", "temple", "cổ")):
             env = {
-                "skyTop": "#0284C7",
-                "skyBottom": "#DBEAFE",
-                "horizonColor": "#93C5FD",
+                "skyTop": "#92400E",
+                "skyBottom": "#FDE68A",
+                "horizonColor": "#F59E0B",
                 "starfieldOpacity": 0.0,
-                "groundType": "forest_grass",
-                "groundColor": "#4D7C0F",
-                "ambientLight": 0.90,
-                "sunIntensity": 1.60,
-                "fogDensity": 0.0035,
+                "groundType": "historic_courtyard",
+                "groundColor": pal.get("floor") or "#A16207",
+                "ambientLight": 0.88,
+                "sunIntensity": 1.45,
+                "fogDensity": 0.003,
             }
-        elif any(k in blob for k in ("cafe", "quán", "wood", "gỗ", "house", "nhà", "home", "kitchen", "historic", "cổ", "temple")):
+        elif any(k in blob for k in ("cafe", "quán", "wood", "gỗ", "house", "nhà", "home", "kitchen")):
             env = {
                 "skyTop": "#1E3A5F",
                 "skyBottom": "#93C5FD",
@@ -528,10 +646,9 @@ def infer_environment_spec(
                 "skyBottom": "#E0F2FE",
                 "horizonColor": "#BAE6FD",
                 "starfieldOpacity": 0.0,
-                # Unknown settings use a neutral stage; missing context must never
-                # turn into a laboratory scene.
+                # Unknown settings use a warm studio timber look instead of bleak flat gray.
                 "groundType": "wood_interior",
-                "groundColor": pal.get("floor") or "#8B8177",
+                "groundColor": pal.get("floor") or "#8B5E3C",
                 "ambientLight": 0.92,
                 "sunIntensity": 1.60,
                 "fogDensity": 0.003,
@@ -544,20 +661,25 @@ def infer_environment_spec(
             "ambientLight": 0.34, "sunIntensity": 0.55, "fogDensity": 0.022,
         })
     elif any(k in genre_blob for k in ("history", "historical", "lịch sử", "cổ trang")):
-        env.update({
-            "skyTop": "#704214", "skyBottom": "#E9C98A", "horizonColor": "#C78A50",
-            "ambientLight": 0.86, "sunIntensity": 1.12, "fogDensity": 0.003,
-        })
+        if env.get("groundType") not in ("water_lake", "forest_grass"):
+            env.update({
+                "skyTop": "#704214", "skyBottom": "#E9C98A", "horizonColor": "#C78A50",
+                "ambientLight": 0.86, "sunIntensity": 1.25, "fogDensity": 0.003,
+            })
     elif any(k in genre_blob for k in ("science", "khoa học", "explainer")):
         env.update({"ambientLight": 0.96, "sunIntensity": 1.75, "fogDensity": 0.0025})
 
-    # A zone palette is the visual source of truth for sky, horizon, and floor colors.
-    # Explicit environment values still take final precedence below.
-    if pal.get("wall"):
+    # A zone palette is the visual source of truth for sky, horizon, and floor colors
+    # (ignoring generic gray/neutral placeholders so rich semantic skies aren't flattened).
+    _neutral_placeholders = {"#777777", "#888888", "#aaaaaa", "#77716b", "#8b8177", "#81796f", "#938b82", "#a89d91"}
+    if pal.get("wall") and pal["wall"].lower() not in _neutral_placeholders:
         env["skyTop"] = pal["wall"]
-        env["skyBottom"] = pal["wall"]
+        if pal.get("floor") and pal["floor"].lower() != pal["wall"].lower():
+            env["skyBottom"] = pal["accent"] or pal["wall"]
+        else:
+            env["skyBottom"] = pal["wall"]
         env["horizonColor"] = pal.get("accent") or pal["wall"]
-    if pal.get("floor"):
+    if pal.get("floor") and pal["floor"].lower() not in _neutral_placeholders:
         env["groundColor"] = pal["floor"]
     if pal.get("accent") and "horror" in genre_blob:
         env["horizonColor"] = pal["accent"]
@@ -911,6 +1033,45 @@ def compile_real_prop_to_object3d(
             "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.25, 0.0], "scale": [2.0, 2.2, 0.1], "svgMarkup": svg_m}],
         }
 
+    if any(k in low for k in ("gươm", "kiếm", "thuận thiên", "sword", "blade")):
+        svg_m = chosen_svg or svg_glowing_sword()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 1.75, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 0.0, 0.0], "scale": [2.2, 2.5, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("rùa", "kim quy", "turtle", "tortoise")):
+        svg_m = chosen_svg or svg_golden_turtle()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.1, 0.0], "scale": [2.9, 2.4, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("thuyền", "đò", "tàu gỗ", "sampan", "boat", "lưới", "kéo lưới")):
+        svg_m = chosen_svg or svg_wooden_dragon_boat()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim if anim != "none" else "float", "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.15, 0.0], "scale": [3.4, 2.4, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("lán trại", "trại", "lều", "đèn lồng", "lantern", "camp", "tent", "đình", "chùa", "cung điện", "hoàng cung")):
+        svg_m = chosen_svg or svg_historical_camp_or_lantern()
+        return {
+            "id": oid, "label": label, "position": [pos[0], 0.0, pos[2]], "rotation": [0.0, 0.0, 0.0],
+            "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "svgMarkup": svg_m,
+            "parts": [{"id": f"{oid}_svg", "shape": "plane_svg", "position": [0.0, 1.5, 0.0], "scale": [3.2, 3.0, 0.1], "svgMarkup": svg_m}],
+        }
+
+    if any(k in low for k in ("núi", "rừng", "mountain", "forest", "tre", "bamboo", "cây xanh")):
+        parts = [
+            {"id": f"{oid}_m1", "shape": "cone", "position": [-0.5, 1.9, -0.4], "scale": [2.2, 3.8, 2.2], "color": "#15803D"},
+            {"id": f"{oid}_m2", "shape": "cone", "position": [0.7, 1.4, 0.2], "scale": [1.7, 2.8, 1.7], "color": "#166534"},
+        ]
+        return {"id": oid, "label": label, "position": pos, "rotation": [0.0, 0.0, 0.0], "scale": [scale_val, scale_val, scale_val], "visible": True, "animation": anim, "parts": parts}
+
     if any(k in low for k in ("màn hình", "screen", "monitor", "radar", "biểu đồ", "nhiệt", "dashboard", "bảng")):
         svg_m = chosen_svg or svg_science_monitor(accent)
         return {
@@ -972,7 +1133,42 @@ def default_scenery_props_for_ground_type(ground_type: str) -> List[str]:
         return ["Màn hình phân tích", "Bình thí nghiệm"]
     if ground_type == "wood_interior":
         return ["Bàn gỗ ấm áp", "Cốc cà phê nóng"]
+    if ground_type == "water_lake":
+        return ["Thuyền gỗ trên hồ"]
+    if ground_type == "forest_grass":
+        return ["Núi rừng xanh"]
+    if ground_type == "historic_courtyard":
+        return ["Lán trại và đèn lồng"]
     return ["Màn hình phân tích", "Bàn gỗ"]
+
+
+def extract_visual_prop_hints_from_text(text: str) -> List[str]:
+    """Extracts concrete visual prop/object phrases from freeform `visual_prompt` or `description`."""
+    low = str(text or "").lower()
+    if not low.strip():
+        return []
+    catalog = (
+        (("gươm thần", "thanh gươm", "kiếm", "thuận thiên", "sword"), "Thanh gươm phát sáng"),
+        (("rùa vàng", "kim quy", "rùa khổng lồ", "turtle"), "Rùa Vàng nổi lên mặt nước"),
+        (("thuyền rồng", "thuyền", "dạo thuyền", "đò", "boat"), "Thuyền rồng vàng trên hồ"),
+        (("kéo lưới", "tấm lưới", "lưới"), "Thuyền kéo lưới trên sông"),
+        (("lán trại", "trại", "lều", "camp"), "Lán trại nghĩa quân"),
+        (("núi rừng", "lam sơn", "rừng", "mountain", "forest"), "Núi rừng hùng vĩ"),
+        (("cung điện", "hoàng cung", "triều đình", "đình", "chùa", "palace", "temple"), "Cung điện cổ trang"),
+        (("đèn lồng", "đèn dầu", "lantern"), "Đèn lồng cổ"),
+        (("ô tô", "xe hơi", "cầu vượt"), "Ô tô trên cầu vượt"),
+        (("tòa nhà", "bê tông"), "Tòa nhà bê tông"),
+        (("bãi biển", "ô che", "cây dừa"), "Cây dừa nhiệt đới"),
+        (("máy bay", "cánh"), "Máy bay phản lực"),
+        (("phòng thí nghiệm", "bình thí nghiệm", "ống nghiệm"), "Bình thí nghiệm"),
+    )
+    out: List[str] = []
+    for kws, label in catalog:
+        if any(kw in low for kw in kws) and label not in out:
+            out.append(label)
+        if len(out) >= 3:
+            break
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1216,5 +1412,6 @@ async def compile_visual_svgs_with_gemini_cached(
                         _write_svg_cache(asset_kind, name, clean_palette, safe)
         except Exception as exc:
             # Never log request details that could contain credentials.
-            logger.warning("Gemini Visual Art Compiler skipped batch cleanly (%s)", type(exc).__name__)
+            _status = getattr(getattr(exc, "response", None), "status_code", None)
+            logger.warning("Gemini Visual Art Compiler skipped batch cleanly (%s%s)", type(exc).__name__, f" HTTP {_status}" if _status else "")
     return result

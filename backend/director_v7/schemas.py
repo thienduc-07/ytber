@@ -16,6 +16,9 @@ ZERO hardcoded themes: every location and 3D model on earth is composed purely f
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 import uuid
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -550,10 +553,65 @@ class StoryboardV7(BaseModel):
     totalFrames: int = 0
     expectedVoiceEndSec: Optional[float] = None
     audioUrl: Optional[str] = None
+    audioSpeechHash: Optional[str] = None
     showCaptions: bool = True
     world: Dict[str, List[ZoneV7]] = Field(default_factory=lambda: {"zones": []})
     cast: List[CastMemberV7] = Field(default_factory=list)
     beats: List[BeatV7] = Field(default_factory=list)
+
+
+def compute_storyboard_speech_hash(storyboard: Any) -> str:
+    """Compute a deterministic hash locking audio synthesis to exact beat IDs, speakers, and speech text."""
+    d = storyboard if isinstance(storyboard, dict) else {}
+    beats = d.get("beats") if isinstance(d.get("beats"), list) else []
+    beat_rows: List[List[str]] = []
+    for idx, raw_b in enumerate(beats):
+        b = raw_b if isinstance(raw_b, dict) else {}
+        sp = b.get("speech") if isinstance(b.get("speech"), dict) else {}
+        text_norm = re.sub(r"\s+", " ", str(sp.get("text") or "")).strip()
+        beat_rows.append(
+            [
+                str(b.get("beatId") or b.get("id") or f"beat_{idx + 1:02d}"),
+                str(sp.get("mode") or "narrator").strip().lower(),
+                str(sp.get("speakerId") or "").strip(),
+                str(sp.get("lipSyncTargetId") or "").strip(),
+                text_norm,
+            ]
+        )
+    payload = {
+        "voice": str(d.get("lockedNarratorVoice") or "vi-VN-NamMinhNeural"),
+        "pacing": str(d.get("pacingMode") or "fast_viral"),
+        "beats": beat_rows,
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def is_audio_locked_storyboard_v7(payload: Any) -> bool:
+    """Return True when payload is already an audio-timed V7 storyboard whose beat count MUST remain immutable."""
+    if not isinstance(payload, dict):
+        return False
+    engine = str(payload.get("engine") or "").strip()
+    version = str(payload.get("version") or "").strip()
+    if engine != "v7_3d_hybrid" and not version.startswith("7"):
+        return False
+    beats = payload.get("beats")
+    if not isinstance(beats, list) or len(beats) == 0:
+        return False
+    if bool(payload.get("audioUrl")) or bool(payload.get("audioSpeechHash")):
+        return True
+    for raw_b in beats:
+        if not isinstance(raw_b, dict):
+            continue
+        sp = raw_b.get("speech")
+        if isinstance(sp, dict) and sp.get("audioDurationSec") is not None:
+            return True
+        if raw_b.get("audioEndSec") is not None:
+            return True
+        rms = raw_b.get("rmsEnvelope")
+        if isinstance(rms, list) and len(rms) > 0:
+            return True
+    return False
 
 
 def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:

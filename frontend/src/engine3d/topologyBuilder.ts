@@ -581,21 +581,22 @@ export function buildZoneTopologyV7(
       });
     }
 
-    if (groundType === 'beach_sand_ocean' || topo.horizonProfile === 'coastline') {
-      // Real golden beach sand meeting animated turquoise-to-cobalt ocean & rolling white foam waves!
+    if (groundType === 'beach_sand_ocean' || groundType === 'water_lake' || topo.horizonProfile === 'coastline') {
+      // Real beach sand / emerald lake water with animated ripples!
+      const isLake = groundType === 'water_lake';
       const oceanCanvas = document.createElement('canvas');
       oceanCanvas.width = 512;
       oceanCanvas.height = 512;
       const octx = oceanCanvas.getContext('2d')!;
       const ograd = octx.createLinearGradient(0, 0, 0, 512);
-      ograd.addColorStop(0, '#0369A1');
-      ograd.addColorStop(0.55, '#0284C7');
-      ograd.addColorStop(0.88, '#38BDF8');
-      ograd.addColorStop(1, '#E0F2FE');
+      ograd.addColorStop(0, isLake ? '#0F766E' : '#0369A1');
+      ograd.addColorStop(0.55, isLake ? '#0E7490' : '#0284C7');
+      ograd.addColorStop(0.88, isLake ? '#14B8A6' : '#38BDF8');
+      ograd.addColorStop(1, isLake ? '#99F6E4' : '#E0F2FE');
       octx.fillStyle = ograd;
       octx.fillRect(0, 0, 512, 512);
       // Sparkling white cartoon seafoam wave bands
-      octx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+      octx.strokeStyle = isLake ? 'rgba(204, 251, 241, 0.72)' : 'rgba(248, 250, 252, 0.85)';
       octx.lineWidth = 7;
       for (let row = 0; row < 10; row++) {
         const wy = 44 + row * 48;
@@ -615,12 +616,12 @@ export function buildZoneTopologyV7(
       const oceanMat = bag.trackMaterial(new THREE.MeshToonMaterial({ map: oceanTex }));
       const oceanPlane = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 88)), oceanMat);
       oceanPlane.rotation.x = -Math.PI / 2;
-      oceanPlane.position.set(0, 0.03, -50);
+      oceanPlane.position.set(0, 0.03, isLake ? -34 : -50);
       oceanPlane.receiveShadow = true;
       group.add(oceanPlane);
 
-      // Shoreline foam strip right where ocean kisses golden sand (`z = -6.2`)
-      const foamMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.9 }));
+      // Shoreline foam strip right where water kisses shore (`z = -6.2`)
+      const foamMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: isLake ? 0x99f6e4 : 0xf8fafc, transparent: true, opacity: isLake ? 0.55 : 0.9 }));
       const foam = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 1.35)), foamMat);
       foam.rotation.x = -Math.PI / 2;
       foam.position.set(0, 0.045, -6.2);
@@ -630,6 +631,9 @@ export function buildZoneTopologyV7(
         oceanTex.offset.y = -(t * 0.14) % 1.0;
         foam.position.z = -6.2 + Math.sin(t * 2.4) * 0.45;
       });
+      if (isLake) {
+        group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
+      }
     } else if (groundType === 'cracked_earth') {
       // Dramatic jagged tectonic chasm cracks across the ground!
       const crackMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x0f172a }));

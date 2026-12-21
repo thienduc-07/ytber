@@ -392,6 +392,8 @@ export interface BeatV7 {
     speakerId?: string | null;
     lipSyncTargetId?: string | null;
     text: string;
+    audioDurationSec?: number | null;
+    actualDurationSec?: number | null;
   };
   camera: CameraDirectiveV7;
   environment?: EnvironmentSpecV7 | null;
@@ -462,6 +464,7 @@ export interface StoryboardV7 {
   totalFrames?: number;
   expectedVoiceEndSec?: number | null;
   audioUrl?: string | null;
+  audioSpeechHash?: string | null;
   showCaptions?: boolean;
   world: { zones: ZoneV7[] };
   cast: CastMemberV7[];

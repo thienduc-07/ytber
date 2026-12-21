@@ -47,6 +47,7 @@ from backend.director_v7.schemas import (
     SPATIAL_MECHANISM_SHOT_TYPES,
     StoryboardV7,
     convert_v6_to_v7_storyboard,
+    is_audio_locked_storyboard_v7,
 )
 
 _DIVERSIFY_CYCLE = (
@@ -997,6 +998,7 @@ def validate_v7_with_normalization(
     raw_storyboard: Dict[str, Any],
     channel_brand: Optional[str] = None,
     auto_diversify_shots: bool = False,
+    preserve_beat_structure: bool = False,
 ) -> Tuple[Dict[str, Any], List[str], Dict[str, Any], Dict[str, Any]]:
     """
     Full V7 Import pipeline:
@@ -1041,11 +1043,14 @@ def validate_v7_with_normalization(
         data = convert_v6_to_v7_storyboard(data)
         legacy_upgraded = True
 
+    effective_preserve_beats = bool(preserve_beat_structure) or is_audio_locked_storyboard_v7(raw_storyboard)
     data, norm_report = normalize_external_v7_json(
         data,
         channel_brand=channel_brand,
         enforce_shot_balance=True,
+        preserve_beat_structure=effective_preserve_beats,
     )
+    norm_report["preserveBeatStructure"] = effective_preserve_beats
     if legacy_upgraded:
         norm_report["normalized"] = True
         norm_report["sourceKind"] = "legacy_v6_upgraded"

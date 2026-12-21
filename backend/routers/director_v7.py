@@ -40,6 +40,7 @@ from backend.director_v7.audio_pipeline import (
 )
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
 from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
+from backend.director_v7.schemas import compute_storyboard_speech_hash, is_audio_locked_storyboard_v7
 from backend.director_v7.validator import (
     validate_and_repair_v7_storyboard,
     validate_v7_with_normalization,
@@ -91,6 +92,7 @@ class ValidateV7Request(BaseModel):
     enableExplainer: bool = True
     enableAiAutoAdapt: bool = True
     compileAiAssets: bool = True
+    preserveBeatStructure: Optional[bool] = None
 
 
 class AudioV7Request(BaseModel):
@@ -120,6 +122,7 @@ async def _run_universal_v7_import(
     auto_director: bool = True,
     enable_explainer: bool = True,
     compile_ai_assets: bool = True,
+    preserve_beat_structure: Optional[bool] = None,
     progress_callback: Optional[Callable[[int, str], None]] = None,
 ):
     """
@@ -134,6 +137,43 @@ async def _run_universal_v7_import(
     first_exc: Optional[Exception] = None
     if progress_callback:
         progress_callback(5, "Đang đọc JSON và lập kế hoạch nhập cảnh...")
+
+    peek_obj: Optional[Dict[str, Any]] = None
+    try:
+        parsed_peek, _ = extract_json_from_text(raw_payload)
+        if isinstance(parsed_peek, dict):
+            peek_obj = parsed_peek
+    except Exception:
+        peek_obj = None
+
+    effective_preserve_beats = bool(preserve_beat_structure) or is_audio_locked_storyboard_v7(peek_obj)
+    if isinstance(peek_obj, dict) and peek_obj.get("audioUrl") and peek_obj.get("audioSpeechHash"):
+        expected_speech_hash = compute_storyboard_speech_hash(peek_obj)
+        if str(peek_obj.get("audioSpeechHash")) != expected_speech_hash:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": (
+                        "Audio hiện tại không khớp với lời thoại beats (audioSpeechHash thay đổi); "
+                        "vui lòng chạy lại bước tạo audio trước khi biên dịch preview."
+                    ),
+                    "errors": [
+                        {
+                            "field": "audioSpeechHash",
+                            "message": f"Expected {expected_speech_hash[:12]}, got {str(peek_obj.get('audioSpeechHash'))[:12]}.",
+                        }
+                    ],
+                },
+            )
+
+    source_beat_snapshot: list[tuple[str, str]] = []
+    if effective_preserve_beats and isinstance(peek_obj, dict) and isinstance(peek_obj.get("beats"), list):
+        for idx_s, raw_b in enumerate(peek_obj["beats"]):
+            if not isinstance(raw_b, dict):
+                continue
+            bid = str(raw_b.get("beatId") or raw_b.get("id") or f"beat_{idx_s + 1:02d}")
+            btext = str(as_dict(raw_b.get("speech")).get("text") or "").strip()
+            source_beat_snapshot.append((bid, btext))
 
     # Compile custom visual assets independently of Auto-Director/JSON repair.
     # Built-in scenery and known props stay procedural; Gemini only receives uncatalogued items.
@@ -172,16 +212,60 @@ async def _run_universal_v7_import(
                 )
                 return any(term in low for term in terms)
 
+            from backend.core.asset_scene_compiler import extract_visual_prop_hints_from_text
+
             beat_assets_by_zone: Dict[str, List[str]] = {}
+            beat_zone_descs: Dict[str, str] = {}
+            if not zones and beats:
+                # Synthesize virtual zone entries from `scenes[].visual_prompt` so Gemini compiles props & zone plates
+                # even when incoming JSON omitted root `world.zones[]`!
+                seen_vzones: set[str] = set()
+                for si, b in enumerate(beats):
+                    vz_id = str(b.get("zoneId") or b.get("locationId") or b.get("zone") or b.get("sceneId") or b.get("id") or f"zone_scene_{si + 1}")
+                    if not vz_id.startswith("zone_") and "zoneId" not in b and "locationId" not in b:
+                        vz_id = f"zone_scene_{si + 1}_{re.sub(r'[^a-z0-9_]+', '_', vz_id.lower()).strip('_')[:16]}"
+                    if vz_id in seen_vzones:
+                        continue
+                    seen_vzones.add(vz_id)
+                    vis_d = as_dict(b.get("visual") or b.get("visuals"))
+                    desc_txt = str(
+                        b.get("visual_prompt")
+                        or b.get("visualPrompt")
+                        or b.get("setting")
+                        or b.get("location")
+                        or vis_d.get("visual_prompt")
+                        or vis_d.get("actionDescription")
+                        or ""
+                    ).strip()
+                    if desc_txt:
+                        zones.append({
+                            "id": vz_id,
+                            "name": str(b.get("title") or desc_txt[:48]),
+                            "description": desc_txt,
+                            "keyProps": extract_visual_prop_hints_from_text(desc_txt),
+                        })
+
             all_zone_ids = {str(z.get("id") or z.get("zoneId") or "") for z in zones}
             default_zone_id = str((zones[0].get("id") or zones[0].get("zoneId") or "") if zones else "")
-            for beat in beats:
+            for bi_b, beat in enumerate(beats):
                 zone_id = str(beat.get("zoneId") or beat.get("locationId") or beat.get("zone") or default_zone_id)
                 if zone_id not in all_zone_ids:
-                    zone_id = default_zone_id
+                    cand_z = f"zone_scene_{bi_b + 1}"
+                    zone_id = cand_z if cand_z in all_zone_ids else default_zone_id
                 visual = as_dict(beat.get("visual") or beat.get("visuals"))
                 candidates = [visual.get("focusObject"), beat.get("focusObject")]
                 candidates.extend(as_list(visual.get("props") or beat.get("props") or beat.get("keyProps")))
+                vp_inline = str(
+                    beat.get("visual_prompt")
+                    or beat.get("visualPrompt")
+                    or visual.get("visual_prompt")
+                    or visual.get("visualPrompt")
+                    or visual.get("actionDescription")
+                    or ""
+                ).strip()
+                if vp_inline:
+                    beat_zone_descs.setdefault(zone_id, vp_inline)
+                    candidates.extend(extract_visual_prop_hints_from_text(vp_inline))
                 for key in ("cutaway_visual", "cutawayVisual", "screenVisual", "screenContent", "polaroidVisual"):
                     candidates.append(visual.get(key) or beat.get(key))
                 camera = as_dict(beat.get("camera"))
@@ -221,7 +305,12 @@ async def _run_universal_v7_import(
                     )
                     asset_compilation["ready"] += len(compiled)
 
-                zone_text = " ".join(str(zone.get(k) or "") for k in ("name", "description", "visualDescription")).strip()
+                raw_z_desc = " ".join(str(zone.get(k) or "") for k in ("visual_prompt", "visualPrompt", "description", "visualDescription")).strip()
+                zone_text = raw_z_desc or beat_zone_descs.get(zone_id, "")
+                if not zone_text:
+                    zname = str(zone.get("name") or "").strip()
+                    if zname and "mặc định" not in zname.lower():
+                        zone_text = zname
                 if zone_text and not is_builtin_visual(zone_text):
                     asset_compilation["requested"] += 1
                     compiled_bg = await compile_visual_svgs_with_gemini_cached(
@@ -254,12 +343,14 @@ async def _run_universal_v7_import(
             auto_director=auto_director,
             enable_explainer=enable_explainer,
             validator_fn=validate_v7_with_normalization,
+            preserve_beat_structure=effective_preserve_beats,
         )
 
         # Tier-2 Optional AI Director Upgrade (ONLY when autoDirector=True, sparse zones were procedurally
-        # compiled, AND GEMINI_API_KEY is available). Strictly locks 100% verbatim Vietnamese speech!
+        # compiled, GEMINI_API_KEY is available, AND beat structure is NOT audio-locked).
         if (
-            auto_director
+            not effective_preserve_beats
+            and auto_director
             and enable_ai_auto_adapt
             and int(norm_report.get("proceduralCompiledZones") or 0) > 0
         ):
@@ -282,6 +373,7 @@ async def _run_universal_v7_import(
                         auto_director=auto_director,
                         enable_explainer=enable_explainer,
                         validator_fn=validate_v7_with_normalization,
+                        preserve_beat_structure=True,
                     )
                     if len(sb2.get("beats") or []) == len(orig_speeches):
                         sb = enforce_verbatim_speeches_on_v7(sb2, orig_speeches)
@@ -293,6 +385,23 @@ async def _run_universal_v7_import(
                         )
                 except Exception:
                     pass
+
+        if effective_preserve_beats and source_beat_snapshot:
+            compiled_beats = [b for b in (sb.get("beats") or []) if isinstance(b, dict)]
+            src_ids = [bid for bid, _ in source_beat_snapshot]
+            out_ids = [str(b.get("beatId") or "") for b in compiled_beats]
+            if len(compiled_beats) != len(source_beat_snapshot) or out_ids != src_ids:
+                src_set = set(src_ids)
+                out_set = set(out_ids)
+                added = [bid for bid in out_ids if bid not in src_set][:6]
+                removed = [bid for bid in src_ids if bid not in out_set][:6]
+                raise ValueError(
+                    f"Bước biên dịch đã làm thay đổi beats đã khóa audio "
+                    f"({len(source_beat_snapshot)} → {len(compiled_beats)}; added={added}, removed={removed})."
+                )
+            if isinstance(peek_obj, dict) and peek_obj.get("audioUrl"):
+                sb["audioUrl"] = peek_obj.get("audioUrl")
+                sb["audioSpeechHash"] = compute_storyboard_speech_hash(sb)
 
         if progress_callback:
             progress_callback(94, "Storyboard đã chuẩn hóa; đang hoàn tất kiểm định...")
@@ -320,7 +429,7 @@ async def _run_universal_v7_import(
         }
 
     # Step 2: Gemini AI Auto-Adapt fallback if deterministic normalization still failed
-    if enable_ai_auto_adapt and isinstance(raw_payload, dict):
+    if enable_ai_auto_adapt and not effective_preserve_beats and isinstance(raw_payload, dict):
         adapted = await ai_auto_adapt_to_v7_with_gemini(
             raw_json=raw_payload,
             error_summary=err_payload["detail"],
@@ -418,7 +527,7 @@ def _raw_v7_import_request(req: ValidateV7Request) -> Any:
     if req.storyboard is not None:
         return req.storyboard
     return req.model_dump(exclude={
-        "channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "raw_json_text",
+        "channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "preserveBeatStructure", "raw_json_text",
     })
 
 
@@ -435,6 +544,7 @@ async def _execute_v7_import_job(job_id: str, req: ValidateV7Request) -> None:
             auto_director=req.autoDirector,
             enable_explainer=req.enableExplainer,
             compile_ai_assets=req.compileAiAssets,
+            preserve_beat_structure=req.preserveBeatStructure,
             progress_callback=report_progress,
         )
         if isinstance(result, JSONResponse):
@@ -504,6 +614,7 @@ async def api_validate_v7_storyboard(req: ValidateV7Request):
         auto_director=req.autoDirector,
         enable_explainer=req.enableExplainer,
         compile_ai_assets=req.compileAiAssets,
+        preserve_beat_structure=req.preserveBeatStructure,
     )
 
 
@@ -515,7 +626,7 @@ async def api_v7_short_import(req: ValidateV7Request):
     elif req.storyboard is not None:
         raw_sb = req.storyboard
     else:
-        raw_sb = req.model_dump(exclude={"channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "raw_json_text"})
+        raw_sb = req.model_dump(exclude={"channelBrand", "autoDirector", "enableExplainer", "enableAiAutoAdapt", "compileAiAssets", "preserveBeatStructure", "raw_json_text"})
     return await _run_universal_v7_import(
         raw_payload=raw_sb,
         channel_brand=req.channelBrand,
@@ -523,6 +634,7 @@ async def api_v7_short_import(req: ValidateV7Request):
         auto_director=req.autoDirector,
         enable_explainer=req.enableExplainer,
         compile_ai_assets=req.compileAiAssets,
+        preserve_beat_structure=req.preserveBeatStructure,
     )
 
 

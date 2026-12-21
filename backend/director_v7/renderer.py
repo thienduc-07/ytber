@@ -108,6 +108,16 @@ class _QuietSPAHandler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
 
+class _FastThreadingHTTPServer(http.server.ThreadingHTTPServer):
+    """Avoids slow `HTTPServer.server_bind()` `socket.getfqdn('127.0.0.1')` reverse-DNS blocks on macOS."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host or "127.0.0.1")
+        self.server_port = int(port)
+
+
 class _DistStaticServer:
     """Ephemeral localhost HTTP server serving `frontend/dist` on a free port."""
 
@@ -129,7 +139,7 @@ class _DistStaticServer:
             )
         handler = functools.partial(_QuietSPAHandler, directory=str(self.dist_dir))
         socketserver.TCPServer.allow_reuse_address = True
-        self._httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self._httpd = _FastThreadingHTTPServer(("127.0.0.1", 0), handler)
         port = self._httpd.server_address[1]
         self.base_url = f"http://127.0.0.1:{port}"
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
@@ -172,7 +182,30 @@ def _launch_webgl_browser(playwright_obj: Any):
             return browser
         except Exception as exc:
             last_err = exc
-    raise RuntimeError(f"Không thể khởi động Playwright Headless Chromium WebGL: {last_err}")
+
+    # Fallback: if `chromium_headless_shell` is missing/broken, try full Chromium binary if installed
+    full_candidates = sorted(
+        Path.home().glob("Library/Caches/ms-playwright/chromium-*/chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"),
+        reverse=True,
+    )
+    for exe_path in full_candidates:
+        if not exe_path.is_file():
+            continue
+        for args in profiles:
+            try:
+                browser = playwright_obj.chromium.launch(
+                    headless=True,
+                    executable_path=str(exe_path),
+                    args=["--headless=new", *args],
+                )
+                return browser
+            except Exception as exc:
+                last_err = exc
+
+    raise RuntimeError(
+        f"Không thể khởi động Playwright Headless Chromium WebGL ({last_err}). "
+        "Hãy cài browser đúng venv bằng: `backend/.venv/bin/python -m playwright install chromium`"
+    )
 
 
 def render_v7_frames_png(

@@ -88,6 +88,9 @@ interface AudioStreamComplete {
   audioUrl?: string;
   durationSec?: number;
   ttsEngineUsed?: string;
+  ttsFallbackReason?: string | null;
+  warnings?: string[];
+  shotVariety?: ShotVarietyReport | null;
   completedBeats?: number;
   totalBeats?: number;
 }
@@ -386,13 +389,13 @@ export const MasterStudioPanel: React.FC = () => {
           setBackendOffline(true);
           const normZones = rawZones.length > 0
             ? rawZones.map((z: any, zi: number) => ({
-                id: z.id || `zone_${zi + 1}`,
-                name: z.name || `Zone ${zi + 1}`,
-                topology: typeof z.topology === 'string' ? { type: z.topology } : (z.topology || { type: 'enclosed_box' }),
-                atmosphere: z.atmosphere || {},
-                objects3D: z.objects3D || [],
-                modifiers: z.modifiers || [],
-              }))
+              id: z.id || `zone_${zi + 1}`,
+              name: z.name || `Zone ${zi + 1}`,
+              topology: typeof z.topology === 'string' ? { type: z.topology } : (z.topology || { type: 'enclosed_box' }),
+              atmosphere: z.atmosphere || {},
+              objects3D: z.objects3D || [],
+              modifiers: z.modifiers || [],
+            }))
             : [{ id: 'zone_default', name: 'Stage 3D', topology: { type: 'enclosed_box' }, atmosphere: {}, objects3D: [], modifiers: [] }];
           const normBeats = rawSeq.map((b: any, bi: number) => {
             const vo = b.voiceover;
@@ -400,23 +403,23 @@ export const MasterStudioPanel: React.FC = () => {
             const speechObj =
               rawSp && typeof rawSp === 'object' && rawSp.text
                 ? {
-                    mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
-                    speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
-                    lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
-                    text: String(rawSp.text),
-                  }
+                  mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
+                  speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
+                  lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
+                  text: String(rawSp.text),
+                }
                 : {
-                    mode: 'narrator' as const,
-                    speakerId: null,
-                    lipSyncTargetId: null,
-                    text: String(
-                      (typeof rawSp === 'string' ? rawSp : '') ||
-                        b.narration ||
-                        b.text ||
-                        (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
-                        ''
-                    ),
-                  };
+                  mode: 'narrator' as const,
+                  speakerId: null,
+                  lipSyncTargetId: null,
+                  text: String(
+                    (typeof rawSp === 'string' ? rawSp : '') ||
+                    b.narration ||
+                    b.text ||
+                    (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
+                    ''
+                  ),
+                };
             return {
               beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
               beatIndex: bi,
@@ -510,16 +513,16 @@ export const MasterStudioPanel: React.FC = () => {
     let buf = '';
     let completed: AudioStreamComplete | null = null;
     let streamError = '';
-    const consumeEvent = (chunk: string) => {
+    const consumeEvent = (chunk: string): { complete?: AudioStreamComplete; error?: string } | void => {
       const line = chunk.trim().split('\n').find((part) => part.trim().startsWith('data:'));
       if (!line) return;
       const payload = JSON.parse(line.trim().slice(5).trim()) as Record<string, unknown>;
       if (payload.event === 'progress') {
         onProgress?.(payload);
       } else if (payload.event === 'complete') {
-        completed = payload as AudioStreamComplete;
+        return { complete: payload as unknown as AudioStreamComplete };
       } else if (payload.event === 'error') {
-        streamError = String(payload.detail || 'Lỗi audio stream');
+        return { error: String(payload.detail || 'Lỗi audio stream') };
       }
     };
     while (true) {
@@ -531,9 +534,18 @@ export const MasterStudioPanel: React.FC = () => {
       buf += dec.decode(value, { stream: true });
       const parts = buf.split('\n\n');
       buf = parts.pop() || '';
-      for (const chunk of parts) consumeEvent(chunk);
+      for (const chunk of parts) {
+        const ev = consumeEvent(chunk);
+        if (ev?.complete) completed = ev.complete;
+        if (ev?.error) streamError = ev.error;
+      }
     }
-    if (buf.trim()) consumeEvent(buf);
+    if (buf.trim()) {
+      const ev = consumeEvent(buf);
+      if (ev?.complete) completed = ev.complete;
+      if (ev?.error) streamError = ev.error;
+    }
+
     if (streamError) throw new Error(streamError);
     if (!completed?.storyboard || !(completed.audioUrl || completed.storyboard.audioUrl)) {
       throw new Error('TTS chưa trả về storyboard và tệp âm thanh hoàn chỉnh.');
@@ -541,6 +553,8 @@ export const MasterStudioPanel: React.FC = () => {
     const result = {
       ...completed.storyboard,
       audioUrl: completed.audioUrl || completed.storyboard.audioUrl,
+      ttsEngineUsed: completed.ttsEngineUsed || (completed.storyboard as any).ttsEngineUsed || 'edge_tts_neural',
+      ttsFallbackReason: completed.ttsFallbackReason || null,
     } as StoryboardV7;
     setWarnings((completed as any).warnings || []);
     setShotVariety((completed as any).shotVariety || null);
@@ -596,8 +610,9 @@ export const MasterStudioPanel: React.FC = () => {
           channelBrand: sourceSb.channelBrand || channelBrand,
           autoDirector,
           enableExplainer,
-          enableAiAutoAdapt: true,
+          enableAiAutoAdapt: false,
           compileAiAssets,
+          preserveBeatStructure: true,
         }),
       }));
       if (!startRes.ok || !startRes.data?.job_id) {
@@ -626,13 +641,53 @@ export const MasterStudioPanel: React.FC = () => {
 
       const compiledSb = finalImport.storyboard as StoryboardV7;
       if (compiledSb.beats.length !== sourceSb.beats.length) {
-        throw new Error(`Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.`);
+        const sourceIds = new Set(sourceSb.beats.map((b) => b.beatId));
+        const compiledIds = new Set(compiledSb.beats.map((b) => b.beatId));
+        const addedBeats = compiledSb.beats
+          .filter((b) => !sourceIds.has(b.beatId))
+          .map((b) => `${b.beatId} ("${(b.speech?.text || '').slice(0, 32)}")`);
+        const removedBeats = sourceSb.beats
+          .filter((b) => !compiledIds.has(b.beatId))
+          .map((b) => `${b.beatId} ("${(b.speech?.text || '').slice(0, 32)}")`);
+        const firstDiffIdx = sourceSb.beats.findIndex((b, idx) => compiledSb.beats[idx]?.beatId !== b.beatId);
+        const diffSummary = [
+          firstDiffIdx >= 0 ? `lệch từ beat #${firstDiffIdx + 1} (${sourceSb.beats[firstDiffIdx]?.beatId} vs ${compiledSb.beats[firstDiffIdx]?.beatId || 'none'})` : '',
+          addedBeats.length ? `thêm=[${addedBeats.slice(0, 4).join('; ')}]` : '',
+          removedBeats.length ? `mất=[${removedBeats.slice(0, 4).join('; ')}]` : '',
+        ].filter(Boolean).join(' · ');
+        console.error('[BuildPreview] Beat count mismatch diff:', {
+          sourceCount: sourceSb.beats.length,
+          compiledCount: compiledSb.beats.length,
+          addedBeats,
+          removedBeats,
+          firstDiffIdx,
+        });
+        throw new Error(
+          `Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.${diffSummary ? ` Chi tiết: ${diffSummary}` : ''}`
+        );
       }
+      if (sourceSb.audioSpeechHash && compiledSb.audioSpeechHash && compiledSb.audioSpeechHash !== sourceSb.audioSpeechHash) {
+        throw new Error(
+          `Bước biên dịch làm thay đổi hash lời thoại (${sourceSb.audioSpeechHash.slice(0, 10)} → ${compiledSb.audioSpeechHash.slice(0, 10)}); dừng để tránh lệch audio.`
+        );
+      }
+      compiledSb.audioSpeechHash = sourceSb.audioSpeechHash || compiledSb.audioSpeechHash || null;
       // Keep the measured audio timeline and word timings verbatim while using the
       // compiler's themed scenes, props, lighting, and zone cache.
       compiledSb.beats = compiledSb.beats.map((beat, index) => {
         const timed = sourceSb.beats[index];
-        if (beat.beatId !== timed.beatId) throw new Error(`Beat ${index + 1} bị đổi ID khi biên dịch.`);
+        if (beat.beatId !== timed.beatId) {
+          console.error('[BuildPreview] Beat ID mismatch:', {
+            index,
+            expected: timed.beatId,
+            got: beat.beatId,
+            expectedText: timed.speech?.text,
+            gotText: beat.speech?.text,
+          });
+          throw new Error(
+            `Beat ${index + 1} bị đổi ID khi biên dịch (${timed.beatId} → ${beat.beatId}); dừng để tránh lệch audio.`
+          );
+        }
         return {
           ...beat,
           durationSec: timed.durationSec,
@@ -652,8 +707,13 @@ export const MasterStudioPanel: React.FC = () => {
       compiledSb.totalFrames = sourceSb.totalFrames;
       compiledSb.expectedVoiceEndSec = sourceSb.expectedVoiceEndSec;
       (compiledSb as any).ttsEngineUsed = (sourceSb as any).ttsEngineUsed;
+      (compiledSb as any).ttsFallbackReason = (sourceSb as any).ttsFallbackReason;
       (compiledSb as any).bgmPack = (sourceSb as any).bgmPack || compiledSb.bgmPack;
-      setWarnings(finalImport.warnings || []);
+      const mergedWarnings = [
+        ...(finalImport.warnings || []),
+        ...((sourceSb as any).ttsFallbackReason ? [`⚠️ ${(sourceSb as any).ttsFallbackReason}`] : []),
+      ];
+      setWarnings(Array.from(new Set(mergedWarnings)));
       setNormalization(finalImport.normalization || null);
       setShotVariety(finalImport.shotVariety || null);
 
@@ -763,8 +823,7 @@ export const MasterStudioPanel: React.FC = () => {
         await mountStoryboardIntoRuntime(finalJob.storyboard as StoryboardV7);
       }
       setStatusMsg(
-        `Xuất MP4 thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
-          finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
+        `Xuất MP4 thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
         })!`
       );
     } catch (err: any) {
@@ -798,14 +857,18 @@ export const MasterStudioPanel: React.FC = () => {
 
     if (aud && storyboard.audioUrl) {
       aud.currentTime = playStartOffsetRef.current;
-      aud.play().catch(() => {});
+      aud.play().catch(() => { });
     }
 
     const tick = () => {
-      const elapsed =
-        aud && storyboard.audioUrl && !aud.paused
-          ? aud.currentTime
-          : playStartOffsetRef.current + (performance.now() - playStartWallRef.current) / 1000;
+      let elapsed: number;
+      if (aud && storyboard.audioUrl && aud.ended) {
+        elapsed = total;
+      } else if (aud && storyboard.audioUrl && !aud.paused) {
+        elapsed = aud.currentTime;
+      } else {
+        elapsed = playStartOffsetRef.current + (performance.now() - playStartWallRef.current) / 1000;
+      }
       if (elapsed >= total) {
         setCurrentTime(total);
         if (runtimeRef.current) {
@@ -845,7 +908,32 @@ export const MasterStudioPanel: React.FC = () => {
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {storyboard?.audioUrl && (
-        <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
+        <audio
+          ref={audioRef}
+          src={resolveApiUrl(storyboard.audioUrl)}
+          preload="auto"
+          onEnded={() => {
+            const totalEnd = Math.max(0.5, storyboard.totalDurationSec || 10);
+            setCurrentTime(totalEnd);
+            if (runtimeRef.current) {
+              setDebugState(runtimeRef.current.seekAndRender(totalEnd));
+            }
+            setIsPlaying(false);
+          }}
+        />
+      )}
+
+      {(storyboard as any)?.ttsEngineUsed === 'macos_fallback' && (
+        <div className="xl:col-span-12 rounded-xl bg-amber-950/50 border border-amber-400/60 p-3 text-xs text-amber-100 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-extrabold">Cảnh báo giọng đọc dự phòng (macOS fallback): </span>
+            <span>
+              {(storyboard as any)?.ttsFallbackReason ||
+                'Edge-TTS Neural gặp lỗi mạng hoặc rate-limit nên hệ thống tạm dùng giọng macOS Linh. Hãy kiểm tra mạng và bấm Build Preview lại để dùng giọng Edge-TTS Neural chất lượng cao.'}
+            </span>
+          </div>
+        </div>
       )}
 
       {/* Unified Master Studio controls, samples, import, and preview actions */}
@@ -893,11 +981,10 @@ export const MasterStudioPanel: React.FC = () => {
                   disabled={isBusy}
                   data-testid={`btn-v7-demo-${d.id}`}
                   onClick={() => loadDemo(d.id)}
-                  className={`text-left p-2.5 rounded-xl border transition ${
-                    activeDemoId === d.id
-                      ? 'bg-amber-400/15 border-amber-400/60 text-white'
-                      : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
-                  }`}
+                  className={`text-left p-2.5 rounded-xl border transition ${activeDemoId === d.id
+                    ? 'bg-amber-400/15 border-amber-400/60 text-white'
+                    : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
+                    }`}
                 >
                   <div className="text-xs font-extrabold truncate">{d.title}</div>
                   <div className="text-[10px] text-sky-300 font-mono mt-0.5 truncate">
@@ -1155,8 +1242,18 @@ export const MasterStudioPanel: React.FC = () => {
                         const text = event.target.value;
                         setStoryboard((current) => current ? {
                           ...current,
+                          audioUrl: undefined,
+                          audioSpeechHash: undefined,
                           beats: current.beats.map((item, beatIndex) => beatIndex === index
-                            ? { ...item, speech: { ...item.speech, text } }
+                            ? {
+                              ...item,
+                              speech: {
+                                ...item.speech,
+                                text,
+                                audioDurationSec: undefined,
+                                actualDurationSec: undefined,
+                              },
+                            }
                             : item),
                         } : current);
                       }}
@@ -1174,11 +1271,10 @@ export const MasterStudioPanel: React.FC = () => {
             {shotVariety && (
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                 <span
-                  className={`px-2 py-0.5 rounded-full border ${
-                    shotVariety.passed
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  }`}
+                  className={`px-2 py-0.5 rounded-full border ${shotVariety.passed
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                    : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    }`}
                 >
                   3D Spatial/Mechanism: {Math.round(shotVariety.spatialRatio * 100)}% (Chuẩn ≥ 60%)
                 </span>

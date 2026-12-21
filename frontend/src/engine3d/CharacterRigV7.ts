@@ -242,6 +242,7 @@ export class CharacterRigV7 {
     const outfit = String(staging.appearanceOverride?.outfitStyle || this.spec.outfitStyle || 'casual_street').toLowerCase();
     const isAoDai = outfit === 'ao_dai';
     const isGuardUniform = outfit === 'guard_uniform';
+    const isHistorical = outfit === 'historical_tunic' || outfit === 'armor_uniform';
     const torsoColor = outfit === 'lab_coat' ? '#F8FAFC' : primary;
     ctx.fillStyle = torsoColor;
     ctx.strokeStyle = INK_HEX;
@@ -251,7 +252,35 @@ export class CharacterRigV7 {
     ctx.fill();
     ctx.stroke();
 
-    if (isAoDai) {
+    if (isHistorical) {
+      // Historical Vietnamese tunic / warrior armor sash + golden lapel trim
+      const robeBottom = Math.min(footY - 110, hipY + 110);
+      ctx.fillStyle = primary;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(cx - 88, hipY - 8);
+      ctx.lineTo(cx - 102, robeBottom);
+      ctx.lineTo(cx + 102, robeBottom);
+      ctx.lineTo(cx + 88, hipY - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Diagonal historical collar + gold belt sash
+      ctx.fillStyle = accent || '#FACC15';
+      ctx.beginPath();
+      ctx.roundRect(cx - 98, hipY - 18, 196, 26, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = accent || '#FACC15';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, shoulderY - 8);
+      ctx.lineTo(cx + 18, shoulderY + 76);
+      ctx.stroke();
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 10;
+    } else if (isAoDai) {
       // Traditional long tunic with two split front panels over visible trousers.
       const robeBottom = Math.min(footY - 118, hipY + 122);
       ctx.fillStyle = primary;
@@ -741,6 +770,39 @@ export class CharacterRigV7 {
       ctx.roundRect(cx - headR - 22, headY - 52, (headR + 22) * 2, 26, 12);
       ctx.fill();
       ctx.stroke();
+    } else if (hg === 'crown' || hg === 'crown_turban' || hg === 'turban') {
+      ctx.fillStyle = hg === 'crown' ? '#FACC15' : primary;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 8;
+      if (hg === 'crown') {
+        ctx.beginPath();
+        ctx.moveTo(cx - 92, headY - 56);
+        ctx.lineTo(cx - 72, headY - 118);
+        ctx.lineTo(cx - 32, headY - 80);
+        ctx.lineTo(cx, headY - 134);
+        ctx.lineTo(cx + 32, headY - 80);
+        ctx.lineTo(cx + 72, headY - 118);
+        ctx.lineTo(cx + 92, headY - 56);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(cx, headY - 68, 108, 36, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (hg === 'conical_hat') {
+      ctx.fillStyle = '#FDE68A';
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(cx - 154, headY - 46);
+      ctx.lineTo(cx, headY - 144);
+      ctx.lineTo(cx + 154, headY - 46);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     } else if (hg === 'bowler_hat') {
       ctx.fillStyle = '#1E1B18';
       ctx.strokeStyle = INK_HEX;
@@ -927,7 +989,7 @@ export class CharacterRigV7 {
       ctx.arc(cx, dollY - 22, 31, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = accent;
+      ctx.fillStyle = this.spec.accentColor || '#FACC15';
       ctx.beginPath();
       ctx.roundRect(cx - 30, dollY + 8, 60, 78, 18);
       ctx.fill();

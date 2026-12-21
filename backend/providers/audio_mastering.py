@@ -424,8 +424,8 @@ def _sanitize_vietnamese_tts_text(raw_text: str, scene_idx: int) -> str:
     if not txt:
         return f"Cảnh số {scene_idx + 1}."
     txt = normalizer.normalize(txt).strip() or txt
-    # Replace decorative quotes, ellipsis, em-dashes, markdown markers that cause Edge-TTS hiccups
-    txt = txt.replace("…", ".").replace("...", ".").replace("—", ", ").replace("–", ", ")
+    # Preserve clean spoken pauses at colons, semicolons, quotes, ellipses, dashes
+    txt = txt.replace("…", ". ").replace("...", ". ").replace("—", ", ").replace("–", ", ")
     txt = _re.sub(r'["""\'`*_#\[\]()]', " ", txt)
     txt = _re.sub(r"\s+", " ", txt).strip()
     txt = _re.sub(r"[,;:\-\s]+$", "", txt)
@@ -441,14 +441,16 @@ async def _edge_tts_stream_with_boundaries(
     voice: str,
     rate: Optional[str] = None,
     timeout_sec: float = 25.0,
-    boundary: str = "WordBoundary",
+    boundary: Optional[str] = None,
 ) -> Tuple[bytes, List[Dict[str, Any]]]:
-    """Streams Edge-TTS audio AND SentenceBoundary/WordBoundary timestamps with strict timeout protection."""
+    """Streams Edge-TTS audio AND optional SentenceBoundary timestamps without breaking Vietnamese voices."""
     import asyncio as _asyncio
     import edge_tts
 
     async def _collect() -> Tuple[bytes, List[Dict[str, Any]]]:
-        kwargs: Dict[str, Any] = {"boundary": boundary}
+        kwargs: Dict[str, Any] = {}
+        if boundary:
+            kwargs["boundary"] = boundary
         if rate and rate != "+0%":
             kwargs["rate"] = rate
         comm = edge_tts.Communicate(text=text, voice=voice, **kwargs)
@@ -507,7 +509,7 @@ async def _synthesize_sentence_edge_tts_locked(
             await _asyncio.sleep(wait_s)
         try:
             audio_bytes, _ = await _edge_tts_stream_with_boundaries(
-                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=timeout_sec
+                norm_text, voice=locked_voice, rate=v_rate, timeout_sec=timeout_sec, boundary=None
             )
             if len(audio_bytes) >= 512:
                 mp3_path = os.path.join(tmp_dir, f"scene_{scene_idx:02d}_att{att_i}.mp3")
@@ -568,16 +570,19 @@ async def _synthesize_batch_chunks_locked(
 
         audio_bytes = b""
         boundaries: List[Dict[str, Any]] = []
-        for att in range(max(1, min(6, int(max_attempts)))):
+        attempts_total = max(1, min(6, int(max_attempts)))
+        for att in range(attempts_total):
             if att > 0:
                 await _asyncio.sleep(0.55 + 0.35 * att)
             try:
+                use_rate = rate if att < max(1, attempts_total - 1) else None
+                use_boundary = "SentenceBoundary" if att % 2 == 0 else None
                 audio_bytes, boundaries = await _edge_tts_stream_with_boundaries(
                     combined,
                     voice=locked_voice,
-                    rate=rate if att < 4 else None,
+                    rate=use_rate,
                     timeout_sec=timeout_sec,
-                    boundary="SentenceBoundary",
+                    boundary=use_boundary,
                 )
                 if len(audio_bytes) >= 1024:
                     break

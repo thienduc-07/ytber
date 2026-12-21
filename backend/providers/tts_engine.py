@@ -162,8 +162,37 @@ class VietnameseTextNormalizer:
         "broughton": "brâu tơn"
     }
 
+    def _roman_to_int(self, token: str) -> Optional[int]:
+        values = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
+        if not token or any(ch not in values for ch in token):
+            return None
+        total = 0
+        prev = 0
+        for ch in reversed(token):
+            val = values[ch]
+            if val < prev:
+                total -= val
+            else:
+                total += val
+                prev = val
+        return total if 1 <= total <= 3999 else None
+
     def normalize(self, text: str) -> str:
         res = text
+        # 0. Contextual uppercase Roman numerals (e.g. "thế kỷ XV" -> "thế kỷ mười lăm")
+        def replace_roman(m):
+            prefix = m.group(1)
+            num_val = self._roman_to_int(m.group(2))
+            if num_val is None or num_val > 100:
+                return m.group(0)
+            return f"{prefix} {number_to_vietnamese_words(num_val)}"
+
+        res = re.sub(
+            r'\b(thế\s*kỷ|lần\s*thứ|lần|chương|phần|giai\s*đoạn|hồi|tập|bước|quyển|cấp|đời|triều|nhà|hạng|mục)\s+([IVXLC]{1,6})\b',
+            replace_roman,
+            res,
+        )
+
         # 1. Normalize dates (e.g. 12/04/1831 or 12/04)
         def replace_date(m):
             prefix = m.group(1) or ""

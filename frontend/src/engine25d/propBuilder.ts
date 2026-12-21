@@ -22,20 +22,22 @@ function wrapTextLines(
   maxLines = 3
 ): string[] {
   const words = (text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
   const lines: string[] = [];
   let current = '';
   for (const w of words) {
     const test = current ? `${current} ${w}` : w;
     if (ctx.measureText(test).width <= maxWidth) {
       current = test;
-    } else {
-      if (current) lines.push(current);
-      current = w;
-      if (lines.length >= maxLines - 1) break;
+      continue;
     }
+    if (!current || lines.length >= maxLines - 1) return [];
+    lines.push(current);
+    current = w;
+    if (ctx.measureText(current).width > maxWidth) return [];
   }
-  if (current && lines.length < maxLines) lines.push(current);
-  return lines.length > 0 ? lines : ['BÍ ẨN'];
+  if (current) lines.push(current);
+  return lines.length <= maxLines ? lines : [];
 }
 
 function createPropCanvasTexture(spec: DynamicPropSpec): THREE.CanvasTexture {
@@ -43,7 +45,7 @@ function createPropCanvasTexture(spec: DynamicPropSpec): THREE.CanvasTexture {
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  const headline = (spec.headline || 'TIN NÓNG').toUpperCase();
+  const headline = String(spec.headline || '').trim().toLocaleUpperCase();
   const subtitle = spec.subtitle || '';
   const accent = spec.accentColor || '#C83B2E';
 
@@ -59,7 +61,7 @@ function createPropCanvasTexture(spec: DynamicPropSpec): THREE.CanvasTexture {
     ctx.fillStyle = '#F5EDD8';
     ctx.font = 'bold 34px Georgia, serif';
     ctx.textAlign = 'center';
-    ctx.fillText('THỜI BÁO ĐẶC BIỆT', 256, 70);
+    if (headline) ctx.fillText(headline, 256, 70, 430);
     // Bold Vietnamese Headline
     ctx.fillStyle = accent;
     ctx.font = '900 44px "Montserrat", Arial, sans-serif';
@@ -94,9 +96,17 @@ function createPropCanvasTexture(spec: DynamicPropSpec): THREE.CanvasTexture {
     const lines = wrapTextLines(ctx, headline, 390, 3);
     lines.forEach((ln, idx) => ctx.fillText(ln, 256, 165 + idx * 62));
     if (subtitle) {
-      ctx.font = 'italic 28px Georgia, serif';
-      ctx.fillStyle = '#6E3B2B';
-      ctx.fillText(subtitle.slice(0, 32), 256, 365);
+      let subtitleFont = 28;
+      ctx.font = `italic ${subtitleFont}px Georgia, serif`;
+      while (ctx.measureText(subtitle).width > 390 && subtitleFont > 14) {
+        subtitleFont -= 2;
+        ctx.font = `italic ${subtitleFont}px Georgia, serif`;
+      }
+      if (ctx.measureText(subtitle).width <= 390) {
+        ctx.fillStyle = '#6E3B2B';
+        ctx.textAlign = 'center';
+        ctx.fillText(subtitle, 256, 365);
+      }
     }
     // Crimson imperial wax stamp seal
     ctx.fillStyle = '#B82824';

@@ -76,7 +76,12 @@ async def studio_import_status(job_id: str):
 
 @router.post("/assets/compile")
 async def studio_compile_assets(req: master.ValidateV7Request):
-    """Reuses the import compiler and cache; it never maintains a second asset pipeline."""
+    """Reuses the import compiler and cache; locks beat structure if already audio-timed or requested."""
+    if req.preserveBeatStructure is None and (
+        master.is_audio_locked_storyboard_v7(req.storyboard)
+        or (isinstance(req.storyboard, dict) and isinstance(req.storyboard.get("beats"), list) and len(req.storyboard["beats"]) > 0)
+    ):
+        req.preserveBeatStructure = True
     return await master.api_validate_v7_storyboard(req)
 
 

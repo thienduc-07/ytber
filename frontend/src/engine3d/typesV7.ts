@@ -241,7 +241,12 @@ export interface ModifierSpecV7 {
   arrowCount?: number;
   arrowLabel?: string | null;
   rulerHeight?: number;
-  rulerLabel?: string;
+  rulerLabel?: string | null;
+  rulerValue?: number | null;
+  rulerUnit?: string | null;
+  label?: string | null;
+  value?: number | null;
+  unit?: string | null;
   rulerOrientation?: 'vertical' | 'horizontal';
   rulerOffset?: [number, number, number];
   screenTitle?: string;
@@ -249,10 +254,10 @@ export interface ModifierSpecV7 {
   screenSvg?: string | null;
   tickerText?: string;
   captionText?: string;
-  fromValue?: number;
-  toValue?: number;
-  unit?: string;
-  maxGauge?: number;
+  chartValues?: number[];
+  fromValue?: number | null;
+  toValue?: number | null;
+  maxGauge?: number | null;
   statusLabel?: string | null;
   countdownDots?: number;
   beaconAlarm?: boolean;
@@ -392,8 +397,14 @@ export interface BeatV7 {
     speakerId?: string | null;
     lipSyncTargetId?: string | null;
     text: string;
+    audioDurationSec?: number | null;
+    actualDurationSec?: number | null;
   };
   camera: CameraDirectiveV7;
+  comparison?: {
+    left?: { entityId?: string; label?: string };
+    right?: { entityId?: string; label?: string };
+  } | null;
   environment?: EnvironmentSpecV7 | null;
   staging?: CharacterStagingV7[];
   crowdGroups?: Array<Record<string, unknown>>;
@@ -462,6 +473,7 @@ export interface StoryboardV7 {
   totalFrames?: number;
   expectedVoiceEndSec?: number | null;
   audioUrl?: string | null;
+  audioSpeechHash?: string | null;
   showCaptions?: boolean;
   world: { zones: ZoneV7[] };
   cast: CastMemberV7[];

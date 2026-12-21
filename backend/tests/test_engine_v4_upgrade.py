@@ -372,6 +372,69 @@ def test_v4_anti_cutoff_timeline_lock_and_mp4_qa_gate(tmp_path: Path, monkeypatc
     client.delete(f"/api/v1/dashboard/videos/{saved_item['filename']}")
 
 
+def test_v4_qa_gate_rejects_hot_peak_above_broadcast_ceiling(tmp_path: Path):
+    """Audit A4 regression: QA gate measures EBU R128 true peak and rejects peaks above -0.9 dBFS."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe required for true-peak QA gate test")
+    import wave
+
+    sr = 48000
+    dur = 1.6
+    t = np.arange(int(sr * dur), dtype=np.float32) / float(sr)
+
+    def _write_pcm_wav(path: Path, amplitude: float) -> None:
+        mono = (amplitude * np.sin(2.0 * math.pi * 440.0 * t)).astype(np.float32)
+        pcm = np.repeat(
+            np.clip(mono * 32767.0, -32768, 32767).astype("<i2"),
+            2,
+        )
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(2)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+
+    hot_wav = tmp_path / "hot.wav"
+    safe_wav = tmp_path / "safe.wav"
+    _write_pcm_wav(hot_wav, 0.995)
+    _write_pcm_wav(safe_wav, 0.75)
+
+    mp4s: Dict[str, Path] = {}
+    for label, wav in (("hot", hot_wav), ("safe", safe_wav)):
+        mp4 = tmp_path / f"{label}.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", f"color=c=#1E3A5F:s=360x640:r=30:d={dur}",
+                "-i", str(wav),
+                "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                str(mp4),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        mp4s[label] = mp4
+
+    qa_hot = run_mp4_qa_gate(mp4s["hot"], expected_voice_end_sec=dur - 0.1)
+    assert qa_hot["passed"] is False
+    assert any("vượt ngưỡng an toàn" in e for e in qa_hot["errors"]), qa_hot["errors"]
+    assert qa_hot["truePeakDb"] is not None and qa_hot["truePeakDb"] > -0.9
+    assert qa_hot["maxPeakLimitDb"] == -0.9
+    assert qa_hot["integratedLufs"] is not None
+
+    qa_safe = run_mp4_qa_gate(mp4s["safe"], expected_voice_end_sec=dur - 0.1)
+    assert qa_safe["passed"] is True, qa_safe
+    assert qa_safe["truePeakDb"] is not None and qa_safe["truePeakDb"] <= -0.9
+    assert qa_safe["maxVolumeDb"] <= -0.9
+    assert qa_safe["integratedLufs"] is not None
+
+    qa_strict = run_mp4_qa_gate(mp4s["safe"], max_peak_db=-6.0)
+    assert qa_strict["passed"] is False
+    assert any("vượt ngưỡng an toàn" in e for e in qa_strict["errors"])
+
+
 def test_v4_multi_mood_bgm_crossfade_and_tone_safe_sfx():
     """Shared Multi-Mood BGM switches acts smoothly (~78% bright -> ~22% reflective piano) with 1.2s crossfade & safe SFX."""
     beats_10 = [{"beatId": f"b{i}"} for i in range(10)]

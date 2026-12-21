@@ -586,6 +586,10 @@ export const CameraDirectiveV2Schema = z.object({
   shotStyle: CameraShotStyleV42Schema.optional(),
   cutawayTheme: CutawayThemeV6Schema.optional(),
   cutawayLabel: z.string().nullable().optional(),
+  comparison: z.object({
+    left: z.object({ entityId: z.string().min(1), label: z.string().min(1) }),
+    right: z.object({ entityId: z.string().min(1), label: z.string().min(1) }),
+  }).optional(),
   framing: FramingPresetV2Schema.default('medium_chest'),
   transitionDurationSec: z.number().min(0.08).max(2.0).default(0.45),
   focusTargetId: z.string().nullable().optional(), // characterId or propId

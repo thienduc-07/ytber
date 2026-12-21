@@ -581,21 +581,22 @@ export function buildZoneTopologyV7(
       });
     }
 
-    if (groundType === 'beach_sand_ocean' || topo.horizonProfile === 'coastline') {
-      // Real golden beach sand meeting animated turquoise-to-cobalt ocean & rolling white foam waves!
+    if (groundType === 'beach_sand_ocean' || groundType === 'water_lake' || topo.horizonProfile === 'coastline') {
+      // Real beach sand / emerald lake water with animated ripples!
+      const isLake = groundType === 'water_lake';
       const oceanCanvas = document.createElement('canvas');
       oceanCanvas.width = 512;
       oceanCanvas.height = 512;
       const octx = oceanCanvas.getContext('2d')!;
       const ograd = octx.createLinearGradient(0, 0, 0, 512);
-      ograd.addColorStop(0, '#0369A1');
-      ograd.addColorStop(0.55, '#0284C7');
-      ograd.addColorStop(0.88, '#38BDF8');
-      ograd.addColorStop(1, '#E0F2FE');
+      ograd.addColorStop(0, isLake ? '#0F766E' : '#0369A1');
+      ograd.addColorStop(0.55, isLake ? '#0E7490' : '#0284C7');
+      ograd.addColorStop(0.88, isLake ? '#14B8A6' : '#38BDF8');
+      ograd.addColorStop(1, isLake ? '#99F6E4' : '#E0F2FE');
       octx.fillStyle = ograd;
       octx.fillRect(0, 0, 512, 512);
       // Sparkling white cartoon seafoam wave bands
-      octx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+      octx.strokeStyle = isLake ? 'rgba(204, 251, 241, 0.72)' : 'rgba(248, 250, 252, 0.85)';
       octx.lineWidth = 7;
       for (let row = 0; row < 10; row++) {
         const wy = 44 + row * 48;
@@ -615,12 +616,12 @@ export function buildZoneTopologyV7(
       const oceanMat = bag.trackMaterial(new THREE.MeshToonMaterial({ map: oceanTex }));
       const oceanPlane = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 88)), oceanMat);
       oceanPlane.rotation.x = -Math.PI / 2;
-      oceanPlane.position.set(0, 0.03, -50);
+      oceanPlane.position.set(0, 0.03, isLake ? -34 : -50);
       oceanPlane.receiveShadow = true;
       group.add(oceanPlane);
 
-      // Shoreline foam strip right where ocean kisses golden sand (`z = -6.2`)
-      const foamMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.9 }));
+      // Shoreline foam strip right where water kisses shore (`z = -6.2`)
+      const foamMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: isLake ? 0x99f6e4 : 0xf8fafc, transparent: true, opacity: isLake ? 0.55 : 0.9 }));
       const foam = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 1.35)), foamMat);
       foam.rotation.x = -Math.PI / 2;
       foam.position.set(0, 0.045, -6.2);
@@ -630,6 +631,9 @@ export function buildZoneTopologyV7(
         oceanTex.offset.y = -(t * 0.14) % 1.0;
         foam.position.z = -6.2 + Math.sin(t * 2.4) * 0.45;
       });
+      if (isLake) {
+        group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
+      }
     } else if (groundType === 'cracked_earth') {
       // Dramatic jagged tectonic chasm cracks across the ground!
       const crackMat = bag.trackMaterial(new THREE.MeshBasicMaterial({ color: 0x0f172a }));
@@ -757,7 +761,8 @@ export function buildZoneTopologyV7(
       }
     });
   } else if (topo.type === 'windowed_interior') {
-    // Cabin floor + punched window wall + overhead bin + continuously scrolling exterior sky & clouds!
+    // Generic interior: data-authored openings are respected. Without them, use a
+    // broad flat architectural window (never an aircraft porthole or cabin props).
     const floor = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, D)), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -765,49 +770,19 @@ export function buildZoneTopologyV7(
 
     const ops = topo.openings?.length
       ? topo.openings
-      : [{ wall: 'back' as const, shape: 'oval' as const, position: [0, 2.35] as [number, number], size: [1.9, 2.4] as [number, number], frameColor: '#CBD5E1', mullions: 0 }];
+      : [{
+          wall: 'back' as const,
+          shape: 'rect' as const,
+          position: [0, H * 0.56] as [number, number],
+          size: [W * 0.58, H * 0.48] as [number, number],
+          frameColor: topo.wallSurface?.accentColor || '#64748B',
+          mullions: 2,
+        }];
 
-    const cabinWall = buildPunchedWall(W, H, ops, wallMat, bag);
-    cabinWall.position.set(0, 0, -1.5);
-    group.add(cabinWall);
-
-    // Overhead cabin compartment
-    const binMat = createToonMaterial('#F1F5F9', bag);
-    const bin = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(W, 0.85, 1.4)), binMat);
-    bin.position.set(0, H - 0.55, -0.8);
-    addToonOutline(bin, bag);
-    group.add(bin);
-
-    // Exterior 3D scrolling sky clouds & wing-tip glimpsed right outside the oval cutout!
-    const extGroup = new THREE.Group();
-    extGroup.position.set(0, 0, -4.5);
-    const cloudMat = createToonMaterial('#FFFFFF', bag);
-    const extClouds: THREE.Object3D[] = [];
-    for (let i = 0; i < 8; i++) {
-      const c = new THREE.Mesh(bag.trackGeometry(new THREE.SphereGeometry(0.95, 12, 10)), cloudMat);
-      c.scale.set(1.8, 0.7, 0.8);
-      c.position.set(-10 + i * 3.2, 2.4 + Math.sin(i * 1.7) * 0.7, -2.5 - (i % 3));
-      extGroup.add(c);
-      extClouds.push(c);
-    }
-    // Exterior flexing silhouette beam visible through window
-    const extWing = new THREE.Mesh(
-      bag.trackGeometry(new THREE.BoxGeometry(6.5, 0.22, 1.4)),
-      createToonMaterial('#E2E8F0', bag)
-    );
-    extWing.position.set(0.8, 1.65, -2.4);
-    addToonOutline(extWing, bag);
-    extGroup.add(extWing);
-    group.add(extGroup);
-
-    const scrollSpeed = topo.exteriorScrollSpeed ?? 3.5;
-    updaters.push((t) => {
-      for (let i = 0; i < extClouds.length; i++) {
-        const c = extClouds[i];
-        c.position.x = ((-10 + i * 3.2 - t * scrollSpeed) % 24 + 24) % 24 - 12;
-      }
-      extWing.rotation.z = Math.sin(t * 5.2) * 0.08 + 0.06;
-    });
+    const backWall = buildPunchedWall(W, H, ops.filter((opening) => opening.wall === 'back'), wallMat, bag);
+    // Keep architecture behind set objects/characters so it cannot swallow the 9:16 foreground.
+    backWall.position.set(0, 0, -D / 2);
+    group.add(backWall);
   }
 
   // Ambient 3D Particles

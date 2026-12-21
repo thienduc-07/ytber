@@ -662,9 +662,12 @@ def generate_fallback_prop_svg(
     Generate a clean `#1A1614` ink-outlined 128x128 SVG prop badge/emblem
     matched to the prop's `label` + scene palette whenever a novel `kind` lacks `svgMarkup`.
     """
-    clean_label = re.sub(r"\s+", " ", (label or kind or "Đạo cụ").strip())
-    short_label = html.escape(clean_label[:16], quote=True)
-    initial = html.escape((clean_label[:1] or "★").upper(), quote=True)
+    clean_label = re.sub(r"\s+", " ", (label or "").strip())
+    if not clean_label:
+        # Deny-by-default: without script-authored content, render no invented fallback prop.
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"></svg>'
+    short_label = html.escape(clean_label, quote=True) if len(clean_label) <= 22 else ""
+    initial = html.escape(clean_label[:1].upper(), quote=True)
     acc = accent_hex if re.match(r"^#[0-9a-fA-F]{6}$", accent_hex or "") else "#FFB84D"
     bg = bg_hex if re.match(r"^#[0-9a-fA-F]{6}$", bg_hex or "") else "#243044"
 

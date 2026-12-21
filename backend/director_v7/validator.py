@@ -47,6 +47,7 @@ from backend.director_v7.schemas import (
     SPATIAL_MECHANISM_SHOT_TYPES,
     StoryboardV7,
     convert_v6_to_v7_storyboard,
+    is_audio_locked_storyboard_v7,
 )
 
 _DIVERSIFY_CYCLE = (
@@ -519,13 +520,21 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 m["arrowPoints"] = [_coerce_vec(pt, 3, [0.0, 0.0, 0.0]) for pt in m["arrowPoints"]]
             else:
                 m["arrowPoints"] = None
-            m["arrowColor"] = str(m.get("arrowColor") or "#FACC15")
+            arrow_color = str(m.get("arrowColor") or "").strip()
+            m["arrowColor"] = arrow_color or None
             m["arrowCount"] = _clamp_i(m.get("arrowCount"), 1, 20, 6)
             m["rulerHeight"] = _clamp_f(m.get("rulerHeight"), 0.4, 30.0, 4.2)
-            m["rulerLabel"] = str(m.get("rulerLabel") or "7 m")
+            ruler_label = str(m.get("rulerLabel") or m.get("label") or "").strip()
+            if not ruler_label and m.get("value") is not None:
+                value_txt = str(m.get("value")).strip()
+                unit_txt = str(m.get("rulerUnit") or m.get("unit") or "").strip()
+                ruler_label = f"{value_txt}{(' ' + unit_txt) if unit_txt else ''}"
+            m["rulerLabel"] = ruler_label or None
+            m["rulerValue"] = _clamp_f(m.get("rulerValue", m.get("value")), -1e9, 1e9, 0.0) if m.get("rulerValue", m.get("value")) is not None else None
+            m["rulerUnit"] = str(m.get("rulerUnit") or m.get("unit") or "").strip() or None
             m["rulerOrientation"] = "horizontal" if str(m.get("rulerOrientation") or "vertical").lower().startswith("h") else "vertical"
             m["rulerOffset"] = _coerce_vec(m.get("rulerOffset"), 3, [2.2, 0.0, 0.0])
-            m["screenTitle"] = str(m.get("screenTitle") or "CHỈ SỐ")
+            m["screenTitle"] = str(m.get("screenTitle") or "").strip()
             m["displayMode"] = str(m.get("displayMode") or "screen").strip().lower()
             if m["displayMode"] not in ("screen", "tv_news", "polaroid"):
                 m["displayMode"] = "screen"
@@ -533,12 +542,13 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 m["screenSvg"] = sanitize_svg_markup(str(m["screenSvg"]))
             else:
                 m["screenSvg"] = None
-            m["tickerText"] = str(m.get("tickerText") or "")[:90]
-            m["captionText"] = str(m.get("captionText") or "")[:120]
-            m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0)
-            m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 100.0)
-            m["unit"] = str(m.get("unit") if m.get("unit") is not None else "%")
-            m["maxGauge"] = _clamp_f(m.get("maxGauge"), 1.0, 1e6, max(100.0, abs(m["toValue"])))
+            m["tickerText"] = str(m.get("tickerText") or "")
+            m["captionText"] = str(m.get("captionText") or "")
+            m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0) if m.get("fromValue") is not None else None
+            m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 0.0) if m.get("toValue") is not None else None
+            m["unit"] = str(m.get("unit")).strip() if m.get("unit") is not None else None
+            default_gauge = max(1.0, abs(float(m["toValue"]))) if m["toValue"] is not None else None
+            m["maxGauge"] = _clamp_f(m.get("maxGauge"), 1.0, 1e6, default_gauge or 1.0) if m.get("maxGauge") is not None else default_gauge
             m["countdownDots"] = _clamp_i(m.get("countdownDots"), 0, 5, 0)
             m["beaconAlarm"] = bool(m.get("beaconAlarm", False))
             m["mode"] = _match_enum(
@@ -718,9 +728,10 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             if modifier_override.get("screenSvg"):
                 modifier_override["screenSvg"] = sanitize_svg_markup(str(modifier_override["screenSvg"]))
             if modifier_override.get("tickerText") is not None:
-                modifier_override["tickerText"] = str(modifier_override["tickerText"])[:90]
+                modifier_override["tickerText"] = str(modifier_override["tickerText"])
             if modifier_override.get("captionText") is not None:
-                modifier_override["captionText"] = str(modifier_override["captionText"])[:120]
+                modifier_override["captionText"] = str(modifier_override["captionText"])
+
 
         clean_po: List[Dict[str, Any]] = []
         for po in (b.get("propOverrides") or []) if isinstance(b.get("propOverrides"), list) else []:
@@ -997,6 +1008,7 @@ def validate_v7_with_normalization(
     raw_storyboard: Dict[str, Any],
     channel_brand: Optional[str] = None,
     auto_diversify_shots: bool = False,
+    preserve_beat_structure: bool = False,
 ) -> Tuple[Dict[str, Any], List[str], Dict[str, Any], Dict[str, Any]]:
     """
     Full V7 Import pipeline:
@@ -1041,11 +1053,14 @@ def validate_v7_with_normalization(
         data = convert_v6_to_v7_storyboard(data)
         legacy_upgraded = True
 
+    effective_preserve_beats = bool(preserve_beat_structure) or is_audio_locked_storyboard_v7(raw_storyboard)
     data, norm_report = normalize_external_v7_json(
         data,
         channel_brand=channel_brand,
         enforce_shot_balance=True,
+        preserve_beat_structure=effective_preserve_beats,
     )
+    norm_report["preserveBeatStructure"] = effective_preserve_beats
     if legacy_upgraded:
         norm_report["normalized"] = True
         norm_report["sourceKind"] = "legacy_v6_upgraded"

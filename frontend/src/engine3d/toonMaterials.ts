@@ -530,10 +530,15 @@ export function createBrandBadgeMesh(
   ctx.lineWidth = 12;
   ctx.strokeRect(6, 6, 500, 132);
   ctx.fillStyle = textColor;
-  ctx.font = '900 58px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
+  let fontSize = 58;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text.slice(0, 22), 256, 76);
+  ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+  while (ctx.measureText(text).width > 460 && fontSize > 18) {
+    fontSize -= 2;
+    ctx.font = `900 ${fontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+  }
+  if (ctx.measureText(text).width <= 460) ctx.fillText(text, 256, 76);
 
   const tex = bag.trackTexture(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;

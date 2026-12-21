@@ -6,8 +6,8 @@
  *   - Active Zone Isolation 100% (ONLY active beat's zone visible; zero bleed!)
  *   - Strict Single-Instance Character Lock (no ghost clones, non-sticky faceTint/faceEffect!)
  *   - Clean 2–4 word `video_1.mp4` subtitles (`y ≈ 75%`, `#18181D` stroke, NO heavy dark box)
- *   - Top yellow pill (`topPillLabel`, `y ≈ 17%`, `#FACC15` + `#18181D` border)
- *   - `split_screen_vs` dual-view composite + `#18181D` diagonal slash + gold `VS` badge
+ *   - Script-authored top pill (`topPillLabel`) in the active zone palette
+ *   - `split_screen_vs` dual-view composite only for explicit, distinct A-vs-B comparison entities
  *   - Real `iris_wipe` circular close over last `0.65s` + `0.20s` pure black hold
  *   - Full `.dispose()` discipline for M3 8GB RAM!
  */
@@ -29,6 +29,7 @@ import {
   drawExplainerOverlaysLayer,
   drawKineticSubtitlesLayer,
   drawSubtleMoodVfxLayer,
+  OverlayAvoidRectV7,
 } from './overlaysAndMoodV7';
 import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
@@ -39,6 +40,45 @@ interface MountedZoneV7 {
   topology: BuiltTopologyV7;
   objects: Map<string, AssembledObjectV7>;
   modifiers: Map<string, ActiveModifierHandleV7>;
+}
+
+export function hasExplicitSplitScreenContrast(beat: BeatV7): boolean {
+  if (beat.camera?.shotType !== 'split_screen_vs') return false;
+  const left = beat.comparison?.left;
+  const right = beat.comparison?.right;
+  const leftId = String(left?.entityId || '').trim();
+  const rightId = String(right?.entityId || '').trim();
+  const leftLabel = String(left?.label || '').trim().toLocaleLowerCase();
+  const rightLabel = String(right?.label || '').trim().toLocaleLowerCase();
+  return Boolean(leftId && rightId && leftId !== rightId && leftLabel && rightLabel && leftLabel !== rightLabel);
+}
+
+function projectObjectRect(
+  object: THREE.Object3D,
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+): OverlayAvoidRectV7 | null {
+  const bounds = new THREE.Box3().setFromObject(object);
+  if (bounds.isEmpty()) return null;
+  const points = [
+    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
+    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
+    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
+    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z),
+  ].map((point) => point.project(camera));
+  const xs = points.map((point) => (point.x * 0.5 + 0.5) * width);
+  const ys = points.map((point) => (-point.y * 0.5 + 0.5) * height);
+  const x = Math.max(0, Math.min(...xs));
+  const y = Math.max(0, Math.min(...ys));
+  const right = Math.min(width, Math.max(...xs));
+  const bottom = Math.min(height, Math.max(...ys));
+  if (right <= x || bottom <= y) return null;
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 export class EngineV7Runtime {
@@ -190,7 +230,7 @@ export class EngineV7Runtime {
         objects.set(objSpec.id, assembled);
       }
 
-      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache);
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache, z.palette?.accent);
       for (const handle of modifiers.values()) {
         zRoot.add(handle.group);
       }
@@ -368,7 +408,7 @@ export class EngineV7Runtime {
     const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
-    const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
+    const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
 
     // Update character rigs & billboard cleanly toward camera
@@ -479,20 +519,36 @@ export class EngineV7Runtime {
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
-    // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
+    // 5. Optional script-authored top label, placed within the top safe area.
     if (beat.topPillLabel) {
       this.drawTopAccentPill(ctx, W, H, beat.topPillLabel, activeZone?.spec.palette?.accent);
     }
 
-    // 5.5 Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    // 5.5 Collision-aware overlay slots avoid projected character/screen bounds and reserve captions.
     if (!beat.explainerDisabled && beat.explainerOverlays?.length) {
       const accent = activeZone?.spec.palette?.accent;
+      const avoidRects: OverlayAvoidRectV7[] = [];
+      if (beat.topPillLabel) {
+        avoidRects.push({ x: W * 0.11, y: H * 0.12, width: W * 0.78, height: H * 0.09 });
+      }
+      this.scene.updateMatrixWorld(true);
+      for (const rig of this.characterRigs.values()) {
+        if (!rig.root.visible) continue;
+        const rect = projectObjectRect(rig.root, this.camera, W, H);
+        if (rect) avoidRects.push(rect);
+      }
+      for (const modifier of activeZone?.modifiers.values() || []) {
+        if (!modifier.group.visible || modifier.spec.kind !== 'diegetic_screen') continue;
+        const rect = projectObjectRect(modifier.group, this.camera, W, H);
+        if (rect) avoidRects.push(rect);
+      }
       drawExplainerOverlaysLayer(
         ctx,
         W,
         H,
         beat.explainerOverlays.map((overlay) => ({ ...overlay, accentColor: overlay.accentColor || accent })),
         beatNorm,
+        avoidRects,
       );
     }
 

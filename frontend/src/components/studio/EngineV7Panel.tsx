@@ -82,12 +82,50 @@ interface PreviewPipelineProgress {
   message: string;
 }
 
+interface ExportProgressV7 {
+  percent: number;
+  message: string;
+  stage?: string;
+  phase?: string;
+  frame?: number;
+  totalFrames?: number | null;
+  beatId?: string | null;
+  currentFps?: number | null;
+  etaSec?: number | null;
+  elapsedSec?: number | null;
+  renderElapsedSec?: number | null;
+  heartbeatAt?: number | null;
+  audioCompletedBeats?: number | null;
+  audioTotalBeats?: number | null;
+  captureMode?: string | null;
+}
+
+type ExportPresetV7 = 'preview' | 'final';
+
+// No fixed total render timeout: only fail when frame/stage progress stalls this long.
+const EXPORT_STALL_TIMEOUT_MS = 120_000;
+const EXPORT_PHASE_LABELS: Record<string, string> = {
+  queued: 'Đang chờ',
+  preparing_audio: 'Chuẩn bị audio',
+  launching_browser: 'Khởi chạy Chromium/WebGL',
+  loading_scene: 'Tải scene',
+  rendering: 'Render frame',
+  finalizing: 'Hoàn tất encode',
+  qa: 'Kiểm tra QA',
+  completed: 'Hoàn tất',
+  failed: 'Lỗi',
+  cancelled: 'Đã hủy',
+};
+
 interface AudioStreamComplete {
   event: 'complete';
   storyboard?: StoryboardV7;
   audioUrl?: string;
   durationSec?: number;
   ttsEngineUsed?: string;
+  ttsFallbackReason?: string | null;
+  warnings?: string[];
+  shotVariety?: ShotVarietyReport | null;
   completedBeats?: number;
   totalBeats?: number;
 }
@@ -140,8 +178,9 @@ export const MasterStudioPanel: React.FC = () => {
   const [autoDirector, setAutoDirector] = useState(true);
   const [enableExplainer, setEnableExplainer] = useState(true);
   const [compileAiAssets, setCompileAiAssets] = useState(true);
+  const [allowPartialTtsFallback, setAllowPartialTtsFallback] = useState(false);
   const [importProgress, setImportProgress] = useState<{ percent: number; message: string } | null>(null);
-  const [exportProgress, setExportProgress] = useState<{ percent: number; message: string } | null>(null);
+  const [exportProgress, setExportProgress] = useState<ExportProgressV7 | null>(null);
   const [previewProgress, setPreviewProgress] = useState<PreviewPipelineProgress | null>(null);
   const [previewVolume, setPreviewVolume] = useState(1);
   const [isDownloadingMp4, setIsDownloadingMp4] = useState(false);
@@ -386,13 +425,13 @@ export const MasterStudioPanel: React.FC = () => {
           setBackendOffline(true);
           const normZones = rawZones.length > 0
             ? rawZones.map((z: any, zi: number) => ({
-                id: z.id || `zone_${zi + 1}`,
-                name: z.name || `Zone ${zi + 1}`,
-                topology: typeof z.topology === 'string' ? { type: z.topology } : (z.topology || { type: 'enclosed_box' }),
-                atmosphere: z.atmosphere || {},
-                objects3D: z.objects3D || [],
-                modifiers: z.modifiers || [],
-              }))
+              id: z.id || `zone_${zi + 1}`,
+              name: z.name || `Zone ${zi + 1}`,
+              topology: typeof z.topology === 'string' ? { type: z.topology } : (z.topology || { type: 'enclosed_box' }),
+              atmosphere: z.atmosphere || {},
+              objects3D: z.objects3D || [],
+              modifiers: z.modifiers || [],
+            }))
             : [{ id: 'zone_default', name: 'Stage 3D', topology: { type: 'enclosed_box' }, atmosphere: {}, objects3D: [], modifiers: [] }];
           const normBeats = rawSeq.map((b: any, bi: number) => {
             const vo = b.voiceover;
@@ -400,23 +439,23 @@ export const MasterStudioPanel: React.FC = () => {
             const speechObj =
               rawSp && typeof rawSp === 'object' && rawSp.text
                 ? {
-                    mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
-                    speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
-                    lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
-                    text: String(rawSp.text),
-                  }
+                  mode: rawSp.mode === 'dialogue' ? ('dialogue' as const) : ('narrator' as const),
+                  speakerId: rawSp.mode === 'dialogue' ? (rawSp.speakerId || null) : null,
+                  lipSyncTargetId: rawSp.mode === 'dialogue' ? (rawSp.lipSyncTargetId || rawSp.speakerId || null) : null,
+                  text: String(rawSp.text),
+                }
                 : {
-                    mode: 'narrator' as const,
-                    speakerId: null,
-                    lipSyncTargetId: null,
-                    text: String(
-                      (typeof rawSp === 'string' ? rawSp : '') ||
-                        b.narration ||
-                        b.text ||
-                        (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
-                        ''
-                    ),
-                  };
+                  mode: 'narrator' as const,
+                  speakerId: null,
+                  lipSyncTargetId: null,
+                  text: String(
+                    (typeof rawSp === 'string' ? rawSp : '') ||
+                    b.narration ||
+                    b.text ||
+                    (typeof b.captions === 'object' && b.captions?.text ? b.captions.text : '') ||
+                    ''
+                  ),
+                };
             return {
               beatId: b.beatId || b.sceneId || `beat_${bi + 1}`,
               beatIndex: bi,
@@ -500,6 +539,7 @@ export const MasterStudioPanel: React.FC = () => {
       body: JSON.stringify({
         storyboard: targetSb,
         narratorVoice: targetSb.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
+        fallbackPolicy: allowPartialTtsFallback ? 'fill_failed' : 'raise',
       }),
     });
     if (!resp.ok || !resp.body) {
@@ -510,16 +550,16 @@ export const MasterStudioPanel: React.FC = () => {
     let buf = '';
     let completed: AudioStreamComplete | null = null;
     let streamError = '';
-    const consumeEvent = (chunk: string) => {
+    const consumeEvent = (chunk: string): { complete?: AudioStreamComplete; error?: string } | void => {
       const line = chunk.trim().split('\n').find((part) => part.trim().startsWith('data:'));
       if (!line) return;
       const payload = JSON.parse(line.trim().slice(5).trim()) as Record<string, unknown>;
       if (payload.event === 'progress') {
         onProgress?.(payload);
       } else if (payload.event === 'complete') {
-        completed = payload as AudioStreamComplete;
+        return { complete: payload as unknown as AudioStreamComplete };
       } else if (payload.event === 'error') {
-        streamError = String(payload.detail || 'Lỗi audio stream');
+        return { error: String(payload.detail || 'Lỗi audio stream') };
       }
     };
     while (true) {
@@ -531,9 +571,18 @@ export const MasterStudioPanel: React.FC = () => {
       buf += dec.decode(value, { stream: true });
       const parts = buf.split('\n\n');
       buf = parts.pop() || '';
-      for (const chunk of parts) consumeEvent(chunk);
+      for (const chunk of parts) {
+        const ev = consumeEvent(chunk);
+        if (ev?.complete) completed = ev.complete;
+        if (ev?.error) streamError = ev.error;
+      }
     }
-    if (buf.trim()) consumeEvent(buf);
+    if (buf.trim()) {
+      const ev = consumeEvent(buf);
+      if (ev?.complete) completed = ev.complete;
+      if (ev?.error) streamError = ev.error;
+    }
+
     if (streamError) throw new Error(streamError);
     if (!completed?.storyboard || !(completed.audioUrl || completed.storyboard.audioUrl)) {
       throw new Error('TTS chưa trả về storyboard và tệp âm thanh hoàn chỉnh.');
@@ -541,6 +590,8 @@ export const MasterStudioPanel: React.FC = () => {
     const result = {
       ...completed.storyboard,
       audioUrl: completed.audioUrl || completed.storyboard.audioUrl,
+      ttsEngineUsed: completed.ttsEngineUsed || (completed.storyboard as any).ttsEngineUsed || 'edge_tts_neural',
+      ttsFallbackReason: completed.ttsFallbackReason || null,
     } as StoryboardV7;
     setWarnings((completed as any).warnings || []);
     setShotVariety((completed as any).shotVariety || null);
@@ -596,8 +647,9 @@ export const MasterStudioPanel: React.FC = () => {
           channelBrand: sourceSb.channelBrand || channelBrand,
           autoDirector,
           enableExplainer,
-          enableAiAutoAdapt: true,
+          enableAiAutoAdapt: false,
           compileAiAssets,
+          preserveBeatStructure: true,
         }),
       }));
       if (!startRes.ok || !startRes.data?.job_id) {
@@ -626,13 +678,53 @@ export const MasterStudioPanel: React.FC = () => {
 
       const compiledSb = finalImport.storyboard as StoryboardV7;
       if (compiledSb.beats.length !== sourceSb.beats.length) {
-        throw new Error(`Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.`);
+        const sourceIds = new Set(sourceSb.beats.map((b) => b.beatId));
+        const compiledIds = new Set(compiledSb.beats.map((b) => b.beatId));
+        const addedBeats = compiledSb.beats
+          .filter((b) => !sourceIds.has(b.beatId))
+          .map((b) => `${b.beatId} ("${(b.speech?.text || '').slice(0, 32)}")`);
+        const removedBeats = sourceSb.beats
+          .filter((b) => !compiledIds.has(b.beatId))
+          .map((b) => `${b.beatId} ("${(b.speech?.text || '').slice(0, 32)}")`);
+        const firstDiffIdx = sourceSb.beats.findIndex((b, idx) => compiledSb.beats[idx]?.beatId !== b.beatId);
+        const diffSummary = [
+          firstDiffIdx >= 0 ? `lệch từ beat #${firstDiffIdx + 1} (${sourceSb.beats[firstDiffIdx]?.beatId} vs ${compiledSb.beats[firstDiffIdx]?.beatId || 'none'})` : '',
+          addedBeats.length ? `thêm=[${addedBeats.slice(0, 4).join('; ')}]` : '',
+          removedBeats.length ? `mất=[${removedBeats.slice(0, 4).join('; ')}]` : '',
+        ].filter(Boolean).join(' · ');
+        console.error('[BuildPreview] Beat count mismatch diff:', {
+          sourceCount: sourceSb.beats.length,
+          compiledCount: compiledSb.beats.length,
+          addedBeats,
+          removedBeats,
+          firstDiffIdx,
+        });
+        throw new Error(
+          `Bước biên dịch đổi số beats (${sourceSb.beats.length} → ${compiledSb.beats.length}); dừng để tránh lệch audio.${diffSummary ? ` Chi tiết: ${diffSummary}` : ''}`
+        );
       }
+      if (sourceSb.audioSpeechHash && compiledSb.audioSpeechHash && compiledSb.audioSpeechHash !== sourceSb.audioSpeechHash) {
+        throw new Error(
+          `Bước biên dịch làm thay đổi hash lời thoại (${sourceSb.audioSpeechHash.slice(0, 10)} → ${compiledSb.audioSpeechHash.slice(0, 10)}); dừng để tránh lệch audio.`
+        );
+      }
+      compiledSb.audioSpeechHash = sourceSb.audioSpeechHash || compiledSb.audioSpeechHash || null;
       // Keep the measured audio timeline and word timings verbatim while using the
       // compiler's themed scenes, props, lighting, and zone cache.
       compiledSb.beats = compiledSb.beats.map((beat, index) => {
         const timed = sourceSb.beats[index];
-        if (beat.beatId !== timed.beatId) throw new Error(`Beat ${index + 1} bị đổi ID khi biên dịch.`);
+        if (beat.beatId !== timed.beatId) {
+          console.error('[BuildPreview] Beat ID mismatch:', {
+            index,
+            expected: timed.beatId,
+            got: beat.beatId,
+            expectedText: timed.speech?.text,
+            gotText: beat.speech?.text,
+          });
+          throw new Error(
+            `Beat ${index + 1} bị đổi ID khi biên dịch (${timed.beatId} → ${beat.beatId}); dừng để tránh lệch audio.`
+          );
+        }
         return {
           ...beat,
           durationSec: timed.durationSec,
@@ -652,8 +744,13 @@ export const MasterStudioPanel: React.FC = () => {
       compiledSb.totalFrames = sourceSb.totalFrames;
       compiledSb.expectedVoiceEndSec = sourceSb.expectedVoiceEndSec;
       (compiledSb as any).ttsEngineUsed = (sourceSb as any).ttsEngineUsed;
+      (compiledSb as any).ttsFallbackReason = (sourceSb as any).ttsFallbackReason;
       (compiledSb as any).bgmPack = (sourceSb as any).bgmPack || compiledSb.bgmPack;
-      setWarnings(finalImport.warnings || []);
+      const mergedWarnings = [
+        ...(finalImport.warnings || []),
+        ...((sourceSb as any).ttsFallbackReason ? [`⚠️ ${(sourceSb as any).ttsFallbackReason}`] : []),
+      ];
+      setWarnings(Array.from(new Set(mergedWarnings)));
       setNormalization(finalImport.normalization || null);
       setShotVariety(finalImport.shotVariety || null);
 
@@ -674,39 +771,44 @@ export const MasterStudioPanel: React.FC = () => {
     if (!jobId || cancelExportRequestedRef.current) return;
     cancelExportRequestedRef.current = true;
     setStatusMsg('Đang gửi yêu cầu hủy xuất MP4...');
+    setExportProgress((prev) => prev ? { ...prev, message: 'Đang hủy & giải phóng Chromium/FFmpeg...' } : prev);
     try {
       const response = await safeReadJson(await fetch(
         resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`),
         { method: 'POST' },
       ));
       if (!response.ok) throw new Error(response.errorMessage || 'Không gửi được yêu cầu hủy.');
-      setStatusMsg('Đã nhận yêu cầu hủy. Renderer sẽ dừng tại frame kế tiếp.');
+      setStatusMsg('Đã nhận yêu cầu hủy. Renderer sẽ dừng tại frame kế tiếp và giải phóng Chromium/FFmpeg.');
     } catch (err: any) {
       cancelExportRequestedRef.current = false;
       setStatusMsg(`Lỗi hủy xuất MP4: ${err?.message || String(err)}`);
     }
   };
 
-  const handleRenderMp4V7 = async () => {
+  const handleRenderMp4V7 = async (preset: ExportPresetV7 = 'final') => {
     if (!storyboard) return;
+    const presetDims = preset === 'preview'
+      ? { width: 540, height: 960, fps: 15, label: 'Preview 540×960@15fps' }
+      : { width: 1080, height: 1920, fps: 30, label: 'Final 1080×1920@30fps' };
     setIsBusy(true);
     setExportResult(null);
     activeExportJobIdRef.current = null;
     cancelExportRequestedRef.current = false;
-    setExportProgress({ percent: 2, message: 'Đang khởi tạo tác vụ xuất MP4...' });
-    setStatusMsg('Đang khởi chạy tác vụ xuất MP4 bất đồng bộ với FFmpeg...');
+    setExportProgress({ percent: 2, message: `Đang khởi tạo tác vụ xuất ${presetDims.label}...` });
+    setStatusMsg(`Đang khởi chạy tác vụ xuất MP4 ${presetDims.label} bất đồng bộ với FFmpeg...`);
     try {
-      const startRes = await safeReadJson<{ job_id?: string; status?: string; detail?: string }>(
+      const startRes = await safeReadJson<{ job_id?: string; status?: string; phase?: string; totalFrames?: number; message?: string; detail?: string }>(
         await fetch(resolveApiUrl('/api/studio/render-mp4/start'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             storyboard,
             narratorVoice: storyboard.lockedNarratorVoice || 'vi-VN-NamMinhNeural',
-            width: 1080,
-            height: 1920,
-            fps: 30,
+            width: presetDims.width,
+            height: presetDims.height,
+            fps: presetDims.fps,
             skipAudioSynthesis: Boolean(storyboard.audioUrl),
+            fallbackPolicy: allowPartialTtsFallback ? 'fill_failed' : 'raise',
           }),
         })
       );
@@ -716,9 +818,17 @@ export const MasterStudioPanel: React.FC = () => {
 
       const jobId = startRes.data.job_id;
       activeExportJobIdRef.current = jobId;
+      setExportProgress({
+        percent: 0,
+        message: String(startRes.data.message || 'Đã xếp hàng tác vụ xuất MP4...'),
+        phase: String(startRes.data.phase || 'queued'),
+        frame: 0,
+        totalFrames: Number(startRes.data.totalFrames || 0) || null,
+      });
       let finalJob: any = null;
-      const pollStart = Date.now();
-      while (Date.now() - pollStart < 600_000) {
+      let lastProgressKey = '';
+      let lastProgressAt = Date.now();
+      while (true) {
         await new Promise((r) => setTimeout(r, 1200));
         const stRes = await safeReadJson<any>(
           await fetch(resolveApiUrl(`/api/studio/render-mp4/status/${encodeURIComponent(jobId)}`), {
@@ -731,7 +841,58 @@ export const MasterStudioPanel: React.FC = () => {
         const job = stRes.data;
         const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
         const msg = String(job.message || `Đang xử lý (${pct}%)...`);
-        setExportProgress({ percent: pct, message: msg });
+        const stage = String(job.stage || '');
+        const phase = String(job.phase || stage || 'queued');
+        const frame = Math.max(0, Number(job.frame || 0));
+        const totalFramesRaw = Number(job.totalFrames || 0);
+        const totalFrames = totalFramesRaw > 0 ? totalFramesRaw : null;
+
+        // Stall timeout only: during rendering, progress means the frame counter advanced;
+        // elsewhere, the stage/message/updatedAt must change. Never a fixed total deadline.
+        const heartbeat = String(job.heartbeatAt ?? job.updatedAt ?? '');
+        const progressKey = job.status === 'running' && phase === 'rendering'
+          ? `rendering:${phase}:${frame}/${totalFrames ?? '?'}:${heartbeat}`
+          : `${job.status}:${phase}:${pct}:${heartbeat}:${String(job.updatedAt ?? '')}:${msg}`;
+        if (progressKey !== lastProgressKey) {
+          lastProgressKey = progressKey;
+          lastProgressAt = Date.now();
+        }
+        const stalledMs = Date.now() - lastProgressAt;
+        if (job.status !== 'completed' && job.status !== 'failed' && job.status !== 'cancelled' && stalledMs > EXPORT_STALL_TIMEOUT_MS) {
+          let cleanupError = '';
+          try {
+            const cancelRes = await safeReadJson(await fetch(
+              resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+              { method: 'POST' },
+            ));
+            if (!cancelRes.ok) cleanupError = ` Hủy cleanup cũng lỗi: ${cancelRes.errorMessage || 'HTTP failure'}.`;
+          } catch (cancelErr: any) {
+            console.error('Không gửi được yêu cầu cancel sau stall:', cancelErr);
+            cleanupError = ` Không gửi được cancel cleanup: ${cancelErr?.message || String(cancelErr)}.`;
+          }
+          throw new Error(
+            `Tiến trình xuất MP4 bị treo ${Math.round(stalledMs / 1000)}s ở pha ${phase} không có heartbeat mới ` +
+            `(frame ${frame}/${totalFrames ?? '?'}${job.beatId ? ` · ${job.beatId}` : ''}).` + cleanupError
+          );
+        }
+
+        setExportProgress({
+          percent: pct,
+          message: msg,
+          stage,
+          phase,
+          frame,
+          totalFrames,
+          beatId: job.beatId ? String(job.beatId) : null,
+          currentFps: typeof job.currentFps === 'number' && Number.isFinite(job.currentFps) ? job.currentFps : null,
+          etaSec: typeof job.etaSec === 'number' && Number.isFinite(job.etaSec) ? job.etaSec : null,
+          elapsedSec: typeof job.elapsedSec === 'number' && Number.isFinite(job.elapsedSec) ? job.elapsedSec : null,
+          renderElapsedSec: typeof job.renderElapsedSec === 'number' && Number.isFinite(job.renderElapsedSec) ? job.renderElapsedSec : null,
+          heartbeatAt: typeof job.heartbeatAt === 'number' && Number.isFinite(job.heartbeatAt) ? job.heartbeatAt : null,
+          audioCompletedBeats: typeof job.audioCompletedBeats === 'number' ? job.audioCompletedBeats : null,
+          audioTotalBeats: typeof job.audioTotalBeats === 'number' ? job.audioTotalBeats : null,
+          captureMode: job.captureMode ? String(job.captureMode) : null,
+        });
         setStatusMsg(`[${pct}%] ${msg}`);
 
         if (job.status === 'completed') {
@@ -745,9 +906,6 @@ export const MasterStudioPanel: React.FC = () => {
         if (job.status === 'failed') {
           throw new Error(job.error || job.message || 'Render thất bại');
         }
-      }
-      if (!finalJob) {
-        throw new Error('Hết thời gian chờ xuất MP4 (timeout 10 phút).');
       }
 
       const previewUrl = resolveApiUrl(finalJob.preview_url || finalJob.videoUrl, true);
@@ -763,8 +921,7 @@ export const MasterStudioPanel: React.FC = () => {
         await mountStoryboardIntoRuntime(finalJob.storyboard as StoryboardV7);
       }
       setStatusMsg(
-        `Xuất MP4 thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height} · QA: ${
-          finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
+        `Xuất MP4 ${presetDims.label} thành công (${finalJob.durationSec}s · ${finalJob.width}×${finalJob.height}@${finalJob.fps}fps · QA: ${finalJob.qa?.passed ? 'ĐẠT' : 'CẢNH BÁO'
         })!`
       );
     } catch (err: any) {
@@ -798,14 +955,18 @@ export const MasterStudioPanel: React.FC = () => {
 
     if (aud && storyboard.audioUrl) {
       aud.currentTime = playStartOffsetRef.current;
-      aud.play().catch(() => {});
+      aud.play().catch(() => { });
     }
 
     const tick = () => {
-      const elapsed =
-        aud && storyboard.audioUrl && !aud.paused
-          ? aud.currentTime
-          : playStartOffsetRef.current + (performance.now() - playStartWallRef.current) / 1000;
+      let elapsed: number;
+      if (aud && storyboard.audioUrl && aud.ended) {
+        elapsed = total;
+      } else if (aud && storyboard.audioUrl && !aud.paused) {
+        elapsed = aud.currentTime;
+      } else {
+        elapsed = playStartOffsetRef.current + (performance.now() - playStartWallRef.current) / 1000;
+      }
       if (elapsed >= total) {
         setCurrentTime(total);
         if (runtimeRef.current) {
@@ -845,7 +1006,35 @@ export const MasterStudioPanel: React.FC = () => {
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {storyboard?.audioUrl && (
-        <audio ref={audioRef} src={resolveApiUrl(storyboard.audioUrl)} preload="auto" />
+        <audio
+          ref={audioRef}
+          src={resolveApiUrl(storyboard.audioUrl)}
+          preload="auto"
+          onEnded={() => {
+            const totalEnd = Math.max(0.5, storyboard.totalDurationSec || 10);
+            setCurrentTime(totalEnd);
+            if (runtimeRef.current) {
+              setDebugState(runtimeRef.current.seekAndRender(totalEnd));
+            }
+            setIsPlaying(false);
+          }}
+        />
+      )}
+
+      {(storyboard as any)?.ttsEngineUsed &&
+        (storyboard as any)?.ttsEngineUsed !== 'edge_tts_neural' && (
+        <div className="xl:col-span-12 rounded-xl bg-amber-950/50 border border-amber-400/60 p-3 text-xs text-amber-100 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-extrabold">
+              Cảnh báo giọng đọc dự phòng ({(storyboard as any)?.ttsEngineUsed}):{' '}
+            </span>
+            <span>
+              {(storyboard as any)?.ttsFallbackReason ||
+                'Edge-TTS Neural gặp lỗi mạng hoặc rate-limit nên hệ thống tạm dùng giọng macOS Linh. Hãy kiểm tra mạng và bấm Build Preview lại để dùng giọng Edge-TTS Neural chất lượng cao.'}
+            </span>
+          </div>
+        </div>
       )}
 
       {/* Unified Master Studio controls, samples, import, and preview actions */}
@@ -893,11 +1082,10 @@ export const MasterStudioPanel: React.FC = () => {
                   disabled={isBusy}
                   data-testid={`btn-v7-demo-${d.id}`}
                   onClick={() => loadDemo(d.id)}
-                  className={`text-left p-2.5 rounded-xl border transition ${
-                    activeDemoId === d.id
-                      ? 'bg-amber-400/15 border-amber-400/60 text-white'
-                      : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
-                  }`}
+                  className={`text-left p-2.5 rounded-xl border transition ${activeDemoId === d.id
+                    ? 'bg-amber-400/15 border-amber-400/60 text-white'
+                    : 'bg-[#120f1e] border-[#30284a] hover:border-amber-400/40 text-[#d8d0ec]'
+                    }`}
                 >
                   <div className="text-xs font-extrabold truncate">{d.title}</div>
                   <div className="text-[10px] text-sky-300 font-mono mt-0.5 truncate">
@@ -1103,15 +1291,41 @@ export const MasterStudioPanel: React.FC = () => {
             </button>
             <button
               type="button"
+              data-testid="btn-v7-render-preview-mp4"
+              disabled={isBusy || !storyboard}
+              onClick={() => void handleRenderMp4V7('preview')}
+              title="Render nhanh bản xem trước 540×960@15fps"
+              className="flex-1 min-w-[190px] py-2.5 px-4 rounded-xl bg-[#272040] hover:bg-[#352b57] disabled:opacity-50 border border-[#4e3f7d] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <Film className="w-4 h-4 text-sky-300" />
+              Preview 540×960@15fps
+            </button>
+            <button
+              type="button"
               data-testid="btn-v7-render-mp4"
               disabled={isBusy || !storyboard}
-              onClick={handleRenderMp4V7}
+              onClick={() => void handleRenderMp4V7('final')}
+              title="Render bản cuối 1080×1920@30fps"
               className="flex-1 min-w-[200px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg transition"
             >
               <Film className="w-4 h-4" />
-              Xuất MP4
+              Final 1080×1920@30fps
             </button>
           </div>
+
+          <label className="flex items-start gap-2 text-[11px] text-[#cfc5e0] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={allowPartialTtsFallback}
+              disabled={isBusy}
+              onChange={(e) => setAllowPartialTtsFallback(e.target.checked)}
+              className="mt-0.5 accent-amber-400"
+              data-testid="chk-v7-partial-tts-fallback"
+            />
+            <span>
+              Cho phép thay <b>chỉ beat lỗi</b> bằng giọng macOS dự phòng (giữ nguyên các beat Edge-TTS Neural đã thành công). Mặc định tắt: hệ thống báo rõ beat lỗi và cache beat tốt để bấm lại chỉ chạy tiếp beat lỗi.
+            </span>
+          </label>
 
           {previewProgress && (
             <div className="bg-[#120f1e] border border-sky-400/40 rounded-xl p-3 space-y-2 text-xs font-mono" aria-live="polite" data-testid="v7-preview-pipeline-progress">
@@ -1155,8 +1369,18 @@ export const MasterStudioPanel: React.FC = () => {
                         const text = event.target.value;
                         setStoryboard((current) => current ? {
                           ...current,
+                          audioUrl: undefined,
+                          audioSpeechHash: undefined,
                           beats: current.beats.map((item, beatIndex) => beatIndex === index
-                            ? { ...item, speech: { ...item.speech, text } }
+                            ? {
+                              ...item,
+                              speech: {
+                                ...item.speech,
+                                text,
+                                audioDurationSec: undefined,
+                                actualDurationSec: undefined,
+                              },
+                            }
                             : item),
                         } : current);
                       }}
@@ -1174,11 +1398,10 @@ export const MasterStudioPanel: React.FC = () => {
             {shotVariety && (
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                 <span
-                  className={`px-2 py-0.5 rounded-full border ${
-                    shotVariety.passed
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  }`}
+                  className={`px-2 py-0.5 rounded-full border ${shotVariety.passed
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                    : 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    }`}
                 >
                   3D Spatial/Mechanism: {Math.round(shotVariety.spatialRatio * 100)}% (Chuẩn ≥ 60%)
                 </span>
@@ -1226,6 +1449,37 @@ export const MasterStudioPanel: React.FC = () => {
                   className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all duration-300"
                   style={{ width: `${exportProgress.percent}%` }}
                 />
+              </div>
+              <div
+                data-testid="v7-export-progress-detail"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#cfc5e0]"
+              >
+                {exportProgress.phase ? (
+                  <span className="text-sky-200">Pha: {EXPORT_PHASE_LABELS[exportProgress.phase] || exportProgress.phase}</span>
+                ) : null}
+                {typeof exportProgress.audioTotalBeats === 'number' && exportProgress.audioTotalBeats > 0 ? (
+                  <span>Audio {exportProgress.audioCompletedBeats ?? 0}/{exportProgress.audioTotalBeats} beat</span>
+                ) : null}
+                {exportProgress.totalFrames ? (
+                  <span>
+                    Frame <b className="text-amber-200">{exportProgress.frame ?? 0}/{exportProgress.totalFrames}</b>
+                  </span>
+                ) : null}
+                {exportProgress.beatId ? (
+                  <span>Beat <b className="text-sky-300">{exportProgress.beatId}</b></span>
+                ) : null}
+                {typeof exportProgress.currentFps === 'number' ? (
+                  <span>{exportProgress.currentFps.toFixed(2)} fps</span>
+                ) : null}
+                {typeof exportProgress.etaSec === 'number' ? (
+                  <span>ETA ~{Math.max(0, Math.ceil(exportProgress.etaSec))}s</span>
+                ) : null}
+                {typeof exportProgress.elapsedSec === 'number' ? (
+                  <span>đã capture {formatClock(exportProgress.elapsedSec)}</span>
+                ) : null}
+                {exportProgress.captureMode ? (
+                  <span className="text-[#9d93b8]">{exportProgress.captureMode}</span>
+                ) : null}
               </div>
             </div>
           )}

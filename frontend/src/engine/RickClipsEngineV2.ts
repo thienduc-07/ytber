@@ -533,7 +533,17 @@ export class RickClipsEngineV2 {
       this.sceneryCompositor.hasPreparedScenery(beat.zoneId);
 
     this.renderer.toneMappingExposure = isDay ? 0.98 : 0.96;
-    const activeShotStyle = camEval.activeShotStyle || beat.camera.shotStyle || 'standard';
+    const requestedShotStyle = camEval.activeShotStyle || beat.camera.shotStyle || 'standard';
+    const comparison = beat.camera.comparison;
+    const hasExplicitComparison = Boolean(
+      comparison?.left?.entityId && comparison?.right?.entityId &&
+      comparison.left.entityId !== comparison.right.entityId &&
+      comparison.left.label.trim() && comparison.right.label.trim() &&
+      comparison.left.label.trim().toLocaleLowerCase() !== comparison.right.label.trim().toLocaleLowerCase()
+    );
+    const activeShotStyle = requestedShotStyle === 'split_screen_vs' && !hasExplicitComparison
+      ? 'standard'
+      : requestedShotStyle;
 
     const renderBasePassToOutput = (backdropOnly = false) => {
       const savedVis: Array<{ rig: CharacterRig25D; vis: boolean }> = [];
@@ -591,9 +601,11 @@ export class RickClipsEngineV2 {
     const activeDocProps = this.worldBuilder.getActiveDocumentShowcaseProps();
     const isAutoCutaway =
       activeShotStyle === 'standard' &&
+      Boolean(beat.camera.cutawayTheme) &&
       stagingList.length === 0 &&
       (activeDocProps.length > 0 || beat.camera.framing === 'macro_prop');
-    const resolvedShotStyle = isAutoCutaway ? 'cutaway_card' : activeShotStyle;
+    const requestedCutaway = isAutoCutaway || activeShotStyle === 'cutaway_card';
+    const resolvedShotStyle = requestedCutaway && !beat.camera.cutawayTheme ? 'standard' : (requestedCutaway ? 'cutaway_card' : activeShotStyle);
 
     // V6 REAL EXECUTION OF ALL CINEMATIC SHOT STYLES (`cutaway_card`, `split_screen_vs`, `comic_trio`, `pip_monitor`, `freeze_intro`, `spotlight_dramatic`, `crash_zoom`)!
     if (resolvedShotStyle === 'cutaway_card') {
@@ -635,7 +647,6 @@ export class RickClipsEngineV2 {
         isHorror,
         isDay,
         globalSec,
-        beatLocalSec,
         activeZoneSpec?.lightingMood || 'golden_daylight'
       );
     } else if (resolvedShotStyle === 'freeze_intro') {
@@ -1053,25 +1064,17 @@ export class RickClipsEngineV2 {
     const h = this.height;
     const focusInfo = this.worldBuilder.getPropSvgInfo(beat.camera.focusTargetId);
     const primarySvg = activeDocProps[0]?.svgMarkup || focusInfo.svgMarkup || null;
-    const label =
-      beat.camera.cutawayLabel ||
-      activeDocProps[0]?.label ||
-      focusInfo.label ||
-      beat.title ||
-      'TIN NÓNG';
+    const label = String(
+      beat.camera.cutawayLabel || activeDocProps[0]?.label || focusInfo.label || beat.title || ''
+    ).trim();
+    const theme = beat.camera.cutawayTheme;
 
-    let theme = beat.camera.cutawayTheme;
     if (!theme) {
-      const hint = `${label} ${beat.speech?.text || ''}`.toLowerCase();
-      theme = /cctv|camera|an ninh|rec|giám sát/.test(hint)
-        ? 'cctv_monitor'
-        : /ảnh|chụp|polaroid|kỷ niệm|hồ sơ/.test(hint)
-          ? 'polaroid_flash'
-          : /biểu đồ|sơ đồ|bản vẽ|tài liệu|hợp đồng|báo cáo/.test(hint)
-            ? 'blueprint_chart'
-            : 'tv_news';
+      this.renderer.render(this.scene, this.camera);
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(this.webglCanvas, 0, 0, w, h);
+      return;
     }
-
     const svgImg = primarySvg ? getCachedSvgImageSync(primarySvg) : null;
 
     if (theme === 'tv_news') {
@@ -1130,35 +1133,30 @@ export class RickClipsEngineV2 {
         ctx.fillRect(sx + 4, yy, sw - 8, 2);
       }
 
-      // Live scrolling red TIN NÓNG breaking-news bar!
-      const ty0 = sy + sh + 14;
-      const th0 = 60;
-      ctx.fillStyle = '#D62226';
-      ctx.beginPath();
-      ctx.roundRect(sx, ty0, sw, th0, 12);
-      ctx.fill();
-      ctx.stroke();
+      // Optional authored ticker only. Missing label means no ticker band or invented breaking-news copy.
+      if (label) {
+        const ty0 = sy + sh + 14;
+        const th0 = 60;
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(sx, ty0, sw, th0, 12);
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.fillStyle = '#FFD440';
-      ctx.beginPath();
-      ctx.roundRect(sx + 6, ty0 + 6, 198, th0 - 12, 8);
-      ctx.fill();
-      ctx.font = '900 28px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#161214';
-      ctx.fillText('TIN NÓNG', sx + 105, ty0 + th0 * 0.5);
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(sx + 214, ty0, sw - 224, th0);
-      ctx.clip();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.textAlign = 'left';
-      const ticker = `${label.toUpperCase()}   •   TRỰC TIẾP   •   ${label.toUpperCase()}`;
-      const scrollOff = (beatProgress * 320) % 420;
-      ctx.fillText(ticker, sx + 224 - scrollOff, ty0 + th0 * 0.5);
-      ctx.restore();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(sx + 12, ty0, sw - 24, th0);
+        ctx.clip();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 26px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'left';
+        const ticker = label.toLocaleUpperCase();
+        const tickerWidth = ctx.measureText(ticker).width;
+        const scrollOff = tickerWidth > sw - 32 ? (beatProgress * Math.min(320, tickerWidth)) % Math.max(1, tickerWidth + 32) : 0;
+        ctx.fillText(ticker, sx + 16 - scrollOff, ty0 + th0 * 0.5, sw - 32);
+        ctx.restore();
+      }
       ctx.restore();
       return;
     }
@@ -1248,10 +1246,12 @@ export class RickClipsEngineV2 {
       ctx.lineWidth = 5;
       ctx.strokeRect(42, 130, w - 84, h - 460);
 
-      ctx.fillStyle = '#D6F2FF';
-      ctx.font = '800 32px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(`SƠ ĐỒ · ${label.toUpperCase().slice(0, 28)}`, 68, 186);
+      if (label) {
+        ctx.fillStyle = '#D6F2FF';
+        ctx.font = '800 32px "Montserrat", "Be Vietnam Pro", Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(label.toLocaleUpperCase(), 68, 186, w - 136);
+      }
 
       const cw = Math.round(w * 0.82);
       const ch = Math.round(h * 0.44);
@@ -1321,17 +1321,13 @@ export class RickClipsEngineV2 {
       ctx.arc(m + 34, m + 104, 15, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = '#E6FFF2';
-    ctx.font = '800 32px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('REC', m + 62, m + 114);
-    const secs = Math.floor(beatLocalSec);
-    const frms = Math.floor((beatLocalSec - secs) * 30);
-    ctx.fillText(
-      `CAM-01  00:00:${String(secs).padStart(2, '0')}:${String(frms).padStart(2, '0')}`,
-      m + 18,
-      h - 332
-    );
+    const authoredLabel = String(beat.camera.cutawayLabel || beat.title || '').trim();
+    if (authoredLabel) {
+      ctx.fillStyle = '#E6FFF2';
+      ctx.font = '800 32px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(authoredLabel, m + 18, h - 332, w - 2 * m - 36);
+    }
   }
 
   /**
@@ -1475,7 +1471,6 @@ export class RickClipsEngineV2 {
     isHorror: boolean,
     isDay: boolean,
     globalSec: number,
-    beatLocalSec: number,
     lightingMood: string
   ): void {
     const savedPos = this.camera.position.clone();
@@ -1539,19 +1534,16 @@ export class RickClipsEngineV2 {
       this.outCtx.drawImage(this.webglCanvas, px, py, pipW, pipH);
     }
 
-    // Subtle scanline glaze + LIVE REC indicator
+    // Optional script-authored inset label. No invented REC/CAM text or status badge.
     this.outCtx.fillStyle = 'rgba(16, 48, 36, 0.14)';
     this.outCtx.fillRect(px, py, pipW, pipH);
-    if (Math.floor(beatLocalSec * 2.5) % 2 === 0) {
-      this.outCtx.fillStyle = '#EF4444';
-      this.outCtx.beginPath();
-      this.outCtx.arc(px + 26, py + 28, 8, 0, Math.PI * 2);
-      this.outCtx.fill();
+    const pipLabel = String(beat.camera.cutawayLabel || '').trim();
+    if (pipLabel) {
+      this.outCtx.fillStyle = '#FFFFFF';
+      this.outCtx.font = '800 22px monospace';
+      this.outCtx.textAlign = 'left';
+      this.outCtx.fillText(pipLabel, px + 16, py + 35, pipW - 32);
     }
-    this.outCtx.fillStyle = '#FFFFFF';
-    this.outCtx.font = '800 22px monospace';
-    this.outCtx.textAlign = 'left';
-    this.outCtx.fillText((beat.camera.cutawayLabel || 'CAM-02').slice(0, 12), px + 42, py + 35);
     this.outCtx.restore();
 
     // Crisp double ink-and-white border around monitor

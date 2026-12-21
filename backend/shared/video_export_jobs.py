@@ -186,7 +186,15 @@ class VideoExportJobStore:
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._max_jobs = max_jobs
 
-    def create_job(self, engine: str, story_id: str, width: int, height: int, fps: int) -> Dict[str, Any]:
+    def create_job(
+        self,
+        engine: str,
+        story_id: str,
+        width: int,
+        height: int,
+        fps: int,
+        total_frames: Optional[int] = None,
+    ) -> Dict[str, Any]:
         job_id = f"{engine}_{uuid.uuid4().hex[:12]}"
         now = time.time()
         job: Dict[str, Any] = {
@@ -196,6 +204,9 @@ class VideoExportJobStore:
             "status": "queued",
             "progress": 0,
             "stage": "queued",
+            "phase": "queued",
+            "phaseStartedAt": now,
+            "heartbeatAt": now,
             "message": "Đã xếp hàng xuất MP4...",
             "error": None,
             "filename": None,
@@ -203,10 +214,20 @@ class VideoExportJobStore:
             "download_url": None,
             "videoUrl": None,
             "durationSec": None,
-            "totalFrames": None,
+            "totalFrames": max(1, int(total_frames)) if total_frames else None,
             "width": width,
             "height": height,
             "fps": fps,
+            # Real frame-level render progress surfaced to the UI (frame X/total · beatId · fps · ETA)
+            "frame": 0,
+            "beatId": None,
+            "currentFps": None,
+            "etaSec": None,
+            "elapsedSec": None,
+            "renderElapsedSec": None,
+            "renderFpsAvg": None,
+            "captureMode": None,
+            "webglRenderer": None,
             "fileSizeBytes": None,
             "qa": None,
             "warnings": [],
@@ -229,8 +250,13 @@ class VideoExportJobStore:
             job = self._jobs.get(job_id)
             if not job:
                 return None
+            now = time.time()
+            next_phase = fields.get("phase")
+            if next_phase and next_phase != job.get("phase"):
+                fields.setdefault("phaseStartedAt", now)
             job.update(fields)
-            job["updatedAt"] = time.time()
+            job["heartbeatAt"] = now
+            job["updatedAt"] = now
             return dict(job)
 
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:

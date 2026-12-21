@@ -23,6 +23,7 @@ Shared Layer 2 & 3 of the 3-Tier Import Architecture:
 from __future__ import annotations
 
 import copy
+import inspect
 import json
 import logging
 import re
@@ -256,6 +257,8 @@ def detect_and_build_explainer_overlays(
     beat_index: int,
     total_beats: int,
     mood_preset: str,
+    story_title: str = "",
+    story_genre: str = "",
 ) -> List[Dict[str, Any]]:
     """
     Normalizes explicit `explainerOverlays` from JSON OR auto-generates clean, tasteful
@@ -356,7 +359,7 @@ def detect_and_build_explainer_overlays(
                 "enabled": True,
                 "type": "stat_counter",
                 "headline": f"{disp_num}{unit}" if unit == "%" else f"{disp_num} {unit}".strip(),
-                "label": "CHỈ SỐ THỰC TẾ",
+                "label": "",
                 "value": clean_num,
                 "displayValue": disp_num,
                 "unit": unit or "",
@@ -369,63 +372,26 @@ def detect_and_build_explainer_overlays(
             })
             return out
 
-    # 2. Opening hook or Twist beat -> `chapter_stamp`
+    # Auto-added overlays must be sourced from script data; absent context means no card.
     if beat_index == 0 and not beat.get("topPillLabel"):
-        out.append({
-            "enabled": True,
-            "type": "chapter_stamp",
-            "headline": "GIÂY THỨ 1 · BÍ ẨN",
-            "label": "GIÂY THỨ 1 · BÍ ẨN",
-            "subtext": "",
-            "description": "",
-            "accentColor": "#38BDF8",
-            "position": "top_left",
-            "enterNorm": 0.05,
-            "exitNorm": 0.85,
-        })
-        return out
-    if mood_preset == "twist_freeze":
-        out.append({
-            "enabled": True,
-            "type": "chapter_stamp",
-            "headline": "CÚ TWIST BẤT NGỜ",
-            "label": "CÚ TWIST BẤT NGỜ",
-            "subtext": "",
-            "description": "",
-            "accentColor": "#FACC15",
-            "position": "top_center",
-            "enterNorm": 0.06,
-            "exitNorm": 0.88,
-        })
-        return out
-
-    # 3. Scientific / conceptual keyword -> `definition_card`
-    concept_terms = (
-        ("lực nâng", "LỰC NÂNG KHÍ ĐỘNG", "Chênh lệch áp suất giúp nâng toàn bộ thân máy bay."),
-        ("tầng ozone", "TẦNG OZONE (O₃)", "Lá chắn chặn bức xạ tia cực tím từ Mặt Trời."),
-        ("áp suất", "ÁP SUẤT CỰC HẠN", "Lực nén thay đổi đột ngột tác động trực tiếp lên cơ thể."),
-        ("sóng ma", "SÓNG MA GIAO THÔNG", "Hiệu ứng phanh dây chuyền lan ngược dòng xe."),
-        ("hiệu ứng", "HIỆU ỨNG VẬT LÝ", "Cơ chế phản ứng dây chuyền trong thực tế."),
-        ("sonar", "SÓNG SONAR", "Định vị vật thể trong bóng tối bằng sóng âm."),
-        ("chân trời sự kiện", "CHÂN TRỜI SỰ KIỆN", "Ranh giới mà ngay cả ánh sáng không thể thoát ra."),
-    )
-    low = text.lower()
-    for kw, title, desc in concept_terms:
-        if kw in low:
+        clean_title = re.sub(r"\s+", " ", str(story_title or "")).strip()
+        if clean_title and "infinite 3d" not in clean_title.lower():
+            stamp = clean_title.upper()
             out.append({
                 "enabled": True,
-                "type": "definition_card",
-                "headline": title,
-                "term": title,
-                "subtext": desc,
-                "description": desc,
+                "type": "chapter_stamp",
+                "headline": stamp,
+                "label": stamp,
+                "subtext": "",
+                "description": "",
                 "accentColor": "#38BDF8",
-                "position": "top_center",
-                "enterNorm": 0.10,
-                "exitNorm": 0.92,
+                "position": "top_left",
+                "enterNorm": 0.05,
+                "exitNorm": 0.85,
             })
-            return out
+        return out
 
+    # No keyword-to-definition guessing: use definition cards only when authored in the JSON.
     return out
 
 
@@ -434,6 +400,8 @@ def _apply_auto_director_enrichment(
     mode: str,
     auto_director: bool = True,
     enable_explainer: bool = True,
+    story_title: str = "",
+    story_genre: str = "",
 ) -> Dict[str, Any]:
     """
     Enriches beats in-place with subtle context-aware Mood VFX/SFX presets,
@@ -520,7 +488,9 @@ def _apply_auto_director_enrichment(
 
         # Explainer Overlays (Layer 2)
         if enable_explainer:
-            overlays = detect_and_build_explainer_overlays(b, idx, total, mood_key)
+            overlays = detect_and_build_explainer_overlays(
+                b, idx, total, mood_key, story_title=story_title, story_genre=story_genre
+            )
             b["explainerOverlays"] = overlays
             explainer_count += len(overlays)
             # Subtle crisp pop/tick cue when an explainer card enters
@@ -901,6 +871,7 @@ def adapt_to_v7(
     auto_director: bool = True,
     enable_explainer: bool = True,
     validator_fn: Optional[Any] = None,
+    preserve_beat_structure: bool = False,
 ) -> Tuple[Dict[str, Any], List[str], Dict[str, Any], Dict[str, Any]]:
     """
     Isolated 3D V7 Universal Adapter (`StoryboardV7` target):
@@ -911,13 +882,21 @@ def adapt_to_v7(
       3. Applies Auto-Director Enrichment (7 subtle Mood VFX/SFX presets, `highlightWords`,
          and safe-zone `explainerOverlays`).
     """
+    from backend.director_v7.schemas import is_audio_locked_storyboard_v7
     from backend.director_v7.validator import validate_v7_with_normalization
 
     run_validator = validator_fn or validate_v7_with_normalization
     obj, extract_notes = extract_json_from_text(raw_input)
+    effective_preserve_beats = bool(preserve_beat_structure) or is_audio_locked_storyboard_v7(obj)
+    val_kwargs: Dict[str, Any] = {"channel_brand": channel_brand}
+    try:
+        if "preserve_beat_structure" in inspect.signature(run_validator).parameters:
+            val_kwargs["preserve_beat_structure"] = effective_preserve_beats
+    except (TypeError, ValueError):
+        pass
     sb, warnings, variety, norm_report = run_validator(
         obj,
-        channel_brand=channel_brand,
+        **val_kwargs,
     )
     warnings = list(extract_notes) + list(warnings)
 
@@ -926,6 +905,8 @@ def adapt_to_v7(
         mode="3d",
         auto_director=auto_director,
         enable_explainer=enable_explainer,
+        story_title=str(sb.get("title") or ""),
+        story_genre=str(sb.get("genre") or ""),
     )
 
     est_dur = round(float(sb.get("totalDurationSec") or sum(float(b.get("durationSec") or 2.2) for b in (sb.get("beats") or []))), 1)
@@ -970,7 +951,7 @@ def build_universal_prompt_blueprint(
             '  - `{"type": "stat_counter", "label": "TẢI TRỌNG", "value": 150, "unit": "%"}`\n'
             '  - `{"type": "callout_badge", "label": "ĐẦU CÁNH UỐN 7M", "position": "top_right"}`\n'
             '  - `{"type": "definition_card", "term": "LỰC NÂNG", "description": "Chênh lệch áp suất giúp nâng thân máy bay."}`\n'
-            '  - `{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}`\n'
+            '  - `{"type": "chapter_stamp", "label": "<cụm từ có trong tiêu đề hoặc lời thoại>"}`\n'
             "- **`highlightWords[]`:** Danh sách 1–3 từ khóa đắt giá trong câu để phụ đề Kinetic nổi bật.\n"
         )
         base["mode"] = "3d"
@@ -1026,7 +1007,7 @@ def build_universal_prompt_blueprint(
                     "text": "Bạn có biết một chi tiết nhỏ này thay đổi hoàn toàn lịch sử hàng không?",
                 },
                 "highlightWords": ["chi tiết", "lịch sử"],
-                "explainerOverlays": [{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}],
+                "explainerOverlays": [],
                 "camera": {"moveType": "dolly_in", "framing": "wide_establishing", "shotStyle": "standard"},
                 "staging": [{"characterId": "char_1", "localPos": [0.0, 0.0, 1.2], "pose": "explaining"}],
                 "bgmMood": "explainer_bright",

@@ -29,6 +29,8 @@ from backend.core.asset_scene_compiler import (
     GEMINI_GENERATE_CONTENT_URL,
     build_parallax_backdrop_layers,
     compile_real_prop_to_object3d,
+    default_scenery_props_for_ground_type,
+    extract_visual_prop_hints_from_text,
     infer_beat_vfx_effects,
     infer_environment_spec,
     is_surface_or_sky_descriptor,
@@ -60,6 +62,7 @@ from backend.director_v7.schemas import (
     SurfacePatternV7,
     TopologyTypeV7,
     TwoHandActionKindV7,
+    is_audio_locked_storyboard_v7,
 )
 
 logger = logging.getLogger(__name__)
@@ -144,11 +147,14 @@ _SHOT_CAMERA_PRESETS: Dict[str, Dict[str, Any]] = {
 _TOPOLOGY_STRING_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "enclosed_box": {
         "type": "enclosed_box",
-        "dimensions": [12.0, 7.0, 14.0],
-        "ceilingStyle": "flat",
-        "floorSurface": {"pattern": "solid", "baseColor": "#8B8177", "accentColor": "#A89D91", "scale": 1.5},
-        "wallSurface": {"pattern": "solid", "baseColor": "#77716B", "accentColor": "#938B82", "scale": 1.4},
-        "ceilingSurface": {"pattern": "solid", "baseColor": "#81796F", "accentColor": "#938B82", "scale": 1.2},
+        "dimensions": [14.0, 7.5, 16.0],
+        "ceilingStyle": "open_rafters",
+        "openings": [
+            {"wall": "back", "shape": "arch", "position": [0.0, 3.6], "size": [3.2, 2.6], "frameColor": "#451A03", "mullions": 2}
+        ],
+        "floorSurface": {"pattern": "wood_planks", "baseColor": "#8B5E3C", "accentColor": "#5C3D24", "scale": 1.5},
+        "wallSurface": {"pattern": "wood_planks", "baseColor": "#9A6B46", "accentColor": "#6B4423", "scale": 1.4},
+        "ceilingSurface": {"pattern": "wood_planks", "baseColor": "#6B4423", "accentColor": "#451A03", "scale": 1.2},
     },
     "open_horizon": {
         "type": "open_horizon",
@@ -227,7 +233,7 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
     def _topology_for_ground_type(gt: str) -> str:
         if gt == "space_void":
             return "aerial_void"
-        if gt in ("beach_sand_ocean", "asphalt_city", "cracked_earth", "forest_grass"):
+        if gt in ("beach_sand_ocean", "water_lake", "asphalt_city", "cracked_earth", "forest_grass", "historic_courtyard"):
             return "open_horizon"
         return "enclosed_box"
 
@@ -252,6 +258,24 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
                     "baseColor": env_spec.get("groundColor") or "#F3D39C",
                     "accentColor": "#E5B974",
                     "scale": 1.6,
+                }
+            elif ground_type == "water_lake":
+                expanded["groundStyle"] = "water_ripples"
+                expanded["horizonProfile"] = "mountains"
+                expanded["floorSurface"] = {
+                    "pattern": "water_ripples",
+                    "baseColor": env_spec.get("groundColor") or "#0E7490",
+                    "accentColor": "#5EEAD4",
+                    "scale": 1.6,
+                }
+            elif ground_type == "historic_courtyard":
+                expanded["groundStyle"] = "flat"
+                expanded["horizonProfile"] = "mountains"
+                expanded["floorSurface"] = {
+                    "pattern": "stone_blocks",
+                    "baseColor": env_spec.get("groundColor") or "#A16207",
+                    "accentColor": "#D97706",
+                    "scale": 1.5,
                 }
             elif ground_type == "asphalt_city":
                 expanded["groundStyle"] = "road_marked"
@@ -310,15 +334,16 @@ def _expand_topology_from_string_or_dict(raw_topo: Any, zone_hint: Dict[str, Any
                 expanded["floorSurface"]["pattern"] = "tiles"
                 expanded["wallSurface"]["pattern"] = "solid"
                 expanded["ceilingStyle"] = "flat"
-        # Semantic defaults above choose a suitable material family; the input zone
-        # palette always supplies its final colors so no prior topic's grade leaks in.
-        if pal.get("floor") and expanded.get("floorSurface"):
+    # Semantic defaults above choose a suitable material family; the input zone
+        # palette always supplies its final colors (unless it is just a gray placeholder).
+        _neutral_pal = {"#777777", "#888888", "#aaaaaa", "#77716b", "#8b8177", "#81796f", "#938b82", "#a89d91"}
+        if pal.get("floor") and expanded.get("floorSurface") and pal["floor"].lower() not in _neutral_pal:
             expanded["floorSurface"]["baseColor"] = pal["floor"]
-        if pal.get("accent") and expanded.get("floorSurface"):
+        if pal.get("accent") and expanded.get("floorSurface") and pal["accent"].lower() not in _neutral_pal:
             expanded["floorSurface"]["accentColor"] = pal["accent"]
-        if pal.get("wall") and expanded.get("wallSurface"):
+        if pal.get("wall") and expanded.get("wallSurface") and pal["wall"].lower() not in _neutral_pal:
             expanded["wallSurface"]["baseColor"] = pal["wall"]
-        if pal.get("trim") and expanded.get("wallSurface"):
+        if pal.get("trim") and expanded.get("wallSurface") and pal["trim"].lower() not in _neutral_pal:
             expanded["wallSurface"]["accentColor"] = pal["trim"]
         return expanded
 
@@ -429,7 +454,9 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
             c["outfitStyle"] = "modern_suit"
         elif any(k in appearance_str for k in ("kỹ sư", "engineer", "worker", "công nhân", "builder", "vest bảo hộ")):
             c["outfitStyle"] = "worker_vest"
-        elif any(k in appearance_str for k in ("king", "vua", "tướng", "soldier", "lính", "chiến binh", "cảnh sát", "police", "armor")):
+        elif any(k in appearance_str for k in ("king", "vua", "lê lợi", "lê thái tổ", "hoàng đế", "long quân", "hoàng hậu", "công chúa", "lê thận", "ngư dân", "nông dân", "cổ trang", "tiên")):
+            c["outfitStyle"] = "historical_tunic"
+        elif any(k in appearance_str for k in ("tướng", "soldier", "lính", "chiến binh", "nghĩa quân", "cảnh sát", "police", "armor")):
             c["outfitStyle"] = "armor_uniform"
         elif any(k in appearance_str for k in ("t-shirt", "áo phông", "áo thun", "sơ mi", "shirt", "casual", "du lịch", "bãi biển", "beach", "tourist", "shorts")):
             c["outfitStyle"] = "casual_street"
@@ -440,6 +467,12 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
     if not c.get("headgear"):
         if any(k in appearance_str for k in ("kỹ sư", "engineer", "builder", "hard_hat", "mũ bảo hộ")):
             c["headgear"] = "hard_hat"
+        elif any(k in appearance_str for k in ("vua", "lê thái tổ", "hoàng đế", "king", "crown", "long quân")):
+            c["headgear"] = "crown"
+        elif any(k in appearance_str for k in ("lê lợi", "tướng", "nghĩa quân", "turban", "khăn đóng")):
+            c["headgear"] = "turban"
+        elif any(k in appearance_str for k in ("lê thận", "ngư dân", "nông dân", "nón", "conical_hat")):
+            c["headgear"] = "conical_hat"
         elif any(k in appearance_str for k in ("glasses", "đeo kính", "kính cận", "kính trắng", "mắt kính", "tiến sĩ", "bác sĩ", "scientist", "doctor")):
             c["headgear"] = "glasses"
         elif any(k in appearance_str for k in ("mũ lưỡi trai", "cap", "pilot", "captain", "thuyền trưởng")):
@@ -473,6 +506,14 @@ def _enrich_cast_member_dna(c: Dict[str, Any], idx: int) -> Dict[str, Any]:
             c["primaryColor"] = "#F8FAFC"
             c.setdefault("secondaryColor", "#1E3A8A")
             c.setdefault("accentColor", "#0284C7")
+        elif c["outfitStyle"] == "historical_tunic":
+            c["primaryColor"] = char_pal.get("wall") or ("#B45309" if any(k in appearance_str for k in ("vua", "lê lợi", "long quân")) else "#0F766E")
+            c.setdefault("secondaryColor", "#FEF3C7")
+            c.setdefault("accentColor", "#FACC15")
+        elif c["outfitStyle"] == "armor_uniform":
+            c["primaryColor"] = char_pal.get("wall") or "#991B1B"
+            c.setdefault("secondaryColor", "#475569")
+            c.setdefault("accentColor", "#FACC15")
         elif any(k in appearance_str for k in ("áo vàng", "yellow shirt", "áo cam", "orange shirt", "hawaii")):
             c["primaryColor"] = "#F59E0B"
         elif any(k in appearance_str for k in ("áo đỏ", "red")):
@@ -538,6 +579,11 @@ def _compile_procedural_3d_zone(
         for item in as_list(zone.get(k)):
             if item is not None and str(item).strip():
                 zone_base_hints.append(item)
+    # Extract concrete visual props from freeform `visual_prompt` / `visualPrompt` / `description`
+    zone_desc_txt = " ".join(str(zone.get(k) or "") for k in ("description", "visual_prompt", "visualPrompt", "setting")).strip()
+    if zone_desc_txt and not zone_base_hints:
+        for hint_label in extract_visual_prop_hints_from_text(zone_desc_txt):
+            zone_base_hints.append(hint_label)
 
     zone_base_keys: set[str] = set()
     unique_base_hints: List[Any] = []
@@ -563,6 +609,17 @@ def _compile_procedural_3d_zone(
         for vp in as_list(vis.get("props") or rb.get("keyProps")):
             if vp is not None and str(vp).strip():
                 cands.append(vp)
+        vp_text = str(
+            rb.get("visual_prompt")
+            or rb.get("visualPrompt")
+            or vis.get("visual_prompt")
+            or vis.get("visualPrompt")
+            or vis.get("actionDescription")
+            or ""
+        ).strip()
+        if vp_text and not cands:
+            for hint_label in extract_visual_prop_hints_from_text(vp_text):
+                cands.append(hint_label)
         for stage in as_list(rb.get("staging")):
             stage_obj = as_dict(stage)
             action = as_dict(stage_obj.get("twoHandAction"))
@@ -635,8 +692,24 @@ def _compile_procedural_3d_zone(
                 slot += 1
                 compiled = True
 
-        # Empty zones stay visually quiet and use their own topology/palette. Do not
-        # seed them with category props such as screens, coffee cups, or aircraft.
+        # Seed authentic groundType scenery ONLY for underspecified / non-empty narrative zones
+        # (preserves explicit native `objects3D: []` tests while ensuring freeform stories aren't bare!).
+        if len(objs) < 2 and (bool(zone.get("_autoCreatedZone")) or bool(zone_desc_txt) or bool(raw_beats_in_zone)):
+            is_explicit_native_box = (
+                bool(zone.get("_explicitTopologyDict"))
+                and not zone_desc_txt
+                and not zone_base_hints
+                and not beat_only_map
+            )
+            if not is_explicit_native_box:
+                for def_prop in default_scenery_props_for_ground_type(ground_type):
+                    if len(objs) >= 2:
+                        break
+                    synthesized = compile_real_prop_to_object3d(def_prop, len(objs), zone_idx, pal, ai_svg_map=ai_svg_map)
+                    if synthesized["id"] not in existing_ids:
+                        objs.append(synthesized)
+                        existing_ids.add(synthesized["id"])
+                        compiled = True
 
     # Attach real parallax `backdropSvg` / `backdropLayers` (clean illustration, ZERO giant text board!)
     bl = list(zone.get("backdropLayers") or []) if isinstance(zone.get("backdropLayers"), list) else []
@@ -676,7 +749,7 @@ def _compile_procedural_3d_zone(
     # Use a cached Gemini scene illustration only for custom locations outside the procedural kit.
     # It is mounted behind this zone's props, so it cannot leak into another zone or beat.
     zone_visual_description = " ".join(
-        str(zone.get(k) or "") for k in ("name", "description", "visualDescription")
+        str(zone.get(k) or "") for k in ("visual_prompt", "visualPrompt", "description", "visualDescription", "name")
     ).strip()
     if zone_visual_description:
         bg_svg = load_cached_visual_svgs(
@@ -918,38 +991,108 @@ def _convert_svg_scenery_layers(layers: Any, zone_idx: int) -> Tuple[List[Dict[s
 
 def _split_vietnamese_clauses(text: str, target_segments: int) -> List[str]:
     """Splits a long narration/dialogue string cleanly into `target_segments` snappy Vietnamese beats."""
-    clean = re.sub(r"\s+", " ", str(text or "")).strip()
-    if not clean or target_segments <= 1:
-        return [clean] if clean else []
+    raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return []
+    clean = re.sub(r"\s+", " ", raw).strip()
+    if target_segments <= 1:
+        return [clean]
 
-    # 1. Try splitting at strong sentence delimiters first
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?…])\s+", clean) if s.strip()]
-    if len(sentences) >= target_segments:
-        # Pack evenly into `target_segments`
-        out: List[str] = []
-        per = len(sentences) / float(target_segments)
-        for i in range(target_segments):
-            s0 = int(round(i * per))
-            s1 = int(round((i + 1) * per)) if i < target_segments - 1 else len(sentences)
-            chunk = " ".join(sentences[s0:max(s0 + 1, s1)]).strip()
-            if chunk:
-                out.append(chunk)
-        return out or [clean]
+    def _pack_parts(parts: List[str], n: int) -> List[str]:
+        items = [re.sub(r"\s+", " ", p).strip() for p in parts if p and p.strip()]
+        if not items or n <= 1 or len(items) <= 1:
+            return items or [clean]
+        n_eff = min(n, len(items))
+        # Balance packed chunks by word count so tiny intro clauses ("Vào thế kỷ XV,")
+        # aren't isolated into 3-word micro-beats!
+        total_words = sum(max(1, len(it.split())) for it in items)
+        target_words = max(5.0, total_words / float(n_eff))
+        packed: List[str] = []
+        buf: List[str] = []
+        buf_words = 0
+        for idx_p, it in enumerate(items):
+            rem_items = len(items) - idx_p
+            rem_slots = n_eff - len(packed)
+            w_cnt = max(1, len(it.split()))
+            if buf and rem_slots > 1 and ((rem_items < rem_slots and buf_words >= 2) or (buf_words >= 5 and (buf_words + w_cnt > target_words * 1.15 or rem_items == rem_slots))):
+                packed.append(" ".join(buf).strip())
+                buf = [it]
+                buf_words = w_cnt
+            else:
+                buf.append(it)
+                buf_words += w_cnt
+        if buf:
+            packed.append(" ".join(buf).strip())
+        return packed or [clean]
 
-    # 2. Try splitting at commas/semicolons/colons
-    clauses = [c.strip() for c in re.split(r"(?<=[,;:])\s+", clean) if c.strip()]
-    if len(clauses) >= target_segments:
+    def _split_by_regex(src: str, pattern: re.Pattern[str], *, outside_quotes_only: bool) -> List[str]:
+        if not outside_quotes_only:
+            out: List[str] = []
+            last = 0
+            for m in pattern.finditer(src):
+                part = src[last:m.start()].strip() if m.groupdict().get("drop") else src[last:m.end()].strip()
+                if part:
+                    out.append(part)
+                last = m.end()
+            tail = src[last:].strip()
+            if tail:
+                out.append(tail)
+            return out or [src]
+
+        quote_active: List[bool] = [False] * len(src)
+        straight_open = False
+        curly_depth = 0
+        for idx, ch in enumerate(src):
+            in_q = straight_open or (curly_depth > 0)
+            quote_active[idx] = in_q
+            if ch == '"':
+                straight_open = not straight_open
+            elif ch in ("“", "«"):
+                curly_depth += 1
+            elif ch in ("”", "»"):
+                curly_depth = max(0, curly_depth - 1)
+
         out = []
-        per = len(clauses) / float(target_segments)
-        for i in range(target_segments):
-            c0 = int(round(i * per))
-            c1 = int(round((i + 1) * per)) if i < target_segments - 1 else len(clauses)
-            chunk = " ".join(clauses[c0:max(c0 + 1, c1)]).strip()
-            if chunk:
-                out.append(chunk)
-        return out or [clean]
+        last = 0
+        for m in pattern.finditer(src):
+            # Inspect quote state after closing delimiter/whitespace so `"Sentence." Next` splits cleanly
+            # while commas inside `"Phrase, continued"` remain protected until outside-quote boundaries.
+            pos = max(0, min(len(src) - 1, m.end() - 1))
+            if quote_active[pos]:
+                continue
+            part = src[last:m.start()].strip() if m.groupdict().get("drop") else src[last:m.end()].strip()
+            if part:
+                out.append(part)
+            last = m.end()
+        tail = src[last:].strip()
+        if tail:
+            out.append(tail)
+        return out or [src]
 
-    # 3. Balanced word split (ensuring natural 6–14 word chunks)
+    # 1. Respect explicit line breaks first (before flattening whitespace)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in raw.split("\n") if ln.strip()]
+    if len(lines) >= target_segments:
+        return _pack_parts(lines, target_segments)
+
+    sentence_re = re.compile(r'(?:\.\.\.|…|[!?]+|(?<!\d)\.(?!\d))["”»]?\s+')
+    clause_re = re.compile(r'(?P<drop>\s+[—–]\s+)|[,;:]\s+')
+
+    # 2. Try strong sentence delimiters across explicit lines (preferring boundaries outside quotes)
+    for respect_quotes in (True, False):
+        sentences: List[str] = []
+        for ln in (lines or [clean]):
+            sentences.extend(_split_by_regex(ln, sentence_re, outside_quotes_only=respect_quotes))
+        if len(sentences) >= target_segments:
+            return _pack_parts(sentences, target_segments)
+
+        # 3. Split clauses using em-dash/en-dash, semicolons, colons, commas
+        clauses: List[str] = []
+        for sent in (sentences or [clean]):
+            clauses.extend(_split_by_regex(sent, clause_re, outside_quotes_only=respect_quotes))
+        if len(clauses) >= target_segments:
+            return _pack_parts(clauses, target_segments)
+
+    # 4. Balanced word split (ensuring natural 6–14 word chunks)
     words = clean.split()
     if len(words) <= 6:
         return [clean]
@@ -1247,6 +1390,7 @@ def _extract_scene_staging(
         scene.get("staging")
         or scene.get("actors")
         or scene.get("characters")
+        or scene.get("character")
         or scene.get("characterStates")
         or visual_obj.get("characters")
         or visual_obj.get("actors")
@@ -1455,6 +1599,7 @@ def normalize_external_v7_json(
     raw: Dict[str, Any],
     channel_brand: Optional[str] = None,
     enforce_shot_balance: bool = True,
+    preserve_beat_structure: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Universal pre-validation normalizer for external AI JSON -> native Engine V7 Storyboard.
@@ -1472,6 +1617,7 @@ def normalize_external_v7_json(
         raise ValueError("JSON đầu vào phải là một đối tượng `{...}`.")
 
     data = copy.deepcopy(raw)
+    effective_preserve_beats = bool(preserve_beat_structure) or is_audio_locked_storyboard_v7(raw)
     actions: List[str] = []
     normalized = False
 
@@ -1484,6 +1630,12 @@ def normalize_external_v7_json(
     story_meta = as_dict(data.get("meta"))
     story_genre = str(story_meta.get("genre") or data.get("genre") or "").strip()
     story_mood = str(story_meta.get("mood") or data.get("mood") or "").strip()
+    if not story_genre:
+        story_text_peek = f"{data.get('title') or ''} {json.dumps(data.get('scenes') or data.get('beats') or [], ensure_ascii=False)[:1800]}".lower()
+        if any(k in story_text_peek for k in ("sự tích", "truyền thuyết", "lịch sử", "cổ trang", "thế kỷ", "lê lợi", "nghĩa quân", "hoàng cung", "vua ", "triều đình")):
+            story_genre = "historical"
+        elif any(k in story_text_peek for k in ("kinh dị", "ma quái", "bóng trắng", "truyền thuyết đô thị", "rùng rợn")):
+            story_genre = "horror"
     if story_genre:
         data["genre"] = story_genre
     elif not data.get("genre"):
@@ -1499,7 +1651,8 @@ def normalize_external_v7_json(
     if not data.get("storyId"):
         data["storyId"] = str(data.get("projectId") or data.get("id") or "story_v7_imported")
     if not data.get("title"):
-        data["title"] = str(data.get("projectTitle") or data.get("videoTitle") or data.get("name") or "Infinite 3D Story")
+        _meta_d = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        data["title"] = str(data.get("projectTitle") or data.get("videoTitle") or data.get("name") or _meta_d.get("title") or _meta_d.get("projectTitle") or "Infinite 3D Story")
     if channel_brand and channel_brand.strip():
         data["channelBrand"] = channel_brand.strip()[:24]
     elif not data.get("channelBrand"):
@@ -1550,6 +1703,8 @@ def normalize_external_v7_json(
 
         if z.get("palette") is not None:
             z["palette"] = normalize_palette_to_dict(z.get("palette"))
+        if isinstance(z.get("topology"), dict) and z["topology"].get("type"):
+            z["_explicitTopologyDict"] = True
 
         topo_obj, topo_was_expanded = _expand_topology_from_string_or_dict(z.get("topology"), z)
         z["topology"] = topo_obj
@@ -1570,7 +1725,9 @@ def normalize_external_v7_json(
         for svg_key in ("customSvgSceneryLayers", "sceneryLayers", "svgLayers"):
             if isinstance(z.get(svg_key), list) and z[svg_key]:
                 bl, plane_objs = _convert_svg_scenery_layers(z[svg_key], zi)
-                z["backdropLayers"] = (list(z.get("backdropLayers") or []) if isinstance(z.get("backdropLayers"), list) else []) + bl
+                _cur_bl = list(z.get("backdropLayers") or []) if isinstance(z.get("backdropLayers"), list) else []
+                _seen_bl_ids = {str(x.get("id") or "") for x in _cur_bl if isinstance(x, dict) and x.get("id")}
+                z["backdropLayers"] = _cur_bl + [x for x in bl if not (isinstance(x, dict) and str(x.get("id") or "") in _seen_bl_ids)]
                 objs.extend(plane_objs)
                 actions.append(f"Chuyển đổi {len(bl)} lớp `{svg_key}` trong zone '{zid}' -> `backdropLayers` & `objects3D`.")
                 normalized = True
@@ -1663,6 +1820,57 @@ def normalize_external_v7_json(
                 target_z["objects3D"].extend(plane_objs)
                 normalized = True
 
+    # Auto-register per-scene zones when external scenes provide distinct `visual_prompt` /
+    # `visualPrompt` / `setting` / `location` descriptions WITHOUT explicit `world.zones[]`!
+    if not norm_zones and raw_items:
+        seen_scene_desc: Dict[str, str] = {}
+        for si, sc in enumerate(raw_items):
+            if sc.get("zoneId") or sc.get("locationId") or sc.get("zone"):
+                continue
+            sc_vis_txt = str(
+                sc.get("visual_prompt")
+                or sc.get("visualPrompt")
+                or sc.get("setting")
+                or sc.get("location")
+                or sc.get("background")
+                or as_dict(sc.get("visual")).get("visual_prompt")
+                or as_dict(sc.get("visual")).get("actionDescription")
+                or ""
+            ).strip()
+            if not sc_vis_txt:
+                continue
+            dedupe_k = " ".join(sc_vis_txt.lower().split())[:140]
+            if dedupe_k in seen_scene_desc:
+                sc["zoneId"] = seen_scene_desc[dedupe_k]
+                continue
+            sz_id = str(sc.get("sceneId") or sc.get("id") or f"zone_scene_{si + 1}")
+            if not sz_id.startswith("zone_"):
+                sz_id = f"zone_scene_{si + 1}_{re.sub(r'[^a-z0-9_]+', '_', sz_id.lower()).strip('_')[:16]}"
+            zone_hint = {
+                "id": sz_id,
+                "name": str(sc.get("title") or sc_vis_txt[:48]),
+                "description": sc_vis_txt,
+                "visual_prompt": sc_vis_txt,
+                "_storyGenre": story_genre,
+                "_storyMood": story_mood,
+                "_autoCreatedZone": True,
+                "keyProps": extract_visual_prop_hints_from_text(sc_vis_txt),
+            }
+            topo_obj, _ = _expand_topology_from_string_or_dict(sc.get("topology"), zone_hint)
+            norm_zones.append({
+                **zone_hint,
+                "topology": topo_obj,
+                "atmosphere": sc.get("atmosphere") if isinstance(sc.get("atmosphere"), dict) else {},
+                "objects3D": _convert_custom_3d_blocks_to_objects3d(sc.get("custom3DBlocks"), si),
+                "modifiers": [],
+            })
+            zone_ids_seen.add(sz_id)
+            seen_scene_desc[dedupe_k] = sz_id
+            sc["zoneId"] = sz_id
+            normalized = True
+        if norm_zones:
+            actions.append(f"Tự động dựng {len(norm_zones)} zone 3D riêng biệt từ `visual_prompt`/`setting` của từng cảnh.")
+
     if not norm_zones:
         norm_zones.append({
             "id": "zone_default",
@@ -1736,6 +1944,8 @@ def normalize_external_v7_json(
         )
         z.pop("_storyGenre", None)
         z.pop("_storyMood", None)
+        z.pop("_explicitTopologyDict", None)
+        z.pop("_autoCreatedZone", None)
         if was_compiled:
             procedural_compiled_zones += 1
             normalized = True
@@ -1784,6 +1994,62 @@ def normalize_external_v7_json(
         scene_staging = _extract_scene_staging(sc, cast_name_to_id=cast_name_to_id)
         if any(k in sc for k in ("actors", "characters", "characterStates")) and "staging" not in sc:
             normalized = True
+        # [auto-stage cast fallback]
+        if (
+            not scene_staging
+            and cast_id_list
+            and "staging" not in sc
+            and not sc.get("actors")
+            and not sc.get("characters")
+            and not sc.get("characterStates")
+        ):
+            import unicodedata as _ud
+
+            def _fold_vi(s: str) -> str:
+                s_n = _ud.normalize("NFKD", str(s or "").replace("đ", "d").replace("Đ", "D"))
+                return "".join(ch for ch in s_n if not _ud.combining(ch)).lower()
+
+            _vis_d = as_dict(sc.get("visual"))
+            _scene_blob = _fold_vi(" ".join([
+                str(sc.get("title") or ""),
+                str(sc.get("chapter") or ""),
+                str(sc.get("location") or ""),
+                str(sc.get("narration") or ""),
+                str(sc.get("description") or ""),
+                str(sc.get("visual_prompt") or sc.get("visualPrompt") or ""),
+                str(_vis_d.get("actionDescription") or ""),
+                str(_vis_d.get("setting") or ""),
+            ]))
+            _matched_cids: List[str] = []
+            _aliases = sorted(
+                ((str(k), str(v)) for k, v in cast_name_to_id.items() if k and v and len(str(k).strip()) >= 3),
+                key=lambda kv: len(kv[0]),
+                reverse=True,
+            )
+            for _alias_raw, _cid in _aliases:
+                _alias_f = _fold_vi(_alias_raw).strip()
+                if len(_alias_f) < 3 or _alias_f in ("narrator", "character", "nguoi dan chuyen"):
+                    continue
+                if re.search(rf"(?<!\w){re.escape(_alias_f)}(?!\w)", _scene_blob):
+                    if _cid not in _matched_cids:
+                        _matched_cids.append(_cid)
+                if len(_matched_cids) >= 3:
+                    break
+            if not _matched_cids:
+                _matched_cids = [cast_id_list[0]]
+            _pos_map = {
+                1: [(0.0, 0.0, 1.5)],
+                2: [(-0.85, 0.0, 1.5), (0.85, 0.0, 1.5)],
+                3: [(-1.2, 0.0, 1.5), (0.0, 0.0, 1.65), (1.2, 0.0, 1.5)],
+            }
+            _coords = _pos_map[min(3, len(_matched_cids))]
+            for _ci, _cid in enumerate(_matched_cids):
+                scene_staging.append({
+                    "characterId": _cid,
+                    "position": list(_coords[_ci]),
+                    "expression": "calm_smile",
+                })
+            normalized = True
         if "audio" in sc or "audioTracks" in sc or "speechSegments" in sc or "voiceover" in sc:
             normalized = True
 
@@ -1796,48 +2062,74 @@ def normalize_external_v7_json(
                 fallback_line = t_cand if (t_cand and not _DUMMY_SPEECH_RE.match(t_cand)) else f"Diễn biến tại {zones_by_id_norm.get(zid, {}).get('name', 'bối cảnh')}."
             speech_items = [{"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": fallback_line, "durationSec": None}]
 
-        # Expand long single speech items into snappy 1.5–2.8s sub-beats!
-        # Preserve exact 1-to-1 beat count when JSON already supplies >= 8 paced `beats[]` (e.g. 17-beat UniversalShortsV1)!
+        # Expand long single speech items into snappy 1.5–2.8s sub-beats ONLY during initial import
+        # (NEVER re-split after TTS/audio locking or when preserve_beat_structure is enabled!)
         expanded_sub_speeches: List[Dict[str, Any]] = []
         per_item_est = scene_dur / float(max(1, len(speech_items)))
-        for item in speech_items:
-            item_dur = safe_float(item.get("durationSec"), per_item_est, 0.8, 30.0)
-            words_n = len(str(item.get("text") or "").split())
-            should_split = (
-                (item_dur > 6.5)
-                if already_paced_beats
-                else (item_dur > 3.5 or (using_external_scenes and words_n > 22))
-            )
-            if should_split:
-                # Target ~2.2s per V7 beat (strictly inside 1.5–2.8s rhythm!)
-                n_chunks = max(2, int(round(max(item_dur / 2.2, words_n / 13.0))))
-                n_chunks = min(6, n_chunks)
-                clauses = _split_vietnamese_clauses(item["text"], n_chunks)
-                sub_dur = max(1.5, min(2.8, item_dur / float(max(1, len(clauses)))))
-                if len(clauses) > 1:
-                    split_occurred = True
-                    normalized = True
-                for cl in clauses:
+        if effective_preserve_beats:
+            raw_sp = sc.get("speech") if isinstance(sc.get("speech"), dict) else None
+            if raw_sp is not None:
+                sp_mode = "dialogue" if str(raw_sp.get("mode") or "narrator").strip().lower() == "dialogue" else "narrator"
+                sp_id = str(raw_sp.get("speakerId") or "").strip() if sp_mode == "dialogue" else None
+                locked_dur = safe_float(sc.get("durationSec"), per_item_est, 0.5, 12.0)
+                expanded_sub_speeches.append({
+                    "mode": sp_mode,
+                    "speakerId": sp_id or None,
+                    "lipSyncTargetId": (str(raw_sp.get("lipSyncTargetId") or sp_id or "").strip() or None) if sp_mode == "dialogue" else None,
+                    "text": str(raw_sp.get("text") or "").strip(),
+                    "durationSec": round(locked_dur, 3),
+                    "audioDurationSec": raw_sp.get("audioDurationSec"),
+                    "actualDurationSec": raw_sp.get("actualDurationSec"),
+                })
+            else:
+                first_item = speech_items[0]
+                locked_dur = safe_float(sc.get("durationSec") or first_item.get("durationSec"), per_item_est, 0.5, 12.0)
+                expanded_sub_speeches.append({
+                    "mode": first_item["mode"],
+                    "speakerId": first_item["speakerId"] if first_item["mode"] == "dialogue" else None,
+                    "lipSyncTargetId": first_item["lipSyncTargetId"] if first_item["mode"] == "dialogue" else None,
+                    "text": first_item["text"],
+                    "durationSec": round(locked_dur, 3),
+                })
+        else:
+            for item in speech_items:
+                item_dur = safe_float(item.get("durationSec"), per_item_est, 0.8, 30.0)
+                words_n = len(str(item.get("text") or "").split())
+                should_split = (
+                    (item_dur > 6.5)
+                    if already_paced_beats
+                    else (item_dur > 3.5 or (using_external_scenes and words_n > 22))
+                )
+                if should_split:
+                    # Target ~2.2s per V7 beat (strictly inside 1.5–2.8s rhythm!)
+                    n_chunks = max(2, int(round(max(item_dur / 2.2, words_n / 13.0))))
+                    n_chunks = min(6, n_chunks)
+                    clauses = _split_vietnamese_clauses(item["text"], n_chunks)
+                    sub_dur = max(1.5, min(2.8, item_dur / float(max(1, len(clauses)))))
+                    if len(clauses) > 1:
+                        split_occurred = True
+                        normalized = True
+                    for cl in clauses:
+                        expanded_sub_speeches.append({
+                            "mode": item["mode"],
+                            "speakerId": item["speakerId"] if item["mode"] == "dialogue" else None,
+                            "lipSyncTargetId": item["lipSyncTargetId"] if item["mode"] == "dialogue" else None,
+                            "text": cl,
+                            "durationSec": round(sub_dur, 2),
+                        })
+                else:
+                    # Preserve exact native beat duration if already valid V7, clamp to [1.5, 2.8] when splitting external scenes
+                    d_clamped = max(1.5, min(2.8, item_dur)) if (using_external_scenes and len(speech_items) > 1) else max(0.8, min(10.0, item_dur))
+                    if len(speech_items) > 1:
+                        split_occurred = True
+                        normalized = True
                     expanded_sub_speeches.append({
                         "mode": item["mode"],
                         "speakerId": item["speakerId"] if item["mode"] == "dialogue" else None,
                         "lipSyncTargetId": item["lipSyncTargetId"] if item["mode"] == "dialogue" else None,
-                        "text": cl,
-                        "durationSec": round(sub_dur, 2),
+                        "text": item["text"],
+                        "durationSec": round(d_clamped, 2),
                     })
-            else:
-                # Preserve exact native beat duration if already valid V7, clamp to [1.5, 2.8] when splitting external scenes
-                d_clamped = max(1.5, min(2.8, item_dur)) if (using_external_scenes and len(speech_items) > 1) else max(0.8, min(10.0, item_dur))
-                if len(speech_items) > 1:
-                    split_occurred = True
-                    normalized = True
-                expanded_sub_speeches.append({
-                    "mode": item["mode"],
-                    "speakerId": item["speakerId"] if item["mode"] == "dialogue" else None,
-                    "lipSyncTargetId": item["lipSyncTargetId"] if item["mode"] == "dialogue" else None,
-                    "text": item["text"],
-                    "durationSec": round(d_clamped, 2),
-                })
 
         # Ensure any dialogue speaker exists in cast[] (resolving name aliases cleanly!)
         for sub_sp in expanded_sub_speeches:
@@ -1943,7 +2235,15 @@ def normalize_external_v7_json(
 
         # Enrich staging poses & expressions from beat-level cues AND normalize ALL pose synonyms!
         beat_text_preview = " ".join(str(x.get("text") or "") for x in expanded_sub_speeches)
-        beat_action_blob = f"{visual_obj.get('actionDescription', '')} {beat_text_preview}".lower()
+        beat_vp_raw = str(
+            sc.get("visual_prompt")
+            or sc.get("visualPrompt")
+            or visual_obj.get("visual_prompt")
+            or visual_obj.get("visualPrompt")
+            or visual_obj.get("actionDescription")
+            or ""
+        ).strip()
+        beat_action_blob = f"{beat_vp_raw} {beat_text_preview}".lower()
         cutaway_info = _extract_cutaway_fields(sc)
         canonical_poses = {
             "cover_ears", "shield_head", "panic_fall", "point_up", "hold_tablet", "deep_breath", "idle_confident",
@@ -2134,6 +2434,10 @@ def normalize_external_v7_json(
                     "lipSyncTargetId": sub_sp["speakerId"],
                     "text": sub_sp["text"],
                 }
+            if sub_sp.get("audioDurationSec") is not None:
+                speech_clean["audioDurationSec"] = sub_sp["audioDurationSec"]
+            if sub_sp.get("actualDurationSec") is not None:
+                speech_clean["actualDurationSec"] = sub_sp["actualDurationSec"]
 
             beat_obj: Dict[str, Any] = {
                 "beatId": beat_id,
@@ -2166,6 +2470,15 @@ def normalize_external_v7_json(
                 "captions": copy.deepcopy(scene_captions) if len(expanded_sub_speeches) == 1 else [],
                 "rmsEnvelope": list(sc.get("rmsEnvelope") or []) if (len(expanded_sub_speeches) == 1 and isinstance(sc.get("rmsEnvelope"), list)) else [],
             }
+            if beat_vp_raw:
+                beat_obj["visualPrompt"] = beat_vp_raw
+            raw_fo = visual_obj.get("focusObject") or sc.get("focusObject")
+            if raw_fo is not None:
+                beat_obj["focusObject"] = raw_fo
+            if effective_preserve_beats and len(expanded_sub_speeches) == 1:
+                for timing_key in ("startSec", "endSec", "audioEndSec", "startFrame", "endFrame"):
+                    if sc.get(timing_key) is not None:
+                        beat_obj[timing_key] = sc.get(timing_key)
             norm_beats.append(beat_obj)
 
     # 6. Zero Empty Beats Guarantee (prevents `Storyboard V7 has no beats` forever!)
@@ -2191,7 +2504,7 @@ def normalize_external_v7_json(
 
     # 7. Guarantee Shot Variety (`>= 60%` 3D Spatial/Mechanism & max streak `<= 2`) when adapting external AI JSON!
     shot_adjustments = 0
-    if enforce_shot_balance and (using_external_scenes or split_occurred or normalized):
+    if enforce_shot_balance and not effective_preserve_beats and (using_external_scenes or split_occurred or normalized):
         norm_beats, shot_adjustments = _enforce_shot_variety_and_anti_streak(norm_beats)
         if shot_adjustments > 0:
             actions.append(f"Luân phiên {shot_adjustments} góc máy 3D để đạt chuẩn >= 60% Spatial/Mechanism và không lặp góc.")
@@ -2218,6 +2531,7 @@ def normalize_external_v7_json(
         "splitOccurred": split_occurred,
         "shotAdjustments": shot_adjustments,
         "proceduralCompiledZones": procedural_compiled_zones,
+        "preserveBeatStructure": effective_preserve_beats,
         "summary": summary,
         "actions": actions,
         "usedAiAutoAdapt": False,
@@ -2372,7 +2686,8 @@ async def ai_auto_adapt_to_v7_with_gemini(
                 },
             )
             if resp.status_code != 200:
-                logger.warning("Gemini V7 Auto-Adapt returned HTTP %s", resp.status_code)
+                _body = " ".join(str(getattr(resp, "text", "") or "").split())[:240]
+                logger.warning("Gemini V7 Auto-Adapt returned HTTP %s body=%r", resp.status_code, _body)
                 return None
             payload = resp.json()
             text = payload["candidates"][0]["content"]["parts"][0]["text"]
@@ -2382,7 +2697,18 @@ async def ai_auto_adapt_to_v7_with_gemini(
                     adapted = enforce_verbatim_speeches_on_v7(adapted, orig_speeches)
                 return adapted
     except Exception as exc:
-        logger.warning("Gemini V7 Auto-Adapt fallback failed cleanly (%s)", type(exc).__name__)
+        _resp = getattr(exc, "response", None)
+        _status = getattr(_resp, "status_code", None)
+        _body = ""
+        try:
+            if _resp is not None and hasattr(_resp, "text"):
+                _body = " ".join(str(_resp.text or "").split())[:240]
+        except Exception:
+            _body = ""
+        logger.warning(
+            "Gemini V7 Auto-Adapt fallback failed: %s%s body=%r (%s)",
+            type(exc).__name__, f" HTTP {_status}" if _status else "", _body, str(exc)[:160],
+        )
     return None
 
 
@@ -2391,6 +2717,7 @@ async def ai_upgrade_sparse_v7_with_gemini(
     raw_source: Dict[str, Any],
     channel_brand: str = "YTBER",
     timeout_sec: float = 24.0,
+    diagnostics: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Tier-2 AI Director Upgrade (runs ONLY when `GEMINI_API_KEY` is configured AND `autoDirector=True`
@@ -2402,6 +2729,8 @@ async def ai_upgrade_sparse_v7_with_gemini(
     """
     gemini_key = _resolve_gemini_api_key()
     if not gemini_key:
+        if diagnostics is not None:
+            diagnostics["error"] = "GEMINI_API_KEY chưa cấu hình — bỏ qua Tier-2 nâng cấp 3D"
         return None
 
     orig_beats = as_list(base_v7_sb.get("beats"))
@@ -2463,11 +2792,21 @@ async def ai_upgrade_sparse_v7_with_gemini(
                 },
             )
             if resp.status_code != 200:
+                body_snip = " ".join(str(getattr(resp, "text", "") or "").split())[:240]
+                logger.warning(
+                    "Gemini V7 Tier-2 visual upgrade skipped: HTTP %s body=%r",
+                    resp.status_code, body_snip,
+                )
+                if diagnostics is not None:
+                    diagnostics["error"] = f"HTTP {resp.status_code}: {body_snip[:140]}"
                 return None
             payload = resp.json()
             text = payload["candidates"][0]["content"]["parts"][0]["text"]
             upgraded = json.loads(text)
             if not isinstance(upgraded, dict):
+                logger.warning("Gemini V7 Tier-2 visual upgrade returned non-object JSON (%s)", type(upgraded).__name__)
+                if diagnostics is not None:
+                    diagnostics["error"] = f"Gemini trả JSON không phải object ({type(upgraded).__name__})"
                 return None
 
             merged = copy.deepcopy(base_v7_sb)
@@ -2484,14 +2823,38 @@ async def ai_upgrade_sparse_v7_with_gemini(
                     continue
                 if isinstance(uz.get("objects3D"), list) and len(uz["objects3D"]) > 0:
                     z["objects3D"] = uz["objects3D"]
-                if isinstance(uz.get("backdropLayers"), list) and len(uz["backdropLayers"]) > 0:
-                    z["backdropLayers"] = uz["backdropLayers"]
+                _has_src_bl = bool(isinstance(z.get("backdropLayers"), list) and len(z["backdropLayers"]) > 0) or any(
+                    isinstance(z.get(k), list) and len(z[k]) > 0 for k in ("customSvgSceneryLayers", "sceneryLayers", "svgLayers")
+                )
+                if not _has_src_bl and isinstance(uz.get("backdropLayers"), list) and len(uz["backdropLayers"]) > 0:
+                    _valid_bls = [
+                        bl_item for bl_item in uz["backdropLayers"]
+                        if isinstance(bl_item, dict) and isinstance(bl_item.get("svgMarkup"), str) and "<svg" in bl_item["svgMarkup"]
+                    ]
+                    if _valid_bls:
+                        z["backdropLayers"] = _valid_bls
 
             # Enforce 100% verbatim original Vietnamese speeches unconditionally!
             merged = enforce_verbatim_speeches_on_v7(merged, orig_speeches)
+            if diagnostics is not None:
+                diagnostics["used"] = True
+                diagnostics["zonesUpgraded"] = sorted(up_by_id.keys())
             return merged
     except Exception as exc:
-        logger.warning("Gemini V7 Tier-2 visual upgrade skipped cleanly (%s)", type(exc).__name__)
+        _resp = getattr(exc, "response", None)
+        _status = getattr(_resp, "status_code", None)
+        _body = ""
+        try:
+            if _resp is not None and hasattr(_resp, "text"):
+                _body = " ".join(str(_resp.text or "").split())[:240]
+        except Exception:
+            _body = ""
+        logger.warning(
+            "Gemini V7 Tier-2 visual upgrade skipped: %s%s body=%r (%s)",
+            type(exc).__name__, f" HTTP {_status}" if _status else "", _body, str(exc)[:180],
+        )
+        if diagnostics is not None:
+            diagnostics["error"] = f"{type(exc).__name__}" + (f" HTTP {_status}" if _status else "") + (f": {_body[:120]}" if _body else "")
     return None
 
 

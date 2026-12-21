@@ -269,6 +269,8 @@ def render_document_showcase_overlay(
       with a crisp soft drop shadow so 100% of text stays razor-sharp and NEVER gets occluded by hats/shoulders.
     """
     out = frame_rgba.convert("RGBA")
+    if not svg_markup and not str(label or "").strip():
+        return out
     x0 = int(rect.get("x0", 540))
     y0 = int(rect.get("y0", 300))
     rw = max(80, int(rect.get("width", 420)))
@@ -279,7 +281,7 @@ def render_document_showcase_overlay(
         width=rw,
         height=rh,
         fallback_kind="document",
-        fallback_label=label or "Tài liệu",
+        fallback_label=label,
     )
 
     # Soft grounded drop shadow behind foreground document card
@@ -515,9 +517,9 @@ def resolve_single_render_characters_v6(
 
 
 def render_cutaway_card(
-    theme: str = "tv_news",
+    theme: str = "",
     svg_markup: Optional[str] = None,
-    title: str = "TIN NÓNG",
+    title: str = "",
     beat_local_sec: float = 0.6,
     beat_duration_sec: float = 2.4,
     width: int = 1080,
@@ -528,16 +530,17 @@ def render_cutaway_card(
       Supports 4 vivid animated full-screen themes (`tv_news`, `polaroid_flash`,
       `blueprint_chart`, `cctv_monitor`) to multiply shot variety across long stories!
     """
-    th = str(theme or "tv_news").strip().lower()
+    th = str(theme or "").strip().lower()
     if th not in ("tv_news", "polaroid_flash", "blueprint_chart", "cctv_monitor"):
-        th = "tv_news"
+        # Missing/unknown theme is a transparent neutral frame, not an invented news scene.
+        return Image.new("RGBA", (width, height), (0, 0, 0, 0))
     dur = max(0.4, float(beat_duration_sec))
     t = max(0.0, float(beat_local_sec))
     u = max(0.0, min(1.0, t / dur))
-    label = str(title or "TIN NÓNG").strip()[:44]
+    label = str(title or "").strip()
 
     if th == "tv_news":
-        # Classic dark studio backdrop + centered vintage CRT TV + live scanlines + red TIN NÓNG ticker!
+        # Neutral studio backdrop + centered CRT display; optional ticker copy is script-authored.
         img = Image.new("RGBA", (width, height), (18, 22, 36, 255))
         draw = ImageDraw.Draw(img, "RGBA")
         # Studio radial accent glow behind TV
@@ -561,23 +564,36 @@ def render_cutaway_card(
         draw.rounded_rectangle([sx0, sy0, sx1, sy1], radius=24, fill=(224, 236, 248, 255), outline=(18, 16, 20, 255), width=8)
 
         art_w, art_h = max(80, sx1 - sx0 - 36), max(80, sy1 - sy0 - 36)
-        art = rasterize_svg_to_rgba_wh(svg_markup, width=art_w, height=art_h, fallback_kind="tv_news", fallback_label=label)
+        art = (
+            rasterize_svg_to_rgba_wh(svg_markup, width=art_w, height=art_h, fallback_kind="tv_news", fallback_label=label)
+            if svg_markup
+            else Image.new("RGBA", (art_w, art_h), (0, 0, 0, 0))
+        )
         img.alpha_composite(art, (sx0 + 18, sy0 + 18))
 
         # Subtle CRT scanlines
         for yy in range(sy0 + 4, sy1, 8):
             draw.line([(sx0 + 4, yy), (sx1 - 4, yy)], fill=(12, 18, 30, 34), width=2)
 
-        # Red breaking news ticker (`TIN NÓNG`) scrolling along lower TV bezel!
-        tick_y0 = sy1 + 10
-        tick_y1 = tv_y0 + tv_h - 18
-        draw.rounded_rectangle([sx0, tick_y0, sx1, tick_y1], radius=10, fill=(214, 34, 38, 255), outline=(18, 16, 20, 255), width=5)
-        badge_w = int((sx1 - sx0) * 0.28)
-        draw.rounded_rectangle([sx0 + 4, tick_y0 + 4, sx0 + badge_w, tick_y1 - 4], radius=8, fill=(255, 212, 64, 255))
-        f_badge = _load_vn_font(max(18, int(width * 0.028)))
-        draw.text((sx0 + 18, tick_y0 + 10), "TIN NÓNG", font=f_badge, fill=(20, 16, 18, 255))
-        scroll_x = sx0 + badge_w + 18 - int((u * 140) % 140)
-        draw.text((scroll_x, tick_y0 + 10), f"{label}  •  TRỰC TIẾP", font=f_badge, fill=(255, 255, 255, 255))
+        # Optional script-authored ticker only; absent text means no lower-third is drawn.
+        if label:
+            tick_y0 = sy1 + 10
+            tick_y1 = tv_y0 + tv_h - 18
+            draw.rounded_rectangle([sx0, tick_y0, sx1, tick_y1], radius=10, fill=(51, 65, 85, 255), outline=(18, 16, 20, 255), width=5)
+            font_size = max(12, int(width * 0.028))
+            f_badge = _load_vn_font(font_size)
+            available_w = max(1, sx1 - sx0 - 36)
+            while draw.textbbox((0, 0), label, font=f_badge)[2] > available_w and font_size > 12:
+                font_size -= 1
+                f_badge = _load_vn_font(font_size)
+            if draw.textbbox((0, 0), label, font=f_badge)[2] <= available_w:
+                draw.text(
+                    (sx0 + (sx1 - sx0) // 2, (tick_y0 + tick_y1) // 2),
+                    label,
+                    font=f_badge,
+                    fill=(255, 255, 255, 255),
+                    anchor="mm",
+                )
         return img
 
     if th == "polaroid_flash":
@@ -598,12 +614,20 @@ def render_cutaway_card(
         photo_pad = 36
         photo_h = int(ph * 0.72)
         cd.rectangle([photo_pad, photo_pad, pw - photo_pad, photo_pad + photo_h], fill=(216, 226, 238, 255), outline=(24, 20, 18, 255), width=6)
-        art = rasterize_svg_to_rgba_wh(svg_markup, width=pw - photo_pad * 2 - 12, height=photo_h - 12, fallback_kind="photo", fallback_label=label)
+        art = (
+            rasterize_svg_to_rgba_wh(svg_markup, width=pw - photo_pad * 2 - 12, height=photo_h - 12, fallback_kind="photo", fallback_label=label)
+            if svg_markup
+            else Image.new("RGBA", (pw - photo_pad * 2 - 12, photo_h - 12), (0, 0, 0, 0))
+        )
         card.alpha_composite(art, (photo_pad + 6, photo_pad + 6))
-        f_cap = _load_vn_font(max(24, int(width * 0.036)))
-        bb = cd.textbbox((0, 0), label, font=f_cap)
-        tw = bb[2] - bb[0]
-        cd.text(((pw - tw) // 2, photo_pad + photo_h + 26), label, font=f_cap, fill=(32, 28, 26, 255))
+        if label:
+            cap_size = max(14, int(width * 0.036))
+            f_cap = _load_vn_font(cap_size)
+            while cd.textbbox((0, 0), label, font=f_cap)[2] > pw - 36 and cap_size > 14:
+                cap_size -= 1
+                f_cap = _load_vn_font(cap_size)
+            if cd.textbbox((0, 0), label, font=f_cap)[2] <= pw - 36:
+                cd.text((pw // 2, photo_pad + photo_h + 26), label, font=f_cap, fill=(32, 28, 26, 255), anchor="mt")
 
         # Slight energetic bounce-in scale & -4° tilt
         pop = 0.86 + 0.14 * min(1.0, t / 0.22)
@@ -635,7 +659,11 @@ def render_cutaway_card(
         ch = int(height * 0.44)
         cx0 = (width - cw) // 2
         cy0 = int(height * 0.23)
-        art = rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="chart", fallback_label=label)
+        art = (
+            rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="chart", fallback_label=label)
+            if svg_markup
+            else Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        )
         reveal_frac = min(1.0, max(0.08, u / 0.65))
         reveal_w = max(8, int(round(cw * reveal_frac)))
         cropped = art.crop((0, 0, reveal_w, ch))
@@ -644,8 +672,14 @@ def render_cutaway_card(
             scan_x = cx0 + reveal_w
             draw.line([(scan_x, cy0), (scan_x, cy0 + ch)], fill=(116, 240, 255, 235), width=6)
 
-        f_hdr = _load_vn_font(max(24, int(width * 0.036)))
-        draw.text((64, 144), f"SƠ ĐỒ · {label.upper()}", font=f_hdr, fill=(214, 242, 255, 255))
+        if label:
+            hdr_size = max(14, int(width * 0.036))
+            f_hdr = _load_vn_font(hdr_size)
+            while draw.textbbox((0, 0), label, font=f_hdr)[2] > width - 128 and hdr_size > 14:
+                hdr_size -= 1
+                f_hdr = _load_vn_font(hdr_size)
+            if draw.textbbox((0, 0), label, font=f_hdr)[2] <= width - 128:
+                draw.text((64, 144), label, font=f_hdr, fill=(214, 242, 255, 255))
         return img
 
     # `cctv_monitor`: Full-frame security camera screen with 4 corner reticles, blinking ● REC & live timecode!
@@ -653,7 +687,11 @@ def render_cutaway_card(
     draw = ImageDraw.Draw(img, "RGBA")
     cw = int(width * 0.80)
     ch = int(height * 0.46)
-    art = rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="cctv", fallback_label=label)
+    art = (
+        rasterize_svg_to_rgba_wh(svg_markup, width=cw, height=ch, fallback_kind="cctv", fallback_label=label)
+        if svg_markup
+        else Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    )
     img.alpha_composite(art, ((width - cw) // 2, int(height * 0.24)))
 
     # Greenish CCTV scanline & reticle overlay
@@ -670,15 +708,14 @@ def render_cutaway_card(
         draw.line([(rx, ry), (rx + dx * arm, ry)], fill=(238, 255, 246, 235), width=7)
         draw.line([(rx, ry), (rx, ry + dy * arm)], fill=(238, 255, 246, 235), width=7)
 
-    f_rec = _load_vn_font(max(24, int(width * 0.036)))
-    blink_on = int(t * 2.5) % 2 == 0
-    if blink_on:
-        draw.ellipse([m + 18, m + 88, m + 50, m + 120], fill=(242, 38, 38, 255))
-    draw.text((m + 62, m + 86), "REC", font=f_rec, fill=(255, 245, 245, 255))
-    secs = int(t)
-    frames = int((t - secs) * 30)
-    tc = f"CAM-01  00:00:{secs:02d}:{frames:02d}"
-    draw.text((m + 18, height - 360), tc, font=f_rec, fill=(195, 255, 224, 240))
+    if label:
+        label_font_size = max(14, int(width * 0.028))
+        f_label = _load_vn_font(label_font_size)
+        while draw.textbbox((0, 0), label, font=f_label)[2] > width - 2 * m and label_font_size > 14:
+            label_font_size -= 1
+            f_label = _load_vn_font(label_font_size)
+        if draw.textbbox((0, 0), label, font=f_label)[2] <= width - 2 * m:
+            draw.text((m, height - 360), label, font=f_label, fill=(195, 255, 224, 240))
     return img
 
 
@@ -729,7 +766,7 @@ def compose_comic_trio(
 def compose_pip_monitor(
     main_rgba: Image.Image,
     pip_rgba: Image.Image,
-    label: str = "CAM-02",
+    label: str = "",
     beat_local_sec: float = 0.5,
     width: int = 1080,
     height: int = 1920,
@@ -757,11 +794,15 @@ def compose_pip_monitor(
     frame_layer.paste(inset, (px0 + 8, py0 + 8), inset)
     fd.rounded_rectangle([px0, py0, px0 + pip_w, py0 + pip_h], radius=20, outline=(18, 16, 20, 255), width=5)
 
-    # Blinking ● LIVE badge
-    if int(beat_local_sec * 2.5) % 2 == 0:
-        fd.ellipse([px0 + 18, py0 + 18, px0 + 34, py0 + 34], fill=(239, 68, 68, 255))
-    f_lbl = _load_vn_font(max(16, int(width * 0.022)))
-    fd.text((px0 + 40, py0 + 16), str(label or "CAM-02")[:14], font=f_lbl, fill=(255, 255, 255, 245))
+    clean_label = str(label or "").strip()
+    if clean_label:
+        label_size = max(12, int(width * 0.022))
+        f_lbl = _load_vn_font(label_size)
+        while fd.textbbox((0, 0), clean_label, font=f_lbl)[2] > pip_w - 32 and label_size > 12:
+            label_size -= 1
+            f_lbl = _load_vn_font(label_size)
+        if fd.textbbox((0, 0), clean_label, font=f_lbl)[2] <= pip_w - 32:
+            fd.text((px0 + 16, py0 + 16), clean_label, font=f_lbl, fill=(255, 255, 255, 245))
     return Image.alpha_composite(out, frame_layer)
 
 

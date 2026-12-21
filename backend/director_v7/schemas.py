@@ -285,20 +285,24 @@ class ModifierSpecV7(BaseModel):
     crackOffset: List[float] = Field(default_factory=lambda: [0.0, 0.35, 0.0])
     # `force_arrows_3d` params
     arrowPoints: Optional[List[List[float]]] = None
-    arrowColor: str = "#FACC15"
+    arrowColor: Optional[str] = None
     arrowCount: int = Field(default=6, ge=1, le=20)
     arrowLabel: Optional[str] = None
-    # `scale_ruler_compare` params
+    # `scale_ruler_compare` params (measurement text only when supplied by the script)
     rulerHeight: float = 4.2
-    rulerLabel: str = "7 m"
+    rulerLabel: Optional[str] = None
+    rulerValue: Optional[float] = None
+    rulerUnit: Optional[str] = None
+    label: Optional[str] = None
+    value: Optional[float] = None
     rulerOrientation: Literal["vertical", "horizontal"] = "vertical"
     rulerOffset: List[float] = Field(default_factory=lambda: [2.2, 0.0, 0.0])
-    # `diegetic_screen` params
+    # `diegetic_screen` params (empty by default; no invented metrics or labels)
     screenTitle: str = ""
-    fromValue: float = 0.0
-    toValue: float = 100.0
-    unit: str = "%"
-    maxGauge: float = 150.0
+    fromValue: Optional[float] = None
+    toValue: Optional[float] = None
+    unit: Optional[str] = None
+    maxGauge: Optional[float] = None
     statusLabel: Optional[str] = None
     countdownDots: int = Field(default=0, ge=0, le=5)
     beaconAlarm: bool = False
@@ -491,6 +495,7 @@ class BeatV7(BaseModel):
         default_factory=lambda: {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": ""}
     )
     camera: CameraDirectiveV7 = Field(default_factory=CameraDirectiveV7)
+    comparison: Optional[Dict[str, Any]] = None
     environment: Optional[Dict[str, Any]] = None
     staging: List[CharacterStagingV7] = Field(default_factory=list)
     crowdGroups: List[Dict[str, Any]] = Field(default_factory=list)
@@ -498,7 +503,7 @@ class BeatV7(BaseModel):
     activeModifiers: List[str] = Field(default_factory=list)
     modifierOverrides: List[Dict[str, Any]] = Field(default_factory=list)
     propOverrides: List[PropOverrideV7] = Field(default_factory=list)
-    topPillLabel: Optional[str] = None  # Crisp top yellow pill (`y ≈ 18%`, e.g. `"HƠN 7 MÉT"`)
+    topPillLabel: Optional[str] = None  # Optional short label authored from this beat's story data
     highlightWords: List[str] = Field(default_factory=list)
     explainerDisabled: bool = False
     explainerOverlays: List[Dict[str, Any]] = Field(default_factory=list)

@@ -5,8 +5,21 @@ import time
 import pytest
 
 from backend.core import asset_scene_compiler as compiler
-from backend.core.universal_adapter import adapt_to_v7
+from backend.core.universal_adapter import adapt_to_v7, detect_and_build_explainer_overlays
 from backend.main import app
+
+
+def test_universal_overlay_autodirector_never_invents_genre_stamps_or_definitions():
+    beat = {"speech": {"mode": "narrator", "text": "Tiếng bước chân vang lên trong hành lang tối."}}
+    overlays = detect_and_build_explainer_overlays(
+        beat,
+        beat_index=0,
+        total_beats=8,
+        mood_preset="horror_ambient",
+        story_title="",
+        story_genre="mystery",
+    )
+    assert overlays == []
 
 
 def test_svg_guardrail_rejects_text_and_sparse_geometry():
@@ -228,6 +241,12 @@ def test_v7_async_export_can_be_cancelled_before_audio_render():
         })
         assert started.status_code == 200, started.text
         job_id = started.json()["job_id"]
+        initial = client.get(f"/api/v1/director/v7/render-mp4/status/{job_id}")
+        assert initial.status_code == 200, initial.text
+        initial_job = initial.json()
+        assert initial_job.get("totalFrames") and initial_job["totalFrames"] > 0, initial_job
+        assert initial_job.get("phase") in {"queued", "preparing_audio"}, initial_job
+        assert initial_job.get("heartbeatAt") and initial_job.get("updatedAt"), initial_job
         cancelled = client.post(f"/api/v1/director/v7/render-mp4/cancel/{job_id}")
         assert cancelled.status_code == 200, cancelled.text
 

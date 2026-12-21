@@ -761,7 +761,8 @@ export function buildZoneTopologyV7(
       }
     });
   } else if (topo.type === 'windowed_interior') {
-    // Cabin floor + punched window wall + overhead bin + continuously scrolling exterior sky & clouds!
+    // Generic interior: data-authored openings are respected. Without them, use a
+    // broad flat architectural window (never an aircraft porthole or cabin props).
     const floor = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, D)), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -769,49 +770,19 @@ export function buildZoneTopologyV7(
 
     const ops = topo.openings?.length
       ? topo.openings
-      : [{ wall: 'back' as const, shape: 'oval' as const, position: [0, 2.35] as [number, number], size: [1.9, 2.4] as [number, number], frameColor: '#CBD5E1', mullions: 0 }];
+      : [{
+          wall: 'back' as const,
+          shape: 'rect' as const,
+          position: [0, H * 0.56] as [number, number],
+          size: [W * 0.58, H * 0.48] as [number, number],
+          frameColor: topo.wallSurface?.accentColor || '#64748B',
+          mullions: 2,
+        }];
 
-    const cabinWall = buildPunchedWall(W, H, ops, wallMat, bag);
-    cabinWall.position.set(0, 0, -1.5);
-    group.add(cabinWall);
-
-    // Overhead cabin compartment
-    const binMat = createToonMaterial('#F1F5F9', bag);
-    const bin = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(W, 0.85, 1.4)), binMat);
-    bin.position.set(0, H - 0.55, -0.8);
-    addToonOutline(bin, bag);
-    group.add(bin);
-
-    // Exterior 3D scrolling sky clouds & wing-tip glimpsed right outside the oval cutout!
-    const extGroup = new THREE.Group();
-    extGroup.position.set(0, 0, -4.5);
-    const cloudMat = createToonMaterial('#FFFFFF', bag);
-    const extClouds: THREE.Object3D[] = [];
-    for (let i = 0; i < 8; i++) {
-      const c = new THREE.Mesh(bag.trackGeometry(new THREE.SphereGeometry(0.95, 12, 10)), cloudMat);
-      c.scale.set(1.8, 0.7, 0.8);
-      c.position.set(-10 + i * 3.2, 2.4 + Math.sin(i * 1.7) * 0.7, -2.5 - (i % 3));
-      extGroup.add(c);
-      extClouds.push(c);
-    }
-    // Exterior flexing silhouette beam visible through window
-    const extWing = new THREE.Mesh(
-      bag.trackGeometry(new THREE.BoxGeometry(6.5, 0.22, 1.4)),
-      createToonMaterial('#E2E8F0', bag)
-    );
-    extWing.position.set(0.8, 1.65, -2.4);
-    addToonOutline(extWing, bag);
-    extGroup.add(extWing);
-    group.add(extGroup);
-
-    const scrollSpeed = topo.exteriorScrollSpeed ?? 3.5;
-    updaters.push((t) => {
-      for (let i = 0; i < extClouds.length; i++) {
-        const c = extClouds[i];
-        c.position.x = ((-10 + i * 3.2 - t * scrollSpeed) % 24 + 24) % 24 - 12;
-      }
-      extWing.rotation.z = Math.sin(t * 5.2) * 0.08 + 0.06;
-    });
+    const backWall = buildPunchedWall(W, H, ops.filter((opening) => opening.wall === 'back'), wallMat, bag);
+    // Keep architecture behind set objects/characters so it cannot swallow the 9:16 foreground.
+    backWall.position.set(0, 0, -D / 2);
+    group.add(backWall);
   }
 
   // Ambient 3D Particles

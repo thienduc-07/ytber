@@ -5,9 +5,8 @@
  *   1. `flex_bend`            — Real parabolic vertex bending of `flexRole` wings/beams/rods
  *   2. `crack_spread`         — Progressive `#18181D` jagged 3D crack extending across surface
  *   3. `force_arrows_3d`      — Animated 3D cel-shaded chevron arrows along a vector spline
- *   4. `scale_ruler_compare`  — Crisp yellow dimension ruler with tick marks & measurement badge
- *   5. `diegetic_screen`      — 3D standing LED monitor + rotating alarm beacon + live Canvas2D
- *                               gauge (`100% -> 150%`), line chart, or status card + `<BRAND>`!
+ *   4. `scale_ruler_compare`  — Neutral dimension ruler; labels/measurements come only from the storyboard
+ *   5. `diegetic_screen`      — Active-beat 3D display; title/chart/values come only from storyboard data
  */
 
 import * as THREE from 'three';
@@ -194,28 +193,23 @@ function buildCrackSpreadModifier(
 function buildForceArrowsModifier(
   spec: ModifierSpecV7,
   targetObj: AssembledObjectV7 | undefined,
-  bag: DisposableBag
+  bag: DisposableBag,
+  zoneAccent?: string,
 ): ActiveModifierHandleV7 {
   const group = new THREE.Group();
   group.name = `mod_arrows_${spec.id}`;
   const base = targetObj ? targetObj.basePosition.clone() : new THREE.Vector3();
   group.position.copy(base);
 
-  const pts = (
-    spec.arrowPoints?.length
-      ? spec.arrowPoints
-      : [
-          [-2.6, -1.2, 0.4],
-          [-1.5, 0.4, 0.4],
-          [0.0, 1.8, 0.4],
-          [1.5, 0.4, 0.4],
-          [2.6, -1.2, 0.4],
-        ]
-  ).map((p) => new THREE.Vector3(p[0], p[1], p[2]));
-  const curve = new THREE.CatmullRomCurve3(pts);
+  const pts = (spec.arrowPoints || []).map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  // Deny by default: a force vector needs an authored path; never invent its direction.
+  const hasAuthoredPath = pts.length >= 2;
+  const curve = hasAuthoredPath ? new THREE.CatmullRomCurve3(pts) : null;
 
   const count = Math.min(14, Math.max(2, spec.arrowCount ?? 6));
-  const arrowMat = createToonMaterial(spec.arrowColor || '#FACC15', bag);
+  const targetPart = targetObj?.spec.parts?.find((part) => part.accentColor || part.color);
+  const arrowColor = spec.arrowColor || zoneAccent || targetPart?.accentColor || targetPart?.color || '#64748B';
+  const arrowMat = createToonMaterial(arrowColor, bag);
   const arrows: THREE.Group[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -235,8 +229,8 @@ function buildForceArrowsModifier(
     spec,
     group,
     update: (active, beatNorm, timeSec) => {
-      group.visible = active;
-      if (!active) return;
+      group.visible = active && hasAuthoredPath;
+      if (!active || !curve) return;
       const up = new THREE.Vector3(0, 1, 0);
       for (let i = 0; i < arrows.length; i++) {
         const u = ((i / arrows.length) + timeSec * 0.45 + beatNorm * 0.25) % 1.0;
@@ -250,12 +244,13 @@ function buildForceArrowsModifier(
 }
 
 /**
- * 4. `scale_ruler_compare`: Crisp yellow vertical/horizontal dimension ruler with bold label badge (`7 m`, `3.800 m`)!
+ * 4. `scale_ruler_compare`: Script-authored vertical/horizontal dimension ruler; neutral when no measurement data exists.
  */
 function buildScaleRulerModifier(
   spec: ModifierSpecV7,
   targetObj: AssembledObjectV7 | undefined,
-  bag: DisposableBag
+  bag: DisposableBag,
+  zoneAccent?: string,
 ): ActiveModifierHandleV7 {
   const group = new THREE.Group();
   group.name = `mod_ruler_${spec.id}`;
@@ -265,9 +260,11 @@ function buildScaleRulerModifier(
 
   const h = Math.max(1.2, spec.rulerHeight ?? 4.2);
   const isHoriz = spec.rulerOrientation === 'horizontal';
-  const yellowMat = createToonMaterial('#FACC15', bag);
+  const targetPart = targetObj?.spec.parts?.find((part) => part.accentColor || part.color);
+  const rulerColor = zoneAccent || targetPart?.accentColor || targetPart?.color || '#64748B';
+  const rulerMat = createToonMaterial(rulerColor, bag);
 
-  const bar = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(0.16, h, 0.16)), yellowMat);
+  const bar = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(0.16, h, 0.16)), rulerMat);
   bar.position.y = h / 2;
   addToonOutline(bar, bag);
   group.add(bar);
@@ -279,44 +276,54 @@ function buildScaleRulerModifier(
     const isEnd = i === 0 || i === tickCount;
     const tick = new THREE.Mesh(
       bag.trackGeometry(new THREE.BoxGeometry(isEnd ? 0.72 : 0.36, 0.1, 0.16)),
-      yellowMat
+      rulerMat
     );
     tick.position.set(0, ty, 0);
     addToonOutline(tick, bag);
     group.add(tick);
   }
 
-  // Bold measurement label badge (`7 m` / `3.800 m`)
-  const badgeCanvas = document.createElement('canvas');
-  badgeCanvas.width = 384;
-  badgeCanvas.height = 160;
-  const ctx = badgeCanvas.getContext('2d')!;
-  ctx.fillStyle = '#FACC15';
-  ctx.strokeStyle = INK_HEX;
-  ctx.lineWidth = 14;
-  ctx.beginPath();
-  ctx.roundRect(14, 16, 356, 128, 32);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = INK_HEX;
-  ctx.font = '900 72px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(spec.rulerLabel || '7 m', 192, 84);
+  // Measurement labels exist only when supplied in storyboard data; otherwise keep a neutral ruler.
+  const rulerValue = spec.rulerValue ?? spec.value;
+  const rulerUnit = String(spec.rulerUnit || spec.unit || '').trim();
+  const rulerLabel = String(
+    spec.rulerLabel || spec.label || (rulerValue !== undefined && rulerValue !== null
+      ? `${rulerValue}${rulerUnit ? ` ${rulerUnit}` : ''}`
+      : '')
+  ).trim();
+  let badge: THREE.Mesh | null = null;
+  if (rulerLabel) {
+    const badgeCanvas = document.createElement('canvas');
+    badgeCanvas.width = 384;
+    badgeCanvas.height = 160;
+    const ctx = badgeCanvas.getContext('2d')!;
+    ctx.fillStyle = rulerColor;
+    ctx.strokeStyle = INK_HEX;
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.roundRect(14, 16, 356, 128, 32);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK_HEX;
+    ctx.font = '900 72px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(rulerLabel, 192, 84, 330);
 
-  const badgeTex = bag.trackTexture(new THREE.CanvasTexture(badgeCanvas));
-  badgeTex.colorSpace = THREE.SRGBColorSpace;
-  badgeTex.needsUpdate = true;
-  const badge = new THREE.Mesh(
-    bag.trackGeometry(new THREE.PlaneGeometry(1.9, 0.8)),
-    bag.trackMaterial(new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, side: THREE.DoubleSide }))
-  );
-  badge.position.set(1.25, h * 0.55, 0.18);
-  group.add(badge);
+    const badgeTex = bag.trackTexture(new THREE.CanvasTexture(badgeCanvas));
+    badgeTex.colorSpace = THREE.SRGBColorSpace;
+    badgeTex.needsUpdate = true;
+    badge = new THREE.Mesh(
+      bag.trackGeometry(new THREE.PlaneGeometry(1.9, 0.8)),
+      bag.trackMaterial(new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, side: THREE.DoubleSide }))
+    );
+    badge.position.set(1.25, h * 0.55, 0.18);
+    group.add(badge);
+  }
 
   if (isHoriz) {
     group.rotation.z = -Math.PI / 2;
-    badge.rotation.z = Math.PI / 2;
+    if (badge) badge.rotation.z = Math.PI / 2;
   }
 
   return {
@@ -393,11 +400,16 @@ function buildDiegeticScreenModifier(
   group.add(beaconGroup);
 
   const drawScreen = (screenSpec: ModifierSpecV7, beatNorm: number, timeSec: number) => {
-    const fromVal = screenSpec.fromValue ?? 0;
-    const toVal = screenSpec.toValue ?? 100;
-    const curVal = fromVal + (toVal - fromVal) * easeOutCubic(beatNorm);
-    const maxGauge = Math.max(1, screenSpec.maxGauge ?? Math.max(toVal, 100));
-    const ratio = Math.max(0, Math.min(1, curVal / maxGauge));
+    const fromVal = typeof screenSpec.fromValue === 'number' && Number.isFinite(screenSpec.fromValue) ? screenSpec.fromValue : null;
+    const toVal = typeof screenSpec.toValue === 'number' && Number.isFinite(screenSpec.toValue) ? screenSpec.toValue : null;
+    const hasGaugeData = fromVal !== null && toVal !== null;
+    const curVal = hasGaugeData ? fromVal + (toVal - fromVal) * easeOutCubic(beatNorm) : null;
+    const maxGauge = typeof screenSpec.maxGauge === 'number' && Number.isFinite(screenSpec.maxGauge)
+      ? Math.max(1, screenSpec.maxGauge)
+      : (toVal !== null ? Math.max(1, Math.abs(toVal)) : null);
+    const ratio = curVal !== null && maxGauge !== null
+      ? Math.max(0, Math.min(1, Math.abs(curVal) / maxGauge))
+      : null;
     ctx.clearRect(0, 0, 512, 384);
 
     if (screenSpec.mode === 'visual_feed') {
@@ -432,7 +444,7 @@ function buildDiegeticScreenModifier(
         }
         const lineHeight = captionFont + 5;
         const firstY = 326 - ((rows.length - 1) * lineHeight) / 2;
-        rows.forEach((line, i) => ctx.fillText(line, 256, firstY + i * lineHeight, 452));
+        if (rows.length <= 2) rows.forEach((line, i) => ctx.fillText(line, 256, firstY + i * lineHeight, 452));
       } else if (screenSpec.displayMode === 'scientific_diagram') {
         ctx.fillStyle = '#071A36';
         ctx.fillRect(0, 0, 512, 384);
@@ -474,34 +486,36 @@ function buildDiegeticScreenModifier(
           ctx.fillText(screenSpec.screenTitle.toUpperCase(), 26, 41, 440);
         }
         if (art) ctx.drawImage(art, 18, 80, 476, 222);
-        ctx.fillStyle = '#DC2626';
-        ctx.fillRect(0, 306, 512, 78);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'left';
-        let tickerFont = 18;
-        const ticker = (screenSpec.tickerText || '').toUpperCase().trim();
-        const wrapTicker = () => {
-          ctx.font = `900 ${tickerFont}px Arial, sans-serif`;
-          const rows: string[] = [];
-          let row = '';
-          for (const word of ticker.split(/\s+/).filter(Boolean)) {
-            const candidate = row ? `${row} ${word}` : word;
-            if (row && ctx.measureText(candidate).width > 476) {
-              rows.push(row);
-              row = word;
-            } else row = candidate;
+        const ticker = String(screenSpec.tickerText || '').trim();
+        if (ticker) {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(0, 330, 512, 54);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'left';
+          let tickerFont = 18;
+          const wrapTicker = () => {
+            ctx.font = `900 ${tickerFont}px Arial, sans-serif`;
+            const rows: string[] = [];
+            let row = '';
+            for (const word of ticker.split(/\s+/).filter(Boolean)) {
+              const candidate = row ? `${row} ${word}` : word;
+              if (row && ctx.measureText(candidate).width > 476) {
+                rows.push(row);
+                row = word;
+              } else row = candidate;
+            }
+            if (row) rows.push(row);
+            return rows;
+          };
+          let rows = wrapTicker();
+          while (rows.length > 2 && tickerFont > 12) {
+            tickerFont -= 1;
+            rows = wrapTicker();
           }
-          if (row) rows.push(row);
-          return rows;
-        };
-        let rows = wrapTicker();
-        while (rows.length > 2 && tickerFont > 12) {
-          tickerFont -= 1;
-          rows = wrapTicker();
+          const lineHeight = tickerFont + 4;
+          const firstY = 355 - ((rows.length - 1) * lineHeight) / 2;
+          if (rows.length <= 2) rows.forEach((line, i) => ctx.fillText(line, 18, firstY + i * lineHeight, 476));
         }
-        const lineHeight = tickerFont + 4;
-        const firstY = 345 - ((rows.length - 1) * lineHeight) / 2;
-        rows.forEach((line, i) => ctx.fillText(line, 18, firstY + i * lineHeight, 476));
       }
       tex.needsUpdate = true;
       return;
@@ -525,11 +539,7 @@ function buildDiegeticScreenModifier(
       ctx.fillText(screenSpec.screenTitle.toUpperCase(), 30, 44);
     }
 
-    // Color ramp: green -> yellow -> orange -> red
-    let valColor = '#22C55E';
-    if (ratio >= 0.92) valColor = '#EF4444';
-    else if (ratio >= 0.78) valColor = '#F97316';
-    else if (ratio >= 0.64) valColor = '#FACC15';
+    const valColor = ratio === null ? '#64748B' : ratio >= 0.92 ? '#EF4444' : ratio >= 0.78 ? '#F97316' : ratio >= 0.64 ? '#FACC15' : '#22C55E';
 
     if (screenSpec.mode === 'line_chart') {
       ctx.strokeStyle = '#334155';
@@ -540,81 +550,86 @@ function buildDiegeticScreenModifier(
         ctx.lineTo(476, gy);
         ctx.stroke();
       }
-      ctx.strokeStyle = valColor;
-      ctx.lineWidth = 8;
-      ctx.beginPath();
-      const steps = 16;
-      const drawSteps = Math.max(2, Math.round(steps * easeOutCubic(beatNorm)));
-      for (let i = 0; i <= drawSteps; i++) {
-        const u = i / steps;
-        const px = 40 + u * 432;
-        const py = 295 - Math.pow(u, 1.35) * 185 - Math.sin(u * 9) * 12;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+      const samples = (screenSpec.chartValues || []).filter((v) => Number.isFinite(v));
+      if (samples.length >= 2) {
+        const min = Math.min(...samples);
+        const span = Math.max(1e-6, Math.max(...samples) - min);
+        const visibleCount = Math.max(2, Math.ceil(samples.length * easeOutCubic(beatNorm)));
+        ctx.strokeStyle = spec.arrowColor || '#93C5FD';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        samples.slice(0, visibleCount).forEach((value, i) => {
+          const u = i / Math.max(1, samples.length - 1);
+          const px = 40 + u * 432;
+          const py = 300 - ((value - min) / span) * 180;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
       }
-      ctx.stroke();
     } else if (screenSpec.mode === 'status_card') {
-      const switched = beatNorm >= 0.45;
-      const cardText = switched ? screenSpec.toStatus || 'CẢNH BÁO' : screenSpec.fromStatus || 'AN TOÀN';
-      ctx.fillStyle = switched ? '#EF4444' : '#22C55E';
-      ctx.beginPath();
-      ctx.roundRect(46, 120, 420, 150, 22);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 54px "Arial Rounded MT Bold", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(cardText, 256, 198);
-    } else {
-      // Big bold numeric gauge readout (`150%` / `380 ATM`)
+      const fromStatus = String(screenSpec.fromStatus || '').trim();
+      const toStatus = String(screenSpec.toStatus || '').trim();
+      if (fromStatus || toStatus) {
+        const switched = beatNorm >= 0.65;
+        const cardText = (switched ? toStatus : fromStatus) || (switched ? fromStatus : toStatus);
+        ctx.fillStyle = valColor;
+        ctx.beginPath();
+        ctx.roundRect(46, 120, 420, 150, 22);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '900 48px "Arial Rounded MT Bold", Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cardText, 256, 198, 390);
+      }
+    } else if (hasGaugeData && curVal !== null) {
       ctx.fillStyle = valColor;
       ctx.font = '900 108px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(curVal)}${screenSpec.unit ?? '%'}`, 256, 168);
+      const unit = String(screenSpec.unit || '').trim();
+      ctx.fillText(`${Math.round(curVal)}${unit ? ` ${unit}` : ''}`, 256, 168, 440);
 
-      // Segmented progress bar
       const barX = 36;
       const barY = 250;
       const barW = 440;
       const barH = 44;
       const segs = 15;
-      const litSegs = Math.round(ratio * segs);
+      const litSegs = Math.round((ratio || 0) * segs);
       for (let s = 0; s < segs; s++) {
         const sx = barX + s * (barW / segs) + 2;
         const sw = barW / segs - 5;
-        const sr = (s + 1) / segs;
-        let sc = '#22C55E';
-        if (sr >= 0.9) sc = '#EF4444';
-        else if (sr >= 0.75) sc = '#F97316';
-        else if (sr >= 0.62) sc = '#FACC15';
-        ctx.fillStyle = s < litSegs ? sc : '#1E293B';
+        ctx.fillStyle = s < litSegs ? valColor : '#1E293B';
         ctx.fillRect(sx, barY, sw, barH);
       }
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 3;
       ctx.strokeRect(barX, barY, barW, barH);
 
-      // Scale labels (`0`, `100`, `150`)
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '700 22px Arial, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('0', barX, 322);
-      ctx.textAlign = 'center';
-      ctx.fillText(`${Math.round(maxGauge * 0.67)}`, barX + barW * 0.67, 322);
-      ctx.textAlign = 'right';
-      ctx.fillText(`${Math.round(maxGauge)}`, barX + barW, 322);
-
-      // Countdown dots if specified
+      if (maxGauge !== null) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '700 22px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('0', barX, 322);
+        ctx.textAlign = 'center';
+        ctx.fillText(`${Math.round(maxGauge * 0.67)}`, barX + barW * 0.67, 322);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${Math.round(maxGauge)}`, barX + barW, 322);
+      }
       const dots = screenSpec.countdownDots ?? 0;
       if (dots > 0) {
         for (let d = 0; d < dots; d++) {
           const lit = d < Math.ceil(beatNorm * dots);
-          ctx.fillStyle = lit ? '#FACC15' : '#334155';
+          ctx.fillStyle = lit ? valColor : '#334155';
           ctx.beginPath();
           ctx.arc(256 + (d - (dots - 1) / 2) * 34, 354, 9, 0, Math.PI * 2);
           ctx.fill();
         }
       }
+    } else if (screenSpec.screenSvg) {
+      const art = svgCache.get(screenSpec.screenSvg);
+      if (art) ctx.drawImage(art, 28, 82, 456, 228);
     }
 
     tex.needsUpdate = true;
@@ -634,9 +649,8 @@ function buildDiegeticScreenModifier(
     spec,
     group,
     update: (active, beatNorm, timeSec, override) => {
-      // Keep LED stand visible when present in zone, animate value aggressively when active!
-      const isCutawayScreen = spec.displayMode === 'tv_news' || spec.displayMode === 'polaroid' || spec.displayMode === 'scientific_diagram';
-      group.visible = isCutawayScreen ? active : true;
+      // Deny by default: a diegetic screen is visible only on beats that explicitly activate it.
+      group.visible = active;
       const activeSpec = override ? ({ ...spec, ...override } as ModifierSpecV7) : spec;
       drawScreen(activeSpec, active ? beatNorm : 0.0, timeSec);
     },
@@ -647,7 +661,8 @@ export function buildZoneModifiersV7(
   specs: ModifierSpecV7[],
   objectsById: Map<string, AssembledObjectV7>,
   bag: DisposableBag,
-  svgCache: Map<string, HTMLImageElement>
+  svgCache: Map<string, HTMLImageElement>,
+  zoneAccent?: string,
 ): Map<string, ActiveModifierHandleV7> {
   const map = new Map<string, ActiveModifierHandleV7>();
   for (const spec of specs) {
@@ -661,10 +676,10 @@ export function buildZoneModifiersV7(
         handle = buildCrackSpreadModifier(spec, targetObj, bag);
         break;
       case 'force_arrows_3d':
-        handle = buildForceArrowsModifier(spec, targetObj, bag);
+        handle = buildForceArrowsModifier(spec, targetObj, bag, zoneAccent);
         break;
       case 'scale_ruler_compare':
-        handle = buildScaleRulerModifier(spec, targetObj, bag);
+        handle = buildScaleRulerModifier(spec, targetObj, bag, zoneAccent);
         break;
       case 'diegetic_screen':
       default:

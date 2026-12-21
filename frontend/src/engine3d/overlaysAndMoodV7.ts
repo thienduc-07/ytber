@@ -163,22 +163,16 @@ function wrapTextLines(
   let cur = '';
   for (const w of words) {
     const cand = cur ? `${cur} ${w}` : w;
-    if (ctx.measureText(cand).width <= maxWidth || !cur) {
+    if (ctx.measureText(cand).width <= maxWidth) {
       cur = cand;
-    } else {
-      lines.push(cur);
-      cur = w;
-      if (lines.length >= maxLines - 1) break;
+      continue;
     }
+    if (!cur || lines.length >= maxLines - 1 || ctx.measureText(w).width > maxWidth) return [];
+    lines.push(cur);
+    cur = w;
   }
   if (cur) lines.push(cur);
-  // If words remained after hitting maxLines, append cleanly onto last line with fit
-  const usedWords = lines.join(' ').split(' ').length;
-  if (usedWords < words.length && lines.length > 0) {
-    const tail = words.slice(usedWords).join(' ');
-    lines[lines.length - 1] = `${lines[lines.length - 1]} ${tail}`.trim();
-  }
-  return lines.slice(0, maxLines);
+  return lines.length <= maxLines ? lines : [];
 }
 
 /**
@@ -518,18 +512,63 @@ export function drawBeatEntryTransitionOverlay(
  *   - Draws BOTH `headline` AND multi-line word-wrapped `subtext` inside auto-height cards!
  *   - Smoothly animates signed `stat_counter` values (`"-21% ÁP SUẤT"`, `"45% VỎ TRÁI ĐẤT"`) from 0!
  */
+export interface OverlayAvoidRectV7 {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function rectsOverlap(a: OverlayAvoidRectV7, b: OverlayAvoidRectV7): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+function placeOverlaySlot(
+  W: number,
+  H: number,
+  width: number,
+  height: number,
+  preferred: string | undefined,
+  occupied: OverlayAvoidRectV7[],
+  avoid: OverlayAvoidRectV7[],
+): OverlayAvoidRectV7 | null {
+  const margin = Math.round(W * 0.11);
+  const maxW = W - margin * 2;
+  const slotW = Math.min(maxW, width);
+  const columns = preferred === 'top_left'
+    ? ['left', 'center', 'right']
+    : preferred === 'top_right'
+      ? ['right', 'center', 'left']
+      : ['center', 'left', 'right'];
+  const rows = [0.075, 0.17, 0.265, 0.36, 0.455];
+  // 0.66H leaves a hard caption reservation from 70% down.
+  for (const row of rows) {
+    const y = Math.round(H * row);
+    if (y + height > H * 0.66) continue;
+    for (const column of columns) {
+      const x = column === 'left' ? margin : column === 'right' ? W - margin - slotW : Math.round((W - slotW) / 2);
+      const candidate = { x, y, width: slotW, height };
+      if ([...occupied, ...avoid].some((rect) => rectsOverlap(candidate, rect))) continue;
+      occupied.push(candidate);
+      return candidate;
+    }
+  }
+  return null;
+}
+
 export function drawExplainerOverlaysLayer(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
   overlays: ExplainerOverlaySpec[] | null | undefined,
-  beatNorm: number
+  beatNorm: number,
+  avoidRects: OverlayAvoidRectV7[] = [],
 ): void {
   if (!overlays || overlays.length === 0) return;
 
-  const safeMarginX = Math.round(W * 0.065);
+  const safeMarginX = Math.round(W * 0.11);
   const safeMaxW = W - safeMarginX * 2;
-  let stackY = Math.round(H * 0.095);
+  const occupiedRects: OverlayAvoidRectV7[] = [];
 
   for (let i = 0; i < Math.min(2, overlays.length); i++) {
     const ov = overlays[i];
@@ -567,7 +606,8 @@ export function drawExplainerOverlaysLayer(
 
     if (ov.type === 'stat_counter') {
       const parsed = parseSignedStat(ov);
-      const countP = easeOutCubic(Math.min(1, (beatNorm - enter) / Math.max(0.12, (exit - enter) * 0.45)));
+      const countEndNorm = Math.min(exit, Math.max(enter + 0.12, 0.65));
+      const countP = easeOutCubic(Math.max(0, Math.min(1, (beatNorm - enter) / Math.max(0.12, countEndNorm - enter))));
       let bigStatText = headlineRaw.toUpperCase();
       if (parsed.hasNumber) {
         const curNum = parsed.targetNum * countP;
@@ -589,8 +629,12 @@ export function drawExplainerOverlaysLayer(
       const topBlockH = Math.round(bigFont * 1.45);
       const subBlockH = subLines.length > 0 ? subLines.length * lineH + Math.round(H * 0.012) : 0;
       const cardH = topBlockH + subBlockH + Math.round(H * 0.026);
-      const x = Math.round((W - cardW) / 2);
-      const y = stackY;
+      const slot = placeOverlaySlot(W, H, cardW, cardH, ov.position, occupiedRects, avoidRects);
+      if (!slot) {
+        ctx.restore();
+        continue;
+      }
+      const { x, y } = slot;
 
       ctx.fillStyle = 'rgba(10, 15, 32, 0.86)';
       ctx.strokeStyle = accent;
@@ -617,7 +661,6 @@ export function drawExplainerOverlaysLayer(
         }
       }
 
-      stackY += cardH + Math.round(H * 0.016);
     } else if (ov.type === 'definition_card') {
       const term = headlineRaw.toUpperCase();
       const cardW = Math.min(safeMaxW, Math.round(W * 0.86));
@@ -638,8 +681,12 @@ export function drawExplainerOverlaysLayer(
       const gapY = subLines.length > 0 ? Math.round(H * 0.008) : 0;
       const cardH = padY * 2 + headLines.length * headLH + gapY + subLines.length * subLH;
 
-      const x = Math.round((W - cardW) / 2);
-      const y = stackY;
+      const slot = placeOverlaySlot(W, H, cardW, cardH, ov.position, occupiedRects, avoidRects);
+      if (!slot) {
+        ctx.restore();
+        continue;
+      }
+      const { x, y } = slot;
 
       ctx.fillStyle = 'rgba(10, 15, 32, 0.88)';
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
@@ -677,7 +724,6 @@ export function drawExplainerOverlaysLayer(
         }
       }
 
-      stackY += cardH + Math.round(H * 0.016);
     } else if (ov.type === 'chapter_stamp') {
       const label = headlineRaw.toUpperCase();
       const headFont = Math.round(W * 0.03);
@@ -692,13 +738,12 @@ export function drawExplainerOverlaysLayer(
       const padY = Math.round(H * 0.012);
       const cardH = padY * 2 + Math.round(headFont * 1.35) + (subLines.length > 0 ? subLines.length * Math.round(subFont * 1.3) + 6 : 0);
 
-      const x =
-        ov.position === 'top_left'
-          ? safeMarginX
-          : ov.position === 'top_right'
-          ? W - safeMarginX - cardW
-          : Math.round((W - cardW) / 2);
-      const y = stackY;
+      const slot = placeOverlaySlot(W, H, cardW, cardH, ov.position, occupiedRects, avoidRects);
+      if (!slot) {
+        ctx.restore();
+        continue;
+      }
+      const { x, y } = slot;
 
       ctx.fillStyle = 'rgba(10, 15, 32, 0.86)';
       ctx.strokeStyle = accent;
@@ -730,7 +775,6 @@ export function drawExplainerOverlaysLayer(
         }
       }
 
-      stackY += cardH + Math.round(H * 0.015);
     } else {
       // `callout_badge` — ONLY renders when `headlineRaw` is non-empty; supports BOTH `headline` & `subtext`!
       const label = headlineRaw.toUpperCase();
@@ -750,13 +794,12 @@ export function drawExplainerOverlaysLayer(
       const padY = Math.round(H * 0.012);
       const bh = padY * 2 + Math.round(headFont * 1.35) + (subLines.length > 0 ? subLines.length * Math.round(subFont * 1.3) + 6 : 0);
 
-      const x =
-        ov.position === 'top_left'
-          ? safeMarginX
-          : ov.position === 'top_right'
-          ? W - safeMarginX - bw
-          : Math.round((W - bw) / 2);
-      const y = stackY;
+      const slot = placeOverlaySlot(W, H, bw, bh + Math.round(H * 0.03), ov.position, occupiedRects, avoidRects);
+      if (!slot) {
+        ctx.restore();
+        continue;
+      }
+      const { x, y } = slot;
 
       ctx.fillStyle = 'rgba(10, 15, 32, 0.86)';
       ctx.strokeStyle = accent;
@@ -797,7 +840,6 @@ export function drawExplainerOverlaysLayer(
       ctx.arc(lx, ly1, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      stackY += bh + Math.round(H * 0.042);
     }
 
     ctx.restore();
@@ -826,15 +868,15 @@ export function drawKineticSubtitlesLayer(
   );
   const baseFontSize = Math.round(W * 0.06);
   const centerY = Math.round(H * 0.755);
-  const maxLineW = W * 0.86;
+  const maxLineW = W * 0.78;
 
   ctx.save();
   // Dialogue speaker pill stays above the karaoke line, inside the 9:16 subtitle safe zone.
   if (isDialogue && speakerLabel?.trim()) {
-    const label = speakerLabel.trim().slice(0, 28).toLocaleUpperCase();
-    const badgeFontSize = Math.max(12, Math.round(baseFontSize * 0.48));
-    const badgePadX = Math.round(badgeFontSize * 0.8);
-    const badgeH = Math.round(badgeFontSize * 1.65);
+    const label = speakerLabel.trim().toLocaleUpperCase();
+    const badgeFontSize = Math.max(16, Math.round(baseFontSize * 0.62));
+    const badgePadX = Math.round(badgeFontSize * 0.85);
+    const badgeH = Math.round(badgeFontSize * 1.8);
     ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
     const badgeW = Math.min(W * 0.62, ctx.measureText(label).width + badgePadX * 2);
     const badgeX = (W - badgeW) / 2;

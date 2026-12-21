@@ -6,8 +6,8 @@
  *   - Active Zone Isolation 100% (ONLY active beat's zone visible; zero bleed!)
  *   - Strict Single-Instance Character Lock (no ghost clones, non-sticky faceTint/faceEffect!)
  *   - Clean 2–4 word `video_1.mp4` subtitles (`y ≈ 75%`, `#18181D` stroke, NO heavy dark box)
- *   - Top yellow pill (`topPillLabel`, `y ≈ 17%`, `#FACC15` + `#18181D` border)
- *   - `split_screen_vs` dual-view composite + `#18181D` diagonal slash + gold `VS` badge
+ *   - Script-authored top pill (`topPillLabel`) in the active zone palette
+ *   - `split_screen_vs` dual-view composite only for explicit, distinct A-vs-B comparison entities
  *   - Real `iris_wipe` circular close over last `0.65s` + `0.20s` pure black hold
  *   - Full `.dispose()` discipline for M3 8GB RAM!
  */
@@ -29,6 +29,7 @@ import {
   drawExplainerOverlaysLayer,
   drawKineticSubtitlesLayer,
   drawSubtleMoodVfxLayer,
+  OverlayAvoidRectV7,
 } from './overlaysAndMoodV7';
 import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
@@ -41,6 +42,110 @@ interface MountedZoneV7 {
   modifiers: Map<string, ActiveModifierHandleV7>;
 }
 
+export function hasExplicitSplitScreenContrast(beat: BeatV7): boolean {
+  if (beat.camera?.shotType !== 'split_screen_vs') return false;
+  const left = beat.comparison?.left;
+  const right = beat.comparison?.right;
+  const leftId = String(left?.entityId || '').trim();
+  const rightId = String(right?.entityId || '').trim();
+  const leftLabel = String(left?.label || '').trim().toLocaleLowerCase();
+  const rightLabel = String(right?.label || '').trim().toLocaleLowerCase();
+  return Boolean(leftId && rightId && leftId !== rightId && leftLabel && rightLabel && leftLabel !== rightLabel);
+}
+
+function fitCameraToAuthoredScene(
+  camera: THREE.PerspectiveCamera,
+  zone: MountedZoneV7 | undefined,
+  staging: Array<{ pos: [number, number, number] }>,
+  width: number,
+  height: number,
+  targetPoint: [number, number, number],
+): number {
+  if (!zone) return 1;
+  const bounds: THREE.Box3[] = [];
+  const isBackdrop = (id: string, label: string) => /(?:^|[_\s-])(bg|background|backdrop|far|distant)(?:$|[_\s-])/i.test(`${id} ${label}`);
+  for (const [id, object] of zone.objects.entries()) {
+    if (!object.root.visible || isBackdrop(id, String(object.spec.label || ''))) continue;
+    object.root.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(object.root);
+    if (!box.isEmpty()) bounds.push(box);
+  }
+  for (const modifier of zone.modifiers.values()) {
+    if (!modifier.group.visible || modifier.spec.kind !== 'diegetic_screen') continue;
+    modifier.group.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(modifier.group);
+    if (!box.isEmpty()) bounds.push(box);
+  }
+  for (const actor of staging) {
+    const [x, y, z] = actor.pos;
+    bounds.push(new THREE.Box3(
+      new THREE.Vector3(x - 0.98, y, z - 0.08),
+      new THREE.Vector3(x + 0.98, y + 2.6, z + 0.08),
+    ));
+  }
+  if (!bounds.length) return 1;
+
+  const target = new THREE.Vector3(targetPoint[0], targetPoint[1], targetPoint[2]);
+  const currentDistance = camera.position.distanceTo(target);
+  const cameraDirection = target.clone().sub(camera.position).normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+  const verticalTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+  const horizontalTan = verticalTan * Math.max(0.1, width / Math.max(1, height));
+  const safeFraction = 0.84;
+  let requiredDistance = 0.1;
+  for (const box of bounds) {
+    for (const point of [
+      new THREE.Vector3(box.min.x, box.min.y, box.min.z), new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.min.x, box.max.y, box.min.z), new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.min.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+      new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+    ]) {
+      const relative = point.sub(target);
+      const depthOffset = relative.dot(cameraDirection);
+      requiredDistance = Math.max(
+        requiredDistance,
+        Math.abs(relative.dot(right)) / Math.max(0.01, horizontalTan * safeFraction) - depthOffset,
+        Math.abs(relative.dot(up)) / Math.max(0.01, verticalTan * safeFraction) - depthOffset,
+        -depthOffset + 0.5,
+      );
+    }
+  }
+  if (requiredDistance <= currentDistance * 1.02) return 1;
+  const adjustedDistance = requiredDistance + 0.12;
+  camera.position.copy(target).addScaledVector(cameraDirection, -adjustedDistance);
+  camera.updateMatrixWorld(true);
+  return adjustedDistance / Math.max(0.1, currentDistance);
+}
+
+function projectObjectRect(
+  object: THREE.Object3D,
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+): OverlayAvoidRectV7 | null {
+  const bounds = new THREE.Box3().setFromObject(object);
+  if (bounds.isEmpty()) return null;
+  const points = [
+    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+    new THREE.Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
+    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+    new THREE.Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
+    new THREE.Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
+    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+    new THREE.Vector3(bounds.max.x, bounds.max.y, bounds.max.z),
+  ].map((point) => point.project(camera));
+  const xs = points.map((point) => (point.x * 0.5 + 0.5) * width);
+  const ys = points.map((point) => (-point.y * 0.5 + 0.5) * height);
+  const x = Math.max(0, Math.min(...xs));
+  const y = Math.max(0, Math.min(...ys));
+  const right = Math.min(width, Math.max(...xs));
+  const bottom = Math.min(height, Math.max(...ys));
+  if (right <= x || bottom <= y) return null;
+  return { x, y, width: right - x, height: bottom - y };
+}
+
 export class EngineV7Runtime {
   private readonly outputCanvas: HTMLCanvasElement;
   private readonly outCtx: CanvasRenderingContext2D;
@@ -49,6 +154,7 @@ export class EngineV7Runtime {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly cameraDirector = new CameraDirectorV7();
+  private readonly cameraFitWarnings = new Set<string>();
 
   private bag = new DisposableBag();
   private svgCache = new Map<string, HTMLImageElement>();
@@ -190,7 +296,7 @@ export class EngineV7Runtime {
         objects.set(objSpec.id, assembled);
       }
 
-      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache);
+      const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache, z.palette?.accent);
       for (const handle of modifiers.values()) {
         zRoot.add(handle.group);
       }
@@ -368,8 +474,21 @@ export class EngineV7Runtime {
     const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
-    const isSplitVs = beat.camera?.shotType === 'split_screen_vs';
+    const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
+    const authoredTarget = beat.camera?.toTarget || beat.camera?.fromTarget || [0, 1.8, 0];
+    const fitScale = fitCameraToAuthoredScene(
+      this.camera,
+      activeZone,
+      stagingWithPos,
+      this.width,
+      this.height,
+      authoredTarget,
+    );
+    if (fitScale > 1.05 && !this.cameraFitWarnings.has(beat.beatId)) {
+      this.cameraFitWarnings.add(beat.beatId);
+      console.warn(`V7 frustum solver moved camera ${fitScale.toFixed(2)}x to fit authored objects/characters in ${beat.beatId}.`);
+    }
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -479,20 +598,36 @@ export class EngineV7Runtime {
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
-    // 5. Top Yellow Pill Label (`topPillLabel`, `y ≈ 17%`, matching `"HƠN 7 MÉT"` in `video_1.mp4`)
+    // 5. Optional script-authored top label, placed within the top safe area.
     if (beat.topPillLabel) {
       this.drawTopAccentPill(ctx, W, H, beat.topPillLabel, activeZone?.spec.palette?.accent);
     }
 
-    // 5.5 Layer 2: Fixed Safe-Zone Glassmorphism Explainer Overlays (STRICTLY skipped if `explainerDisabled`!)
+    // 5.5 Collision-aware overlay slots avoid projected character/screen bounds and reserve captions.
     if (!beat.explainerDisabled && beat.explainerOverlays?.length) {
       const accent = activeZone?.spec.palette?.accent;
+      const avoidRects: OverlayAvoidRectV7[] = [];
+      if (beat.topPillLabel) {
+        avoidRects.push({ x: W * 0.11, y: H * 0.12, width: W * 0.78, height: H * 0.09 });
+      }
+      this.scene.updateMatrixWorld(true);
+      for (const rig of this.characterRigs.values()) {
+        if (!rig.root.visible) continue;
+        const rect = projectObjectRect(rig.root, this.camera, W, H);
+        if (rect) avoidRects.push(rect);
+      }
+      for (const modifier of activeZone?.modifiers.values() || []) {
+        if (!modifier.group.visible || modifier.spec.kind !== 'diegetic_screen') continue;
+        const rect = projectObjectRect(modifier.group, this.camera, W, H);
+        if (rect) avoidRects.push(rect);
+      }
       drawExplainerOverlaysLayer(
         ctx,
         W,
         H,
         beat.explainerOverlays.map((overlay) => ({ ...overlay, accentColor: overlay.accentColor || accent })),
         beatNorm,
+        avoidRects,
       );
     }
 

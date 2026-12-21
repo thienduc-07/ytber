@@ -86,6 +86,7 @@ interface ExportProgressV7 {
   percent: number;
   message: string;
   stage?: string;
+  phase?: string;
   frame?: number;
   totalFrames?: number | null;
   beatId?: string | null;
@@ -93,6 +94,9 @@ interface ExportProgressV7 {
   etaSec?: number | null;
   elapsedSec?: number | null;
   renderElapsedSec?: number | null;
+  heartbeatAt?: number | null;
+  audioCompletedBeats?: number | null;
+  audioTotalBeats?: number | null;
   captureMode?: string | null;
 }
 
@@ -100,6 +104,18 @@ type ExportPresetV7 = 'preview' | 'final';
 
 // No fixed total render timeout: only fail when frame/stage progress stalls this long.
 const EXPORT_STALL_TIMEOUT_MS = 120_000;
+const EXPORT_PHASE_LABELS: Record<string, string> = {
+  queued: 'Đang chờ',
+  preparing_audio: 'Chuẩn bị audio',
+  launching_browser: 'Khởi chạy Chromium/WebGL',
+  loading_scene: 'Tải scene',
+  rendering: 'Render frame',
+  finalizing: 'Hoàn tất encode',
+  qa: 'Kiểm tra QA',
+  completed: 'Hoàn tất',
+  failed: 'Lỗi',
+  cancelled: 'Đã hủy',
+};
 
 interface AudioStreamComplete {
   event: 'complete';
@@ -781,7 +797,7 @@ export const MasterStudioPanel: React.FC = () => {
     setExportProgress({ percent: 2, message: `Đang khởi tạo tác vụ xuất ${presetDims.label}...` });
     setStatusMsg(`Đang khởi chạy tác vụ xuất MP4 ${presetDims.label} bất đồng bộ với FFmpeg...`);
     try {
-      const startRes = await safeReadJson<{ job_id?: string; status?: string; detail?: string }>(
+      const startRes = await safeReadJson<{ job_id?: string; status?: string; phase?: string; totalFrames?: number; message?: string; detail?: string }>(
         await fetch(resolveApiUrl('/api/studio/render-mp4/start'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -802,6 +818,13 @@ export const MasterStudioPanel: React.FC = () => {
 
       const jobId = startRes.data.job_id;
       activeExportJobIdRef.current = jobId;
+      setExportProgress({
+        percent: 0,
+        message: String(startRes.data.message || 'Đã xếp hàng tác vụ xuất MP4...'),
+        phase: String(startRes.data.phase || 'queued'),
+        frame: 0,
+        totalFrames: Number(startRes.data.totalFrames || 0) || null,
+      });
       let finalJob: any = null;
       let lastProgressKey = '';
       let lastProgressAt = Date.now();
@@ -819,30 +842,37 @@ export const MasterStudioPanel: React.FC = () => {
         const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
         const msg = String(job.message || `Đang xử lý (${pct}%)...`);
         const stage = String(job.stage || '');
+        const phase = String(job.phase || stage || 'queued');
         const frame = Math.max(0, Number(job.frame || 0));
         const totalFramesRaw = Number(job.totalFrames || 0);
         const totalFrames = totalFramesRaw > 0 ? totalFramesRaw : null;
 
         // Stall timeout only: during rendering, progress means the frame counter advanced;
         // elsewhere, the stage/message/updatedAt must change. Never a fixed total deadline.
-        const progressKey = job.status === 'running' && stage === 'rendering'
-          ? `rendering:${frame}/${totalFrames ?? '?'}`
-          : `${job.status}:${stage}:${pct}:${String(job.updatedAt ?? '')}:${msg}`;
+        const heartbeat = String(job.heartbeatAt ?? job.updatedAt ?? '');
+        const progressKey = job.status === 'running' && phase === 'rendering'
+          ? `rendering:${phase}:${frame}/${totalFrames ?? '?'}:${heartbeat}`
+          : `${job.status}:${phase}:${pct}:${heartbeat}:${String(job.updatedAt ?? '')}:${msg}`;
         if (progressKey !== lastProgressKey) {
           lastProgressKey = progressKey;
           lastProgressAt = Date.now();
         }
         const stalledMs = Date.now() - lastProgressAt;
         if (job.status !== 'completed' && job.status !== 'failed' && job.status !== 'cancelled' && stalledMs > EXPORT_STALL_TIMEOUT_MS) {
+          let cleanupError = '';
           try {
-            await fetch(resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`), { method: 'POST' });
-          } catch {
-            // Best-effort cleanup: the stall error below is still surfaced to the UI.
+            const cancelRes = await safeReadJson(await fetch(
+              resolveApiUrl(`/api/studio/render-mp4/cancel/${encodeURIComponent(jobId)}`),
+              { method: 'POST' },
+            ));
+            if (!cancelRes.ok) cleanupError = ` Hủy cleanup cũng lỗi: ${cancelRes.errorMessage || 'HTTP failure'}.`;
+          } catch (cancelErr: any) {
+            console.error('Không gửi được yêu cầu cancel sau stall:', cancelErr);
+            cleanupError = ` Không gửi được cancel cleanup: ${cancelErr?.message || String(cancelErr)}.`;
           }
           throw new Error(
-            `Tiến trình xuất MP4 bị treo ${Math.round(stalledMs / 1000)}s không có tiến độ mới ` +
-            `(frame ${frame}/${totalFrames ?? '?'}${job.beatId ? ` · ${job.beatId}` : ''}). ` +
-            'Đã gửi yêu cầu hủy để giải phóng Chromium/FFmpeg.'
+            `Tiến trình xuất MP4 bị treo ${Math.round(stalledMs / 1000)}s ở pha ${phase} không có heartbeat mới ` +
+            `(frame ${frame}/${totalFrames ?? '?'}${job.beatId ? ` · ${job.beatId}` : ''}).` + cleanupError
           );
         }
 
@@ -850,6 +880,7 @@ export const MasterStudioPanel: React.FC = () => {
           percent: pct,
           message: msg,
           stage,
+          phase,
           frame,
           totalFrames,
           beatId: job.beatId ? String(job.beatId) : null,
@@ -857,6 +888,9 @@ export const MasterStudioPanel: React.FC = () => {
           etaSec: typeof job.etaSec === 'number' && Number.isFinite(job.etaSec) ? job.etaSec : null,
           elapsedSec: typeof job.elapsedSec === 'number' && Number.isFinite(job.elapsedSec) ? job.elapsedSec : null,
           renderElapsedSec: typeof job.renderElapsedSec === 'number' && Number.isFinite(job.renderElapsedSec) ? job.renderElapsedSec : null,
+          heartbeatAt: typeof job.heartbeatAt === 'number' && Number.isFinite(job.heartbeatAt) ? job.heartbeatAt : null,
+          audioCompletedBeats: typeof job.audioCompletedBeats === 'number' ? job.audioCompletedBeats : null,
+          audioTotalBeats: typeof job.audioTotalBeats === 'number' ? job.audioTotalBeats : null,
           captureMode: job.captureMode ? String(job.captureMode) : null,
         });
         setStatusMsg(`[${pct}%] ${msg}`);
@@ -1420,6 +1454,12 @@ export const MasterStudioPanel: React.FC = () => {
                 data-testid="v7-export-progress-detail"
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[#cfc5e0]"
               >
+                {exportProgress.phase ? (
+                  <span className="text-sky-200">Pha: {EXPORT_PHASE_LABELS[exportProgress.phase] || exportProgress.phase}</span>
+                ) : null}
+                {typeof exportProgress.audioTotalBeats === 'number' && exportProgress.audioTotalBeats > 0 ? (
+                  <span>Audio {exportProgress.audioCompletedBeats ?? 0}/{exportProgress.audioTotalBeats} beat</span>
+                ) : null}
                 {exportProgress.totalFrames ? (
                   <span>
                     Frame <b className="text-amber-200">{exportProgress.frame ?? 0}/{exportProgress.totalFrames}</b>

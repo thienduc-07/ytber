@@ -279,6 +279,13 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
     """
     notes: List[str] = []
     d = copy.deepcopy(raw) if isinstance(raw, dict) else {}
+    raw_beats_for_content = d.get("beats") if isinstance(d.get("beats"), list) else []
+    source_text_for_content = " ".join(
+        str(as_dict(beat.get("speech")).get("text") or "")
+        for beat in raw_beats_for_content
+        if isinstance(beat, dict)
+    )
+    source_mentions_7m = bool(re.search(r"(?<!\d)7\s*(?:m|mét)(?!\w)", source_text_for_content, flags=re.IGNORECASE))
 
     d["version"] = "7.0"
     d["engine"] = "v7_3d_hybrid"
@@ -520,13 +527,26 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 m["arrowPoints"] = [_coerce_vec(pt, 3, [0.0, 0.0, 0.0]) for pt in m["arrowPoints"]]
             else:
                 m["arrowPoints"] = None
-            m["arrowColor"] = str(m.get("arrowColor") or "#FACC15")
+            arrow_color = str(m.get("arrowColor") or "").strip()
+            m["arrowColor"] = arrow_color or None
             m["arrowCount"] = _clamp_i(m.get("arrowCount"), 1, 20, 6)
             m["rulerHeight"] = _clamp_f(m.get("rulerHeight"), 0.4, 30.0, 4.2)
-            m["rulerLabel"] = str(m.get("rulerLabel") or "7 m")
+            ruler_label = str(m.get("rulerLabel") or m.get("label") or "").strip()
+            if ruler_label.casefold() == "7 m" and not source_mentions_7m:
+                ruler_label = ""
+                notes.append(f"Deny-by-default: removed stale rulerLabel '7 m' from modifier {m['id']} because no spoken beat contains that measurement.")
+            if not ruler_label and m.get("value") is not None:
+                value_txt = str(m.get("value")).strip()
+                unit_txt = str(m.get("rulerUnit") or m.get("unit") or "").strip()
+                ruler_label = f"{value_txt}{(' ' + unit_txt) if unit_txt else ''}"
+            if ruler_label.casefold() == "7 m":
+                ruler_label = "7 m" if spoken_7m else ""
+            m["rulerLabel"] = ruler_label or None
+            m["rulerValue"] = _clamp_f(m.get("rulerValue", m.get("value")), -1e9, 1e9, 0.0) if m.get("rulerValue", m.get("value")) is not None else None
+            m["rulerUnit"] = str(m.get("rulerUnit") or m.get("unit") or "").strip() or None
             m["rulerOrientation"] = "horizontal" if str(m.get("rulerOrientation") or "vertical").lower().startswith("h") else "vertical"
             m["rulerOffset"] = _coerce_vec(m.get("rulerOffset"), 3, [2.2, 0.0, 0.0])
-            m["screenTitle"] = str(m.get("screenTitle") or "CHỈ SỐ")
+            m["screenTitle"] = str(m.get("screenTitle") or "").strip()
             m["displayMode"] = str(m.get("displayMode") or "screen").strip().lower()
             if m["displayMode"] not in ("screen", "tv_news", "polaroid"):
                 m["displayMode"] = "screen"
@@ -534,12 +554,13 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
                 m["screenSvg"] = sanitize_svg_markup(str(m["screenSvg"]))
             else:
                 m["screenSvg"] = None
-            m["tickerText"] = str(m.get("tickerText") or "")[:90]
-            m["captionText"] = str(m.get("captionText") or "")[:120]
-            m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0)
-            m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 100.0)
-            m["unit"] = str(m.get("unit") if m.get("unit") is not None else "%")
-            m["maxGauge"] = _clamp_f(m.get("maxGauge"), 1.0, 1e6, max(100.0, abs(m["toValue"])))
+            m["tickerText"] = str(m.get("tickerText") or "")
+            m["captionText"] = str(m.get("captionText") or "")
+            m["fromValue"] = _clamp_f(m.get("fromValue"), -1e6, 1e6, 0.0) if m.get("fromValue") is not None else None
+            m["toValue"] = _clamp_f(m.get("toValue"), -1e6, 1e6, 0.0) if m.get("toValue") is not None else None
+            m["unit"] = str(m.get("unit")).strip() if m.get("unit") is not None else None
+            default_gauge = max(1.0, abs(float(m["toValue"]))) if m["toValue"] is not None else None
+            m["maxGauge"] = _clamp_f(m.get("maxGauge"), 1.0, 1e6, default_gauge or 1.0) if m.get("maxGauge") is not None else default_gauge
             m["countdownDots"] = _clamp_i(m.get("countdownDots"), 0, 5, 0)
             m["beaconAlarm"] = bool(m.get("beaconAlarm", False))
             m["mode"] = _match_enum(
@@ -719,9 +740,10 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
             if modifier_override.get("screenSvg"):
                 modifier_override["screenSvg"] = sanitize_svg_markup(str(modifier_override["screenSvg"]))
             if modifier_override.get("tickerText") is not None:
-                modifier_override["tickerText"] = str(modifier_override["tickerText"])[:90]
+                modifier_override["tickerText"] = str(modifier_override["tickerText"])
             if modifier_override.get("captionText") is not None:
-                modifier_override["captionText"] = str(modifier_override["captionText"])[:120]
+                modifier_override["captionText"] = str(modifier_override["captionText"])
+
 
         clean_po: List[Dict[str, Any]] = []
         for po in (b.get("propOverrides") or []) if isinstance(b.get("propOverrides"), list) else []:
@@ -1069,6 +1091,76 @@ def validate_v7_with_normalization(
     model = StoryboardV7.model_validate(data)
     sb = model.model_dump()
     warnings: List[str] = list(coerce_notes)
+
+    # Migrate stale generic/demo labels that older validators injected into saved storyboards.
+    # These are cleared only as exact legacy defaults; authored script content remains intact.
+    story_text_parts = [str(sb.get("title") or "")]
+    story_text_parts.extend(
+        str(as_dict(beat.get("speech")).get("text") or "")
+        for beat in (sb.get("beats") or [])
+        if isinstance(beat, dict)
+    )
+    story_text = " ".join(story_text_parts)
+    spoken_7m = bool(re.search(r"(?<!\d)7\s*(?:m|mét)(?!\w)", story_text, flags=re.IGNORECASE))
+    for zone in as_list(as_dict(sb.get("world")).get("zones")):
+        if not isinstance(zone, dict):
+            continue
+        for modifier in as_list(zone.get("modifiers")):
+            if not isinstance(modifier, dict):
+                continue
+            kind = str(modifier.get("kind") or "")
+            if kind == "scale_ruler_compare" and str(modifier.get("rulerLabel") or "").strip().casefold() == "7 m" and not spoken_7m:
+                modifier["rulerLabel"] = None
+                if modifier.get("rulerValue") is None and modifier.get("value") is None:
+                    modifier["rulerUnit"] = None
+                    modifier["unit"] = None
+                warnings.append(f"Deny-by-default: đã xóa rulerLabel legacy '7 m' khỏi modifier {modifier.get('id')} vì lời thoại không có số đo này.")
+            if kind == "diegetic_screen":
+                title_text = str(modifier.get("screenTitle") or "").strip().casefold()
+                if title_text in {"chỉ số", "tin nóng", "sơ đồ khoa học"}:
+                    modifier["screenTitle"] = ""
+                    warnings.append(f"Deny-by-default: đã xóa screenTitle legacy {title_text!r} khỏi modifier {modifier.get('id')}.")
+                if str(modifier.get("tickerText") or "").strip().casefold() == "tin nóng":
+                    modifier["tickerText"] = ""
+                    warnings.append(f"Deny-by-default: đã xóa tickerText legacy 'TIN NÓNG' khỏi modifier {modifier.get('id')}.")
+
+    for beat in (sb.get("beats") or []):
+        if not isinstance(beat, dict):
+            continue
+        cam = beat.get("camera") if isinstance(beat.get("camera"), dict) else {}
+        if str(cam.get("cutawayLabel") or "").strip().upper() in {"CAM-01", "CAM-02"}:
+            cam["cutawayLabel"] = None
+            warnings.append(f"Deny-by-default: đã xóa cutawayLabel legacy {beat.get('beatId')}.")
+        if str(beat.get("topPillLabel") or "").strip().casefold() in {"giây thứ 1", "giây thứ 1 · bí ẩn"}:
+            beat["topPillLabel"] = None
+            warnings.append(f"Deny-by-default: đã xóa topPillLabel legacy {beat.get('beatId')}.")
+        beat_speech_text = str(as_dict(beat.get("speech")).get("text") or "").strip()
+        for modifier_override in as_list(beat.get("modifierOverrides")):
+            if not isinstance(modifier_override, dict):
+                continue
+            override_title = str(modifier_override.get("screenTitle") or "").strip().casefold()
+            if override_title in {"chỉ số", "tin nóng", "sơ đồ khoa học"}:
+                modifier_override["screenTitle"] = ""
+                warnings.append(f"Deny-by-default: đã xóa screenTitle legacy ở modifier override của {beat.get('beatId')}.")
+            if str(modifier_override.get("tickerText") or "").strip().casefold() == "tin nóng":
+                modifier_override["tickerText"] = ""
+                warnings.append(f"Deny-by-default: đã xóa tickerText legacy ở modifier override của {beat.get('beatId')}.")
+            ticker_text = str(modifier_override.get("tickerText") or "").strip()
+            if ticker_text.endswith(("…", "...")):
+                modifier_override["tickerText"] = beat_speech_text
+                warnings.append(f"Deny-by-default: đã thay ticker bị cắt bằng lời thoại đầy đủ trên {beat.get('beatId')}.")
+            caption_text = str(modifier_override.get("captionText") or "").strip()
+            if caption_text.endswith(("…", "...")):
+                modifier_override["captionText"] = beat_speech_text
+                warnings.append(f"Deny-by-default: đã thay caption bị cắt bằng lời thoại đầy đủ trên {beat.get('beatId')}.")
+        overlays = beat.get("explainerOverlays") if isinstance(beat.get("explainerOverlays"), list) else []
+        for overlay in overlays:
+            if not isinstance(overlay, dict):
+                continue
+            text_label = str(overlay.get("headline") or overlay.get("label") or "").strip().casefold()
+            if text_label in {"giây thứ 1", "giây thứ 1 · bí ẩn"}:
+                overlay["enabled"] = False
+                warnings.append(f"Deny-by-default: đã tắt chapter_stamp legacy trên {beat.get('beatId')}.")
 
     zones = as_list(as_dict(sb.get("world")).get("zones"))
     if not zones:

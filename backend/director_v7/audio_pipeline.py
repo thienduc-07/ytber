@@ -47,6 +47,13 @@ from backend.providers.audio_mastering import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _run_subprocess_without_blocking_event_loop(*popenargs: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+    """Runs blocking subprocess.run off-loop so job status and phase heartbeats stay responsive."""
+    return await asyncio.to_thread(subprocess.run, *popenargs, **kwargs)
+
+
 from backend.providers.director_v2 import compute_30fps_rms_envelope
 from backend.providers.sfx_library import find_trigger_word_time_sec, get_sfx_library
 from backend.shared.audio_director import (
@@ -887,7 +894,8 @@ async def synthesize_v7_storyboard_audio_stream(
         smooth_len = max(16, int(0.14 * sr))
         kern = np.hanning(smooth_len).astype(np.float32)
         kern = kern / max(1e-6, float(np.sum(kern)))
-        duck = np.convolve(duck, kern, mode="same").astype(np.float32)
+        duck = await asyncio.to_thread(np.convolve, duck, kern, mode="same")
+        duck = duck.astype(np.float32, copy=False)
         active_mask = np.repeat(np.asarray(active_flags, dtype=bool), win)[:total_samples]
         if len(active_mask) < total_samples:
             active_mask = np.pad(active_mask, (0, total_samples - len(active_mask)), constant_values=False)
@@ -948,7 +956,14 @@ async def synthesize_v7_storyboard_audio_stream(
             "-c:a", "aac", "-b:a", "192k", "-ar", str(sr),
             output_m4a_path,
         ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        # Do not block FastAPI's event loop during AAC mastering; export-job heartbeat/status polling
+        # must remain responsive while the FFmpeg subprocess runs.
+        res = await _run_subprocess_without_blocking_event_loop(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg V7 mastering failed: {res.stderr.decode(errors='ignore')[-300:]}")
 
@@ -956,9 +971,11 @@ async def synthesize_v7_storyboard_audio_stream(
         # surfaces the true peak to the UI/QA instead of claiming -1.0 dBTP blindly.
         mastering_metrics: Dict[str, Any] = {}
         try:
-            m_probe = subprocess.run(
+            m_probe = await _run_subprocess_without_blocking_event_loop(
                 ["ffmpeg", "-hide_banner", "-i", output_m4a_path, "-af", "ebur128=peak=true,volumedetect", "-f", "null", "-"],
-                capture_output=True, text=True, timeout=30,
+                capture_output=True,
+                text=True,
+                timeout=30,
             )
             log_txt = m_probe.stderr or ""
             m_i = re.search(r"Integrated loudness:\s*\n\s*I:\s*([-\d.]+)\s*LUFS", log_txt)

@@ -785,8 +785,9 @@ async def _execute_v7_export_job(
             job_id,
             status="running",
             progress=5,
-            stage="preparing",
-            message="Đang chuẩn bị môi trường kết xuất 3D V7...",
+            stage="preparing_audio" if not req.skipAudioSynthesis else "preparing_audio",
+            phase="preparing_audio",
+            message="Đang chuẩn bị pipeline audio/render V7...",
         )
         story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
         run_id = job_id.split("_")[-1][:8]
@@ -795,11 +796,19 @@ async def _execute_v7_export_job(
             export_job_store.update_job(
                 job_id,
                 progress=10,
-                stage="audio",
+                stage="preparing_audio",
+                phase="preparing_audio",
                 message="Đang tổng hợp giọng đọc & âm thanh 3D V7 (-14 LUFS)...",
             )
             audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
             generated_audio_path = Path(audio_m4a_path)
+            audio_state: Dict[str, Any] = {
+                "startedAt": time.monotonic(),
+                "completedBeats": 0,
+                "totalBeats": len(sb.get("beats") or []),
+                "message": "Đang khởi tạo TTS, BGM và soundscape...",
+            }
+
             async def _synthesize_audio_for_job() -> Optional[Dict[str, Any]]:
                 last_evt: Optional[Dict[str, Any]] = None
                 async for evt in synthesize_v7_storyboard_audio_stream(
@@ -812,24 +821,56 @@ async def _execute_v7_export_job(
                 ):
                     if evt.get("event") == "progress":
                         p = int(evt.get("percent") or 0)
+                        audio_state["completedBeats"] = int(evt.get("completedBeats") or audio_state["completedBeats"])
+                        audio_state["totalBeats"] = int(evt.get("totalBeats") or audio_state["totalBeats"])
+                        audio_state["message"] = str(evt.get("message") or "Đang tạo giọng đọc V7...")
                         export_job_store.update_job(
                             job_id,
                             progress=min(32, 10 + int(p * 0.22)),
-                            stage="audio",
-                            message=str(evt.get("message") or "Đang tạo giọng đọc V7..."),
+                            stage="preparing_audio",
+                            phase="preparing_audio",
+                            message=audio_state["message"],
+                            audioCompletedBeats=audio_state["completedBeats"],
+                            audioTotalBeats=audio_state["totalBeats"],
                         )
                     elif evt.get("event") == "complete":
                         last_evt = evt
                 return last_evt
 
             audio_task = asyncio.create_task(_synthesize_audio_for_job())
+            last_heartbeat_monotonic = time.monotonic()
             while not audio_task.done():
                 if _v7_export_cancel_requested(job_id):
                     audio_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await audio_task
                     raise RuntimeError("EXPORT_CANCELLED")
-                await asyncio.sleep(0.08)
+                now_mono = time.monotonic()
+                if now_mono - last_heartbeat_monotonic >= 5.0:
+                    elapsed = int(now_mono - float(audio_state["startedAt"]))
+                    done_beats = int(audio_state["completedBeats"])
+                    total_beats = int(audio_state["totalBeats"])
+                    if total_beats > 0 and done_beats >= total_beats:
+                        heartbeat_message = (
+                            f"Đang mix BGM/SFX và mastering audio · {done_beats}/{total_beats} beat sẵn sàng · "
+                            f"đo loudness/true peak ({elapsed}s)."
+                        )
+                    else:
+                        heartbeat_message = (
+                            f"Đang tổng hợp audio · {done_beats}/{total_beats} beat đã hoàn tất · "
+                            f"TTS/provider đang xử lý ({elapsed}s)."
+                        )
+                    export_job_store.update_job(
+                        job_id,
+                        phase="preparing_audio",
+                        stage="preparing_audio",
+                        message=heartbeat_message,
+                        audioCompletedBeats=done_beats,
+                        audioTotalBeats=total_beats,
+                        audioElapsedSec=elapsed,
+                    )
+                    last_heartbeat_monotonic = now_mono
+                await asyncio.sleep(0.25)
             last_complete = audio_task.result()
             if last_complete and isinstance(last_complete.get("storyboard"), dict):
                 sb = last_complete["storyboard"]
@@ -871,6 +912,8 @@ async def _execute_v7_export_job(
             meta = meta or {}
             phase = str(meta.get("phase") or "rendering")
             fields: Dict[str, Any] = {
+                "phase": phase,
+                "stage": phase,
                 "totalFrames": int(total_frames),
                 "message": msg,
             }
@@ -900,16 +943,18 @@ async def _execute_v7_export_job(
 
         export_job_store.update_job(
             job_id,
-            progress=35,
-            stage="rendering",
+            progress=33,
+            stage="launching_browser",
+            phase="launching_browser",
             totalFrames=planned_frames,
             frame=0,
             beatId=None,
             currentFps=None,
             etaSec=None,
             elapsedSec=0.0,
-            message="Đang render 3D WebGL & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
+            message="Audio sẵn sàng · đang khởi chạy Chromium/WebGL...",
         )
+
         render_res = await asyncio.to_thread(
             render_v7_mp4,
             sb,
@@ -923,6 +968,9 @@ async def _execute_v7_export_job(
         )
         if _v7_export_cancel_requested(job_id):
             raise RuntimeError("EXPORT_CANCELLED")
+        render_warnings = render_res.get("warnings") if isinstance(render_res, dict) else []
+        if isinstance(render_warnings, list):
+            warnings = list(dict.fromkeys([*warnings, *[str(w) for w in render_warnings if w]]))
         qa = render_res.get("qa") if isinstance(render_res, dict) else None
         if not req.skipAudioSynthesis and isinstance(qa, dict) and not qa.get("passed", False):
             out_mp4.unlink(missing_ok=True)
@@ -936,6 +984,7 @@ async def _execute_v7_export_job(
             status="completed",
             progress=100,
             stage="completed",
+            phase="completed",
             message=f"Xuất MP4 3D V7 thành công ({render_res['durationSec']}s · {round(file_size / (1024 * 1024), 2)} MB)!",
             error=None,
             filename=out_fname,
@@ -977,6 +1026,7 @@ async def _execute_v7_export_job(
             job_id,
             status="cancelled" if cancelled else "failed",
             stage="cancelled" if cancelled else "failed",
+            phase="cancelled" if cancelled else "failed",
             etaSec=None,
             error=None if cancelled else f"{type(exc).__name__}: {exc}",
             message=(
@@ -1008,12 +1058,30 @@ async def api_v7_render_mp4_start(req: RenderV7Request):
     w = int(req.width or sb.get("width") or 1080)
     h = int(req.height or sb.get("height") or 1920)
     fps = int(req.fps or sb.get("fps") or 30)
-    job = export_job_store.create_job(engine="v7", story_id=story_id, width=w, height=h, fps=fps)
+    planned_dur = float(sb.get("totalDurationSec") or 0.0)
+    if planned_dur <= 0.0:
+        planned_dur = max(
+            1.0,
+            sum(float(b.get("durationSec") or 2.4) for b in (sb.get("beats") or []) if isinstance(b, dict)),
+        )
+    planned_frames = max(1, int(round(planned_dur * max(1, fps))))
+    job = export_job_store.create_job(
+        engine="v7",
+        story_id=story_id,
+        width=w,
+        height=h,
+        fps=fps,
+        total_frames=planned_frames,
+    )
     asyncio.create_task(_execute_v7_export_job(job["job_id"], sb, req, warnings, variety))
     return {
         "job_id": job["job_id"],
         "status": "queued",
+        "phase": "queued",
         "progress": 0,
+        "frame": 0,
+        "totalFrames": planned_frames,
+        "message": "Đã xếp hàng · tổng số frame ước tính đã được tính trước khi tổng hợp audio.",
         "status_url": f"/api/studio/render-mp4/status/{job['job_id']}",
     }
 

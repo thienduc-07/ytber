@@ -24,6 +24,7 @@ import http.server
 import inspect
 import io
 import json
+import math
 import logging
 import os
 import shutil
@@ -95,8 +96,8 @@ def detect_best_h264_encoder_args(bitrate: str = "7M") -> List[str]:
                 if test.returncode == 0:
                     _H264_ENCODER_CACHE = ["-c:v", "h264_videotoolbox", "-b:v", bitrate, "-allow_sw", "1"]
                     return list(_H264_ENCODER_CACHE)
-        except Exception:
-            pass
+        except Exception as probe_exc:
+            logger.warning("VideoToolbox encoder probe failed; falling back to libx264: %s", probe_exc)
     _H264_ENCODER_CACHE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
     return list(_H264_ENCODER_CACHE)
 
@@ -165,8 +166,8 @@ class _DistStaticServer:
             self._httpd = None
 
 
-def _launch_webgl_browser(playwright_obj: Any):
-    """Launches headless Chromium with WebGL enabled (Metal -> SwiftShader fallback)."""
+def _launch_webgl_browser(playwright_obj: Any, diagnostics: Optional[List[str]] = None):
+    """Launches headless Chromium with WebGL; every fallback is logged and returned to the job."""
     profiles = [
         [
             "--enable-webgl",
@@ -185,12 +186,24 @@ def _launch_webgl_browser(playwright_obj: Any):
         ],
     ]
     last_err: Optional[Exception] = None
+    deadline = time.monotonic() + 24.0
     for args in profiles:
+        remaining_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
+        if remaining_ms < 1000:
+            break
         try:
-            browser = playwright_obj.chromium.launch(headless=True, args=args)
+            browser = playwright_obj.chromium.launch(
+                headless=True,
+                args=args,
+                timeout=min(12_000, remaining_ms),
+            )
             return browser
         except Exception as exc:
             last_err = exc
+            detail = f"Chromium WebGL launch profile {args} failed: {type(exc).__name__}: {exc}"
+            if diagnostics is not None:
+                diagnostics.append(detail)
+            logger.warning("%s", detail)
 
     # Fallback: if `chromium_headless_shell` is missing/broken, try full Chromium binary if installed
     full_candidates = sorted(
@@ -198,18 +211,28 @@ def _launch_webgl_browser(playwright_obj: Any):
         reverse=True,
     )
     for exe_path in full_candidates:
+        if time.monotonic() >= deadline:
+            break
         if not exe_path.is_file():
             continue
         for args in profiles:
+            remaining_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
+            if remaining_ms < 1000:
+                break
             try:
                 browser = playwright_obj.chromium.launch(
                     headless=True,
                     executable_path=str(exe_path),
                     args=["--headless=new", *args],
+                    timeout=min(8_000, remaining_ms),
                 )
                 return browser
             except Exception as exc:
                 last_err = exc
+                detail = f"Chromium fallback {exe_path.name} profile {args} failed: {type(exc).__name__}: {exc}"
+                if diagnostics is not None:
+                    diagnostics.append(detail)
+                logger.warning("%s", detail)
 
     raise RuntimeError(
         f"Không thể khởi động Playwright Headless Chromium WebGL ({last_err}). "
@@ -325,6 +348,38 @@ def _probe_audio_file(audio_path: str) -> Tuple[bool, str]:
         )
     except Exception as exc:
         return False, f"ffprobe exception: {type(exc).__name__}: {exc}"
+
+
+def _probe_audio_duration_sec(audio_path: str) -> float:
+    """Returns ffprobe's presentation duration for the first audio stream; errors are not hidden."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("Không tìm thấy ffprobe để đồng bộ số frame video với audio.")
+    result = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=duration", "-show_entries", "format=duration",
+            "-of", "json", audio_path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=12,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"Không đo được audio duration bằng ffprobe (rc={result.returncode}): {(result.stderr or '')[-300:]}")
+    info = json.loads(result.stdout or "{}")
+    streams = info.get("streams") or []
+    duration = float((streams[0].get("duration") if streams else None) or (info.get("format") or {}).get("duration") or 0.0)
+    if not math.isfinite(duration) or duration <= 0.0:
+        raise RuntimeError(f"ffprobe trả audio duration không hợp lệ: {duration!r} s")
+    return duration
+
+
+def _frame_count_for_duration(duration_sec: float, fps: int) -> int:
+    """Nearest whole-frame duration (half-up) bounds video/audio mismatch to 0.5 frame."""
+    if not math.isfinite(duration_sec) or duration_sec <= 0 or fps <= 0:
+        raise ValueError(f"Invalid duration/fps for frame count: duration={duration_sec!r}, fps={fps!r}")
+    return max(1, int(math.floor(duration_sec * fps + 0.5)))
 
 
 def _drain_ffmpeg_stderr(pipe: Any, log_path: Path, tail: Deque[str]) -> None:
@@ -511,11 +566,10 @@ def render_v7_mp4(
     fps_val = int(fps or storyboard.get("fps") or 30)
     if fps_val <= 0:
         raise RuntimeError(f"FPS render không hợp lệ: {fps_val}.")
-    total_dur = float(storyboard.get("totalDurationSec") or 0.0)
-    if total_dur <= 0.0:
+    storyboard_duration_sec = float(storyboard.get("totalDurationSec") or 0.0)
+    if storyboard_duration_sec <= 0.0:
         beats = storyboard.get("beats") or []
-        total_dur = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
-    total_frames = max(1, int(round(total_dur * fps_val)))
+        storyboard_duration_sec = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
 
     ensure_export_dirs()
     out_path = Path(output_mp4_path).resolve()
@@ -525,6 +579,7 @@ def render_v7_mp4(
     # next stdin.write() would otherwise throw a cryptic `BrokenPipeError`.
     audio_ok_detail = "không truyền audio → dùng anullsrc 48kHz stereo (video không tiếng)"
     checked_audio_path: Optional[str] = None
+    audio_duration_sec: Optional[float] = None
     if audio_m4a_path:
         audio_ok, audio_detail = _probe_audio_file(str(audio_m4a_path))
         if not audio_ok:
@@ -535,12 +590,26 @@ def render_v7_mp4(
             )
         checked_audio_path = str(audio_m4a_path)
         audio_ok_detail = audio_detail
+        audio_duration_sec = _probe_audio_duration_sec(checked_audio_path)
     else:
         logger.warning("Render V7 không có audio đầu vào → dùng anullsrc (video sẽ không có tiếng nói/BGM).")
+
+    timeline_duration_sec = audio_duration_sec if audio_duration_sec is not None else storyboard_duration_sec
+    total_frames = _frame_count_for_duration(timeline_duration_sec, fps_val)
+    total_dur = total_frames / float(fps_val)
+    logger.info(
+        "V7 frame alignment: storyboard=%.3fs · audio=%s · output=%d frames/%.3fs @ %dfps",
+        storyboard_duration_sec,
+        f"{audio_duration_sec:.3f}s" if audio_duration_sec is not None else "n/a",
+        total_frames,
+        total_dur,
+        fps_val,
+    )
 
     # Strictly use universal browser-compatible H.264 yuv420p (`libx264` + `yuv420p` + `aac` + `+faststart`)
     encoder_args = standard_browser_mp4_video_args()
     console_errors: List[str] = []
+    render_warnings: List[str] = []
     webgl_info = ""
     capture_mode = "canvas_toDataURL_png"
     beat_spans = _build_beat_frame_spans(storyboard, fps_val, total_frames)
@@ -639,6 +708,7 @@ def render_v7_mp4(
             progress_cb(frame_done, total_frames, msg)
 
     try:
+        _emit_progress(0, "Đang khởi chạy Chromium/WebGL...", None, None, None, None, 0.0, "launching_browser")
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -657,13 +727,15 @@ def render_v7_mp4(
         try:
             with _DistStaticServer() as base_url:
                 with sync_playwright() as p:
-                    browser = _launch_webgl_browser(p)
+                    browser = _launch_webgl_browser(p, diagnostics=render_warnings)
                     try:
+                        _emit_progress(0, "Chromium đã khởi chạy · đang tải scene/WebGL...", None, None, None, None, 0.0, "loading_scene")
                         context = browser.new_context(
                             viewport={"width": w, "height": h},
                             device_scale_factor=1,
                         )
                         page = context.new_page()
+                        page.set_default_timeout(12_000)
                         page.on(
                             "console",
                             lambda msg: console_errors.append(msg.text)
@@ -672,10 +744,21 @@ def render_v7_mp4(
                         )
                         page.on("pageerror", lambda err: console_errors.append(f"PAGEERROR: {err}"))
 
-                        page.goto(f"{base_url}/render-v7?w={w}&h={h}", wait_until="domcontentloaded", timeout=30000)
-                        page.wait_for_function("() => window.__v7Ready === true", timeout=20000)
-                        load_info = page.evaluate("(sb) => window.__v7LoadStoryboard(sb)", storyboard)
+                        try:
+                            page.goto(f"{base_url}/render-v7?w={w}&h={h}", wait_until="domcontentloaded", timeout=12_000)
+                            page.wait_for_function("() => window.__v7Ready === true", timeout=16_000)
+                            load_info = page.evaluate("(sb) => window.__v7LoadStoryboard(sb)", storyboard)
+                        except Exception as scene_exc:
+                            page_errors = [e for e in console_errors if e.startswith("PAGEERROR:")]
+                            detail = "; ".join(page_errors[-3:]) if page_errors else f"{type(scene_exc).__name__}: {scene_exc}"
+                            raise RuntimeError(f"Lỗi tải scene/WebGL V7 trong phase loading_scene: {detail}") from scene_exc
                         webgl_info = str(load_info.get("renderer") or "") if isinstance(load_info, dict) else str(load_info or "")[:80]
+                        if console_errors:
+                            raise RuntimeError(
+                                "JavaScript/WebGL console error khi khởi tạo scene: "
+                                + " | ".join(console_errors[-5:])
+                            )
+                        _emit_progress(0, "Scene đã tải · bắt đầu render frame...", None, None, None, None, 0.0, "rendering")
 
                         loop_t0 = time.monotonic()
                         frame_times: Deque[float] = collections.deque(maxlen=11)
@@ -708,6 +791,11 @@ def render_v7_mp4(
                                     f"Playwright/WebGL lỗi tại frame {fi + 1}/{total_frames} (t={t_sec:.3f}s): "
                                     f"{type(page_exc).__name__}: {page_exc}"
                                 ) from page_exc
+                            if console_errors:
+                                raise RuntimeError(
+                                    f"JavaScript/WebGL console error tại frame {fi + 1}/{total_frames}: "
+                                    + " | ".join(console_errors[-5:])
+                                )
                             data_url = str((frame_ev or {}).get("url") or "")
                             if not data_url.startswith("data:image/png;base64,"):
                                 raise RuntimeError(
@@ -804,16 +892,46 @@ def render_v7_mp4(
             loop_elapsed,
             "finalizing",
         )
-        if proc.poll() is None:
-            try:
-                ret = proc.wait(timeout=180)
-            except subprocess.TimeoutExpired as wait_exc:
+        finalize_deadline = time.monotonic() + 90.0
+        last_file_size = out_path.stat().st_size if out_path.exists() else 0
+        last_file_growth = time.monotonic()
+        last_finalize_heartbeat = last_file_growth
+        while proc.poll() is None:
+            if cancel_check and cancel_check():
+                raise RuntimeError("EXPORT_CANCELLED")
+            now_mono = time.monotonic()
+            current_size = out_path.stat().st_size if out_path.exists() else 0
+            if current_size > last_file_size:
+                last_file_size = current_size
+                last_file_growth = now_mono
+            if current_size > 0 and now_mono - last_finalize_heartbeat >= 3.0 and now_mono - last_file_growth < 3.5:
+                _emit_progress(
+                    total_frames,
+                    f"FFmpeg đang hoàn tất MP4 · file {current_size / (1024 * 1024):.1f} MB...",
+                    last_beat_id,
+                    last_current_fps,
+                    capture_fps_avg,
+                    None,
+                    loop_elapsed,
+                    "finalizing",
+                )
+                last_finalize_heartbeat = now_mono
+            if now_mono - last_file_growth > 45.0:
                 raise RuntimeError(
-                    "FFmpeg V7 không kết thúc sau 180s chờ finalize MP4.\n"
+                    "FFmpeg finalize không ghi thêm dữ liệu trong 45s; render được xem là stalled.\n"
                     + _format_ffmpeg_failure(ffmpeg_tail)
-                ) from wait_exc
-        else:
-            ret = proc.returncode
+                )
+            remaining = finalize_deadline - now_mono
+            if remaining <= 0:
+                raise RuntimeError(
+                    "FFmpeg V7 không kết thúc sau 90s chờ finalize MP4.\n"
+                    + _format_ffmpeg_failure(ffmpeg_tail)
+                )
+            try:
+                proc.wait(timeout=min(1.0, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+        ret = proc.returncode
         if ret != 0:
             raise RuntimeError(
                 f"FFmpeg V7 encode thất bại (returncode={ret}).\n" + _format_ffmpeg_failure(ffmpeg_tail)
@@ -880,6 +998,7 @@ def render_v7_mp4(
         "totalFrames": total_frames,
         "durationSec": round(total_dur, 3),
         "consoleErrors": console_errors,
+        "warnings": render_warnings,
         "webglRenderer": webgl_info,
         "captureMode": capture_mode,
         "captureFpsAvg": round(capture_fps_avg, 2),

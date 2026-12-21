@@ -359,7 +359,7 @@ def detect_and_build_explainer_overlays(
                 "enabled": True,
                 "type": "stat_counter",
                 "headline": f"{disp_num}{unit}" if unit == "%" else f"{disp_num} {unit}".strip(),
-                "label": "CHỈ SỐ THỰC TẾ",
+                "label": "",
                 "value": clean_num,
                 "displayValue": disp_num,
                 "unit": unit or "",
@@ -372,76 +372,26 @@ def detect_and_build_explainer_overlays(
             })
             return out
 
-    # 2. Opening hook or Twist beat -> `chapter_stamp`
-    # Use story's own title/context rather than forcing "GIÂY THỨ 1 · BÍ ẨN" onto historical/folklore stories!
+    # Auto-added overlays must be sourced from script data; absent context means no card.
     if beat_index == 0 and not beat.get("topPillLabel"):
-        genre_low = str(story_genre or "").lower()
-        text_low = text.lower()
         clean_title = re.sub(r"\s+", " ", str(story_title or "")).strip()
-        if any(k in genre_low or k in text_low for k in ("historical", "history", "lịch sử", "cổ trang", "sự tích", "truyền thuyết", "thế kỷ", "vua ")):
-            stamp = clean_title.upper()[:34] if (clean_title and "infinite 3d" not in clean_title.lower()) else "CÂU CHUYỆN LỊCH SỬ"
-            stamp_color = "#FACC15"
-        elif any(k in genre_low or k in text_low for k in ("horror", "kinh dị", "mystery", "bí ẩn")):
-            stamp = "GIÂY THỨ 1 · BÍ ẨN"
-            stamp_color = "#38BDF8"
-        else:
-            stamp = clean_title.upper()[:34] if (clean_title and "infinite 3d" not in clean_title.lower()) else "MỞ ĐẦU"
-            stamp_color = "#38BDF8"
-        out.append({
-            "enabled": True,
-            "type": "chapter_stamp",
-            "headline": stamp,
-            "label": stamp,
-            "subtext": "",
-            "description": "",
-            "accentColor": stamp_color,
-            "position": "top_left",
-            "enterNorm": 0.05,
-            "exitNorm": 0.85,
-        })
-        return out
-    if mood_preset == "twist_freeze":
-        out.append({
-            "enabled": True,
-            "type": "chapter_stamp",
-            "headline": "CÚ TWIST BẤT NGỜ",
-            "label": "CÚ TWIST BẤT NGỜ",
-            "subtext": "",
-            "description": "",
-            "accentColor": "#FACC15",
-            "position": "top_center",
-            "enterNorm": 0.06,
-            "exitNorm": 0.88,
-        })
-        return out
-
-    # 3. Scientific / conceptual keyword -> `definition_card`
-    concept_terms = (
-        ("lực nâng", "LỰC NÂNG KHÍ ĐỘNG", "Chênh lệch áp suất giúp nâng toàn bộ thân máy bay."),
-        ("tầng ozone", "TẦNG OZONE (O₃)", "Lá chắn chặn bức xạ tia cực tím từ Mặt Trời."),
-        ("áp suất", "ÁP SUẤT CỰC HẠN", "Lực nén thay đổi đột ngột tác động trực tiếp lên cơ thể."),
-        ("sóng ma", "SÓNG MA GIAO THÔNG", "Hiệu ứng phanh dây chuyền lan ngược dòng xe."),
-        ("hiệu ứng", "HIỆU ỨNG VẬT LÝ", "Cơ chế phản ứng dây chuyền trong thực tế."),
-        ("sonar", "SÓNG SONAR", "Định vị vật thể trong bóng tối bằng sóng âm."),
-        ("chân trời sự kiện", "CHÂN TRỜI SỰ KIỆN", "Ranh giới mà ngay cả ánh sáng không thể thoát ra."),
-    )
-    low = text.lower()
-    for kw, title, desc in concept_terms:
-        if kw in low:
+        if clean_title and "infinite 3d" not in clean_title.lower():
+            stamp = clean_title.upper()
             out.append({
                 "enabled": True,
-                "type": "definition_card",
-                "headline": title,
-                "term": title,
-                "subtext": desc,
-                "description": desc,
+                "type": "chapter_stamp",
+                "headline": stamp,
+                "label": stamp,
+                "subtext": "",
+                "description": "",
                 "accentColor": "#38BDF8",
-                "position": "top_center",
-                "enterNorm": 0.10,
-                "exitNorm": 0.92,
+                "position": "top_left",
+                "enterNorm": 0.05,
+                "exitNorm": 0.85,
             })
-            return out
+        return out
 
+    # No keyword-to-definition guessing: use definition cards only when authored in the JSON.
     return out
 
 
@@ -1001,7 +951,7 @@ def build_universal_prompt_blueprint(
             '  - `{"type": "stat_counter", "label": "TẢI TRỌNG", "value": 150, "unit": "%"}`\n'
             '  - `{"type": "callout_badge", "label": "ĐẦU CÁNH UỐN 7M", "position": "top_right"}`\n'
             '  - `{"type": "definition_card", "term": "LỰC NÂNG", "description": "Chênh lệch áp suất giúp nâng thân máy bay."}`\n'
-            '  - `{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}`\n'
+            '  - `{"type": "chapter_stamp", "label": "<cụm từ có trong tiêu đề hoặc lời thoại>"}`\n'
             "- **`highlightWords[]`:** Danh sách 1–3 từ khóa đắt giá trong câu để phụ đề Kinetic nổi bật.\n"
         )
         base["mode"] = "3d"
@@ -1057,7 +1007,7 @@ def build_universal_prompt_blueprint(
                     "text": "Bạn có biết một chi tiết nhỏ này thay đổi hoàn toàn lịch sử hàng không?",
                 },
                 "highlightWords": ["chi tiết", "lịch sử"],
-                "explainerOverlays": [{"type": "chapter_stamp", "label": "GIÂY THỨ 1"}],
+                "explainerOverlays": [],
                 "camera": {"moveType": "dolly_in", "framing": "wide_establishing", "shotStyle": "standard"},
                 "staging": [{"characterId": "char_1", "localPos": [0.0, 0.0, 1.2], "pose": "explaining"}],
                 "bgmMood": "explainer_bright",

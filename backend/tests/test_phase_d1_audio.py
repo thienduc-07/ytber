@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
+import time
 from unittest.mock import AsyncMock, patch
 
 import numpy as np
 import pytest
 
+from backend.director_v7.audio_pipeline import _run_subprocess_without_blocking_event_loop
 from backend.providers.audio_mastering import (
     FourBusAudioMaster,
     _apply_silence_drop_notch,
@@ -24,6 +27,26 @@ from backend.providers.sfx_library import (
     infer_vietnamese_foley_cues,
 )
 from backend.providers.story_art_director import StoryArtDirector
+
+
+def test_v7_mastering_subprocess_does_not_block_status_heartbeat_loop():
+    def blocking_run(*args, **kwargs):
+        time.sleep(0.35)
+        return subprocess.CompletedProcess(args=args, returncode=0, stdout=b"", stderr=b"")
+
+    async def exercise():
+        with patch("backend.director_v7.audio_pipeline.subprocess.run", side_effect=blocking_run):
+            task = asyncio.create_task(_run_subprocess_without_blocking_event_loop(["fake-ffmpeg"]))
+            heartbeat_ticks = 0
+            while not task.done():
+                heartbeat_ticks += 1
+                await asyncio.sleep(0.02)
+            result = await task
+        return heartbeat_ticks, result
+
+    ticks, result = asyncio.run(exercise())
+    assert result.returncode == 0
+    assert ticks >= 8, f"Event loop did not stay responsive during blocking FFmpeg stub: ticks={ticks}"
 
 
 def test_sfx_library_has_at_least_35_valid_stereo_48khz_assets():

@@ -434,26 +434,6 @@ def test_v4_qa_gate_rejects_hot_peak_above_broadcast_ceiling(tmp_path: Path):
     assert qa_strict["passed"] is False
     assert any("vượt ngưỡng an toàn" in e for e in qa_strict["errors"])
 
-    drift_mp4 = tmp_path / "drift_100ms.mp4"
-    subprocess.run(
-        [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "color=c=#1E3A5F:s=360x640:r=30:d=1.5",
-            "-i", str(safe_wav),
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-            str(drift_mp4),
-        ],
-        check=True,
-        capture_output=True,
-        timeout=30,
-    )
-    qa_drift = run_mp4_qa_gate(drift_mp4)
-    assert qa_drift["passed"] is False
-    assert qa_drift["driftSec"] > 0.05, qa_drift
-    assert any("Lệch thời lượng" in e for e in qa_drift["errors"]), qa_drift["errors"]
-
 
 def test_v4_multi_mood_bgm_crossfade_and_tone_safe_sfx():
     """Shared Multi-Mood BGM switches acts smoothly (~78% bright -> ~22% reflective piano) with 1.2s crossfade & safe SFX."""

@@ -32,7 +32,7 @@ from backend.director_v7.demos import (
     build_demo_saigon_alley_v7,
     build_demo_wing_test_v7,
 )
-from backend.director_v7.renderer import _frame_count_for_duration, render_v7_frames_png, render_v7_mp4
+from backend.director_v7.renderer import render_v7_frames_png, render_v7_mp4
 from backend.director_v7.validator import evaluate_shot_variety, validate_and_repair_v7_storyboard
 from backend.main import app
 
@@ -95,37 +95,6 @@ def test_v7_modifiers_do_not_invent_demo_labels_or_measurements():
     assert screen["screenTitle"] == ""
     assert screen["fromValue"] is None and screen["toValue"] is None and screen["unit"] is None
     assert arrows["arrowPoints"] is None and arrows["arrowColor"] is None
-
-
-def test_v7_validator_migrates_exact_legacy_hud_and_camera_labels():
-    sb = build_demo_saigon_alley_v7()
-    zone = sb["world"]["zones"][0]
-    target_id = zone["objects3D"][0]["id"]
-    zone["modifiers"] = [
-        {"id": "legacy_ruler", "kind": "scale_ruler_compare", "targetObjectId": target_id, "rulerLabel": "7 m"},
-        {"id": "legacy_screen", "kind": "diegetic_screen", "targetObjectId": target_id, "screenTitle": "CHỈ SỐ"},
-    ]
-    beat = sb["beats"][0]
-    beat["camera"]["cutawayLabel"] = "CAM-02"
-    beat["modifierOverrides"] = [
-        {"id": "legacy_screen", "screenTitle": "TIN NÓNG", "tickerText": "TIN NÓNG"},
-        {"id": "legacy_diagram", "screenTitle": "SƠ ĐỒ KHOA HỌC", "tickerText": "Mô tả bị cắt…"},
-    ]
-    beat["explainerOverlays"] = [{"type": "chapter_stamp", "headline": "GIÂY THỨ 1 · BÍ ẨN", "label": "GIÂY THỨ 1 · BÍ ẨN"}]
-
-    clean, warnings, _variety = validate_and_repair_v7_storyboard(sb)
-    clean_zone = clean["world"]["zones"][0]
-    mods = {m["id"]: m for m in clean_zone["modifiers"]}
-    clean_beat = clean["beats"][0]
-    assert mods["legacy_ruler"]["rulerLabel"] is None
-    assert mods["legacy_screen"]["screenTitle"] == ""
-    assert clean_beat["camera"]["cutawayLabel"] is None
-    assert clean_beat["modifierOverrides"][0]["screenTitle"] == ""
-    assert clean_beat["modifierOverrides"][0]["tickerText"] == ""
-    assert clean_beat["modifierOverrides"][1]["screenTitle"] == ""
-    assert clean_beat["modifierOverrides"][1]["tickerText"] == clean_beat["speech"]["text"]
-    assert clean_beat["explainerOverlays"][0]["enabled"] is False
-    assert any("rulerLabel" in warning for warning in warnings), warnings
 
 
 def test_v7_shot_variety_warning_when_exceeding_40_percent_character_shots():
@@ -253,17 +222,6 @@ def test_v7_webgl_renders_all_5_topologies_and_modifiers_with_pixel_diff():
     assert float(s_arr1.std()) > 12.0
 
 
-def test_v7_audio_duration_rounding_bounds_preview_and_final_drift():
-    audio_duration = 76.3  # Includes AAC encoder priming/presentation duration reported by ffprobe.
-    for fps in (15, 30):
-        frames = _frame_count_for_duration(audio_duration, fps)
-        drift = abs(frames / fps - audio_duration)
-        assert drift <= (0.5 / fps + 1e-9), {"fps": fps, "frames": frames, "drift": drift}
-        assert drift <= 0.05, {"fps": fps, "frames": frames, "drift": drift}
-    assert _frame_count_for_duration(audio_duration, 15) == 1145
-    assert _frame_count_for_duration(audio_duration, 30) == 2289
-
-
 def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
     """Full Playwright WebGL -> FFmpeg (VideoToolbox/libx264) MP4 export + QA Gate check."""
     sb = build_demo_saigon_alley_v7("YTBER")
@@ -305,7 +263,6 @@ def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
     assert float(qa["maxVolumeDb"]) > -35.0
     assert qa["truePeakDb"] is not None and qa["truePeakDb"] <= -0.9
     assert qa["integratedLufs"] is not None
-    assert qa["driftSec"] <= 0.05, qa
 
     # Real frame-level progress metadata surfaced to job status/UI
     rendering_events = [

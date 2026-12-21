@@ -24,7 +24,6 @@ import http.server
 import inspect
 import io
 import json
-import math
 import logging
 import os
 import shutil
@@ -350,38 +349,6 @@ def _probe_audio_file(audio_path: str) -> Tuple[bool, str]:
         return False, f"ffprobe exception: {type(exc).__name__}: {exc}"
 
 
-def _probe_audio_duration_sec(audio_path: str) -> float:
-    """Returns ffprobe's presentation duration for the first audio stream; errors are not hidden."""
-    ffprobe = shutil.which("ffprobe")
-    if not ffprobe:
-        raise RuntimeError("Không tìm thấy ffprobe để đồng bộ số frame video với audio.")
-    result = subprocess.run(
-        [
-            ffprobe, "-v", "error", "-select_streams", "a:0",
-            "-show_entries", "stream=duration", "-show_entries", "format=duration",
-            "-of", "json", audio_path,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=12,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"Không đo được audio duration bằng ffprobe (rc={result.returncode}): {(result.stderr or '')[-300:]}")
-    info = json.loads(result.stdout or "{}")
-    streams = info.get("streams") or []
-    duration = float((streams[0].get("duration") if streams else None) or (info.get("format") or {}).get("duration") or 0.0)
-    if not math.isfinite(duration) or duration <= 0.0:
-        raise RuntimeError(f"ffprobe trả audio duration không hợp lệ: {duration!r} s")
-    return duration
-
-
-def _frame_count_for_duration(duration_sec: float, fps: int) -> int:
-    """Nearest whole-frame duration (half-up) bounds video/audio mismatch to 0.5 frame."""
-    if not math.isfinite(duration_sec) or duration_sec <= 0 or fps <= 0:
-        raise ValueError(f"Invalid duration/fps for frame count: duration={duration_sec!r}, fps={fps!r}")
-    return max(1, int(math.floor(duration_sec * fps + 0.5)))
-
-
 def _drain_ffmpeg_stderr(pipe: Any, log_path: Path, tail: Deque[str]) -> None:
     """Background stderr reader thread: prevents pipe-buffer deadlock AND preserves diagnostics."""
     try:
@@ -566,10 +533,11 @@ def render_v7_mp4(
     fps_val = int(fps or storyboard.get("fps") or 30)
     if fps_val <= 0:
         raise RuntimeError(f"FPS render không hợp lệ: {fps_val}.")
-    storyboard_duration_sec = float(storyboard.get("totalDurationSec") or 0.0)
-    if storyboard_duration_sec <= 0.0:
+    total_dur = float(storyboard.get("totalDurationSec") or 0.0)
+    if total_dur <= 0.0:
         beats = storyboard.get("beats") or []
-        storyboard_duration_sec = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
+        total_dur = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
+    total_frames = max(1, int(round(total_dur * fps_val)))
 
     ensure_export_dirs()
     out_path = Path(output_mp4_path).resolve()
@@ -579,7 +547,6 @@ def render_v7_mp4(
     # next stdin.write() would otherwise throw a cryptic `BrokenPipeError`.
     audio_ok_detail = "không truyền audio → dùng anullsrc 48kHz stereo (video không tiếng)"
     checked_audio_path: Optional[str] = None
-    audio_duration_sec: Optional[float] = None
     if audio_m4a_path:
         audio_ok, audio_detail = _probe_audio_file(str(audio_m4a_path))
         if not audio_ok:
@@ -590,21 +557,8 @@ def render_v7_mp4(
             )
         checked_audio_path = str(audio_m4a_path)
         audio_ok_detail = audio_detail
-        audio_duration_sec = _probe_audio_duration_sec(checked_audio_path)
     else:
         logger.warning("Render V7 không có audio đầu vào → dùng anullsrc (video sẽ không có tiếng nói/BGM).")
-
-    timeline_duration_sec = audio_duration_sec if audio_duration_sec is not None else storyboard_duration_sec
-    total_frames = _frame_count_for_duration(timeline_duration_sec, fps_val)
-    total_dur = total_frames / float(fps_val)
-    logger.info(
-        "V7 frame alignment: storyboard=%.3fs · audio=%s · output=%d frames/%.3fs @ %dfps",
-        storyboard_duration_sec,
-        f"{audio_duration_sec:.3f}s" if audio_duration_sec is not None else "n/a",
-        total_frames,
-        total_dur,
-        fps_val,
-    )
 
     # Strictly use universal browser-compatible H.264 yuv420p (`libx264` + `yuv420p` + `aac` + `+faststart`)
     encoder_args = standard_browser_mp4_video_args()
@@ -745,8 +699,8 @@ def render_v7_mp4(
                         page.on("pageerror", lambda err: console_errors.append(f"PAGEERROR: {err}"))
 
                         try:
-                            page.goto(f"{base_url}/render-v7?w={w}&h={h}", wait_until="domcontentloaded", timeout=12_000)
-                            page.wait_for_function("() => window.__v7Ready === true", timeout=16_000)
+                            page.goto(f"{base_url}/render-v7?w={w}&h={h}", wait_until="domcontentloaded", timeout=15_000)
+                            page.wait_for_function("() => window.__v7Ready === true", timeout=12_000)
                             load_info = page.evaluate("(sb) => window.__v7LoadStoryboard(sb)", storyboard)
                         except Exception as scene_exc:
                             page_errors = [e for e in console_errors if e.startswith("PAGEERROR:")]

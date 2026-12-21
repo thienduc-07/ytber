@@ -53,71 +53,6 @@ export function hasExplicitSplitScreenContrast(beat: BeatV7): boolean {
   return Boolean(leftId && rightId && leftId !== rightId && leftLabel && rightLabel && leftLabel !== rightLabel);
 }
 
-function fitCameraToAuthoredScene(
-  camera: THREE.PerspectiveCamera,
-  zone: MountedZoneV7 | undefined,
-  staging: Array<{ pos: [number, number, number] }>,
-  width: number,
-  height: number,
-  targetPoint: [number, number, number],
-): number {
-  if (!zone) return 1;
-  const bounds: THREE.Box3[] = [];
-  const isBackdrop = (id: string, label: string) => /(?:^|[_\s-])(bg|background|backdrop|far|distant)(?:$|[_\s-])/i.test(`${id} ${label}`);
-  for (const [id, object] of zone.objects.entries()) {
-    if (!object.root.visible || isBackdrop(id, String(object.spec.label || ''))) continue;
-    object.root.updateWorldMatrix(true, true);
-    const box = new THREE.Box3().setFromObject(object.root);
-    if (!box.isEmpty()) bounds.push(box);
-  }
-  for (const modifier of zone.modifiers.values()) {
-    if (!modifier.group.visible || modifier.spec.kind !== 'diegetic_screen') continue;
-    modifier.group.updateWorldMatrix(true, true);
-    const box = new THREE.Box3().setFromObject(modifier.group);
-    if (!box.isEmpty()) bounds.push(box);
-  }
-  for (const actor of staging) {
-    const [x, y, z] = actor.pos;
-    bounds.push(new THREE.Box3(
-      new THREE.Vector3(x - 0.98, y, z - 0.08),
-      new THREE.Vector3(x + 0.98, y + 2.6, z + 0.08),
-    ));
-  }
-  if (!bounds.length) return 1;
-
-  const target = new THREE.Vector3(targetPoint[0], targetPoint[1], targetPoint[2]);
-  const currentDistance = camera.position.distanceTo(target);
-  const cameraDirection = target.clone().sub(camera.position).normalize();
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-  const verticalTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-  const horizontalTan = verticalTan * Math.max(0.1, width / Math.max(1, height));
-  const safeFraction = 0.84;
-  let requiredDistance = 0.1;
-  for (const box of bounds) {
-    for (const point of [
-      new THREE.Vector3(box.min.x, box.min.y, box.min.z), new THREE.Vector3(box.min.x, box.min.y, box.max.z),
-      new THREE.Vector3(box.min.x, box.max.y, box.min.z), new THREE.Vector3(box.min.x, box.max.y, box.max.z),
-      new THREE.Vector3(box.max.x, box.min.y, box.min.z), new THREE.Vector3(box.max.x, box.min.y, box.max.z),
-      new THREE.Vector3(box.max.x, box.max.y, box.min.z), new THREE.Vector3(box.max.x, box.max.y, box.max.z),
-    ]) {
-      const relative = point.sub(target);
-      const depthOffset = relative.dot(cameraDirection);
-      requiredDistance = Math.max(
-        requiredDistance,
-        Math.abs(relative.dot(right)) / Math.max(0.01, horizontalTan * safeFraction) - depthOffset,
-        Math.abs(relative.dot(up)) / Math.max(0.01, verticalTan * safeFraction) - depthOffset,
-        -depthOffset + 0.5,
-      );
-    }
-  }
-  if (requiredDistance <= currentDistance * 1.02) return 1;
-  const adjustedDistance = requiredDistance + 0.12;
-  camera.position.copy(target).addScaledVector(cameraDirection, -adjustedDistance);
-  camera.updateMatrixWorld(true);
-  return adjustedDistance / Math.max(0.1, currentDistance);
-}
-
 function projectObjectRect(
   object: THREE.Object3D,
   camera: THREE.Camera,
@@ -154,7 +89,6 @@ export class EngineV7Runtime {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly cameraDirector = new CameraDirectorV7();
-  private readonly cameraFitWarnings = new Set<string>();
 
   private bag = new DisposableBag();
   private svgCache = new Map<string, HTMLImageElement>();
@@ -476,19 +410,6 @@ export class EngineV7Runtime {
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
-    const authoredTarget = beat.camera?.toTarget || beat.camera?.fromTarget || [0, 1.8, 0];
-    const fitScale = fitCameraToAuthoredScene(
-      this.camera,
-      activeZone,
-      stagingWithPos,
-      this.width,
-      this.height,
-      authoredTarget,
-    );
-    if (fitScale > 1.05 && !this.cameraFitWarnings.has(beat.beatId)) {
-      this.cameraFitWarnings.add(beat.beatId);
-      console.warn(`V7 frustum solver moved camera ${fitScale.toFixed(2)}x to fit authored objects/characters in ${beat.beatId}.`);
-    }
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {

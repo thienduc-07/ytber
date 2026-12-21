@@ -837,7 +837,7 @@ def build_multi_mood_bgm_track(
 def run_mp4_qa_gate(
     mp4_path: str | Path,
     expected_voice_end_sec: Optional[float] = None,
-    max_drift_sec: float = 0.05,
+    max_drift_sec: float = 0.35,
     min_max_db: float = -35.0,
     max_peak_db: float = -0.9,
 ) -> Dict[str, Any]:

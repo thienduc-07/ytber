@@ -56,6 +56,3 @@ data/renders_v7/
 data/cache/
 data/audio/
 static/*.mp4
-
-# Generated V7 test audio artifacts (never commit)
-static/v7_bay_tra_gop_0_phan_tram_v7_*.m4a

@@ -877,15 +877,27 @@ async def synthesize_v7_storyboard_audio_stream(
         # Shorts-Standard Voice-Priority BGM Auto-Ducking (-11 dB under active speech, lifting smoothly on pauses!)
         duck = np.ones(total_samples, dtype=np.float32)
         win = int(0.04 * sr)
+        active_flags: List[bool] = []
         for i in range(0, total_samples, win):
             seg = voice_mono[i : i + win]
-            if len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.014:
+            is_active = len(seg) > 0 and float(np.sqrt(np.mean(seg * seg))) > 0.014
+            active_flags.append(bool(is_active))
+            if is_active:
                 duck[i : i + win] = 0.28  # ~ -11.0 dB duck under voice
         smooth_len = max(16, int(0.14 * sr))
         kern = np.hanning(smooth_len).astype(np.float32)
         kern = kern / max(1e-6, float(np.sum(kern)))
         duck = np.convolve(duck, kern, mode="same").astype(np.float32)
+        active_mask = np.repeat(np.asarray(active_flags, dtype=bool), win)[:total_samples]
+        if len(active_mask) < total_samples:
+            active_mask = np.pad(active_mask, (0, total_samples - len(active_mask)), constant_values=False)
+        pause_mask = ~active_mask
 
+        sfx_events_placed = 0
+        for ev in approved_sfx:
+            s_idx = int(round(float(ev["timeSec"]) * sr))
+            if 0 <= s_idx < total_samples:
+                sfx_events_placed += 1
         bgm_l, bgm_r, bgm_segments = build_multi_mood_bgm_track(
             beat_mood_spans=bgm_mood_spans,
             total_samples=total_samples,
@@ -896,6 +908,29 @@ async def synthesize_v7_storyboard_audio_stream(
             sfx_mix_mono=(sfx_l + sfx_r) * 0.5,
             tail_fade_sec=0.85,
         )
+        def _rms_db(arr: np.ndarray) -> float:
+            if arr.size == 0:
+                return -99.0
+            return round(float(20.0 * np.log10(max(1e-9, float(np.sqrt(np.mean(arr.astype(np.float64) ** 2)))))), 2)
+
+        duck_active_mean = float(np.mean(duck[active_mask])) if np.any(active_mask) else 1.0
+        duck_pause_mean = float(np.mean(duck[pause_mask])) if np.any(pause_mask) else 1.0
+        bgm_ducked = bgm_l * duck
+        ducking_metrics = {
+            "voiceActiveRatio": round(float(np.mean(active_mask)), 4) if total_samples else 0.0,
+            "duckGainDb": round(float(20.0 * np.log10(0.28)), 2),
+            "duckEnvelopeMeanDuringVoice": round(duck_active_mean, 4),
+            "duckEnvelopeMeanInPauses": round(duck_pause_mean, 4),
+            "duckMeanDbDuringVoice": round(float(20.0 * np.log10(max(1e-6, duck_active_mean))), 2),
+            "duckMeanDbInPauses": round(float(20.0 * np.log10(max(1e-6, duck_pause_mean))), 2),
+            "duckDepthDb": round(float(20.0 * np.log10(max(1e-6, duck_active_mean) / max(1e-6, duck_pause_mean))), 2),
+            "voiceRmsDbDuringVoice": _rms_db(voice_mono[active_mask]),
+            "bgmDuckedRmsDbDuringVoice": _rms_db(bgm_ducked[active_mask]),
+            "bgmToVoiceDbDuringVoice": round(_rms_db(bgm_ducked[active_mask]) - _rms_db(voice_mono[active_mask]), 2),
+            "bgmUnduckedRmsDbDuringVoice": _rms_db(bgm_l[active_mask]),
+            "sfxEventsPlaced": sfx_events_placed,
+            "bgmSegmentsCount": len(bgm_segments),
+        }
         mix_l = np.tanh((voice_mono * 1.06 + amb_l * (0.42 + 0.58 * duck) + bgm_l * duck + sfx_l * 0.62) * 0.90).astype(np.float32)
         mix_r = np.tanh((voice_mono * 1.06 + amb_r * (0.42 + 0.58 * duck) + bgm_r * duck + sfx_r * 0.62) * 0.90).astype(np.float32)
 
@@ -909,13 +944,40 @@ async def synthesize_v7_storyboard_audio_stream(
         cmd = [
             "ffmpeg", "-y",
             "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_tmp,
-            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,alimiter=limit=0.88:attack=5:release=50,aresample={sr}",
+            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,alimiter=limit=0.84:level=disabled:attack=5:release=50,aresample={sr}",
             "-c:a", "aac", "-b:a", "192k", "-ar", str(sr),
             output_m4a_path,
         ]
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg V7 mastering failed: {res.stderr.decode(errors='ignore')[-300:]}")
+
+        # Measure real mastered file (EBU R128 true peak + sample peak) so every audio job
+        # surfaces the true peak to the UI/QA instead of claiming -1.0 dBTP blindly.
+        mastering_metrics: Dict[str, Any] = {}
+        try:
+            m_probe = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-i", output_m4a_path, "-af", "ebur128=peak=true,volumedetect", "-f", "null", "-"],
+                capture_output=True, text=True, timeout=30,
+            )
+            log_txt = m_probe.stderr or ""
+            m_i = re.search(r"Integrated loudness:\s*\n\s*I:\s*([-\d.]+)\s*LUFS", log_txt)
+            m_tp = re.search(r"True peak:\s*\n\s*Peak:\s*([-\d.]+)\s*dBFS", log_txt)
+            m_mx = re.search(r"max_volume:\s*([-\d.]+)\s*dB", log_txt)
+            m_mn = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", log_txt)
+            mastering_metrics = {
+                "integratedLufs": float(m_i.group(1)) if m_i else None,
+                "truePeakDb": float(m_tp.group(1)) if m_tp else None,
+                "maxVolumeDb": float(m_mx.group(1)) if m_mx else None,
+                "meanVolumeDb": float(m_mn.group(1)) if m_mn else None,
+                "masteringFilter": f"loudnorm(I={target_lufs},TP=-1.5,LRA=9)+alimiter(limit=0.84,level=disabled)",
+            }
+            if mastering_metrics.get("truePeakDb") is None:
+                logger.warning("Không đo được true peak cho %s (ffmpeg rc=%s)", output_m4a_path, m_probe.returncode)
+        except Exception as probe_exc:
+            logger.warning("Không đo được EBU R128/true peak cho %s: %s", output_m4a_path, probe_exc)
+            mastering_metrics = {"error": f"{type(probe_exc).__name__}: {probe_exc}"}
+            warnings.append(f"Không đo được true peak audio: {type(probe_exc).__name__}")
 
     yield {
         "event": "complete",
@@ -945,6 +1007,9 @@ async def synthesize_v7_storyboard_audio_stream(
             "dialogue_voices_used": dialogue_voices_used,
             "bgm_segments": bgm_segments,
             "sfx_guard_stats": sfx_stats,
+            "sfx_events_placed": sfx_events_placed,
+            "ducking": ducking_metrics,
+            "mastering": mastering_metrics,
             "shot_variety_report": variety_report,
             "warnings": warnings,
         },

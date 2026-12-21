@@ -2686,7 +2686,8 @@ async def ai_auto_adapt_to_v7_with_gemini(
                 },
             )
             if resp.status_code != 200:
-                logger.warning("Gemini V7 Auto-Adapt returned HTTP %s", resp.status_code)
+                _body = " ".join(str(getattr(resp, "text", "") or "").split())[:240]
+                logger.warning("Gemini V7 Auto-Adapt returned HTTP %s body=%r", resp.status_code, _body)
                 return None
             payload = resp.json()
             text = payload["candidates"][0]["content"]["parts"][0]["text"]
@@ -2696,7 +2697,18 @@ async def ai_auto_adapt_to_v7_with_gemini(
                     adapted = enforce_verbatim_speeches_on_v7(adapted, orig_speeches)
                 return adapted
     except Exception as exc:
-        logger.warning("Gemini V7 Auto-Adapt fallback failed cleanly (%s)", type(exc).__name__)
+        _resp = getattr(exc, "response", None)
+        _status = getattr(_resp, "status_code", None)
+        _body = ""
+        try:
+            if _resp is not None and hasattr(_resp, "text"):
+                _body = " ".join(str(_resp.text or "").split())[:240]
+        except Exception:
+            _body = ""
+        logger.warning(
+            "Gemini V7 Auto-Adapt fallback failed: %s%s body=%r (%s)",
+            type(exc).__name__, f" HTTP {_status}" if _status else "", _body, str(exc)[:160],
+        )
     return None
 
 
@@ -2705,6 +2717,7 @@ async def ai_upgrade_sparse_v7_with_gemini(
     raw_source: Dict[str, Any],
     channel_brand: str = "YTBER",
     timeout_sec: float = 24.0,
+    diagnostics: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Tier-2 AI Director Upgrade (runs ONLY when `GEMINI_API_KEY` is configured AND `autoDirector=True`
@@ -2716,6 +2729,8 @@ async def ai_upgrade_sparse_v7_with_gemini(
     """
     gemini_key = _resolve_gemini_api_key()
     if not gemini_key:
+        if diagnostics is not None:
+            diagnostics["error"] = "GEMINI_API_KEY chưa cấu hình — bỏ qua Tier-2 nâng cấp 3D"
         return None
 
     orig_beats = as_list(base_v7_sb.get("beats"))
@@ -2777,11 +2792,21 @@ async def ai_upgrade_sparse_v7_with_gemini(
                 },
             )
             if resp.status_code != 200:
+                body_snip = " ".join(str(getattr(resp, "text", "") or "").split())[:240]
+                logger.warning(
+                    "Gemini V7 Tier-2 visual upgrade skipped: HTTP %s body=%r",
+                    resp.status_code, body_snip,
+                )
+                if diagnostics is not None:
+                    diagnostics["error"] = f"HTTP {resp.status_code}: {body_snip[:140]}"
                 return None
             payload = resp.json()
             text = payload["candidates"][0]["content"]["parts"][0]["text"]
             upgraded = json.loads(text)
             if not isinstance(upgraded, dict):
+                logger.warning("Gemini V7 Tier-2 visual upgrade returned non-object JSON (%s)", type(upgraded).__name__)
+                if diagnostics is not None:
+                    diagnostics["error"] = f"Gemini trả JSON không phải object ({type(upgraded).__name__})"
                 return None
 
             merged = copy.deepcopy(base_v7_sb)
@@ -2811,9 +2836,25 @@ async def ai_upgrade_sparse_v7_with_gemini(
 
             # Enforce 100% verbatim original Vietnamese speeches unconditionally!
             merged = enforce_verbatim_speeches_on_v7(merged, orig_speeches)
+            if diagnostics is not None:
+                diagnostics["used"] = True
+                diagnostics["zonesUpgraded"] = sorted(up_by_id.keys())
             return merged
     except Exception as exc:
-        logger.warning("Gemini V7 Tier-2 visual upgrade skipped cleanly (%s)", type(exc).__name__)
+        _resp = getattr(exc, "response", None)
+        _status = getattr(_resp, "status_code", None)
+        _body = ""
+        try:
+            if _resp is not None and hasattr(_resp, "text"):
+                _body = " ".join(str(_resp.text or "").split())[:240]
+        except Exception:
+            _body = ""
+        logger.warning(
+            "Gemini V7 Tier-2 visual upgrade skipped: %s%s body=%r (%s)",
+            type(exc).__name__, f" HTTP {_status}" if _status else "", _body, str(exc)[:180],
+        )
+        if diagnostics is not None:
+            diagnostics["error"] = f"{type(exc).__name__}" + (f" HTTP {_status}" if _status else "") + (f": {_body[:120]}" if _body else "")
     return None
 
 

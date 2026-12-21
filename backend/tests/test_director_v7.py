@@ -23,6 +23,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -221,6 +222,7 @@ def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
     _write_test_voice_m4a(audio_m4a, duration_sec=2.0)
 
     out_mp4 = tmp_path / "test_v7_export.mp4"
+    progress_events = []
     res = render_v7_mp4(
         storyboard=sb,
         output_mp4_path=str(out_mp4),
@@ -228,13 +230,82 @@ def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
         width=540,
         height=960,
         fps=15,
+        progress_cb=lambda frame_idx, total, msg, meta: progress_events.append((frame_idx, total, msg, meta)),
     )
     assert out_mp4.is_file() and out_mp4.stat().st_size > 15_000
     assert res["consoleErrors"] == []
+    assert res["captureMode"] == "canvas_toDataURL_png"
+    assert res["totalFrames"] == 30
+    assert res["captureFpsAvg"] > 0 and res["renderElapsedSec"] > 0
     qa = res["qa"]
     assert qa["passed"] is True, f"MP4 QA Gate failed: {qa}"
     assert abs(float(qa["videoDurationSec"]) - float(qa["audioDurationSec"])) <= 0.35
     assert float(qa["maxVolumeDb"]) > -35.0
+    assert qa["truePeakDb"] is not None and qa["truePeakDb"] <= -0.9
+    assert qa["integratedLufs"] is not None
+
+    # Real frame-level progress metadata surfaced to job status/UI
+    rendering_events = [e for e in progress_events if e[3].get("phase") == "rendering"]
+    assert rendering_events, progress_events
+    first = rendering_events[0][3]
+    for key in ("frame", "totalFrames", "beatId", "currentFps", "etaSec", "elapsedSec", "captureMode"):
+        assert key in first, f"Missing progress meta key {key}: {first}"
+    assert first["captureMode"] == "canvas_toDataURL_png"
+    assert first["totalFrames"] == 30
+    expected_beat_ids = {str(sb["beats"][0].get("beatId")), str(sb["beats"][1].get("beatId"))}
+    assert first["beatId"] in expected_beat_ids and first["beatId"]
+    last_render = rendering_events[-1][3]
+    assert last_render["frame"] == 30 and last_render["etaSec"] == 0.0
+    phases = [e[3].get("phase") for e in progress_events]
+    assert "finalizing" in phases and "qa" in phases
+    assert len({e[3]["frame"] for e in rendering_events}) >= 3
+
+
+def test_v7_render_cancel_mid_render_cleans_partial_mp4_and_keeps_existing_audio(tmp_path: Path):
+    """Cancel stops at a frame boundary, removes partial MP4, and never deletes pre-existing audio."""
+    sb = build_demo_saigon_alley_v7("YTBER")
+    sb["beats"] = sb["beats"][:2]
+    sb["beats"][0]["durationSec"] = 1.0
+    sb["beats"][1]["durationSec"] = 1.0
+    sb["fps"] = 15
+    sb, _, _ = validate_and_repair_v7_storyboard(sb, channel_brand="YTBER")
+    sb["beats"][0]["startSec"] = 0.0
+    sb["beats"][0]["endSec"] = 1.0
+    sb["beats"][1]["startSec"] = 1.0
+    sb["beats"][1]["endSec"] = 2.0
+    sb["totalDurationSec"] = 2.0
+    sb["expectedVoiceEndSec"] = 1.85
+
+    audio_m4a = tmp_path / "existing_audio.m4a"
+    _write_test_voice_m4a(audio_m4a, duration_sec=2.0)
+    audio_before = audio_m4a.read_bytes()
+
+    out_mp4 = tmp_path / "cancelled_export.mp4"
+    cancel_state = {"requested": False}
+    events = []
+
+    def _on_progress(frame_idx: int, total_frames: int, msg: str, meta: dict) -> None:
+        events.append(dict(meta))
+        if meta.get("phase") == "rendering" and int(meta.get("frame") or 0) >= 5:
+            cancel_state["requested"] = True
+
+    with pytest.raises(RuntimeError, match="EXPORT_CANCELLED"):
+        render_v7_mp4(
+            storyboard=sb,
+            output_mp4_path=str(out_mp4),
+            audio_m4a_path=str(audio_m4a),
+            width=540,
+            height=960,
+            fps=15,
+            progress_cb=_on_progress,
+            cancel_check=lambda: cancel_state["requested"],
+        )
+
+    assert not out_mp4.exists(), "Partial MP4 must be removed on cancel"
+    assert audio_m4a.read_bytes() == audio_before, "Pre-existing audio must not be deleted on cancel"
+    rendering_frames = [int(e["frame"]) for e in events if e.get("phase") == "rendering"]
+    assert rendering_frames and max(rendering_frames) < 30, rendering_frames
+    assert all(e.get("phase") != "finalizing" for e in events), "Cancelled render must not enter finalizing/QA"
 
 
 def test_v7_validate_handles_messy_llm_json_without_http_500():

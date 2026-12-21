@@ -335,3 +335,127 @@ def test_audio_pipeline_explicit_fill_failed_keeps_neural_beats(tmp_path, monkey
     assert len(fallback_calls) == 1 and len(fallback_calls[0]) == 1
     assert "lỗi" in fallback_calls[0][0].lower()
     assert (tmp_path / "partial.m4a").is_file() and (tmp_path / "partial.m4a").stat().st_size > 1024
+
+
+# ---------------------------------------------------------------------------
+# Audit A1: retry "simplified text" must NEVER drop/truncate spoken words
+# ---------------------------------------------------------------------------
+
+_AUDIT_A1_27_BEAT_TEXTS = [
+    "Đừng bao giờ tin dòng chữ trả góp 0%.",
+    "Cửa hàng không hề cho bạn mượn tiền miễn phí đâu.",
+    "Minh ghé cửa hàng mua điện thoại 30 triệu.",
+    "Anh lấy gói 0% nhé, mỗi tháng trả nhẹ lắm.",
+    "Nghe hời quá, khỏi tốn lãi mà vẫn có máy xài ngay.",
+    "Nhưng khoan ký vội, hãy xem tiền chảy về túi ai.",
+    "Bí mật đầu tiên nằm ngay trong phí chuyển đổi hồ sơ.",
+    "Khoản phí vài phần trăm thường cộng thẳng vào kỳ đầu.",
+    "Thậm chí, bạn mất luôn gói giảm giá khi trả thẳng.",
+    "Cửa hàng còn chịu phần lãi thay bạn với ngân hàng.",
+    "Tại sao họ vẫn vui vẻ trả thay khoản lãi đó?",
+    "Vì chi phí đó đã nằm sẵn trong giá niêm yết rồi.",
+    "Nếu không trả góp, giá thật có thể thấp hơn vài triệu.",
+    "Chữ 0% làm não bạn tắt chế độ cảnh giác.",
+    "30 triệu bỗng trông rẻ như vài triệu mỗi tháng.",
+    "Đây chính là lúc bẫy tâm lý thứ hai sập xuống.",
+    "Bạn tưởng mình còn dư tiền, nên lại quẹt thêm món khác.",
+    "Chỉ sau nửa năm, ba khoản góp nhỏ gộp thành gánh nặng.",
+    "Và chỉ cần trễ hẹn một ngày, lãi phạt sẽ kích hoạt.",
+    "Khi đó, phí phạt còn cao hơn cả lãi vay thường.",
+    "Thế mua trả góp luôn là dại dột sao?",
+    "Không hẳn, nếu bạn biết ba câu hỏi sinh tồn này.",
+    "Một là so tổng số tiền góp với giá trả thẳng.",
+    "Hai là hỏi kỹ phí hồ sơ và phí phạt trả trễ.",
+    "Ba là chỉ góp khi đã có sẵn tiền mặt trong ví.",
+    "Hãy kiểm tra đủ ba điều đó trước khi đặt bút ký.",
+    "Lưu video này lại để tỉnh táo trước mọi ưu đãi.",
+]
+
+
+def test_audit_a1_retry_simplify_never_drops_any_spoken_word_across_27_beats():
+    from backend.providers.tts_engine import VietnameseTextNormalizer
+
+    norm = VietnameseTextNormalizer()
+    for idx, raw in enumerate(_AUDIT_A1_27_BEAT_TEXTS):
+        sanitized = am._sanitize_vietnamese_tts_text(raw, idx)
+        normalized = norm.normalize(raw)
+        for source in (sanitized, normalized):
+            simplified = am._simplify_tts_text_for_retry(source)
+            src_tokens = am._tts_spoken_tokens(source)
+            out_tokens = am._tts_spoken_tokens(simplified)
+            assert out_tokens == src_tokens, (
+                f"beat #{idx + 1} spoken words changed in retry simplification: "
+                f"{src_tokens!r} != {out_tokens!r}\nsource={source!r}\nsimplified={simplified!r}"
+            )
+            assert simplified and simplified[-1] in ".!?"
+
+
+def test_audit_a1_retry_simplify_preserves_nfd_unicode_symbols_and_quotes():
+    import unicodedata
+
+    cases = [
+        'Tiếng Việt có dấu: "Trả góp 0% lãi suất" — đừng ký vội!',
+        "Giá 30.000.000đ, phí 7,5% và $99 (khoảng €90) — hãy kiểm tra!",
+        "Xin chào… thế giới!!! (Đừng bỏ sót chữ nào) [kể cả trong ngoặc]",
+        "Cửa hàng hứa “miễn phí” nhưng thực ra không hề miễn phí.",
+    ]
+    for raw in cases:
+        nfd = unicodedata.normalize("NFD", raw)
+        sanitized = am._sanitize_vietnamese_tts_text(nfd, 0)
+        simplified = am._simplify_tts_text_for_retry(sanitized)
+        expanded_src = am._expand_tts_spoken_symbols(sanitized)
+        assert am._tts_spoken_tokens(simplified) == am._tts_spoken_tokens(expanded_src)
+        # NFD combining marks must not be stripped: every word token is intact.
+        assert len(am._tts_spoken_tokens(simplified)) >= len(am._tts_spoken_tokens(raw)) - 1
+        # Quotes/brackets/markup are removed, never words.
+        for forbidden in ('"', "[", "]", "(", ")", "*"):
+            assert forbidden not in simplified
+        # Spoken symbol expansion preserves meaning instead of dropping `$` / `€` / `&`.
+        if "$" in raw:
+            assert "đô la" in simplified.lower()
+        if "%" in raw:
+            assert "phần trăm" in simplified.lower()
+
+
+def test_audit_a1_retry_attempt_success_caches_original_norm_text_key(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("YTBSHORTS_TTS_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(am.asyncio, "sleep", AsyncMock())
+    mp3 = _mp3_bytes(2.2)
+    attempts: List[Dict[str, Any]] = []
+
+    async def fake_stream(text, voice, rate=None, timeout_sec=25.0, boundary=None):
+        attempts.append({"text": text, "boundary": boundary})
+        # First 4 attempts fail (simulating transient 1006); attempt 5 uses simplified text.
+        if len(attempts) < 5:
+            raise _FakeConnectionClosed("close code 1006 received")
+        return mp3, []
+
+    monkeypatch.setattr(am, "_edge_tts_stream_with_boundaries", fake_stream)
+    norm_text = 'Cửa hàng hứa "miễn phí" — nhưng phí ẩn 7,5%!'
+    pcm, diag = asyncio.run(
+        am._synthesize_sentence_edge_tts_detailed(
+            norm_text=norm_text,
+            locked_voice="vi-VN-NamMinhNeural",
+            rate=None,
+            tmp_dir=str(tmp_path),
+            scene_idx=0,
+            sample_rate=SR,
+            timeout_sec=10.0,
+            max_attempts=5,
+            beat_label="#1",
+        )
+    )
+    assert pcm is not None and diag["ok"] is True and diag["cached"] is False
+    assert len(attempts) == 5
+    assert am._tts_spoken_tokens(attempts[-1]["text"]) == am._tts_spoken_tokens(
+        am._expand_tts_spoken_symbols(norm_text)
+    )
+    # Cache must be keyed under the ORIGINAL norm_text so future renders get a HIT.
+    key, mp3_path, meta_path = am._tts_cache_paths(norm_text, "vi-VN-NamMinhNeural", None)
+    assert (tmp_path / "cache" / f"{key}.mp3").is_file()
+    meta = json.loads((tmp_path / "cache" / f"{key}.json").read_text(encoding="utf-8"))
+    assert meta["text"] == norm_text
+    cached = am._read_tts_beat_cache(norm_text, "vi-VN-NamMinhNeural", None, sample_rate=SR)
+    assert cached is not None

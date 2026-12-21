@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import shutil
 import threading
@@ -64,6 +65,20 @@ from backend.v7_normalizer import (
     enforce_verbatim_speeches_on_v7,
     format_pydantic_errors_vi,
 )
+
+def _http_error_details_for_upgrade(exc: BaseException) -> tuple[Optional[int], str]:
+    resp = getattr(exc, "response", None)
+    status = getattr(resp, "status_code", None)
+    body = ""
+    try:
+        if resp is not None and hasattr(resp, "text"):
+            body = " ".join(str(resp.text or "").split())[:240]
+    except Exception:
+        body = ""
+    return status, body
+
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/director/v7", tags=["Engine V7 Infinite 3D Hybrid"])
 v7_short_router = APIRouter(prefix="/api/v7", tags=["Engine V7 Infinite 3D Hybrid"])
@@ -180,7 +195,13 @@ async def _run_universal_v7_import(
 
     # Compile custom visual assets independently of Auto-Director/JSON repair.
     # Built-in scenery and known props stay procedural; Gemini only receives uncatalogued items.
-    asset_compilation = {"enabled": bool(compile_ai_assets), "requested": 0, "ready": 0, "source": "procedural"}
+    asset_compilation = {
+        "enabled": bool(compile_ai_assets),
+        "requested": 0,
+        "ready": 0,
+        "source": "procedural",
+        "errors": [],
+    }
     gem_key = _resolve_gemini_api_key() if compile_ai_assets else ""
     if gem_key:
         asset_compilation["source"] = "gemini+procedural-cache"
@@ -305,6 +326,7 @@ async def _run_universal_v7_import(
                         gemini_api_key=gem_key,
                         palette=palette,
                         asset_kind="prop",
+                        diagnostics=asset_compilation["errors"],
                     )
                     asset_compilation["ready"] += len(compiled)
 
@@ -322,6 +344,7 @@ async def _run_universal_v7_import(
                         gemini_api_key=gem_key,
                         palette=palette,
                         asset_kind="zone_bg",
+                        diagnostics=asset_compilation["errors"],
                     )
                     asset_compilation["ready"] += len(compiled_bg)
                 if progress_callback:
@@ -351,6 +374,14 @@ async def _run_universal_v7_import(
 
         # Tier-2 Optional AI Director Upgrade (ONLY when autoDirector=True, sparse zones were procedurally
         # compiled, GEMINI_API_KEY is available, AND beat structure is NOT audio-locked).
+        ai_upgrade_diag: Dict[str, Any] = {}
+        if asset_compilation.get("errors"):
+            warnings = list(warnings) + [
+                "Gemini Visual Art Compiler bỏ qua batch "
+                f"{e.get('assetKind')} (HTTP {e.get('httpStatus') or 'N/A'}: {e.get('errorType')}) — "
+                "giữ SVG procedural/cache."
+                for e in asset_compilation["errors"][:4]
+            ]
         if (
             not effective_preserve_beats
             and auto_director
@@ -366,6 +397,7 @@ async def _run_universal_v7_import(
                 base_v7_sb=sb,
                 raw_source=raw_payload if isinstance(raw_payload, dict) else {},
                 channel_brand=brand,
+                diagnostics=ai_upgrade_diag,
             )
             if isinstance(upgraded, dict):
                 try:
@@ -386,8 +418,22 @@ async def _run_universal_v7_import(
                         norm_report.setdefault("actions", []).append(
                             "Tier-2 Gemini AI Director: đã nâng cấp vật thể 3D & SVG (giữ nguyên văn 100% lời thoại tiếng Việt)."
                         )
-                except Exception:
-                    pass
+                    else:
+                        ai_upgrade_diag["error"] = (
+                            f"Gemini Tier-2 trả {len(sb2.get('beats') or [])} beats thay vì {len(orig_speeches)} — bỏ qua nâng cấp."
+                        )
+                        logger.warning(ai_upgrade_diag["error"])
+                except Exception as exc:
+                    _status, _body = _http_error_details_for_upgrade(exc)
+                    logger.warning(
+                        "Gemini Tier-2 upgrade apply failed (%s%s): %s body=%r",
+                        type(exc).__name__, f" HTTP {_status}" if _status else "", str(exc)[:200], _body,
+                    )
+                    ai_upgrade_diag["error"] = f"{type(exc).__name__}" + (f" HTTP {_status}" if _status else "")
+            if ai_upgrade_diag.get("error") and not ai_upgrade_diag.get("used"):
+                warnings = list(warnings) + [
+                    "Gemini Tier-2 nâng cấp 3D bị bỏ qua: " + str(ai_upgrade_diag.get("error"))
+                ]
 
         if effective_preserve_beats and source_beat_snapshot:
             compiled_beats = [b for b in (sb.get("beats") or []) if isinstance(b, dict)]
@@ -413,7 +459,11 @@ async def _run_universal_v7_import(
             "storyboard": sb,
             "warnings": warnings,
             "shotVariety": variety,
-            "normalization": {**norm_report, "assetCompilation": asset_compilation},
+            "normalization": {
+                **norm_report,
+                "assetCompilation": asset_compilation,
+                **({"aiUpgrade": ai_upgrade_diag} if ai_upgrade_diag else {}),
+            },
         }
     except ValidationError as exc:
         first_exc = exc
@@ -724,6 +774,9 @@ async def _execute_v7_export_job(
     variety: Dict[str, Any],
 ) -> None:
     """Background worker executing Audio Synthesis + Playwright WebGL -> FFmpeg libx264/yuv420p/aac/+faststart."""
+    audio_m4a_path: Optional[str] = None
+    generated_audio_path: Optional[Path] = None
+    out_mp4: Optional[Path] = None
     try:
         if _v7_export_cancel_requested(job_id):
             raise RuntimeError("EXPORT_CANCELLED")
@@ -738,7 +791,6 @@ async def _execute_v7_export_job(
         story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
         run_id = job_id.split("_")[-1][:8]
 
-        audio_m4a_path: Optional[str] = None
         if not req.skipAudioSynthesis:
             export_job_store.update_job(
                 job_id,
@@ -747,6 +799,7 @@ async def _execute_v7_export_job(
                 message="Đang tổng hợp giọng đọc & âm thanh 3D V7 (-14 LUFS)...",
             )
             audio_m4a_path = str(EXPORT_TMP_DIR / f"{story_id}_{run_id}.m4a")
+            generated_audio_path = Path(audio_m4a_path)
             async def _synthesize_audio_for_job() -> Optional[Dict[str, Any]]:
                 last_evt: Optional[Dict[str, Any]] = None
                 async for evt in synthesize_v7_storyboard_audio_stream(
@@ -800,19 +853,61 @@ async def _execute_v7_export_job(
         out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
         out_mp4 = EXPORT_V7_DIR / out_fname
 
-        def _on_frame_progress(frame_idx: int, total_frames: int, msg: str) -> None:
-            pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
-            export_job_store.update_job(
-                job_id,
-                progress=min(96, pct),
-                stage="rendering",
-                message=msg,
+        render_fps = int(req.fps or sb.get("fps") or 30)
+        planned_dur = float(sb.get("totalDurationSec") or 0.0)
+        if planned_dur <= 0.0:
+            planned_dur = max(
+                1.0,
+                sum(float(b.get("durationSec") or 2.4) for b in (sb.get("beats") or []) if isinstance(b, dict)),
             )
+        planned_frames = max(1, int(round(planned_dur * max(1, render_fps))))
+
+        def _on_frame_progress(
+            frame_idx: int,
+            total_frames: int,
+            msg: str,
+            meta: Optional[Dict[str, Any]] = None,
+        ) -> None:
+            meta = meta or {}
+            phase = str(meta.get("phase") or "rendering")
+            fields: Dict[str, Any] = {
+                "totalFrames": int(total_frames),
+                "message": msg,
+            }
+            if phase == "rendering":
+                pct = 35 + int((frame_idx / max(1, total_frames)) * 60)
+                fields["progress"] = min(95, pct)
+                fields["stage"] = "rendering"
+            elif phase == "finalizing":
+                fields["progress"] = 96
+                fields["stage"] = "finalizing"
+            elif phase == "qa":
+                fields["progress"] = 97
+                fields["stage"] = "qa"
+            for key in (
+                "frame",
+                "beatId",
+                "currentFps",
+                "etaSec",
+                "elapsedSec",
+                "renderElapsedSec",
+                "renderFpsAvg",
+                "captureMode",
+            ):
+                if key in meta:
+                    fields[key] = meta[key]
+            export_job_store.update_job(job_id, **fields)
 
         export_job_store.update_job(
             job_id,
             progress=35,
             stage="rendering",
+            totalFrames=planned_frames,
+            frame=0,
+            beatId=None,
+            currentFps=None,
+            etaSec=None,
+            elapsedSec=0.0,
             message="Đang render 3D WebGL & mã hóa FFmpeg (libx264 / yuv420p / AAC / +faststart)...",
         )
         render_res = await asyncio.to_thread(
@@ -857,24 +952,38 @@ async def _execute_v7_export_job(
             shotVariety=variety,
             consoleErrors=render_res["consoleErrors"],
             storyboard=sb,
+            frame=int(render_res.get("totalFrames") or 0),
+            beatId=None,
+            currentFps=render_res.get("renderFpsAvg"),
+            etaSec=0.0,
+            elapsedSec=render_res.get("renderElapsedSec"),
+            renderElapsedSec=render_res.get("renderElapsedSec"),
+            renderFpsAvg=render_res.get("renderFpsAvg"),
+            captureMode=render_res.get("captureMode"),
+            webglRenderer=render_res.get("webglRenderer"),
         )
     except Exception as exc:
         cancelled = _v7_export_cancel_requested(job_id) or str(exc) == "EXPORT_CANCELLED"
         if cancelled:
-            partial_audio = locals().get("audio_m4a_path")
-            if isinstance(partial_audio, str):
-                Path(partial_audio).unlink(missing_ok=True)
-            partial_mp4 = locals().get("out_mp4")
-            if isinstance(partial_mp4, Path):
-                partial_mp4.unlink(missing_ok=True)
+            # Only remove audio synthesized for this job — never delete a pre-existing
+            # storyboard audio file resolved via skipAudioSynthesis.
+            if generated_audio_path is not None:
+                generated_audio_path.unlink(missing_ok=True)
+            if isinstance(out_mp4, Path):
+                out_mp4.unlink(missing_ok=True)
         if not cancelled:
             traceback.print_exc()
         export_job_store.update_job(
             job_id,
             status="cancelled" if cancelled else "failed",
             stage="cancelled" if cancelled else "failed",
+            etaSec=None,
             error=None if cancelled else f"{type(exc).__name__}: {exc}",
-            message="Đã hủy tác vụ xuất MP4 V7." if cancelled else f"Lỗi xuất MP4 V7: {exc}",
+            message=(
+                "Đã hủy tác vụ xuất MP4 V7 và giải phóng Chromium/FFmpeg."
+                if cancelled
+                else f"Lỗi xuất MP4 V7: {exc}"
+            ),
         )
 
 
@@ -929,7 +1038,7 @@ async def api_v7_render_mp4_cancel(job_id: str):
     updated = export_job_store.update_job(
         job_id,
         cancelRequested=True,
-        message="Đang dừng tác vụ xuất V7 sau frame hiện tại...",
+        message="Đang dừng tác vụ xuất V7 · giải phóng Chromium & FFmpeg sau frame hiện tại...",
     )
     return updated or job
 

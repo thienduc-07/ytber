@@ -2,6 +2,8 @@ import asyncio
 import json
 import time
 
+import pytest
+
 from backend.core import asset_scene_compiler as compiler
 from backend.core.universal_adapter import adapt_to_v7
 from backend.main import app
@@ -282,3 +284,206 @@ def test_async_universal_import_reports_measured_progress(monkeypatch):
         assert 38 in seen_progress, seen_progress
         assert 82 in seen_progress, seen_progress
         assert job["result"]["storyboard"]["title"] == "Import progress test"
+
+
+# ---------------------------------------------------------------------------
+# Audit A2: Gemini HTTP diagnostics, prop background gate/backup, backdropLayers lock
+# ---------------------------------------------------------------------------
+
+
+def _detailed_prop_svg(extra: str = "") -> str:
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        f'{extra}'
+        '<path d="M20 120 C30 30 220 30 236 120 L210 140 L185 120 L155 142 L128 120 L95 145 L65 120 Z" fill="#38bdf8"/>'
+        '<circle cx="90" cy="110" r="12" fill="#facc15"/>'
+        '<rect x="40" y="160" width="170" height="18" rx="8" fill="#1e293b"/>'
+        '</svg>'
+    )
+
+
+def test_audit_a2_prop_gate_rejects_opaque_background_and_quarantines_cache(tmp_path, monkeypatch):
+    cache_dir = tmp_path / "cache"
+    backup_dir = tmp_path / "bad_prop_cache"
+    monkeypatch.setattr(compiler, "VISUAL_CACHE_DIR", cache_dir)
+    monkeypatch.setattr(compiler, "LEGACY_VISUAL_CACHE_DIR", tmp_path / "legacy")
+    monkeypatch.setattr(compiler, "BAD_PROP_CACHE_BACKUP_DIR", backup_dir)
+
+    bad_solid = _detailed_prop_svg('<rect width="256" height="256" fill="#090d16"/>')
+    bad_short = _detailed_prop_svg('<rect width="256" height="256" fill="#090d16"/>')
+    assert not compiler._is_quality_svg(bad_solid, "prop")
+    assert not compiler._is_quality_svg(bad_short, "prop")
+    # A full-canvas opaque fill of ANY color is invalid on a transparent prop.
+    assert not compiler._is_quality_svg(_detailed_prop_svg('<rect x="0" y="0" width="256" height="256" fill="#ffffff"/>'), "prop")
+    # clipPath full-canvas rects are non-rendered and must NOT be falsely rejected.
+    clipped = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">'
+        '<defs><clipPath id="clip"><rect width="256" height="256"/></clipPath></defs>'
+        '<g clip-path="url(#clip)">'
+        '<path d="M20 120 C30 30 220 30 236 120 L210 140 L185 120 L155 142 L128 120 L95 145 L65 120 Z" fill="#38bdf8"/>'
+        '<circle cx="90" cy="110" r="12" fill="#facc15"/>'
+        '<rect x="40" y="160" width="170" height="18" rx="8" fill="#1e293b"/>'
+        '</g></svg>'
+    )
+    assert compiler._is_quality_svg(clipped, "prop")
+    # zone_bg plates ARE allowed to have full canvas backgrounds.
+    zone_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640">'
+        '<rect width="360" height="640" fill="#38bdf8"/>'
+        + "".join(
+            f'<path d="M{i} {40+i} L{i+8} {48+i} C{i+10} 30 {i+50} 50 {i+60} {90+i} Q{i+40} {100+i} {i+20} {120+i} Z" fill="#112233"/>'
+            f'<polygon points="{i},200 {i+15},180 {i+30},200" fill="#334455"/>'
+            for i in range(14)
+        )
+        + "".join(f'<circle cx="{i*20+10}" cy="{300+i*5}" r="6" fill="#facc15"/>' for i in range(15))
+        + '</svg>'
+    )
+    assert compiler._is_quality_svg(zone_svg, "zone_bg")
+
+    # `_write_svg_cache` refuses to persist a prop with an opaque background.
+    palette = {"accent": "#f59e0b"}
+    with pytest.raises(ValueError):
+        compiler._write_svg_cache("prop", "bad prop", palette, bad_solid)
+    assert not list(cache_dir.glob("*.json"))
+
+    # Existing bad prop cache file gets quarantined on read to /tmp backup dir.
+    path = compiler._asset_cache_path("prop", "legacy bad prop", palette)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"kind": "prop", "description": "legacy bad prop", "svg": bad_solid}), encoding="utf-8")
+    loaded = compiler.load_cached_visual_svgs("story", ["legacy bad prop"], palette, "prop")
+    assert loaded == {}
+    assert not path.exists()
+    assert (backup_dir / path.name).is_file()
+    assert "#090d16" in (backup_dir / path.name).read_text(encoding="utf-8")
+
+
+def test_audit_a2_gemini_compiler_logs_real_http_status_and_surfaces_diagnostics(tmp_path, monkeypatch, caplog):
+    import httpx
+
+    monkeypatch.setattr(compiler, "VISUAL_CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(compiler, "LEGACY_VISUAL_CACHE_DIR", tmp_path / "legacy")
+    req = httpx.Request("POST", compiler.GEMINI_GENERATE_CONTENT_URL)
+    resp = httpx.Response(429, request=req, text='{"error":{"message":"Resource exhausted quota"}}')
+    err = httpx.HTTPStatusError("429 Too Many Requests", request=req, response=resp)
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            raise err
+
+    monkeypatch.setattr(compiler.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
+    diagnostics = []
+    with caplog.at_level("WARNING"):
+        out = asyncio.run(compiler.compile_visual_svgs_with_gemini_cached(
+            topic="Bẫy trả góp",
+            prop_names=["Máy đo lãi suất"],
+            gemini_api_key="test-key",
+            palette={"accent": "#f59e0b"},
+            diagnostics=diagnostics,
+        ))
+    assert out == {}
+    assert diagnostics and diagnostics[0]["httpStatus"] == 429
+    assert diagnostics[0]["assetKind"] == "prop"
+    assert "HTTP 429" in caplog.text
+    assert "Resource exhausted quota" in caplog.text
+
+
+def test_audit_a2_backdrop_layers_preserved_by_compiler_and_gemini_upgrade(monkeypatch, caplog):
+    import backend.v7_normalizer as v7n
+
+    pal = {"wall": "#1e3a5f", "floor": "#2563eb", "accent": "#facc15"}
+    explicit_layers = [{
+        "id": "authored_backplate",
+        "depth": "far_bg",
+        "z": -15.0,
+        "svgMarkup": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640"><rect width="360" height="640" fill="#1e3a5f"/></svg>',
+    }]
+    zone = {
+        "id": "zone_vault",
+        "name": "Phòng phân tích",
+        "topology": {"type": "enclosed_box"},
+        "palette": pal,
+        "objects3D": [
+            {"id": "existing_obj", "label": "Két sắt", "position": [0, 0, 0], "parts": [{"id": "p1", "shape": "box", "position": [0, 0, 0], "scale": [1, 1, 1]}]}
+        ],
+        "backdropLayers": explicit_layers,
+    }
+    compiled_zone, _ = v7n._compile_procedural_3d_zone(zone, 0, [], "Bẫy trả góp")
+    assert [b["id"] for b in compiled_zone["backdropLayers"]] == ["authored_backplate"]
+
+    base_sb = {
+        "version": "7.0",
+        "engine": "v7_3d_hybrid",
+        "title": "Bẫy trả góp",
+        "world": {"zones": [compiled_zone]},
+        "beats": [{
+            "beatId": "beat_01",
+            "zoneId": "zone_vault",
+            "durationSec": 2.0,
+            "speech": {"mode": "narrator", "speakerId": None, "lipSyncTargetId": None, "text": "Lời thoại gốc phải giữ nguyên."},
+        }],
+    }
+    monkeypatch.setattr(v7n, "_resolve_gemini_api_key", lambda: "test-key")
+
+    class FakeResp:
+        status_code = 403
+        text = '{"error":{"message":"API key not valid"}}'
+
+    class FakeClient403:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            return FakeResp()
+
+    monkeypatch.setattr(v7n.httpx, "AsyncClient", lambda **_kwargs: FakeClient403())
+    diag_403 = {}
+    with caplog.at_level("WARNING"):
+        res = asyncio.run(v7n.ai_upgrade_sparse_v7_with_gemini(base_sb, {}, diagnostics=diag_403))
+    assert res is None
+    assert "HTTP 403" in str(diag_403.get("error"))
+    assert "HTTP 403" in caplog.text and "API key not valid" in caplog.text
+
+    gemini_zone = {
+        "id": "zone_vault",
+        "objects3D": compiled_zone["objects3D"],
+        "backdropLayers": [{
+            "id": "gemini_new_backplate",
+            "depth": "far_bg",
+            "z": -16.0,
+            "svgMarkup": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640"><rect width="360" height="640" fill="#000000"/></svg>',
+        }],
+    }
+
+    class FakeResp200:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": json.dumps({"zones": [gemini_zone]})}]}}]}
+
+    class FakeClient200:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *_args, **_kwargs):
+            return FakeResp200()
+
+    monkeypatch.setattr(v7n.httpx, "AsyncClient", lambda **_kwargs: FakeClient200())
+    diag_ok = {}
+    upgraded = asyncio.run(v7n.ai_upgrade_sparse_v7_with_gemini(base_sb, {}, diagnostics=diag_ok))
+    assert isinstance(upgraded, dict) and diag_ok.get("used") is True
+    out_zone = upgraded["world"]["zones"][0]
+    assert [b["id"] for b in out_zone["backdropLayers"]] == ["authored_backplate"], "Gemini must NEVER overwrite authored backdropLayers"
+    assert upgraded["beats"][0]["speech"]["text"] == "Lời thoại gốc phải giữ nguyên."

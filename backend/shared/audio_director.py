@@ -13,6 +13,7 @@ Used across BOTH 2.5D Story Studio (`director_v2.py`) and Threads Reader Studio 
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import shutil
@@ -23,6 +24,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 VALID_BGM_MOODS = (
     "explainer_bright",
@@ -836,13 +839,15 @@ def run_mp4_qa_gate(
     expected_voice_end_sec: Optional[float] = None,
     max_drift_sec: float = 0.35,
     min_max_db: float = -35.0,
+    max_peak_db: float = -0.9,
 ) -> Dict[str, Any]:
     """
     Mandatory Pre-Export MP4 QA Gate (shared by 2.5D Story Studio & Threads Reader Studio):
       1. Probes video stream duration & audio stream duration via `ffprobe`.
       2. Checks `abs(video_duration - audio_duration) <= max_drift_sec` (default 0.35s).
       3. Checks `video_duration >= expected_voice_end_sec` (zero final-sentence cutoff!).
-      4. Runs `ffmpeg volumedetect` to confirm audible audio (`max_volume > -35dB`).
+      4. Runs `ffmpeg ebur128=peak=true,volumedetect` to confirm audible audio AND
+         a broadcast-safe true peak / sample peak (default ceiling `-0.9 dBFS`; target ~`-1.5 dBFS`).
     """
     path = Path(mp4_path)
     errors: List[str] = []
@@ -856,6 +861,9 @@ def run_mp4_qa_gate(
         "expectedVoiceEndSec": round(float(expected_voice_end_sec), 3) if expected_voice_end_sec is not None else None,
         "maxVolumeDb": -99.0,
         "meanVolumeDb": -99.0,
+        "truePeakDb": None,
+        "integratedLufs": None,
+        "maxPeakLimitDb": round(float(max_peak_db), 2),
         "errors": errors,
         "summary": "",
     }
@@ -922,30 +930,46 @@ def run_mp4_qa_gate(
     except Exception as exc:
         errors.append(f"Lỗi ffprobe QA: {exc}")
 
-    # 2. Audibility inspection via ffmpeg volumedetect
+    # 2. Audibility + true-peak inspection via one ffmpeg ebur128+volumedetect pass
     if out["hasAudioStream"]:
         try:
             vr = subprocess.run(
-                [ffmpeg, "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+                [ffmpeg, "-hide_banner", "-i", str(path), "-af", "ebur128=peak=true,volumedetect", "-f", "null", "-"],
                 capture_output=True,
                 text=True,
-                timeout=20,
+                timeout=30,
             )
             stderr_txt = vr.stderr or ""
             m_max = re.search(r"max_volume:\s*([-\d.]+)\s*dB", stderr_txt)
             m_mean = re.search(r"mean_volume:\s*([-\d.]+)\s*dB", stderr_txt)
+            m_tp = re.search(r"True peak:\s*\n\s*Peak:\s*([-\d.]+)\s*dBFS", stderr_txt)
+            m_i = re.search(r"Integrated loudness:\s*\n\s*I:\s*([-\d.]+)\s*LUFS", stderr_txt)
             if m_max:
                 out["maxVolumeDb"] = round(float(m_max.group(1)), 2)
             if m_mean:
                 out["meanVolumeDb"] = round(float(m_mean.group(1)), 2)
+            if m_tp:
+                out["truePeakDb"] = round(float(m_tp.group(1)), 2)
+            if m_i:
+                out["integratedLufs"] = round(float(m_i.group(1)), 2)
             if out["maxVolumeDb"] <= min_max_db:
                 errors.append(f"Âm thanh quá nhỏ hoặc câm (max_volume={out['maxVolumeDb']} dB <= {min_max_db} dB).")
+            peak_values = [v for v in (out.get("maxVolumeDb"), out.get("truePeakDb")) if v is not None and float(v) > -90.0]
+            measured_peak = max(peak_values) if peak_values else None
+            if measured_peak is not None and measured_peak > max_peak_db:
+                errors.append(
+                    f"Đỉnh âm thanh vượt ngưỡng an toàn (true_peak={out.get('truePeakDb')} dBFS, "
+                    f"max_volume={out.get('maxVolumeDb')} dB > {max_peak_db} dBFS)."
+                )
+            if not m_tp:
+                logger.warning("QA Gate: không đọc được true peak từ ffmpeg ebur128 cho %s (rc=%s)", path.name, vr.returncode)
         except Exception as exc:
-            errors.append(f"Lỗi volumedetect QA: {exc}")
+            errors.append(f"Lỗi volumedetect/true-peak QA: {exc}")
 
     out["passed"] = len(errors) == 0
     out["summary"] = (
-        f"Thời lượng khớp 100% ({out['videoDurationSec']:.2f}s · drift {out['driftSec']:.2f}s) · Không cắt cụt · Audio OK ({out['maxVolumeDb']} dB)"
+        f"Thời lượng khớp 100% ({out['videoDurationSec']:.2f}s · drift {out['driftSec']:.2f}s) · Không cắt cụt · "
+        f"Audio OK (max {out['maxVolumeDb']} dB · true peak {out['truePeakDb']} dBFS · I {out['integratedLufs']} LUFS)"
         if out["passed"]
         else "; ".join(errors)
     )

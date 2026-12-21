@@ -617,17 +617,92 @@ def _tts_exception_info(exc: BaseException) -> Dict[str, Any]:
     }
 
 
-def _simplify_tts_text_for_retry(text: str) -> str:
-    import re as _re
+def _tts_spoken_tokens(text: str) -> List[str]:
+    """Extracts spoken word tokens (Unicode letters/digits/marks) for Audit A1 guards."""
+    import unicodedata
 
-    t = _re.sub(r'["""\'`*_#\[\]()]', " ", str(text or ""))
-    t = _re.sub(r"[^\w\sÀ-ỹĐđ,.]", " ", t, flags=_re.UNICODE)
+    tokens: List[str] = []
+    buf: List[str] = []
+    for ch in unicodedata.normalize("NFC", str(text or "")):
+        cat = unicodedata.category(ch)
+        if cat[0] in ("L", "N", "M"):
+            buf.append(ch)
+        elif buf:
+            tokens.append("".join(buf).lower())
+            buf = []
+    if buf:
+        tokens.append("".join(buf).lower())
+    return tokens
+
+
+def _expand_tts_spoken_symbols(text: str) -> str:
+    """Converts spoken symbols to Vietnamese words instead of silently dropping them."""
+    replacements = {
+        "%": " phần trăm ",
+        "$": " đô la ",
+        "€": " euro ",
+        "£": " bảng Anh ",
+        "&": " và ",
+        "+": " cộng ",
+        "=": " bằng ",
+        "@": " a còng ",
+        "°": " độ ",
+        "×": " nhân ",
+        "÷": " chia ",
+    }
+    out = str(text or "")
+    for sym, spoken in replacements.items():
+        if sym in out:
+            out = out.replace(sym, spoken)
+    return out
+
+
+def _simplify_tts_text_for_retry(text: str) -> str:
+    """
+    Audit A1 retry simplification: ONLY punctuation/whitespace/symbol-to-words normalization.
+    NEVER drops, reorders or truncates any spoken Unicode letter/digit/mark token
+    (NFC-safe for Vietnamese; NFD combining marks are never stripped).
+    """
+    import re as _re
+    import unicodedata
+
+    raw = str(text or "")
+    t = unicodedata.normalize("NFC", raw)
+    t = _expand_tts_spoken_symbols(t)
+    chars: List[str] = []
+    for ch in t:
+        cat = unicodedata.category(ch)
+        if cat[0] in ("L", "N", "M"):
+            chars.append(ch)
+        elif ch in ".,":
+            chars.append(ch)
+        elif ch in "!?;:":
+            chars.append(".")
+        else:
+            # Quotes, brackets, markup, dashes, control chars, etc. -> whitespace only.
+            chars.append(" ")
+    t = "".join(chars)
     t = _re.sub(r"\s+", " ", t).strip()
+    t = _re.sub(r"\s+([,.])", r"\1", t)
+    t = _re.sub(r"\.{2,}", ".", t)
     t = _re.sub(r"[,;\s]+$", "", t)
     t = _capitalize_sentence_starts(t)
     if t and t[-1] not in ".!?":
         t += "."
-    return t or str(text or "").strip()
+    simplified = t or raw.strip()
+
+    # Hard safety guard: if any spoken token vanished/changed, fall back to a
+    # punctuation-neutral spacing of the already NFC/expanded input (still no drops).
+    expected = _tts_spoken_tokens(_expand_tts_spoken_symbols(unicodedata.normalize("NFC", raw)))
+    actual = _tts_spoken_tokens(simplified)
+    if expected != actual:
+        logger.error(
+            "Audit A1 guard: simplified TTS text token mismatch (expected=%d actual=%d) text=%r → dùng bản giữ nguyên token",
+            len(expected), len(actual), raw[:80],
+        )
+        fallback = _re.sub(r"\s+", " ", unicodedata.normalize("NFC", _expand_tts_spoken_symbols(raw))).strip()
+        return _capitalize_sentence_starts(fallback) or raw.strip()
+    return simplified
 
 
 def describe_tts_diag(diag: Optional[Dict[str, Any]]) -> str:

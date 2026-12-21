@@ -16,10 +16,12 @@ Architecture:
 
 from __future__ import annotations
 
+import base64
 import collections
 import functools
 import gc
 import http.server
+import inspect
 import io
 import json
 import logging
@@ -362,6 +364,77 @@ def _normalize_render_dimensions(w: int, h: int) -> Tuple[int, int, bool]:
     return w - (w % 2), h - (h % 2), adjusted
 
 
+def _callable_accepts_n_positional_args(fn: Callable[..., Any], count: int) -> bool:
+    """True when `fn` can be called with at least `count` positional arguments (supports *args)."""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    total = 0
+    for p in sig.parameters.values():
+        if p.kind == inspect.Parameter.VAR_POSITIONAL:
+            return True
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
+            total += 1
+    return total >= count
+
+
+def _build_beat_frame_spans(
+    storyboard: Dict[str, Any],
+    fps_val: int,
+    total_frames: int,
+) -> List[Tuple[int, int, str]]:
+    """Maps beat metadata to [startFrame, endFrame) spans for real-time progress reporting."""
+    beats = storyboard.get("beats") or []
+    spans: List[Tuple[int, int, str]] = []
+    cursor_sec = 0.0
+    for idx, beat in enumerate(beats):
+        if not isinstance(beat, dict):
+            continue
+        beat_id = str(beat.get("beatId") or f"beat_{idx + 1:02d}")
+        sf = beat.get("startFrame")
+        ef = beat.get("endFrame")
+        if isinstance(sf, (int, float)) and isinstance(ef, (int, float)) and float(ef) > float(sf):
+            start = int(sf)
+            end = int(ef)
+        else:
+            start_sec = beat.get("startSec")
+            end_sec = beat.get("endSec")
+            if start_sec is None:
+                start_sec = cursor_sec
+            start_sec_f = float(start_sec)
+            if end_sec is None:
+                end_sec_f = start_sec_f + float(beat.get("durationSec") or 2.4)
+            else:
+                end_sec_f = float(end_sec)
+            cursor_sec = end_sec_f
+            start = int(round(start_sec_f * fps_val))
+            end = int(round(end_sec_f * fps_val))
+        start = max(0, min(total_frames, start))
+        end = max(start, min(total_frames, end))
+        if end > start:
+            spans.append((start, end, beat_id))
+    return spans
+
+
+def _resolve_beat_id(
+    spans: List[Tuple[int, int, str]],
+    frame_index: int,
+    cursor: int,
+) -> Tuple[Optional[str], int]:
+    if not spans:
+        return None, cursor
+    cursor = max(0, min(cursor, len(spans) - 1))
+    while cursor < len(spans) - 1 and frame_index >= spans[cursor][1]:
+        cursor += 1
+    start, end, beat_id = spans[cursor]
+    if start <= frame_index < end:
+        return beat_id, cursor
+    if frame_index < spans[0][0]:
+        return spans[0][2], 0
+    return spans[-1][2], cursor
+
+
 def _terminate_ffmpeg(proc: Optional[subprocess.Popen], err_thread: Optional[threading.Thread]) -> None:
     """Guarantees no orphan ffmpeg process or dangling pipe/thread survives a failed/cancelled render."""
     if proc is not None:
@@ -400,20 +473,25 @@ def render_v7_mp4(
     width: Optional[int] = None,
     height: Optional[int] = None,
     fps: Optional[int] = None,
-    progress_cb: Optional[Callable[[int, int, str], None]] = None,
+    progress_cb: Optional[Callable[..., None]] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
     Full deterministic V7 MP4 Renderer (streaming, memory-safe & transparent diagnostics):
       1. Validates audio input + even dimensions BEFORE launching FFmpeg.
       2. Opens Playwright Chromium `/render-v7`, loads Storyboard V7.
-      3. Steps frame 0..total_frames-1 calling `window.__v7SeekAndRender(frame / fps)`,
-         writing each PNG frame straight into FFmpeg stdin then releasing the buffer
-         (never accumulates frames in RAM).
+      3. Steps frame 0..total_frames-1 calling `window.__v7SeekAndRender(frame / fps)`
+         and captures the lossless PNG via `canvas.toDataURL('image/png')` inside the
+         same evaluate call (A5 benchmark: ~45ms/frame vs ~145ms Playwright screenshot,
+         pixel-identical), writing each PNG frame straight into FFmpeg stdin then
+         releasing the buffer (never accumulates frames in RAM).
       4. Drains FFmpeg stderr on a background thread; ANY BrokenPipe / non-zero exit /
          early exit raises a detailed error containing the last 40 stderr lines.
       5. Always terminates FFmpeg + browser and removes partial MP4 on failure/cancel.
-      6. Runs `run_mp4_qa_gate()` and returns export metadata + QA report.
+      6. Reports real per-frame progress metadata (frame/totalFrames/beatId/currentFps/
+         etaSec/elapsedSec/captureMode/phase) when `progress_cb` accepts a 4th dict arg;
+         legacy 3-arg callbacks `(frame, total, message)` remain supported.
+      7. Runs `run_mp4_qa_gate()` and returns export metadata + QA report.
     """
     from playwright.sync_api import sync_playwright
 
@@ -464,6 +542,14 @@ def render_v7_mp4(
     encoder_args = standard_browser_mp4_video_args()
     console_errors: List[str] = []
     webgl_info = ""
+    capture_mode = "canvas_toDataURL_png"
+    beat_spans = _build_beat_frame_spans(storyboard, fps_val, total_frames)
+    beat_cursor = 0
+    progress_accepts_meta = _callable_accepts_n_positional_args(progress_cb, 4) if progress_cb else False
+    last_beat_id: Optional[str] = None
+    last_current_fps: Optional[float] = None
+    capture_fps_avg = 0.0
+    loop_elapsed = 0.0
 
     cmd: List[str] = [
         ffmpeg,
@@ -506,9 +592,51 @@ def render_v7_mp4(
     render_completed = False
     render_started_monotonic = time.monotonic()
     logger.info(
-        "V7 render bắt đầu: %dx%d @ %dfps · %d frames (%.2fs) · audio=%s · encoder=%s · ffmpeg=%s",
-        w, h, fps_val, total_frames, total_dur, audio_ok_detail, " ".join(encoder_args), ffmpeg,
+        "V7 render bắt đầu: %dx%d @ %dfps · %d frames (%.2fs) · audio=%s · encoder=%s · capture=%s · ffmpeg=%s",
+        w, h, fps_val, total_frames, total_dur, audio_ok_detail, " ".join(encoder_args), capture_mode, ffmpeg,
     )
+
+    def _make_progress_meta(
+        frame_done: int,
+        beat_id: Optional[str],
+        current_fps: Optional[float],
+        fps_avg: Optional[float],
+        eta_sec: Optional[float],
+        loop_elapsed_sec: float,
+        phase: str,
+    ) -> Dict[str, Any]:
+        return {
+            "frame": int(frame_done),
+            "totalFrames": int(total_frames),
+            "beatId": beat_id,
+            "currentFps": None if current_fps is None else round(float(current_fps), 2),
+            "renderFpsAvg": None if fps_avg is None else round(float(fps_avg), 2),
+            "etaSec": None if eta_sec is None else round(float(eta_sec), 1),
+            "elapsedSec": round(float(loop_elapsed_sec), 2),
+            "renderElapsedSec": round(time.monotonic() - render_started_monotonic, 2),
+            "captureMode": capture_mode,
+            "phase": phase,
+        }
+
+    def _emit_progress(
+        frame_done: int,
+        msg: str,
+        beat_id: Optional[str],
+        current_fps: Optional[float],
+        fps_avg: Optional[float],
+        eta_sec: Optional[float],
+        loop_elapsed_sec: float,
+        phase: str,
+    ) -> None:
+        if not progress_cb:
+            return
+        meta = _make_progress_meta(
+            frame_done, beat_id, current_fps, fps_avg, eta_sec, loop_elapsed_sec, phase
+        )
+        if progress_accepts_meta:
+            progress_cb(frame_done, total_frames, msg, meta)
+        else:
+            progress_cb(frame_done, total_frames, msg)
 
     try:
         proc = subprocess.Popen(
@@ -548,8 +676,9 @@ def render_v7_mp4(
                         page.wait_for_function("() => window.__v7Ready === true", timeout=20000)
                         load_info = page.evaluate("(sb) => window.__v7LoadStoryboard(sb)", storyboard)
                         webgl_info = str(load_info.get("renderer") or "") if isinstance(load_info, dict) else str(load_info or "")[:80]
-                        canvas_loc = page.locator("#v7-output-canvas")
 
+                        loop_t0 = time.monotonic()
+                        frame_times: Deque[float] = collections.deque(maxlen=11)
                         for fi in range(total_frames):
                             if cancel_check and cancel_check():
                                 raise RuntimeError("EXPORT_CANCELLED")
@@ -561,13 +690,37 @@ def render_v7_mp4(
                                 )
                             t_sec = fi / float(fps_val)
                             try:
-                                page.evaluate("(t) => window.__v7SeekAndRender(t)", t_sec)
-                                png_bytes = canvas_loc.screenshot(type="png")
+                                frame_ev = page.evaluate(
+                                    """(t) => {
+                                        const a = performance.now();
+                                        const state = window.__v7SeekAndRender(t);
+                                        const b = performance.now();
+                                        const canvas = document.getElementById('v7-output-canvas');
+                                        if (!canvas) throw new Error('Không tìm thấy #v7-output-canvas');
+                                        const url = canvas.toDataURL('image/png');
+                                        const c = performance.now();
+                                        return { state, url, drawMs: b - a, encodeMs: c - b };
+                                    }""",
+                                    t_sec,
+                                )
                             except Exception as page_exc:
                                 raise RuntimeError(
                                     f"Playwright/WebGL lỗi tại frame {fi + 1}/{total_frames} (t={t_sec:.3f}s): "
                                     f"{type(page_exc).__name__}: {page_exc}"
                                 ) from page_exc
+                            data_url = str((frame_ev or {}).get("url") or "")
+                            if not data_url.startswith("data:image/png;base64,"):
+                                raise RuntimeError(
+                                    f"Frame {fi + 1}/{total_frames} (t={t_sec:.3f}s): canvas.toDataURL không trả về PNG base64 hợp lệ "
+                                    f"(prefix={(data_url[:40] or '(rỗng)')!r})."
+                                )
+                            try:
+                                png_bytes = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+                            except Exception as decode_exc:
+                                raise RuntimeError(
+                                    f"Frame {fi + 1}/{total_frames} (t={t_sec:.3f}s): không giải mã được PNG base64 từ canvas: "
+                                    f"{type(decode_exc).__name__}: {decode_exc}"
+                                ) from decode_exc
                             if not png_bytes or len(png_bytes) < 128:
                                 raise RuntimeError(
                                     f"Frame {fi + 1}/{total_frames} rỗng/không hợp lệ ({len(png_bytes or b'')} bytes)."
@@ -595,13 +748,36 @@ def render_v7_mp4(
                                     f"(t={t_sec:.3f}s · {len(png_bytes)} bytes PNG · ffmpeg returncode={rc}).\n"
                                     + _format_ffmpeg_failure(ffmpeg_tail)
                                 ) from pipe_exc
-                            del png_bytes
-                            if progress_cb and (fi % 15 == 0 or fi == total_frames - 1):
-                                elapsed_s = time.monotonic() - render_started_monotonic
-                                progress_cb(
-                                    fi + 1,
-                                    total_frames,
-                                    f"Render 3D frame {fi + 1}/{total_frames} ({elapsed_s:.0f}s)",
+                            del png_bytes, data_url, frame_ev
+                            now_mono = time.monotonic()
+                            frame_times.append(now_mono)
+                            loop_elapsed = max(1e-6, now_mono - loop_t0)
+                            frames_done = fi + 1
+                            capture_fps_avg = frames_done / loop_elapsed
+                            current_fps = capture_fps_avg
+                            if len(frame_times) >= 2:
+                                win_span = frame_times[-1] - frame_times[0]
+                                if win_span > 1e-6:
+                                    current_fps = (len(frame_times) - 1) / win_span
+                            last_current_fps = current_fps
+                            beat_id, beat_cursor = _resolve_beat_id(beat_spans, fi, beat_cursor)
+                            last_beat_id = beat_id
+                            remaining_frames = total_frames - frames_done
+                            eta_sec = remaining_frames / max(1e-6, capture_fps_avg) if remaining_frames > 0 else 0.0
+                            if progress_cb and (fi == 0 or frames_done % 5 == 0 or fi == total_frames - 1):
+                                progress_msg = (
+                                    f"Render 3D frame {frames_done}/{total_frames} · {beat_id or '—'} · "
+                                    f"{current_fps:.1f} fps · ETA {eta_sec:.0f}s"
+                                )
+                                _emit_progress(
+                                    frames_done,
+                                    progress_msg,
+                                    beat_id,
+                                    current_fps,
+                                    capture_fps_avg,
+                                    eta_sec,
+                                    loop_elapsed,
+                                    "rendering",
                                 )
                             if fi > 0 and fi % 300 == 0:
                                 gc.collect()
@@ -618,6 +794,16 @@ def render_v7_mp4(
             except (BrokenPipeError, OSError) as close_exc:
                 logger.error("FFmpeg V7 đóng stdin bị đứt pipe: %s\n%s", close_exc, _format_ffmpeg_failure(ffmpeg_tail))
 
+        _emit_progress(
+            total_frames,
+            f"Đang hoàn tất encode FFmpeg & đóng Chromium (frame {total_frames}/{total_frames})...",
+            last_beat_id,
+            last_current_fps,
+            capture_fps_avg,
+            0.0,
+            loop_elapsed,
+            "finalizing",
+        )
         if proc.poll() is None:
             try:
                 ret = proc.wait(timeout=180)
@@ -663,13 +849,26 @@ def render_v7_mp4(
 
     file_size_bytes = verify_valid_mp4_file(out_path)
     expected_voice_end = storyboard.get("expectedVoiceEndSec")
+    _emit_progress(
+        total_frames,
+        f"Đang kiểm tra QA MP4 (đồng bộ thời lượng · true peak · âm lượng)...",
+        last_beat_id,
+        last_current_fps,
+        capture_fps_avg,
+        0.0,
+        loop_elapsed,
+        "qa",
+    )
     qa_report = run_mp4_qa_gate(
         out_path,
         expected_voice_end_sec=float(expected_voice_end) if expected_voice_end else None,
     )
+    total_render_elapsed = time.monotonic() - render_started_monotonic
+    render_fps_avg = total_frames / max(total_render_elapsed, 1e-6)
     logger.info(
-        "V7 render hoàn tất: %s · %.2f MB · %.1fs · QA=%s · webgl=%s",
-        out_path.name, file_size_bytes / (1024 * 1024), time.monotonic() - render_started_monotonic,
+        "V7 render hoàn tất: %s · %.2f MB · %.1fs · %.2f fps (capture %.2f fps · %s) · QA=%s · webgl=%s",
+        out_path.name, file_size_bytes / (1024 * 1024), total_render_elapsed,
+        render_fps_avg, capture_fps_avg, capture_mode,
         qa_report.get("passed"), webgl_info or "n/a",
     )
     return {
@@ -682,5 +881,9 @@ def render_v7_mp4(
         "durationSec": round(total_dur, 3),
         "consoleErrors": console_errors,
         "webglRenderer": webgl_info,
+        "captureMode": capture_mode,
+        "captureFpsAvg": round(capture_fps_avg, 2),
+        "renderFpsAvg": round(render_fps_avg, 2),
+        "renderElapsedSec": round(total_render_elapsed, 2),
         "qa": qa_report,
     }

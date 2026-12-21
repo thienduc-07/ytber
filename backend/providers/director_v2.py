@@ -3256,7 +3256,7 @@ async def synthesize_v2_storyboard_audio_stream(
         cmd = [
             "ffmpeg", "-y",
             "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", raw_tmp,
-            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,alimiter=limit=0.88:attack=5:release=50,aresample={sr}",
+            "-af", f"loudnorm=I={target_lufs}:TP=-1.5:LRA=9,alimiter=limit=0.84:level=disabled:attack=5:release=50,aresample={sr}",
             "-c:a", "aac", "-b:a", "192k", "-ar", str(sr),
             output_m4a_path,
         ]

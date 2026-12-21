@@ -21,7 +21,9 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 # watches or restarts because an SVG cache entry was written.
 VISUAL_CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "assets" / "visual_cache"
 LEGACY_VISUAL_CACHE_DIR = Path(__file__).resolve().parents[1] / "storage" / "visual_cache"
+BAD_PROP_CACHE_BACKUP_DIR = Path(os.getenv("YTBSHORTS_BAD_PROP_CACHE_DIR", "/tmp/ytbshorts_bad_prop_cache"))
 GEMINI_GENERATE_CONTENT_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
 
@@ -1220,9 +1223,21 @@ def _is_quality_svg(svg_markup: Optional[str], asset_kind: str = "prop") -> bool
         return False
 
     visual_tags = {"path", "circle", "ellipse", "rect", "polygon", "polyline", "line"}
+    non_rendered_containers = {"defs", "clippath", "mask", "pattern", "lineargradient", "radialgradient", "symbol", "filter"}
+    rendered_elements: List[ET.Element] = []
+
+    def _collect_rendered(node: ET.Element) -> None:
+        tag = node.tag.rsplit("}", 1)[-1].lower()
+        if tag in non_rendered_containers:
+            return
+        rendered_elements.append(node)
+        for child in list(node):
+            _collect_rendered(child)
+
+    _collect_rendered(root)
     geometry: List[ET.Element] = []
     complex_paths = 0
-    for el in root.iter():
+    for el in rendered_elements:
         tag = el.tag.rsplit("}", 1)[-1].lower()
         if tag not in visual_tags:
             continue
@@ -1242,20 +1257,128 @@ def _is_quality_svg(svg_markup: Optional[str], asset_kind: str = "prop") -> bool
                 return False
         rich_geometry = sum(el.tag.rsplit("}", 1)[-1].lower() in {"path", "polygon"} for el in geometry)
         return len(geometry) >= 25 and rich_geometry >= 12 and complex_paths >= 4
+    # Audit A2 preventive prop gate: transparent props must NEVER contain an opaque
+    # full-canvas background rectangle/ellipse (e.g. solid `#090d16`) or root background.
+    root_style = str(root.attrib.get("style") or "").lower()
+    if "background" in root_style and "transparent" not in root_style and "none" not in root_style:
+        return False
+    if _prop_has_opaque_full_canvas_background(root, geometry, values):
+        return False
     # Multiple primitives or one sufficiently detailed path; a lone box/circle is a placeholder.
     return len(geometry) >= 3 or (len(geometry) >= 1 and complex_paths >= 1)
 
 
+def _svg_paint_is_opaque(value: Optional[str]) -> bool:
+    # SVG default fill is black when the attribute is omitted.
+    if value is None:
+        return True
+    low = str(value).strip().lower()
+    if not low or low in {"none", "transparent"}:
+        return False
+    if "rgba(" in low and re.search(r",\s*0(?:\.0+)?\s*\)", low):
+        return False
+    return True
+
+
+def _prop_has_opaque_full_canvas_background(
+    root: ET.Element,
+    geometry: List[ET.Element],
+    viewbox_values: List[str],
+) -> bool:
+    try:
+        vb_x, vb_y, vb_w, vb_h = (float(v) for v in viewbox_values)
+    except (TypeError, ValueError):
+        return False
+    if vb_w <= 0 or vb_h <= 0:
+        return False
+
+    def _f(el: ET.Element, name: str, default: float = 0.0) -> float:
+        raw = el.attrib.get(name)
+        if raw is None:
+            return default
+        try:
+            return float(re.findall(r"[-+]?\d+(?:\.\d+)?", str(raw))[0])
+        except (ValueError, IndexError):
+            return default
+
+    def _opaque(el: ET.Element) -> bool:
+        for attr in ("opacity", "fill-opacity"):
+            if attr in el.attrib:
+                try:
+                    if float(re.findall(r"[-+]?\d+(?:\.\d+)?", el.attrib[attr])[0]) <= 0.05:
+                        return False
+                except (ValueError, IndexError):
+                    pass
+        style = str(el.attrib.get("style") or "").lower()
+        if "fill:none" in style.replace(" ", "") or "opacity:0" in style.replace(" ", ""):
+            return False
+        return _svg_paint_is_opaque(el.attrib.get("fill"))
+
+    for el in geometry:
+        tag = el.tag.rsplit("}", 1)[-1].lower()
+        fill = str(el.attrib.get("fill") or "").strip().lower()
+        if tag == "rect":
+            x, y = _f(el, "x", 0.0), _f(el, "y", 0.0)
+            w, h = _f(el, "width", 0.0), _f(el, "height", 0.0)
+            covers_w = w >= vb_w * 0.92
+            covers_h = h >= vb_h * 0.92
+            starts_top = x <= vb_x + vb_w * 0.08 and y <= vb_y + vb_h * 0.08
+            if covers_w and covers_h and starts_top and _opaque(el):
+                return True
+            if fill in {"#090d16", "090d16"} and w * h >= vb_w * vb_h * 0.5:
+                return True
+        elif tag == "ellipse":
+            cx, cy = _f(el, "cx", 0.0), _f(el, "cy", 0.0)
+            rx, ry = _f(el, "rx", 0.0), _f(el, "ry", 0.0)
+            if rx >= vb_w * 0.46 and ry >= vb_h * 0.46 and _opaque(el):
+                return True
+        elif tag == "path":
+            # Catch a single giant background path filled with the bad solid color.
+            if fill in {"#090d16", "090d16"}:
+                d = str(el.attrib.get("d") or "")
+                if len(d) > 20 and ("h" in d.lower() or "v" in d.lower() or "z" in d.lower()):
+                    return True
+    return False
+
+
+def _quarantine_bad_prop_cache(path: Path, reason: str) -> Optional[Path]:
+    """Moves an invalid `kind:"prop"` cache JSON to `/tmp/ytbshorts_bad_prop_cache`."""
+    try:
+        backup_dir = BAD_PROP_CACHE_BACKUP_DIR
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        dest = backup_dir / path.name
+        if dest.exists():
+            dest = backup_dir / f"{path.stem}_{int(time.time() * 1000)}{path.suffix}"
+        shutil.move(str(path), str(dest))
+        logger.warning("Audit A2: prop cache lỗi (%s) đã chuyển backup %s → %s", reason, path, dest)
+        return dest
+    except Exception as exc:
+        logger.error("Audit A2: không chuyển được prop cache lỗi %s: %s", path, exc)
+        return None
+
+
 def _read_svg_cache(path: Path, asset_kind: str = "prop") -> Optional[str]:
+    if not path.is_file():
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         svg = sanitize_svg_markup(data.get("svg") if isinstance(data, dict) else None)
-        return svg if _is_quality_svg(svg, asset_kind=asset_kind) else None
-    except Exception:
+        if svg and _is_quality_svg(svg, asset_kind=asset_kind):
+            return svg
+        reason = "opaque background/text/sparse SVG" if svg else "missing or malformed SVG markup"
+        if asset_kind == "prop":
+            _quarantine_bad_prop_cache(path, reason)
+        return None
+    except Exception as exc:
+        if asset_kind == "prop":
+            _quarantine_bad_prop_cache(path, f"unreadable JSON: {type(exc).__name__}")
         return None
 
 
 def _write_svg_cache(asset_kind: str, description: str, palette: Dict[str, str], svg: str) -> None:
+    if asset_kind == "prop" and not _is_quality_svg(svg, asset_kind="prop"):
+        logger.warning("Audit A2: từ chối ghi prop cache không đạt chuẩn trong suốt/chất lượng: %r", description)
+        raise ValueError(f"Refusing to cache invalid/opaque prop SVG for {description!r}")
     path = _asset_cache_path(asset_kind, description, palette)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
@@ -1323,6 +1446,18 @@ def _decode_gemini_svg_map(raw_text: str, requested_names: List[str]) -> Dict[st
     return {str(k).strip().lower(): str(v) for k, v in parsed.items() if isinstance(v, str)}
 
 
+def _http_error_details(exc: BaseException) -> Tuple[Optional[int], str]:
+    resp = getattr(exc, "response", None)
+    status = getattr(resp, "status_code", None)
+    body = ""
+    try:
+        if resp is not None and hasattr(resp, "text"):
+            body = " ".join(str(resp.text or "").split())[:280]
+    except Exception:
+        body = ""
+    return status, body
+
+
 async def compile_visual_svgs_with_gemini_cached(
     topic: str,
     prop_names: List[str],
@@ -1331,6 +1466,7 @@ async def compile_visual_svgs_with_gemini_cached(
     *,
     palette: Optional[Dict[str, str]] = None,
     asset_kind: str = "prop",
+    diagnostics: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
     """
     When `GEMINI_API_KEY` is configured, compiles crisp flat-cartoon transparent SVG vector art
@@ -1412,6 +1548,21 @@ async def compile_visual_svgs_with_gemini_cached(
                         _write_svg_cache(asset_kind, name, clean_palette, safe)
         except Exception as exc:
             # Never log request details that could contain credentials.
-            _status = getattr(getattr(exc, "response", None), "status_code", None)
-            logger.warning("Gemini Visual Art Compiler skipped batch cleanly (%s%s)", type(exc).__name__, f" HTTP {_status}" if _status else "")
+            _status, _body = _http_error_details(exc)
+            _msg = " ".join(str(exc).split())[:240]
+            logger.warning(
+                "Gemini Visual Art Compiler skipped batch=%s asset_kind=%s: %s%s body=%r (%s)",
+                batch[:4], asset_kind, type(exc).__name__,
+                f" HTTP {_status}" if _status else " (no HTTP response)",
+                _body, _msg,
+            )
+            if diagnostics is not None:
+                diagnostics.append({
+                    "batch": batch,
+                    "assetKind": asset_kind,
+                    "errorType": type(exc).__name__,
+                    "httpStatus": _status,
+                    "message": _msg,
+                    "body": _body,
+                })
     return result

@@ -470,6 +470,7 @@ export interface StoryboardV7 {
   fps?: number;
   width?: number;
   height?: number;
+  aspectRatio?: '9:16' | '16:9' | '1:1' | string;
   totalDurationSec?: number;
   totalFrames?: number;
   expectedVoiceEndSec?: number | null;

@@ -259,7 +259,7 @@ def test_v7_end_to_end_headless_mp4_export_passes_qa_gate(tmp_path: Path):
     assert res["captureFpsAvg"] > 0 and res["renderElapsedSec"] > 0
     qa = res["qa"]
     assert qa["passed"] is True, f"MP4 QA Gate failed: {qa}"
-    assert abs(float(qa["videoDurationSec"]) - float(qa["audioDurationSec"])) <= 0.35
+    assert abs(float(qa["videoDurationSec"]) - float(qa["audioDurationSec"])) <= 0.05
     assert float(qa["maxVolumeDb"]) > -35.0
     assert qa["truePeakDb"] is not None and qa["truePeakDb"] <= -0.9
     assert qa["integratedLufs"] is not None

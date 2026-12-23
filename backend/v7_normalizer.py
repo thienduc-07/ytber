@@ -1658,6 +1658,22 @@ def normalize_external_v7_json(
     elif not data.get("channelBrand"):
         data["channelBrand"] = "YTBER"
 
+    # Aspect ratio / export frame normalization (`meta.aspectRatio` + root overrides).
+    # Import locally to avoid any circular import cost at module load.
+    from backend.director_v7.aspect import align_aspect_and_dimensions, extract_explicit_aspect_ratio
+
+    explicit_aspect = extract_explicit_aspect_ratio(data)
+    if explicit_aspect is not None or data.get("width") is not None or data.get("height") is not None:
+        raw_w = data.get("width") if data.get("width") is not None else 1080
+        raw_h = data.get("height") if data.get("height") is not None else 1920
+        ratio, aligned_w, aligned_h = align_aspect_and_dimensions(raw_w, raw_h, explicit_aspect)
+        if data.get("aspectRatio") != ratio or data.get("width") != aligned_w or data.get("height") != aligned_h:
+            actions.append(f"Chuẩn hóa tỉ lệ khung hình {ratio} ({aligned_w}x{aligned_h}).")
+            normalized = True
+        data["aspectRatio"] = ratio
+        data["width"] = aligned_w
+        data["height"] = aligned_h
+
     # 2. Extract & Normalize Zones (`world.zones` as list OR dict[id, dict] / `zones` / `locations` / `environments`)
     raw_world = data.get("world")
     if isinstance(raw_world, list):

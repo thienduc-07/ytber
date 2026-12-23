@@ -1266,7 +1266,8 @@ export class CharacterRigV7 {
       ctx.drawImage(propImg, -130, -38, 260, 76);
       ctx.restore();
     } else if (tha.kind === 'present_board') {
-      if (propImg || tha.propLabel) {
+      // Never float a bare `propLabel` when the authored board artwork is missing.
+      if (propImg) {
         ctx.fillStyle = '#FFFFFF';
         ctx.strokeStyle = INK_HEX;
         ctx.lineWidth = 10;
@@ -1274,15 +1275,7 @@ export class CharacterRigV7 {
         ctx.roundRect(cx - 155, propY - 82, 310, 175, 22);
         ctx.fill();
         ctx.stroke();
-        if (propImg) {
-          ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
-        } else {
-          ctx.fillStyle = INK_HEX;
-          ctx.font = '900 32px "Arial Rounded MT Bold", Arial, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(String(tha.propLabel), cx, propY - 4);
-        }
+        ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
       }
     } else if (tha.kind === 'count_fingers') {
       const count = Math.max(1, Math.min(tha.countMax ?? 3, Math.ceil(beatNorm * (tha.countMax ?? 3))));

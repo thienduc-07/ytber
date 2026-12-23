@@ -23,6 +23,8 @@ export interface ActiveModifierHandleV7 {
   id: string;
   spec: ModifierSpecV7;
   group: THREE.Group;
+  /** Optional real object parent (e.g. crack meshes must inherit target transforms/visibility). */
+  attachTo?: THREE.Object3D;
   update: (active: boolean, beatNorm: number, timeSec: number, override?: Record<string, unknown>) => void;
 }
 
@@ -119,9 +121,12 @@ function buildCrackSpreadModifier(
 ): ActiveModifierHandleV7 {
   const group = new THREE.Group();
   group.name = `mod_crack_${spec.id}`;
-  const base = targetObj ? targetObj.basePosition.clone() : new THREE.Vector3();
+  // Mount on the real target object in local space so the crack inherits its
+  // base transform, animation, override, and visibility. Never fake a fallback
+  // attachment when the referenced target is missing.
   const off = spec.crackOffset || [0, 0.35, 0.5];
-  group.position.set(base.x + off[0], base.y + off[1], base.z + off[2]);
+  group.position.set(off[0], off[1], off[2]);
+  group.visible = false;
 
   const len = Math.max(0.6, spec.crackLength ?? 1.8);
   const vertices: Array<[number, number]> = [
@@ -165,9 +170,11 @@ function buildCrackSpreadModifier(
     id: spec.id,
     spec,
     group,
+    attachTo: targetObj?.root,
     update: (active, beatNorm) => {
-      group.visible = active;
-      if (!active) return;
+      // Missing target => deny; parent cascade keeps this synced with target visibility.
+      group.visible = Boolean(active && targetObj);
+      if (!active || !targetObj) return;
       const trig = spec.triggerNorm ?? 0.1;
       const dur = Math.max(0.05, spec.durationNorm ?? 0.75);
       const p = Math.max(0, Math.min(1, (beatNorm - trig) / dur));

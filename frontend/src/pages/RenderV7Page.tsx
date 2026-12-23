@@ -23,8 +23,16 @@ export const RenderV7Page: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const params = new URLSearchParams(window.location.search);
-  const w = Math.max(180, Math.min(2160, Number(params.get('w')) || 1080));
-  const h = Math.max(180, Math.min(2160, Number(params.get('h')) || 1920));
+  const ASPECT_DIMENSIONS: Record<string, [number, number]> = {
+    '9:16': [1080, 1920],
+    '16:9': [1920, 1080],
+    '1:1': [1080, 1080],
+  };
+  const rawAspect = (params.get('aspectRatio') || params.get('aspect_ratio') || '').trim();
+  const [fallbackW, fallbackH] = ASPECT_DIMENSIONS[rawAspect] || ASPECT_DIMENSIONS['9:16'];
+  // Default remains vertical 1080x1920; explicit w/h from the renderer remain authoritative.
+  const w = Math.max(180, Math.min(2160, Number(params.get('w')) || fallbackW));
+  const h = Math.max(180, Math.min(2160, Number(params.get('h')) || fallbackH));
 
   useEffect(() => {
     const canvas = canvasRef.current;

@@ -32,6 +32,11 @@ from backend.core.json_extractor import (
     parse_position_3d,
     safe_float,
 )
+from backend.director_v7.aspect import (
+    align_aspect_and_dimensions,
+    extract_explicit_aspect_ratio,
+    infer_aspect_ratio_from_dimensions,
+)
 
 Vec3 = Tuple[float, float, float]
 
@@ -539,6 +544,20 @@ class StoryboardV7(BaseModel):
             d["world"] = w
         if d.get("cast") is not None and not isinstance(d.get("cast"), list):
             d["cast"] = normalize_named_collection_to_list(d.get("cast"), id_key="id", wrapper_keys=("characters", "cast", "actors"))
+        explicit_aspect = extract_explicit_aspect_ratio(d)
+        if explicit_aspect is not None:
+            ratio, aligned_w, aligned_h = align_aspect_and_dimensions(
+                d.get("width") if d.get("width") is not None else 1080,
+                d.get("height") if d.get("height") is not None else 1920,
+                explicit_aspect,
+            )
+            d["aspectRatio"] = ratio
+            d["width"] = aligned_w
+            d["height"] = aligned_h
+        else:
+            d.setdefault("width", 1080)
+            d.setdefault("height", 1920)
+            d["aspectRatio"] = infer_aspect_ratio_from_dimensions(d.get("width"), d.get("height"))
         return d
 
     version: str = "7.0"
@@ -554,6 +573,7 @@ class StoryboardV7(BaseModel):
     fps: int = 30
     width: int = 1080
     height: int = 1920
+    aspectRatio: Literal["9:16", "16:9", "1:1"] = "9:16"
     totalDurationSec: float = 0.0
     totalFrames: int = 0
     expectedVoiceEndSec: Optional[float] = None
@@ -877,6 +897,9 @@ def convert_v6_to_v7_storyboard(v6: Dict[str, Any]) -> Dict[str, Any]:
         "fps": int(v6.get("fps") or 30),
         "width": int(v6.get("width") or 1080),
         "height": int(v6.get("height") or 1920),
+        "aspectRatio": infer_aspect_ratio_from_dimensions(
+            int(v6.get("width") or 1080), int(v6.get("height") or 1920)
+        ),
         "world": {"zones": v7_zones},
         "cast": v7_cast,
         "beats": v7_beats,

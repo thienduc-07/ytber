@@ -25,6 +25,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import os
 import shutil
 import socketserver
@@ -33,9 +34,14 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
+from backend.director_v7.aspect import (
+    infer_aspect_ratio_from_dimensions,
+    resolve_v7_render_dimensions,
+)
 from backend.shared.audio_director import run_mp4_qa_gate
 from backend.shared.video_export_jobs import (
     EXPORT_TMP_DIR,
@@ -149,6 +155,13 @@ def _check_frontend_dist_freshness(
     newest_path: Optional[Path] = None
     for src_path in src_dir.rglob("*"):
         if not src_path.is_file():
+            continue
+        try:
+            rel_parts = src_path.relative_to(src_dir).parts
+        except ValueError:
+            rel_parts = src_path.parts
+        # Ignore hidden files/directories (`.DS_Store`, editor swap files, VCS metadata).
+        if any(part.startswith(".") for part in rel_parts):
             continue
         try:
             src_mtime = src_path.stat().st_mtime
@@ -286,6 +299,7 @@ def render_v7_frames_png(
     timestamps_sec: Sequence[float],
     width: Optional[int] = None,
     height: Optional[int] = None,
+    aspect_ratio: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Renders a list of deterministic timestamps via Playwright + Three.js `/render-v7`.
@@ -299,8 +313,8 @@ def render_v7_frames_png(
     """
     from playwright.sync_api import sync_playwright
 
-    w = int(width or storyboard.get("width") or 1080)
-    h = int(height or storyboard.get("height") or 1920)
+    w, h = resolve_v7_render_dimensions(storyboard, width, height, aspect_ratio=aspect_ratio)
+    render_aspect = infer_aspect_ratio_from_dimensions(w, h)
     frames_out: List[bytes] = []
     debug_states: List[Dict[str, Any]] = []
     console_errors: List[str] = []
@@ -320,7 +334,8 @@ def render_v7_frames_png(
                 )
                 page.on("pageerror", lambda err: console_errors.append(f"PAGEERROR: {err}"))
 
-                url = f"{base_url}/render-v7?w={w}&h={h}"
+                query = urllib.parse.urlencode({"w": w, "h": h, "aspectRatio": render_aspect})
+                url = f"{base_url}/render-v7?{query}"
                 page.goto(url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_function("() => window.__v7Ready === true", timeout=20000)
 
@@ -389,6 +404,56 @@ def _probe_audio_file(audio_path: str) -> Tuple[bool, str]:
         )
     except Exception as exc:
         return False, f"ffprobe exception: {type(exc).__name__}: {exc}"
+
+
+def _probe_audio_duration_sec(audio_path: str) -> float:
+    """Returns ffprobe's presentation duration for the first audio stream; errors are not hidden."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("Không tìm thấy ffprobe để đồng bộ số frame video với audio.")
+    result = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=duration", "-show_entries", "format=duration",
+            "-of", "json", audio_path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=12,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Không đo được audio duration bằng ffprobe (rc={result.returncode}): "
+            f"{(result.stderr or '')[-300:]}"
+        )
+    info = json.loads(result.stdout or "{}")
+    streams = info.get("streams") or []
+    duration = float(
+        (streams[0].get("duration") if streams else None)
+        or (info.get("format") or {}).get("duration")
+        or 0.0
+    )
+    if not math.isfinite(duration) or duration <= 0.0:
+        raise RuntimeError(f"ffprobe trả audio duration không hợp lệ: {duration!r} s")
+    return duration
+
+
+def _frame_count_for_duration(duration_sec: float, fps: int) -> int:
+    """Nearest whole-frame duration (half-up) bounds video/audio mismatch to 0.5 frame."""
+    if not math.isfinite(duration_sec) or duration_sec <= 0 or fps <= 0:
+        raise ValueError(f"Invalid duration/fps for frame count: duration={duration_sec!r}, fps={fps!r}")
+    return max(1, int(math.floor(duration_sec * fps + 0.5)))
+
+
+def _build_audio_timeline_filter(total_dur: float) -> str:
+    """Pad/trim/align the audio timeline to the exact video duration, compensating AAC priming."""
+    dur = max(0.016, float(total_dur))
+    return (
+        "aresample=async=1:first_pts=0,"
+        f"apad=whole_dur={dur:.6f},"
+        f"atrim=start=0:end={dur:.6f},"
+        "asetpts=PTS-STARTPTS"
+    )
 
 
 def _drain_ffmpeg_stderr(pipe: Any, log_path: Path, tail: Deque[str]) -> None:
@@ -539,6 +604,7 @@ def render_v7_mp4(
     fps: Optional[int] = None,
     progress_cb: Optional[Callable[..., None]] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
+    aspect_ratio: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Full deterministic V7 MP4 Renderer (streaming, memory-safe & transparent diagnostics):
@@ -563,8 +629,7 @@ def render_v7_mp4(
     if not ffmpeg:
         raise RuntimeError("Không tìm thấy FFmpeg trong hệ thống.")
 
-    w = int(width or storyboard.get("width") or 1080)
-    h = int(height or storyboard.get("height") or 1920)
+    w, h = resolve_v7_render_dimensions(storyboard, width, height, aspect_ratio=aspect_ratio)
     nw, nh, dims_adjusted = _normalize_render_dimensions(w, h)
     if dims_adjusted:
         logger.warning(
@@ -572,14 +637,14 @@ def render_v7_mp4(
             w, h, nw, nh,
         )
         w, h = nw, nh
+    render_aspect = infer_aspect_ratio_from_dimensions(w, h)
     fps_val = int(fps or storyboard.get("fps") or 30)
     if fps_val <= 0:
         raise RuntimeError(f"FPS render không hợp lệ: {fps_val}.")
-    total_dur = float(storyboard.get("totalDurationSec") or 0.0)
-    if total_dur <= 0.0:
+    storyboard_duration_sec = float(storyboard.get("totalDurationSec") or 0.0)
+    if storyboard_duration_sec <= 0.0:
         beats = storyboard.get("beats") or []
-        total_dur = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
-    total_frames = max(1, int(round(total_dur * fps_val)))
+        storyboard_duration_sec = max(1.0, sum(float(b.get("durationSec") or 2.4) for b in beats))
 
     ensure_export_dirs()
     out_path = Path(output_mp4_path).resolve()
@@ -589,6 +654,7 @@ def render_v7_mp4(
     # next stdin.write() would otherwise throw a cryptic `BrokenPipeError`.
     audio_ok_detail = "không truyền audio → dùng anullsrc 48kHz stereo (video không tiếng)"
     checked_audio_path: Optional[str] = None
+    audio_duration_sec: Optional[float] = None
     if audio_m4a_path:
         audio_ok, audio_detail = _probe_audio_file(str(audio_m4a_path))
         if not audio_ok:
@@ -599,8 +665,22 @@ def render_v7_mp4(
             )
         checked_audio_path = str(audio_m4a_path)
         audio_ok_detail = audio_detail
+        audio_duration_sec = _probe_audio_duration_sec(checked_audio_path)
     else:
         logger.warning("Render V7 không có audio đầu vào → dùng anullsrc (video sẽ không có tiếng nói/BGM).")
+
+    timeline_duration_sec = audio_duration_sec if audio_duration_sec is not None else storyboard_duration_sec
+    total_frames = _frame_count_for_duration(timeline_duration_sec, fps_val)
+    total_dur = total_frames / float(fps_val)
+    logger.info(
+        "V7 frame alignment: storyboard=%.3fs · audio=%s · output=%d frames/%.3fs @ %dfps · aspect=%s",
+        storyboard_duration_sec,
+        f"{audio_duration_sec:.3f}s" if audio_duration_sec is not None else "n/a",
+        total_frames,
+        total_dur,
+        fps_val,
+        render_aspect,
+    )
 
     # Strictly use universal browser-compatible H.264 yuv420p (`libx264` + `yuv420p` + `aac` + `+faststart`)
     encoder_args = standard_browser_mp4_video_args()
@@ -644,7 +724,10 @@ def render_v7_mp4(
 
     cmd.extend(encoder_args)
     cmd.extend(["-r", str(fps_val)])
-    cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"])
+    cmd.extend(["-map", "0:v:0", "-map", "1:a:0"])
+    # Align audio exactly to `total_frames / fps` so AAC encoder priming cannot cause A/V drift.
+    cmd.extend(["-af", _build_audio_timeline_filter(total_dur)])
+    cmd.extend(["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"])
     # NEVER pass `-shortest` so video/audio NEVER gets clipped early!
     cmd.extend(["-movflags", "+faststart", str(out_path)])
 
@@ -741,7 +824,8 @@ def render_v7_mp4(
                         page.on("pageerror", lambda err: console_errors.append(f"PAGEERROR: {err}"))
 
                         try:
-                            page.goto(f"{base_url}/render-v7?w={w}&h={h}", wait_until="domcontentloaded", timeout=15_000)
+                            query = urllib.parse.urlencode({"w": w, "h": h, "aspectRatio": render_aspect})
+                            page.goto(f"{base_url}/render-v7?{query}", wait_until="domcontentloaded", timeout=15_000)
                             page.wait_for_function("() => window.__v7Ready === true", timeout=12_000)
                             load_info = page.evaluate("(sb) => window.__v7LoadStoryboard(sb)", storyboard)
                         except Exception as scene_exc:

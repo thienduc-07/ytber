@@ -245,8 +245,11 @@ function buildSingleObjectInstance(
   const planeMaterials: THREE.MeshBasicMaterial[] = [];
 
   const fallbackColor = paletteAccent || '#E2E8F0';
-  const parts = spec.parts?.length
-    ? spec.parts
+  // Fallback placeholder ONLY when the author supplied no parts at all. If authored
+  // parts exist but are all `visible: false`, render an empty group (never a fake box).
+  const hasAuthoredParts = Array.isArray(spec.parts) && spec.parts.length > 0;
+  const parts = hasAuthoredParts
+    ? spec.parts!
     : [
         {
           shape: (spec.svgMarkup ? 'plane_svg' : 'rounded_box') as ObjectPartV7['shape'],

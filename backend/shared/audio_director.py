@@ -6,7 +6,7 @@ Used across BOTH 2.5D Story Studio (`director_v2.py`) and Threads Reader Studio 
      `drama_tension`, `horror_ambient`) with smooth 1.2s equal-power crossfade transitions between story acts.
   2. Genre-safe SFX softening so non-horror stories never trigger jarring horror violin stings or harsh scrapes.
   3. Per-beat energy rate modulation (`normal`, `excited` +6%, `reflective` -6%).
-  4. Mandatory Pre-Export MP4 QA Gate (`run_mp4_qa_gate`) verifying `ffprobe` A/V sync drift <= 0.35s,
+  4. Mandatory Pre-Export MP4 QA Gate (`run_mp4_qa_gate`) verifying `ffprobe` A/V sync drift <= 0.05s,
      zero final-sentence cutoff (`video_dur >= expected_voice_end_sec`), and `volumedetect max_volume > -35dB`.
 """
 
@@ -837,14 +837,14 @@ def build_multi_mood_bgm_track(
 def run_mp4_qa_gate(
     mp4_path: str | Path,
     expected_voice_end_sec: Optional[float] = None,
-    max_drift_sec: float = 0.35,
+    max_drift_sec: float = 0.05,
     min_max_db: float = -35.0,
     max_peak_db: float = -0.9,
 ) -> Dict[str, Any]:
     """
     Mandatory Pre-Export MP4 QA Gate (shared by 2.5D Story Studio & Threads Reader Studio):
       1. Probes video stream duration & audio stream duration via `ffprobe`.
-      2. Checks `abs(video_duration - audio_duration) <= max_drift_sec` (default 0.35s).
+      2. Checks `abs(video_duration - audio_duration) <= max_drift_sec` (default 0.05s).
       3. Checks `video_duration >= expected_voice_end_sec` (zero final-sentence cutoff!).
       4. Runs `ffmpeg ebur128=peak=true,volumedetect` to confirm audible audio AND
          a broadcast-safe true peak / sample peak (default ceiling `-0.9 dBFS`; target ~`-1.5 dBFS`).

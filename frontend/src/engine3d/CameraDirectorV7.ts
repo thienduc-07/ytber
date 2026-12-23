@@ -27,11 +27,17 @@ function resolveSpatialClampBounds(topology?: TopologySpecV7 | null): SpatialCla
   const type = topology?.type;
 
   if (type === 'enclosed_box' || type === 'windowed_interior') {
+    // `open_rafters` has no ceiling slab: rafters sit at H-0.18 and the ridge top
+    // reaches ~H+0.05. A flat `H-0.5` ceiling clamp would cut off the roof top, so
+    // allow high shots above the open roof while still keeping walls bounded.
+    const maxY = topology?.ceilingStyle === 'open_rafters'
+      ? H + 0.75
+      : Math.max(1.4, H - 0.5);
     return {
       minX: -W / 2 + wallMargin,
       maxX: W / 2 - wallMargin,
       minY: 0.85,
-      maxY: Math.max(1.4, H - 0.5),
+      maxY,
       minZ: -D / 2 + wallMargin,
       maxZ: Infinity,
       targetMinY: 0.45,
@@ -53,15 +59,29 @@ function resolveSpatialClampBounds(topology?: TopologySpecV7 | null): SpatialCla
     };
   }
 
-  // Open topologies (`open_horizon`, `aerial_void`): no walls, but never sink into the ground.
+  if (type === 'aerial_void') {
+    // Space / underwater / sky void has no walls, floor, or ceiling: never constrain it.
+    return {
+      minX: -Infinity,
+      maxX: Infinity,
+      minY: -Infinity,
+      maxY: Infinity,
+      minZ: -Infinity,
+      maxZ: Infinity,
+      targetMinY: -Infinity,
+    };
+  }
+
+  // `open_horizon` (and any unknown no-wall topology): no walls/ceiling, only keep
+  // the camera above the ground plane at y=0.
   return {
     minX: -Infinity,
     maxX: Infinity,
-    minY: 0.5,
+    minY: 0.35,
     maxY: Infinity,
     minZ: -Infinity,
     maxZ: Infinity,
-    targetMinY: 0.15,
+    targetMinY: 0.05,
   };
 }
 

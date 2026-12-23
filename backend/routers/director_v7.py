@@ -40,6 +40,7 @@ from backend.director_v7.audio_pipeline import (
     synthesize_v7_storyboard_audio_stream,
 )
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
+from backend.director_v7.aspect import resolve_v7_render_dimensions
 from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
 from backend.director_v7.schemas import compute_storyboard_speech_hash, is_audio_locked_storyboard_v7
 from backend.director_v7.validator import (
@@ -128,6 +129,8 @@ class RenderV7Request(BaseModel):
     bgmPack: Optional[str] = None
     width: Optional[int] = None
     height: Optional[int] = None
+    aspectRatio: Optional[str] = None
+    aspect_ratio: Optional[str] = None
     fps: int = 30
     skipAudioSynthesis: bool = False
     fallbackPolicy: str = "raise"
@@ -955,16 +958,21 @@ async def _execute_v7_export_job(
             message="Audio sẵn sàng · đang khởi chạy Chromium/WebGL...",
         )
 
+        req_aspect = req.aspectRatio or req.aspect_ratio
+        render_w, render_h = resolve_v7_render_dimensions(
+            sb, req.width, req.height, aspect_ratio=req_aspect
+        )
         render_res = await asyncio.to_thread(
             render_v7_mp4,
             sb,
             str(out_mp4),
             audio_m4a_path,
-            req.width,
-            req.height,
+            render_w,
+            render_h,
             req.fps,
             _on_frame_progress,
             lambda: _v7_export_cancel_requested(job_id),
+            aspect_ratio=req_aspect,
         )
         if _v7_export_cancel_requested(job_id):
             raise RuntimeError("EXPORT_CANCELLED")
@@ -1055,8 +1063,8 @@ async def api_v7_render_mp4_start(req: RenderV7Request):
 
     ensure_export_dirs()
     story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
-    w = int(req.width or sb.get("width") or 1080)
-    h = int(req.height or sb.get("height") or 1920)
+    req_aspect = req.aspectRatio or req.aspect_ratio
+    w, h = resolve_v7_render_dimensions(sb, req.width, req.height, aspect_ratio=req_aspect)
     fps = int(req.fps or sb.get("fps") or 30)
     planned_dur = float(sb.get("totalDurationSec") or 0.0)
     if planned_dur <= 0.0:
@@ -1183,14 +1191,17 @@ async def api_v7_render_mp4(req: RenderV7Request):
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname
 
+    req_aspect = req.aspectRatio or req.aspect_ratio
+    render_w, render_h = resolve_v7_render_dimensions(sb, req.width, req.height, aspect_ratio=req_aspect)
     render_res = await asyncio.to_thread(
         render_v7_mp4,
         sb,
         str(out_mp4),
         audio_m4a_path,
-        req.width,
-        req.height,
+        render_w,
+        render_h,
         req.fps,
+        aspect_ratio=req_aspect,
     )
     file_size = verify_valid_mp4_file(out_mp4)
     preview_url = f"/api/studio/videos/preview/{out_fname}"

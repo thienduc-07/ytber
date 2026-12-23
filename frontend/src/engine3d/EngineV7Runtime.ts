@@ -232,7 +232,9 @@ export class EngineV7Runtime {
 
       const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache, z.palette?.accent);
       for (const handle of modifiers.values()) {
-        zRoot.add(handle.group);
+        // Attach to the real target object when the modifier provides one so it
+        // inherits target transforms/visibility; otherwise mount at zone root.
+        (handle.attachTo ?? zRoot).add(handle.group);
       }
 
       this.scene.add(zRoot);

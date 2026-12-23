@@ -233,7 +233,8 @@ function createPlaneSvgTexture(
 function buildSingleObjectInstance(
   spec: Object3DSpecV7,
   bag: DisposableBag,
-  svgCache?: Map<string, HTMLImageElement>
+  svgCache?: Map<string, HTMLImageElement>,
+  paletteAccent?: string
 ): {
   group: THREE.Group;
   flexMeshes: AssembledObjectV7['flexMeshes'];
@@ -243,6 +244,7 @@ function buildSingleObjectInstance(
   const flexMeshes: AssembledObjectV7['flexMeshes'] = [];
   const planeMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const fallbackColor = paletteAccent || '#E2E8F0';
   const parts = spec.parts?.length
     ? spec.parts
     : [
@@ -250,12 +252,13 @@ function buildSingleObjectInstance(
           shape: (spec.svgMarkup ? 'plane_svg' : 'rounded_box') as ObjectPartV7['shape'],
           position: [0, 0.7, 0] as [number, number, number],
           scale: [1.4, 1.4, 0.4] as [number, number, number],
-          color: '#FACC15',
+          color: fallbackColor,
           svgMarkup: spec.svgMarkup,
         },
       ];
 
   for (const part of parts) {
+    if (part.visible === false) continue;
     const pos = part.position || [0, 0, 0];
     const rot = part.rotation || [0, 0, 0];
     const sc = part.scale || [1, 1, 1];
@@ -441,7 +444,8 @@ function buildInstanceTransforms(rule: InstanceRuleV7): Array<{ pos: [number, nu
 export function assembleObject3DV7(
   spec: Object3DSpecV7,
   bag: DisposableBag,
-  svgCache?: Map<string, HTMLImageElement>
+  svgCache?: Map<string, HTMLImageElement>,
+  paletteAccent?: string
 ): AssembledObjectV7 {
   const root = new THREE.Group();
   root.name = `obj3d_${spec.id}`;
@@ -452,7 +456,7 @@ export function assembleObject3DV7(
   if (spec.instanceRule) {
     const transforms = buildInstanceTransforms(spec.instanceRule);
     for (const tr of transforms) {
-      const built = buildSingleObjectInstance(spec, bag, svgCache);
+      const built = buildSingleObjectInstance(spec, bag, svgCache, paletteAccent);
       built.group.position.set(tr.pos[0], tr.pos[1], tr.pos[2]);
       built.group.rotation.y = tr.yaw;
       built.group.scale.setScalar(tr.scale);
@@ -461,7 +465,7 @@ export function assembleObject3DV7(
       planeMaterials.push(...built.planeMaterials);
     }
   } else {
-    const built = buildSingleObjectInstance(spec, bag, svgCache);
+    const built = buildSingleObjectInstance(spec, bag, svgCache, paletteAccent);
     root.add(built.group);
     flexMeshes.push(...built.flexMeshes);
     planeMaterials.push(...built.planeMaterials);

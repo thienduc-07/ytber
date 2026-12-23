@@ -829,8 +829,16 @@ export class CharacterRigV7 {
 
     // 7. ARMS + EXPRESSIVE BODY POSES + ALL 7 TWO-HAND PROP ACTIONS (`twoHandAction`)
     const tha = staging.twoHandAction;
+    const authoredPropSvg = tha?.propSvg || this.spec.heldPropSvg || null;
+    const hasAuthoredProp = Boolean(authoredPropSvg && svgCache?.has(authoredPropSvg));
+    const canDrawTwoHandAction = Boolean(
+      tha &&
+      tha.kind &&
+      tha.kind !== 'none' &&
+      (tha.kind === 'count_fingers' || hasAuthoredProp)
+    );
     const sleeveColor = outfit === 'lab_coat' ? '#F8FAFC' : primary;
-    if (tha && tha.kind && tha.kind !== 'none') {
+    if (tha && canDrawTwoHandAction) {
       this.drawTwoHandPropAction(ctx, cx, shoulderY, skin, tha, beatNorm, timeSec, svgCache);
     } else {
       this.drawExpressivePoseArms(
@@ -1165,8 +1173,9 @@ export class CharacterRigV7 {
     const dur = Math.max(0.1, tha.durationNorm ?? 0.55);
     const p = Math.max(0, Math.min(1, (beatNorm - trig) / dur));
     const propY = shoulderY + 128;
-    const propColor = tha.propColor || '#FACC15';
-    const propImg = tha.propSvg && svgCache?.has(tha.propSvg) ? svgCache.get(tha.propSvg)! : null;
+    const propAccent = tha.propColor || this.spec.accentColor || this.spec.primaryColor || '#1D4ED8';
+    const resolvedPropSvg = tha.propSvg || this.spec.heldPropSvg || null;
+    const propImg = resolvedPropSvg && svgCache?.has(resolvedPropSvg) ? svgCache.get(resolvedPropSvg)! : null;
 
     // Arm anchor coordinates for left & right round hands
     let lhX = cx - 96;
@@ -1211,41 +1220,35 @@ export class CharacterRigV7 {
       ctx.stroke();
     }
 
-    // Draw the interactive prop right between both hands!
+    // Draw the authored scene prop right between both hands (never invent a fake prop if
+    // the scene did not provide propSvg / heldPropSvg).
     ctx.save();
-    if (tha.kind === 'snap_in_half') {
+    if (tha.kind === 'snap_in_half' && propImg) {
       if (p < 0.48) {
-        // Bending under tension right before snap
+        // Bending under tension right before snap — use the authored prop artwork
         const bend = (p / 0.48) * 32;
-        ctx.strokeStyle = INK_HEX;
-        ctx.lineWidth = 10;
-        ctx.fillStyle = propColor;
-        ctx.beginPath();
-        ctx.moveTo(cx - 125, propY + bend * 0.4);
-        ctx.quadraticCurveTo(cx, propY - bend, cx + 125, propY + bend * 0.4);
-        ctx.lineTo(cx + 125, propY + 26 + bend * 0.4);
-        ctx.quadraticCurveTo(cx, propY + 26 - bend, cx - 125, propY + 26 + bend * 0.4);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        ctx.save();
+        ctx.translate(cx, propY + 13);
+        ctx.rotate(Math.sin((p / 0.48) * Math.PI * 2 + timeSec * 18) * 0.03);
+        ctx.scale(1 + bend * 0.0015, 1 - bend * 0.004);
+        ctx.drawImage(propImg, -125, -40, 250, 80);
+        ctx.restore();
       } else {
-        // SNAPPED IN TWO CLEAN HALVES + yellow impact crack burst!
+        // SNAPPED IN TWO CLEAN HALVES from the authored prop artwork + impact crack burst
         const sep = (p - 0.48) / 0.52;
         for (const side of [-1, 1]) {
           ctx.save();
           ctx.translate(cx + side * (22 + sep * 48), propY - sep * 24);
           ctx.rotate(side * (0.28 + sep * 0.32));
-          ctx.fillStyle = propColor;
-          ctx.strokeStyle = INK_HEX;
-          ctx.lineWidth = 9;
           ctx.beginPath();
-          ctx.roundRect(side < 0 ? -115 : 0, -14, 115, 28, 6);
-          ctx.fill();
-          ctx.stroke();
+          if (side < 0) ctx.rect(-125, -40, 125, 80);
+          else ctx.rect(0, -40, 125, 80);
+          ctx.clip();
+          ctx.drawImage(propImg, -125, -40, 250, 80);
           ctx.restore();
         }
-        // Comic yellow snap spark rays at center!
-        ctx.strokeStyle = '#FACC15';
+        // Comic snap spark rays at center using the authored prop color
+        ctx.strokeStyle = propAccent;
         ctx.lineWidth = 9;
         for (let r = 0; r < 6; r++) {
           const ang = (r / 6) * Math.PI * 2 + 0.3;
@@ -1255,44 +1258,35 @@ export class CharacterRigV7 {
           ctx.stroke();
         }
       }
-    } else if (tha.kind === 'bend_and_snap_back') {
+    } else if (tha.kind === 'bend_and_snap_back' && propImg) {
       const bend = p < 0.6 ? Math.sin((p / 0.6) * Math.PI * 0.5) * 52 : Math.cos(((p - 0.6) / 0.4) * Math.PI * 2.5) * 28 * (1 - p);
-      ctx.strokeStyle = INK_HEX;
-      ctx.lineWidth = 10;
-      ctx.fillStyle = propColor;
-      ctx.beginPath();
-      ctx.moveTo(cx - 130, propY + 12);
-      ctx.quadraticCurveTo(cx, propY - bend, cx + 130, propY + 12);
-      ctx.lineTo(cx + 130, propY + 38);
-      ctx.quadraticCurveTo(cx, propY + 26 - bend, cx - 130, propY + 38);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      ctx.save();
+      ctx.translate(cx, propY + 24);
+      ctx.rotate((bend / 52) * 0.16);
+      ctx.drawImage(propImg, -130, -38, 260, 76);
+      ctx.restore();
     } else if (tha.kind === 'present_board') {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = INK_HEX;
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      ctx.roundRect(cx - 155, propY - 82, 310, 175, 22);
-      ctx.fill();
-      ctx.stroke();
-      if (propImg) {
-        ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
-      } else {
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 8;
+      if (propImg || tha.propLabel) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.strokeStyle = INK_HEX;
+        ctx.lineWidth = 10;
         ctx.beginPath();
-        ctx.moveTo(cx - 96, propY - 28);
-        ctx.lineTo(cx + 72, propY - 28);
-        ctx.moveTo(cx - 96, propY + 8);
-        ctx.lineTo(cx + 48, propY + 8);
-        ctx.moveTo(cx - 96, propY + 44);
-        ctx.lineTo(cx + 88, propY + 44);
+        ctx.roundRect(cx - 155, propY - 82, 310, 175, 22);
+        ctx.fill();
         ctx.stroke();
+        if (propImg) {
+          ctx.drawImage(propImg, cx - 120, propY - 62, 240, 135);
+        } else {
+          ctx.fillStyle = INK_HEX;
+          ctx.font = '900 32px "Arial Rounded MT Bold", Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(tha.propLabel), cx, propY - 4);
+        }
       }
     } else if (tha.kind === 'count_fingers') {
       const count = Math.max(1, Math.min(tha.countMax ?? 3, Math.ceil(beatNorm * (tha.countMax ?? 3))));
-      ctx.fillStyle = '#FACC15';
+      ctx.fillStyle = propAccent;
       ctx.strokeStyle = INK_HEX;
       ctx.lineWidth = 9;
       ctx.beginPath();
@@ -1304,7 +1298,7 @@ export class CharacterRigV7 {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(String(count), cx, propY - 12);
-    } else {
+    } else if (propImg) {
       // `twirl_prop` | `hold_and_squeeze` | `pass_to_character`
       const midX = (lhX + rhX) / 2;
       const midY = (lhY + rhY) / 2;
@@ -1315,17 +1309,7 @@ export class CharacterRigV7 {
         const s = 1 - Math.sin(p * Math.PI) * 0.28;
         ctx.scale(s, 1 + (1 - s) * 0.6);
       }
-      if (propImg) {
-        ctx.drawImage(propImg, -120, -45, 240, 90);
-      } else {
-        ctx.fillStyle = propColor;
-        ctx.strokeStyle = INK_HEX;
-        ctx.lineWidth = 9;
-        ctx.beginPath();
-        ctx.roundRect(-115, -22, 230, 44, 14);
-        ctx.fill();
-        ctx.stroke();
-      }
+      ctx.drawImage(propImg, -120, -45, 240, 90);
     }
     ctx.restore();
 

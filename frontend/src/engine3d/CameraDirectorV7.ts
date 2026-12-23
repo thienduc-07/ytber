@@ -6,7 +6,64 @@
  */
 
 import * as THREE from 'three';
-import type { BeatV7, CameraDirectiveV7, CharacterStagingV7 } from './typesV7';
+import type { BeatV7, CameraDirectiveV7, CharacterStagingV7, TopologySpecV7 } from './typesV7';
+
+interface SpatialClampBoundsV7 {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  targetMinY: number;
+}
+
+function resolveSpatialClampBounds(topology?: TopologySpecV7 | null): SpatialClampBoundsV7 {
+  const dims = topology?.dimensions || [16, 8, 18];
+  const W = Math.max(6, dims[0] || 16);
+  const H = Math.max(4, dims[1] || 8);
+  const D = Math.max(6, dims[2] || 18);
+  const wallMargin = 0.55;
+  const type = topology?.type;
+
+  if (type === 'enclosed_box' || type === 'windowed_interior') {
+    return {
+      minX: -W / 2 + wallMargin,
+      maxX: W / 2 - wallMargin,
+      minY: 0.85,
+      maxY: Math.max(1.4, H - 0.5),
+      minZ: -D / 2 + wallMargin,
+      maxZ: Infinity,
+      targetMinY: 0.45,
+    };
+  }
+
+  if (type === 'corridor_tunnel') {
+    const bays = Math.max(3, topology?.bayCount ?? 6);
+    const bayLen = Math.max(1.8, topology?.bayLength ?? 3.4);
+    const deepestBayZ = 4.0 - (bays - 1) * bayLen;
+    return {
+      minX: -W / 2 + wallMargin,
+      maxX: W / 2 - wallMargin,
+      minY: 0.85,
+      maxY: Math.max(1.4, H - 0.5),
+      minZ: deepestBayZ - bayLen * 0.5 + wallMargin,
+      maxZ: Infinity,
+      targetMinY: 0.45,
+    };
+  }
+
+  // Open topologies (`open_horizon`, `aerial_void`): no walls, but never sink into the ground.
+  return {
+    minX: -Infinity,
+    maxX: Infinity,
+    minY: 0.5,
+    maxY: Infinity,
+    minZ: -Infinity,
+    maxZ: Infinity,
+    targetMinY: 0.15,
+  };
+}
 
 export function resolveCharacterStagingPositions(
   beat: BeatV7,
@@ -65,7 +122,8 @@ export class CameraDirectorV7 {
     beatNorm: number,
     timeSec: number,
     splitSide?: 'left' | 'right',
-    prevBeat?: BeatV7 | null
+    prevBeat?: BeatV7 | null,
+    topology?: TopologySpecV7 | null
   ): void {
     const cam = beat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
     const vfx = beat.vfx || {};
@@ -188,6 +246,25 @@ export class CameraDirectorV7 {
       tx = actorCenterX + Math.max(-0.26, Math.min(0.26, tx - actorCenterX));
       ty = Math.max(1.25, Math.min(1.65, ty));
       tz = actorCenterZ;
+      camera.lookAt(tx, ty, tz);
+    }
+
+    // Spatial Clamping: keep the final camera (including match-cut carryover and staged fits)
+    // inside interior walls/ceiling and above the floor so walls or foreground objects cannot
+    // slice through the frame or block its bottom edge.
+    const bounds = resolveSpatialClampBounds(topology);
+    const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, camera.position.x));
+    const clampedY = Math.max(bounds.minY, Math.min(bounds.maxY, camera.position.y));
+    const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, camera.position.z));
+    const clampedTargetY = Math.max(bounds.targetMinY, ty);
+    if (
+      Math.abs(clampedX - camera.position.x) > 1e-4 ||
+      Math.abs(clampedY - camera.position.y) > 1e-4 ||
+      Math.abs(clampedZ - camera.position.z) > 1e-4 ||
+      Math.abs(clampedTargetY - ty) > 1e-4
+    ) {
+      ty = clampedTargetY;
+      camera.position.set(clampedX, clampedY, clampedZ);
       camera.lookAt(tx, ty, tz);
     }
   }

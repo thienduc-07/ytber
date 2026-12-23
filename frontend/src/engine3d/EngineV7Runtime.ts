@@ -225,7 +225,7 @@ export class EngineV7Runtime {
 
       const objects = new Map<string, AssembledObjectV7>();
       for (const objSpec of z.objects3D || []) {
-        const assembled = assembleObject3DV7(objSpec, this.bag, this.svgCache);
+        const assembled = assembleObject3DV7(objSpec, this.bag, this.svgCache, z.palette?.accent);
         zRoot.add(assembled.root);
         objects.set(objSpec.id, assembled);
       }
@@ -409,7 +409,7 @@ export class EngineV7Runtime {
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
-    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat);
+    this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat, activeZone?.spec.topology);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -442,7 +442,7 @@ export class EngineV7Runtime {
 
     if (isSplitVs) {
       // Left split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat);
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat, activeZone?.spec.topology);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -456,7 +456,7 @@ export class EngineV7Runtime {
       ctx.restore();
 
       // Right split render
-      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat);
+      this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat, activeZone?.spec.topology);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();

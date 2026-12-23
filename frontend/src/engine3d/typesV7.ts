@@ -191,6 +191,7 @@ export interface TopologySpecV7 {
 export interface ObjectPartV7 {
   id?: string;
   shape: PartShapeV7;
+  visible?: boolean;
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number];

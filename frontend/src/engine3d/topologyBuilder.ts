@@ -494,17 +494,19 @@ export function buildZoneTopologyV7(
     rightWall.position.set(W / 2, 0, 0);
     group.add(rightWall);
 
-    // Ceiling & Steel Truss Beams (matches hangar look in `video_1.mp4`)
+    // Ceiling & overhead structure
     const ceilMat = createToonMaterial(topo.ceilingSurface?.baseColor || '#162B4D', bag, {
       surface: topo.ceilingSurface,
       svgCache,
     });
-    const ceil = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, D)), ceilMat);
-    ceil.rotation.x = Math.PI / 2;
-    ceil.position.y = H;
-    group.add(ceil);
+    if (topo.ceilingStyle !== 'open_rafters') {
+      const ceil = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, D)), ceilMat);
+      ceil.rotation.x = Math.PI / 2;
+      ceil.position.y = H;
+      group.add(ceil);
+    }
 
-    if (topo.ceilingStyle === 'truss_beams' || topo.ceilingStyle === 'open_rafters') {
+    if (topo.ceilingStyle === 'truss_beams') {
       const beamMat = createToonMaterial('#1E3A5F', bag);
       const beamCount = 4;
       for (let i = 0; i < beamCount; i++) {
@@ -528,7 +530,24 @@ export function buildZoneTopologyV7(
         addToonOutline(lamp, bag);
         group.add(lamp);
       }
-
+    } else if (topo.ceilingStyle === 'open_rafters') {
+      // Open roof rafters only: no ceiling slab, no lower truss chord, and no forced hanging lamps.
+      const rafterMat = createToonMaterial(
+        topo.ceilingSurface?.accentColor || topo.wallSurface?.accentColor || '#475569',
+        bag
+      );
+      const rafterCount = Math.max(4, Math.min(10, Math.round(D / 3.2)));
+      for (let i = 0; i < rafterCount; i++) {
+        const bz = -D / 2 + ((i + 0.5) / rafterCount) * D;
+        const rafter = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(W, 0.24, 0.22)), rafterMat);
+        rafter.position.set(0, H - 0.18, bz);
+        addToonOutline(rafter, bag);
+        group.add(rafter);
+      }
+      const ridge = new THREE.Mesh(bag.trackGeometry(new THREE.BoxGeometry(0.26, 0.26, D)), rafterMat);
+      ridge.position.set(0, H - 0.08, 0);
+      addToonOutline(ridge, bag);
+      group.add(ridge);
     } else if (topo.ceilingStyle === 'arched' || topo.ceilingStyle === 'domed') {
       const archGeo = bag.trackGeometry(
         new THREE.CylinderGeometry(W / 2, W / 2, D, 18, 1, true, 0, Math.PI)

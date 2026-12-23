@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
+FRONTEND_SRC_DIR = PROJECT_ROOT / "frontend" / "src"
 # Strictly OUTSIDE source tree so `uvicorn --reload` NEVER restarts mid-export!
 V7_RENDERS_DIR = EXPORT_V7_DIR
 
@@ -127,6 +128,49 @@ class _FastThreadingHTTPServer(http.server.ThreadingHTTPServer):
         self.server_port = int(port)
 
 
+def _check_frontend_dist_freshness(
+    dist_dir: Path = FRONTEND_DIST_DIR,
+    src_dir: Path = FRONTEND_SRC_DIR,
+) -> Optional[str]:
+    """Returns an actionable error when `frontend/dist` is missing or older than `frontend/src`."""
+    index_path = dist_dir / "index.html"
+    if not index_path.is_file():
+        return (
+            f"frontend/dist chưa được build ({index_path}). "
+            "Hãy chạy `cd frontend && npm run build` trước khi render V7."
+        )
+    if not src_dir.is_dir():
+        return None
+    try:
+        index_mtime = index_path.stat().st_mtime
+    except OSError as exc:
+        return f"Không đọc được mtime của {index_path}: {exc}"
+    newest_mtime = index_mtime
+    newest_path: Optional[Path] = None
+    for src_path in src_dir.rglob("*"):
+        if not src_path.is_file():
+            continue
+        try:
+            src_mtime = src_path.stat().st_mtime
+        except OSError:
+            continue
+        if src_mtime > newest_mtime:
+            newest_mtime = src_mtime
+            newest_path = src_path
+    if newest_path is not None:
+        try:
+            rel_src = newest_path.relative_to(PROJECT_ROOT)
+        except ValueError:
+            rel_src = newest_path
+        return (
+            "frontend/dist đã cũ hơn mã nguồn frontend/src "
+            f"({index_path.name}: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(index_mtime))}, "
+            f"{rel_src}: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(newest_mtime))}). "
+            "Hãy chạy `cd frontend && npm run build` trước khi render V7 để tránh dùng bundle cũ."
+        )
+    return None
+
+
 class _DistStaticServer:
     """Ephemeral localhost HTTP server serving `frontend/dist` on a free port."""
 
@@ -141,11 +185,9 @@ class _DistStaticServer:
         if env_url:
             self.base_url = env_url
             return self.base_url
-        if not (self.dist_dir / "index.html").is_file():
-            raise RuntimeError(
-                f"frontend/dist chưa được build ({self.dist_dir / 'index.html'}). "
-                "Hãy chạy `cd frontend && npm run build` trước khi render V7."
-            )
+        freshness_error = _check_frontend_dist_freshness(self.dist_dir)
+        if freshness_error:
+            raise RuntimeError(freshness_error)
         handler = functools.partial(_QuietSPAHandler, directory=str(self.dist_dir))
         socketserver.TCPServer.allow_reuse_address = True
         self._httpd = _FastThreadingHTTPServer(("127.0.0.1", 0), handler)

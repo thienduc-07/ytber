@@ -1,0 +1,52 @@
+{
+  "id": "ricks_clips",
+  "name": "2D Inked Stickman in Painted 3D World",
+  "storytelling": {
+    "hookWindowSec": [0, 3],
+    "hookStyle": "in_media_res_paradox",
+    "beatDurationSec": [2.5, 4.5],
+    "targetBeatsPer60s": [14, 18],
+    "arc5": ["absurd_action", "authority_ridicule", "peak_danger", "everyday_analogy", "deadpan_payoff"],
+    "cutOnClauseBoundary": true
+  },
+  "character2D": {
+    "proportions": { "headRatio": 0.45, "torsoRatio": 0.35, "limbsRatio": 0.20 },
+    "faceHex": "#FFFAF5",
+    "outlineHex": "#161616",
+    "outlinePx": [4, 6],
+    "defaultExpression": "half_lidded_deadpan",
+    "gagPresets": { "rage": { "tintHex": "#8A7FFC", "fx": ["ear_steam"] }, "shock": { "fx": ["hat_pop"] } }
+  },
+  "world3D": {
+    "inkOutlineHex": "#141418",
+    "outlineMethod": "inverted_hull_plus_edges",
+    "matteRoughness": [0.78, 0.92],
+    "glossyRoughnessMax": 0.28,
+    "glossyCategories": ["steel", "metal_rail", "glass", "water", "oil"],
+    "canvasTextureMaxPx": 512
+  },
+  "lightingAndPost": {
+    "paletteSplits": [
+      { "mood": "day_dramatic", "keyHex": "#FFB830", "shadowHex": "#244080" },
+      { "mood": "night_noir", "keyHex": "#FFE166", "shadowHex": "#B82FC9" }
+    ],
+    "shadowMapPx": { "preview": 1024, "final": 2048 },
+    "fogType": "FogExp2",
+    "toneMapping": "ACESFilmicToneMapping",
+    "bloom": { "threshold": 0.88, "strength": 0.22, "radius": 0.35 },
+    "macroShallowDof": true
+  },
+  "cameraAndCaptions": {
+    "safeZones9x16": { "topBandPct": [0, 20], "heroBandPct": [25, 62], "captionBandPct": [66, 73], "horizontalPadPct": 10 },
+    "dutchTiltDeg": [8, 15],
+    "captionStyle": {
+      "wordsPerChunkEn": [1, 2],
+      "syllablesPerChunkVi": [2, 4],
+      "fillHex": "#FFFFFF",
+      "strokeHex": "#000000",
+      "strokePx": [6, 8],
+      "accentFollowsTheme": true
+    }
+  },
+  "audio": { "integratedLufs": -14.0, "truePeakDbtp": -1.0, "duckingDb": -9.0 }
+}

@@ -42,6 +42,7 @@ from backend.director_v7.renderer import (
 )
 from backend.director_v7.validator import validate_and_repair_v7_storyboard
 from backend.shared.audio_director import run_mp4_qa_gate
+from backend.shared.phase4b_audio import DramaticPauseController, timeline_total_duration
 
 STAGE_NAMES: Tuple[str, ...] = (
     "ingest",
@@ -869,6 +870,29 @@ class V7Pipeline:
 
     def _stage_voice_audio(self, ctx: StageContext) -> StageOutcome:
         raw = ctx.raw_input if isinstance(ctx.raw_input, Mapping) else {}
+        source_beats = raw.get("voiceBeats", raw.get("beats"))
+        if not isinstance(source_beats, Sequence) or isinstance(source_beats, (str, bytes)):
+            source_beats = None
+        audio_config: Mapping[str, Any] = {}
+        style_bible = raw.get("styleBible", raw.get("style_bible"))
+        if isinstance(style_bible, Mapping) and isinstance(style_bible.get("audio"), Mapping):
+            audio_config = style_bible["audio"]
+        pause_config = audio_config.get("dramaticPause") if isinstance(audio_config, Mapping) else None
+        audio_timeline = None
+        timeline_duration = None
+        if source_beats:
+            timeline_beats = []
+            for index, beat in enumerate(source_beats):
+                if not isinstance(beat, Mapping):
+                    continue
+                timeline_beats.append({
+                    **dict(beat),
+                    "id": beat.get("id", beat.get("beatId", index)),
+                    "text": beat.get("text", beat.get("speech", beat.get("narration", beat.get("dialogue", "")))),
+                    "speaker": beat.get("speaker", beat.get("speakerId")),
+                })
+            audio_timeline = DramaticPauseController(pause_config).build_timeline(timeline_beats)
+            timeline_duration = timeline_total_duration(audio_timeline)
         candidate_path: Optional[Path] = None
         for key in ("audioPath", "audio_path", "audioM4aPath", "audio_m4a_path", "audioUrl"):
             value = raw.get(key)
@@ -913,6 +937,7 @@ class V7Pipeline:
                 "expectedVoiceEndSec": raw.get("expectedVoiceEndSec"),
                 "audioSpeechHash": raw.get("audioSpeechHash"),
                 "source": "local_file",
+                **({"audioTimeline": audio_timeline, "timelineDurationSec": timeline_duration} if audio_timeline is not None else {}),
             }
             metadata = {
                 "audioAvailable": True,
@@ -920,6 +945,7 @@ class V7Pipeline:
                 "audioDurationSec": duration_sec,
                 "expectedVoiceEndSec": raw.get("expectedVoiceEndSec"),
                 "source": "local_file",
+                **({"audioTimeline": audio_timeline, "timelineDurationSec": timeline_duration} if audio_timeline is not None else {}),
             }
             return StageOutcome(payload=payload, metadata=metadata, warnings=warnings)
 
@@ -934,6 +960,7 @@ class V7Pipeline:
                 "Stage 3 backbone không gọi TTS/network; cung cấp audioPath local trong storyboard "
                 "hoặc cắm stage_handlers['voice_audio'] ở phase sau."
             ),
+            **({"audioTimeline": audio_timeline, "timelineDurationSec": timeline_duration} if audio_timeline is not None else {}),
         }
         metadata = {
             "audioAvailable": False,
@@ -941,6 +968,7 @@ class V7Pipeline:
             "audioDurationSec": None,
             "expectedVoiceEndSec": raw.get("expectedVoiceEndSec"),
             "source": "not_provided",
+            **({"audioTimeline": audio_timeline, "timelineDurationSec": timeline_duration} if audio_timeline is not None else {}),
         }
         return StageOutcome(payload=payload, metadata=metadata)
 

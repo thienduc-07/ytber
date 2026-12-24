@@ -28,10 +28,20 @@ import {
   drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
   drawKineticSubtitlesLayer,
+  drawLookDevMoodPostLayer,
   drawSubtleMoodVfxLayer,
   OverlayAvoidRectV7,
 } from './overlaysAndMoodV7';
-import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
+import {
+  DisposableBag,
+  INK_HEX,
+  LOOK_DEV_PALETTES,
+  LOOK_DEV_STYLE,
+  preloadSvgImage,
+  resolveLookDevMood,
+  setInkOutlineViewportHeight,
+  type LookDevMoodV7,
+} from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
 
 interface MountedZoneV7 {
@@ -99,6 +109,10 @@ export class EngineV7Runtime {
   private width: number;
   private height: number;
   private rendererLabel = 'unknown';
+  private readonly bloomCanvas: HTMLCanvasElement;
+  private readonly bloomCtx: CanvasRenderingContext2D;
+  private readonly fogTmpColor = new THREE.Color();
+  private readonly paletteShadowTmp = new THREE.Color();
 
   constructor(outputCanvas: HTMLCanvasElement, width = 1080, height = 1920) {
     this.outputCanvas = outputCanvas;
@@ -124,8 +138,9 @@ export class EngineV7Runtime {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    setInkOutlineViewportHeight(height);
 
     try {
       const gl = this.renderer.getContext();
@@ -136,6 +151,11 @@ export class EngineV7Runtime {
     } catch {
       this.rendererLabel = 'webgl';
     }
+
+    this.bloomCanvas = document.createElement('canvas');
+    this.bloomCanvas.width = Math.max(96, Math.round(width / 4));
+    this.bloomCanvas.height = Math.max(96, Math.round(height / 4));
+    this.bloomCtx = this.bloomCanvas.getContext('2d')!;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7DD3FC');
@@ -336,6 +356,7 @@ export class EngineV7Runtime {
     }
 
     // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
+    const lookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
       const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
@@ -346,11 +367,25 @@ export class EngineV7Runtime {
         envLerpT,
         timeSec
       );
-      this.scene.background = new THREE.Color(appliedEnv.bgColor || '#7DD3FC');
-      this.scene.fog =
-        appliedEnv.fogDensity > 0.0005
-          ? new THREE.FogExp2(new THREE.Color(appliedEnv.fogColor || '#93C5FD'), appliedEnv.fogDensity)
-          : null;
+      // Look-Dev 2.5D: palette-tinted FogExp2. `day_dramatic` stays deliberately light
+      // (0.88x density, low tint) so far signs/props do not wash out when the camera backs off.
+      const isNightNoir = lookDevMood === 'night_noir';
+      this.paletteShadowTmp.set(LOOK_DEV_PALETTES[lookDevMood].shadowHex);
+      this.fogTmpColor
+        .set(appliedEnv.bgColor || '#7DD3FC')
+        .lerp(this.paletteShadowTmp, isNightNoir ? 0.12 : 0.03);
+      this.scene.background = this.fogTmpColor.clone();
+      if (appliedEnv.fogDensity > 0.0005) {
+        this.fogTmpColor
+          .set(appliedEnv.fogColor || '#93C5FD')
+          .lerp(this.paletteShadowTmp, isNightNoir ? 0.24 : 0.06);
+        this.scene.fog = new THREE.FogExp2(
+          this.fogTmpColor,
+          appliedEnv.fogDensity * (isNightNoir ? 1.08 : 0.88)
+        );
+      } else {
+        this.scene.fog = null;
+      }
 
       activeZone.topology.update(timeSec, beatNorm);
 
@@ -412,6 +447,10 @@ export class EngineV7Runtime {
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat, activeZone?.spec.topology);
+    activeZone?.topology.applyLookDevLighting({
+      mood: lookDevMood,
+      cameraPosition: this.camera.position,
+    });
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -445,6 +484,10 @@ export class EngineV7Runtime {
     if (isSplitVs) {
       // Left split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat, activeZone?.spec.topology);
+      activeZone?.topology.applyLookDevLighting({
+        mood: lookDevMood,
+        cameraPosition: this.camera.position,
+      });
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -459,6 +502,10 @@ export class EngineV7Runtime {
 
       // Right split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat, activeZone?.spec.topology);
+      activeZone?.topology.applyLookDevLighting({
+        mood: lookDevMood,
+        cameraPosition: this.camera.position,
+      });
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -515,9 +562,13 @@ export class EngineV7Runtime {
       }
     }
 
+    // 4.4 Look-Dev 2.5D lightweight highlight bloom (style bible: threshold 0.88 / strength 0.22 / radius 0.35)
+    this.applyLookDevBloom(ctx, W, H);
+
     // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
     drawCinematicColorGradeLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
+    drawLookDevMoodPostLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
@@ -736,8 +787,44 @@ export class EngineV7Runtime {
     return words.join(' ');
   }
 
+  /**
+   * Cheap screen-space bloom pass (no post-processing dependency, M3 8GB friendly):
+   * downsample WebGL frame to 1/4 res, crush darks to approximate the 0.88 highlight threshold,
+   * then screen-blend a blurred copy back at style-bible strength 0.22.
+   */
+  private applyLookDevBloom(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    const bloom = LOOK_DEV_STYLE.bloom;
+    const bw = Math.max(96, Math.round(W / 4));
+    const bh = Math.max(96, Math.round(H / 4));
+    if (this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
+      this.bloomCanvas.width = bw;
+      this.bloomCanvas.height = bh;
+    }
+    const bctx = this.bloomCtx;
+    bctx.clearRect(0, 0, bw, bh);
+    bctx.save();
+    // Contrast threshold approximation: only bright pixels survive the extraction pass.
+    bctx.filter = `brightness(0.95) contrast(${(2.2 + (1 - bloom.threshold) * 4.5).toFixed(2)}) saturate(1.08)`;
+    bctx.drawImage(this.webglCanvas, 0, 0, bw, bh);
+    bctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = Math.max(0.06, Math.min(0.14, bloom.strength));
+    const blurPx = Math.max(1.5, W * 0.013 * (bloom.radius / 0.35));
+    try {
+      ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+    } catch {
+      // Older canvas implementations fall back to a crisp low-alpha screen blend.
+    }
+    ctx.drawImage(this.bloomCanvas, 0, 0, W, H);
+    ctx.restore();
+  }
+
   dispose(): void {
     this.clearMountedScene();
+    this.bloomCanvas.width = 1;
+    this.bloomCanvas.height = 1;
     this.renderer.dispose();
   }
 }

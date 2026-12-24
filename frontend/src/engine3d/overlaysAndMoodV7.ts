@@ -13,7 +13,7 @@
  *      (`whip_pan`, `light_flash`, `zoom_through`, `hard_cut`).
  */
 
-import { INK_HEX } from './toonMaterials';
+import { INK_HEX, LOOK_DEV_PALETTES, resolveLookDevMood } from './toonMaterials';
 
 export interface ExplainerOverlaySpec {
   enabled?: boolean;
@@ -437,6 +437,67 @@ export function drawCinematicColorGradeLayer(
   if (!tint) return;
   ctx.save();
   ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+function parseHexRgbLocal(hex: string): [number, number, number] {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (clean.length === 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  }
+  return [20, 20, 24];
+}
+
+/**
+ * Look-Dev 2.5D mood post pass (Pha 3A):
+ *  - Palette-split key-side atmospheric sheen (`ricks_clips.json -> lightingAndPost.paletteSplits`)
+ *  - Soft outer vignette in a darkened shade of the mood shadow colour for depth separation
+ *  - Hero center stays fully transparent so the 2D inked character face is never dimmed
+ */
+export function drawLookDevMoodPostLayer(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  bgmMood: string | undefined,
+  moodPreset: string | undefined
+): void {
+  const mood = resolveLookDevMood(bgmMood, moodPreset);
+  const palette = LOOK_DEV_PALETTES[mood];
+  const [kr, kg, kb] = parseHexRgbLocal(palette.keyHex);
+  const [sr, sg, sb] = parseHexRgbLocal(palette.shadowHex);
+  ctx.save();
+
+  // 1. Directional key-side sheen (top-right -> lower-left) for rim/volume separation.
+  const keyGrad = ctx.createLinearGradient(W * 0.12, 0, W, H * 0.74);
+  const keyAlpha = mood === 'night_noir' ? 0.075 : 0.06;
+  keyGrad.addColorStop(0, `rgba(${kr},${kg},${kb},0)`);
+  keyGrad.addColorStop(0.68, `rgba(${kr},${kg},${kb},${(keyAlpha * 0.5).toFixed(3)})`);
+  keyGrad.addColorStop(1, `rgba(${kr},${kg},${kb},${keyAlpha.toFixed(3)})`);
+  ctx.fillStyle = keyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Palette-shadow vignette mixed toward ink-dark, transparent through the hero band.
+  const edgeR = Math.round(sr * 0.34 + 8 * 0.66);
+  const edgeG = Math.round(sg * 0.34 + 10 * 0.66);
+  const edgeB = Math.round(sb * 0.34 + 18 * 0.66);
+  const edgeAlpha = mood === 'night_noir' ? 0.24 : 0.17;
+  const vig = ctx.createRadialGradient(
+    W * 0.5,
+    H * 0.43,
+    Math.max(1, W * 0.44),
+    W * 0.5,
+    H * 0.48,
+    H * 0.72
+  );
+  vig.addColorStop(0, `rgba(${edgeR},${edgeG},${edgeB},0)`);
+  vig.addColorStop(0.62, `rgba(${edgeR},${edgeG},${edgeB},${(edgeAlpha * 0.35).toFixed(3)})`);
+  vig.addColorStop(1, `rgba(${edgeR},${edgeG},${edgeB},${edgeAlpha.toFixed(3)})`);
+  ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
   ctx.restore();
 }

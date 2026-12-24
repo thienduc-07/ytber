@@ -35,7 +35,14 @@
     { "id": "budget_guide", "name": "Người dẫn chuyện" }
   ],
   "assetRequests": [
-    { "asset_id": "finance_budget_visual", "asset_type": "bg_plate" }
+    {
+      "asset_id": "finance_budget_visual",
+      "asset_type": "bg_plate",
+      "prompt": "A polished 2.5D editorial illustration of a calm personal finance budgeting scene: an organized wooden desk with a blank open ledger, neatly arranged unlabeled coins, a simple calculator with no readable display, neutral household budget objects, warm directional studio light, layered foreground and background with clear depth for subtle parallax. No people, no text, no letters, no numbers, no logos, no watermark.",
+      "width": 768,
+      "height": 1344,
+      "with_depth": true
+    }
   ],
   "beats": [
     {

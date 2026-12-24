@@ -11,6 +11,13 @@ from backend.director_v7.validator import (
     validate_and_repair_v7_storyboard,
     validate_v7_with_normalization,
 )
+from backend.director_v7.asset_provider import AssetRequest
+from backend.director_v7.pipeline import _extract_asset_request_dicts
+from backend.scripts.run_phase5_blind_test import (
+    _local_bg_plate_routes,
+    _serve_local_bg_plate_request,
+    _storyboard_with_local_asset_results,
+)
 from backend.shared.phase4b_audio import DramaticPauseController
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "phase5_blind_tests"
@@ -126,3 +133,69 @@ def test_fixture_finance_has_numeric_currency_and_percent_markers() -> None:
     assert re.search(r"\d[\d.,]*\s*đồng", combined)
     assert re.search(r"\d+(?:,\d+)?%", combined)
     assert "không phải lời khuyên đầu tư" in combined
+
+
+def test_finance_and_horror_stage2_asset_requests_keep_prompts_and_distinct_cache_keys() -> None:
+    requests_by_case: dict[str, AssetRequest] = {}
+    for fixture_name in ("01_finance.json", "04_horror.json"):
+        storyboard = json.loads((FIXTURE_DIR / fixture_name).read_text(encoding="utf-8"))
+        extracted = _extract_asset_request_dicts(storyboard)
+        assert len(extracted) == 1
+        request = AssetRequest.from_dict(extracted[0])
+        requests_by_case[fixture_name] = request
+        assert request.prompt.strip()
+        assert request.width == 768
+        assert request.height == 1344
+        assert request.with_depth is True
+
+    finance = requests_by_case["01_finance.json"]
+    horror = requests_by_case["04_horror.json"]
+    assert finance.asset_id == "finance_budget_visual"
+    assert "budget" in finance.prompt.casefold()
+    assert horror.asset_id == "horror_planetarium_dome"
+    assert "planetarium" in horror.prompt.casefold()
+    assert finance.prompt != horror.prompt
+    assert finance.cache_key != horror.cache_key
+
+
+def test_local_bg_plate_route_serves_stage_asset_png(tmp_path: Path) -> None:
+    fixture = json.loads((FIXTURE_DIR / "01_finance.json").read_text(encoding="utf-8"))
+    image_path = tmp_path / "finance_budget_visual.png"
+    image_path.write_bytes(b"local png fixture")
+    asset_payload_path = tmp_path / "02_assets.json"
+    asset_payload_path.write_text(json.dumps({
+        "results": [{
+            "asset_id": "finance_budget_visual",
+            "asset_type": "bg_plate",
+            "status": "ready",
+            "artifact_path": str(image_path),
+        }],
+    }), encoding="utf-8")
+
+    render_storyboard = _storyboard_with_local_asset_results(fixture, asset_payload_path)
+    runtime_asset = render_storyboard["assets"][0]
+    assert runtime_asset["url"].endswith("/finance_budget_visual.png")
+    routes = _local_bg_plate_routes(render_storyboard, asset_payload_path)
+
+    class RequestStub:
+        url = f"http://127.0.0.1:4173{runtime_asset['url']}"
+
+    class RouteStub:
+        request = RequestStub()
+        fulfilled: dict[str, Any] | None = None
+        continued = False
+
+        def fulfill(self, **kwargs: Any) -> None:
+            self.fulfilled = kwargs
+
+        def continue_(self) -> None:
+            self.continued = True
+
+    route = RouteStub()
+    served: set[str] = set()
+    assert _serve_local_bg_plate_request(route, routes, served) is True
+    assert route.fulfilled is not None
+    assert route.fulfilled["path"] == str(image_path.resolve())
+    assert route.fulfilled["content_type"] == "image/png"
+    assert served == {str(image_path.resolve())}
+    assert not route.continued

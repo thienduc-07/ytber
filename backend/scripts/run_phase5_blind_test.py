@@ -4,7 +4,8 @@
 Default mode uses locally generated WAV tones (not speech). ``--live-tts`` opts in to
 Edge-TTS through the existing Phase 4B cache/retry/provenance path and runs only the
 finance/horror representatives. Its Stage 5 preview renders the actual EngineV7Runtime
-Three.js scene in headless Playwright; NullAssetProvider stays in place and ComfyUI is not called.
+Three.js scene in headless Playwright. Asset loading defaults to `NullAssetProvider`; opt-in
+`--use-env-assets` selects `build_asset_provider_from_env()` and may call the configured backend.
 """
 from __future__ import annotations
 
@@ -14,12 +15,14 @@ import base64
 import html
 import json
 import math
+import mimetypes
 import shutil
 import socket
 import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import wave
 from pathlib import Path
 from typing import Any, Mapping
@@ -93,6 +96,162 @@ def _frame_markup(storyboard: Mapping[str, Any]) -> list[tuple[str, str, str]]:
         background, accent = colors[index % len(colors)]
         result.append((html.escape(speech), html.escape(mood), f"{background}|{accent}"))
     return result
+
+
+def _local_bg_plate_routes(storyboard: Mapping[str, Any], asset_payload_path: Path) -> dict[str, Path]:
+    """Map known local bg_plate IDs/URLs/filenames to their existing AssetCache files."""
+    routes: dict[str, Path] = {}
+    path_keys = {"path", "assetpath", "localpath", "artifactpath", "filepath", "cachedpath", "outputpath", "filename"}
+    url_keys = {"url", "publicurl", "asseturl", "imageurl", "fileurl"}
+    image_suffixes = {".png", ".jpg", ".jpeg", ".webp", ".avif"}
+
+    def local_image(value: Any) -> Optional[Path]:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        raw = value.strip()
+        if raw.startswith("file://"):
+            raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
+        candidates = [Path(raw).expanduser()]
+        if not candidates[0].is_absolute():
+            candidates.append(ROOT / candidates[0])
+        for candidate in candidates:
+            try:
+                resolved = candidate.resolve()
+                if resolved.is_file() and resolved.suffix.lower() in image_suffixes:
+                    return resolved
+            except OSError:
+                continue
+        return None
+
+    bg_plate_ids: set[str] = set()
+
+    def collect_bg_plate_ids(value: Any) -> None:
+        if isinstance(value, Mapping):
+            asset_id = str(value.get("assetId") or value.get("asset_id") or value.get("id") or "")
+            asset_type = str(value.get("assetType") or value.get("asset_type") or value.get("type") or "").lower()
+            if asset_id and "bg_plate" in asset_type:
+                bg_plate_ids.add(asset_id)
+            for child in value.values():
+                collect_bg_plate_ids(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect_bg_plate_ids(child)
+
+    collect_bg_plate_ids(storyboard)
+
+    def walk(value: Any, inherited_id: str = "", inherited_type: str = "") -> None:
+        if isinstance(value, Mapping):
+            asset_id = str(value.get("assetId") or value.get("asset_id") or value.get("id") or inherited_id)
+            asset_type = str(value.get("assetType") or value.get("asset_type") or value.get("type") or inherited_type).lower()
+            is_bg_plate = "bg_plate" in asset_type or asset_id in bg_plate_ids
+            local_files: list[Path] = []
+            declared_urls: list[str] = []
+            for key, child in value.items():
+                normalized_key = str(key).replace("_", "").lower()
+                if normalized_key in path_keys or normalized_key.endswith("path") or normalized_key in {"file", "filepath"}:
+                    candidate = local_image(child)
+                    if candidate:
+                        local_files.append(candidate)
+                if normalized_key in url_keys and isinstance(child, str):
+                    declared_urls.append(child)
+            if is_bg_plate:
+                for local_file in local_files:
+                    for token in (asset_id, local_file.name):
+                        if token:
+                            routes[token] = local_file
+                    for declared_url in declared_urls:
+                        routes[declared_url] = local_file
+                        url_name = Path(urllib.parse.urlparse(declared_url).path).name
+                        if url_name:
+                            routes[url_name] = local_file
+            for child in value.values():
+                walk(child, asset_id, asset_type)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child, inherited_id, inherited_type)
+
+    walk(storyboard)
+    if asset_payload_path.is_file():
+        try:
+            walk(_read_json(asset_payload_path))
+        except (OSError, ValueError):
+            pass
+    return routes
+
+
+def _storyboard_with_local_asset_results(
+    storyboard: Mapping[str, Any], asset_payload_path: Path,
+) -> dict[str, Any]:
+    """Expose ready local stage-2 image artifacts to EngineV7Runtime as HTTP URLs."""
+    result = json.loads(json.dumps(storyboard, ensure_ascii=False))
+
+    def local_artifact(value: Any) -> Optional[Path]:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        raw = value.strip()
+        if raw.startswith("file://"):
+            raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = ROOT / path
+        try:
+            resolved = path.resolve()
+            return resolved if resolved.is_file() and resolved.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".avif"} else None
+        except OSError:
+            return None
+
+    assets = [dict(item) for item in result.get("assets", []) if isinstance(item, Mapping)]
+    asset_indexes = {
+        str(item.get("assetId") or item.get("asset_id") or ""): index
+        for index, item in enumerate(assets)
+    }
+    if asset_payload_path.is_file():
+        payload = _read_json(asset_payload_path)
+        stage_results = payload.get("results") if isinstance(payload.get("results"), list) else []
+        for item in stage_results:
+            if not isinstance(item, Mapping):
+                continue
+            asset_id = str(item.get("asset_id") or item.get("assetId") or "").strip()
+            asset_type = str(item.get("asset_type") or item.get("assetType") or "").lower()
+            artifact = local_artifact(item.get("artifact_path") or item.get("artifactPath"))
+            if not asset_id or "bg_plate" not in asset_type or not artifact or item.get("status") != "ready":
+                continue
+            asset = dict(item)
+            asset.update({
+                "assetId": asset_id,
+                "assetType": "bg_plate",
+                "status": "ready",
+                "url": f"/__phase5_assets/{urllib.parse.quote(asset_id, safe='')}/{urllib.parse.quote(artifact.name, safe='')}",
+            })
+            depth = local_artifact(item.get("depth_map_path") or item.get("depthMapPath"))
+            if depth:
+                asset["depthMapUrl"] = f"/__phase5_assets/{urllib.parse.quote(asset_id, safe='')}/{urllib.parse.quote(depth.name, safe='')}"
+            if asset_id in asset_indexes:
+                assets[asset_indexes[asset_id]].update(asset)
+            else:
+                asset_indexes[asset_id] = len(assets)
+                assets.append(asset)
+    result["assets"] = assets
+    return result
+
+
+def _serve_local_bg_plate_request(route: Any, routes: Mapping[str, Path], served: set[str]) -> bool:
+    request_url = route.request.url
+    parsed_url = urllib.parse.urlparse(request_url)
+    path_parts = set(Path(urllib.parse.unquote(parsed_url.path)).parts)
+    query_values = {item for values in urllib.parse.parse_qs(parsed_url.query).values() for item in values}
+    candidates = path_parts | query_values | {Path(parsed_url.path).name}
+    for token, local_path in sorted(routes.items(), key=lambda item: len(item[0]), reverse=True):
+        decoded_token = urllib.parse.unquote(token)
+        if request_url == token or decoded_token in candidates:
+            served.add(str(local_path))
+            route.fulfill(
+                path=str(local_path),
+                content_type=mimetypes.guess_type(local_path.name)[0] or "application/octet-stream",
+            )
+            return True
+    route.continue_()
+    return False
 
 
 def _render_contact_sheet(storyboard: Mapping[str, Any], case_dir: Path) -> list[Path]:
@@ -208,6 +367,9 @@ def _render_threejs_contact_sheet(
 
         page_errors: list[str] = []
         render_states: dict[int, dict[str, Any]] = {}
+        local_bg_plate_routes = _local_bg_plate_routes(storyboard, case_dir / "02_assets.json")
+        served_bg_plates: set[str] = set()
+
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 headless=True,
@@ -215,6 +377,10 @@ def _render_threejs_contact_sheet(
             )
             page = browser.new_page(viewport={"width": LIVE_WIDTH, "height": LIVE_HEIGHT}, device_scale_factor=1)
             page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+            page.route(
+                "**/*",
+                lambda route: _serve_local_bg_plate_request(route, local_bg_plate_routes, served_bg_plates),
+            )
             page.goto(f"http://127.0.0.1:{port}/", wait_until="domcontentloaded", timeout=30_000)
             page.set_content(f"""<!doctype html><html><head><meta charset=\"utf-8\"><style>
               html,body{{margin:0;width:{LIVE_WIDTH}px;height:{LIVE_HEIGHT}px;overflow:hidden;background:#080d14}}
@@ -319,6 +485,9 @@ def _render_threejs_contact_sheet(
             "motionChecks": motion_checks,
             "contactCellMeanLuma": [round(value, 2) for value in cell_luma],
             "allSixContactCellsNonBlack": len(cell_luma) == 6 and all(value > 2.0 for value in cell_luma),
+            "localBgPlateRouteCount": len(local_bg_plate_routes),
+            "localBgPlateFilesAvailable": sorted({str(path) for path in local_bg_plate_routes.values()}),
+            "localBgPlateFilesServed": sorted(served_bg_plates),
             "sequenceDir": str(sequence_dir),
         }
     finally:
@@ -450,8 +619,10 @@ def _pose_guard(storyboard: Mapping[str, Any],
             "passed": not findings, "scopeNote": "Raw mood/tags select guarded beats; normalized Stage 4 staging/pose/expression/gesture are scanned."}
 
 
-def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> dict[str, Any]:
-    from backend.director_v7.asset_provider import NullAssetProvider
+def _case_worker(
+    case_file: str, *, live_tts: bool, render_3d: bool = False, use_env_assets: bool = False,
+) -> dict[str, Any]:
+    from backend.director_v7.asset_provider import NullAssetProvider, build_asset_provider_from_env
     from backend.director_v7.pipeline import StageOutcome, V7Pipeline
     from backend.shared.phase4b_audio import EdgeTTSProvider
 
@@ -487,7 +658,9 @@ def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> 
             validation_path = case_dir / "04_validate_build.json"
             validation = _read_json(validation_path) if validation_path.is_file() else {}
             normalized = validation.get("storyboard") if isinstance(validation.get("storyboard"), Mapping) else storyboard
-            render_storyboard = json.loads(json.dumps(normalized, ensure_ascii=False))
+            render_storyboard = _storyboard_with_local_asset_results(
+                normalized, case_dir / "02_assets.json",
+            )
             render_storyboard["audioTimeline"] = timeline
             frames, webgl_probe = _render_threejs_contact_sheet(render_storyboard, case_dir, audio_duration, FPS)
             render_mode = "playwright_threejs_engine_v7_runtime"
@@ -515,16 +688,18 @@ def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> 
             payload={"renderExecuted": True, "renderMode": render_mode,
                      "outputMp4": str(output), "previewProbe": render_probe,
                      "resolution": f"{preview_width}x{preview_height}", "fps": FPS,
-                     "note": "All temporal frames rendered by EngineV7Runtime/WebGL at frameIdx/fps; NullAssetProvider only, no ComfyUI."},
+                     "note": ("All temporal frames rendered by EngineV7Runtime/WebGL at frameIdx/fps; NullAssetProvider only, no ComfyUI." if not use_env_assets else f"{'All temporal frames rendered by EngineV7Runtime/WebGL at frameIdx/fps' if render_3d else 'Storyboard-card frames rendered by Playwright/FFmpeg'}; asset provider {asset_provider_label} from environment may call ComfyUI.")},
             metadata={"renderExecuted": True, "renderMode": render_mode,
                       "outputMp4": str(output), "previewContainerProbe": render_probe},
             artifact_path=str(output),
         )
 
     provider = EdgeTTSProvider() if live_tts else LocalMockTTS()
+    asset_provider = build_asset_provider_from_env() if use_env_assets else NullAssetProvider()
+    asset_provider_label = type(asset_provider).__name__
     pipeline = V7Pipeline(
         runs_dir=artifact_root,
-        provider=NullAssetProvider(),
+        provider=asset_provider,
         stage_handlers={"render": render_handler},
         tts_provider=provider,
         audio_drift_threshold_sec=0.05,
@@ -575,6 +750,7 @@ def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> 
         "pauseFadeApplied": bool(preview_path.is_file()),
         "pauseAfterSec": [item.get("pause_after") for item in audio_payload.get("audioTimeline", []) if isinstance(item, Mapping)],
         "audioProvider": audio_payload.get("provider"),
+        "assetProvider": asset_provider_label,
         "license_note": audio_payload.get("license_note"),
         "provenance": provenance,
         "ttsCacheHits": cache_hits,
@@ -589,12 +765,22 @@ def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> 
     }
 
 
-def _scorecard(cases: list[dict[str, Any]], live_tts: bool, render_3d: bool = False) -> str:
+def _scorecard(
+    cases: list[dict[str, Any]], live_tts: bool, render_3d: bool = False,
+    *, use_env_assets: bool = False, asset_provider_label: str = "NullAssetProvider",
+) -> str:
     resolution = "540×960" if render_3d else "270×480"
     render_label = "Playwright/Three.js EngineV7Runtime thật" if render_3d else "Playwright card preview"
+    artifact_dir = "phase5_render3d" if render_3d else "phase5_blind_test"
+    sheet_name = "contact_sheet_3d.png" if render_3d else "contact_sheet.png"
+    preview_name = "preview_3d.mp4" if render_3d else "preview.mp4"
+    asset_provider_note = (
+        f"`{asset_provider_label}` (build_asset_provider_from_env; có thể gọi ComfyUI)"
+        if use_env_assets else "`NullAssetProvider` (không gọi ComfyUI)"
+    )
     lines = [
         "# Pha 5 — Blind Test Scorecard", "",
-        f"Mode audio: **{'Edge-TTS thật (opt-in)' if live_tts else 'offline mock WAV'}** · render: **{render_label}** · contact sheet 6 frame, {resolution} · MP4 @ {FPS} fps · asset provider `NullAssetProvider` (không gọi ComfyUI).", "",
+        f"Mode audio: **{'Edge-TTS thật (opt-in)' if live_tts else 'offline mock WAV'}** · render: **{render_label}** · contact sheet 6 frame, {resolution} · MP4 @ {FPS} fps · asset provider {asset_provider_note}.", "",
         "| Case | 8 stage + QA | Asset missing minh bạch | Mood-Pose guard | Tiếng Việt / caption / pause-fade | Drift thực (ffprobe) | Audio provenance |",
         "|---|---|---|---|---|---:|---|",
     ]
@@ -620,7 +806,9 @@ def _scorecard(cases: list[dict[str, Any]], live_tts: bool, render_3d: bool = Fa
         longest_pause = max((float(value or 0) for value in case['pauseAfterSec']), default=0.0)
         lines.append(f"- Dấu tiếng Việt: {'có' if case['vietnameseAccentsPresent'] else 'không thấy dấu'}; caption tại 68% chiều cao (safe band 66–73%); pause fade cuối clip: {'có' if case['pauseFadeApplied'] else 'không'}; pause lớn nhất đo từ timeline: {longest_pause:.3f}s.")
         lines.append(f"- Audio: `{case['audioProvider']}`; provenance entries={len(case['provenance'])}; `license_note`={'đủ' if case['license_note'] else 'thiếu'}.")
-        lines.append(f"- Artifacts: `manifest.json`, `06_qa_report.json`, `contact_sheet.png`, `preview.mp4` trong `artifacts/phase5_blind_test/{case['caseId']}/` (nếu tool thành công).")
+        lines.append(f"- Artifacts: `manifest.json`, `06_qa_report.json`, `{sheet_name}`, `{preview_name}` trong `artifacts/{artifact_dir}/{case['caseId']}/` (nếu tool thành công).")
+        render_probe = case.get("renderProbe") or {}
+        lines.append(f"- Local bg_plate trong Playwright: served={len(render_probe.get('localBgPlateFilesServed') or [])}/{len(render_probe.get('localBgPlateFilesAvailable') or [])} file(s); route hits={render_probe.get('localBgPlateRouteCount', 0)}.")
         errors = [error for error in case["errors"] if error]
         if errors:
             lines.append(f"- Lỗi harness/engine quan sát được: {'; '.join(errors)}")
@@ -629,8 +817,16 @@ def _scorecard(cases: list[dict[str, Any]], live_tts: bool, render_3d: bool = Fa
         lines.append("")
     lines.extend([
         "## Lỗi còn lại / ranh giới trách nhiệm", "",
-        "- **Chờ ComfyUI workflow thật:** các asset request hiện `missing` có warning minh bạch vì harness chủ ý dùng `NullAssetProvider`; chưa đánh giá được chất lượng/độ ổn định asset 3D từ workflow thật. Không có fallback hình giả.",
-        "- **Giới hạn preview, không phải engine bug:** MP4 là storyboard-card preview do Playwright + FFmpeg, không phải render 3D. Mood-Pose được quét trên staging/pose/expression/gesture sau validate; chưa chứng minh animation runtime của renderer 3D.",
+        (
+            f"- **Asset provider từ env:** harness dùng `build_asset_provider_from_env()` (`{asset_provider_label}`); các workflow/URL asset thật có thể phát sinh request ComfyUI."
+            if use_env_assets else
+            "- **Chờ ComfyUI workflow thật:** các asset request hiện `missing` có warning minh bạch vì harness chủ ý dùng `NullAssetProvider`; chưa đánh giá được chất lượng/độ ổn định asset 3D từ workflow thật. Không có fallback hình giả."
+        ),
+        (
+            "- **Giới hạn preview, không phải engine bug:** MP4 là render tuần tự qua EngineV7Runtime/Three.js/WebGL do Playwright + FFmpeg mux, không phải storyboard-card preview. Mood-Pose được quét trên staging/pose/expression/gesture sau validate."
+            if render_3d else
+            "- **Giới hạn preview, không phải engine bug:** MP4 là storyboard-card preview do Playwright + FFmpeg, không phải render 3D. Mood-Pose được quét trên staging/pose/expression/gesture sau validate; chưa chứng minh animation runtime của renderer 3D."
+        ),
         "- **Bug engine đã sửa trong đợt này:** Phase 4B `loudnorm` làm mất 0.080s ở đuôi mix so với timeline khi có pause dài; thêm pad đến duration kế hoạch + reset PTS, kiểm chứng qua horror 13.920s và MP4 QA.",
     ])
     engine_findings = []
@@ -648,11 +844,18 @@ def _scorecard(cases: list[dict[str, Any]], live_tts: bool, render_3d: bool = Fa
     return "\n".join(lines)
 
 
-def _live_report(cases: list[dict[str, Any]], cache_replay: Mapping[str, Any] | None) -> str:
+def _live_report(
+    cases: list[dict[str, Any]], cache_replay: Mapping[str, Any] | None,
+    *, use_env_assets: bool = False, asset_provider_label: str = "NullAssetProvider",
+) -> str:
+    asset_provider_note = (
+        f"asset provider `{asset_provider_label}` từ env; có thể gọi ComfyUI."
+        if use_env_assets else "không gọi ComfyUI."
+    )
     lines = [
         "# Pha 5 — Live Edge-TTS + Three.js smoke test", "",
         "Chỉ chạy `01_finance` và `04_horror`; dùng Edge-TTS thật với timeout/pacing/retry và fallback voice tùy chọn. "
-        "Không có mock-tone fallback cho voice. Harness render bằng Playwright + `EngineV7Runtime`/Three.js/WebGL ở 540×960; không gọi ComfyUI. "
+        f"Không có mock-tone fallback cho voice. Harness render bằng Playwright + `EngineV7Runtime`/Three.js/WebGL ở 540×960; {asset_provider_note} "
         "Âm ambience/BGM là tone cục bộ mức thấp, không thay thế voice track.", "",
         "| Case | TTS voice thật | Render WebGL | QA | Drift ffprobe | Asset missing warnings | Mood-Pose |",
         "|---|---|---|---|---:|---:|---|",
@@ -682,6 +885,8 @@ def _live_report(cases: list[dict[str, Any]], cache_replay: Mapping[str, Any] | 
         lines.append(f"- Drift đo trên MP4 có voice track thật bằng ffprobe: `{case.get('audioDriftSec')}` s (nguồn `{case.get('audioDriftSource')}`), ngưỡng 0.05 s.")
         lines.append(f"- Mood-Pose Guard: {'không phát hiện pose tích cực xung đột' if (case.get('poseGuard') or {}).get('passed') else (case.get('poseGuard') or {}).get('findings')}; beat âm tính: {(case.get('poseGuard') or {}).get('checkedBeatIds', [])}.")
         lines.append(f"- Runtime WebGL renderer: `{case.get('webglRenderer')}`; 3D frame samples: `{case.get('runtimeSamples')}`.")
+        render_probe = case.get("renderProbe") or {}
+        lines.append(f"- Local bg_plate Playwright serving: served={len(render_probe.get('localBgPlateFilesServed') or [])}/{len(render_probe.get('localBgPlateFilesAvailable') or [])} file(s); route hits={render_probe.get('localBgPlateRouteCount', 0)}.")
         lines.append(f"- Missing-asset warning rows: {case.get('missingAssetWarningCount', 0)}; detailed missing assets: `{case.get('missingAssets') or []}`.")
         lines.append(f"- QA asset warnings: `{case.get('assetWarnings') or []}`; audio warnings: `{case.get('audioWarnings') or []}`.")
         if case.get("caseId") == "01_finance":
@@ -764,6 +969,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--live-tts", action="store_true", help="Opt in to Edge-TTS network synthesis (default is local mock WAV).")
     mode.add_argument("--mock-tts", action="store_true", help="Use generated local WAV tones; this is the default.")
     parser.add_argument("--render-3d", action="store_true", help="Render six frames with Playwright/Three.js EngineV7Runtime at 540x960, independently of TTS mode.")
+    parser.add_argument("--use-env-assets", action="store_true", help="Opt in to build_asset_provider_from_env(); may call the configured asset backend such as ComfyUI.")
     parser.add_argument("--case", action="append", choices=[Path(name).stem for name in CASE_FILES], help="Run only the named case; repeatable.")
     args = parser.parse_args(argv)
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
@@ -777,7 +983,10 @@ def main(argv: list[str] | None = None) -> int:
     results: list[dict[str, Any]] = []
     for case_file in selected_files:
         try:
-            result = _case_worker(case_file, live_tts=args.live_tts, render_3d=args.render_3d)
+            result = _case_worker(
+                case_file, live_tts=args.live_tts, render_3d=args.render_3d,
+                use_env_assets=args.use_env_assets,
+            )
         except Exception as exc:
             case_id = Path(case_file).stem
             case_dir = artifact_root / case_id
@@ -797,15 +1006,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL {case_id}: {type(exc).__name__}: {exc}", file=sys.stderr)
         results.append(result)
 
+    asset_provider_label = next(
+        (str(result.get("assetProvider")) for result in results if result.get("assetProvider")),
+        "environment-configured provider" if args.use_env_assets else "NullAssetProvider",
+    )
     cache_replay: dict[str, Any] | None = None
     if args.live_tts:
         # The live pipeline was run a second time for finance; inspect cache-only now so
         # provider failures cannot trigger extra network calls during verification.
         cache_replay = _verify_finance_cache_without_network()
-        (artifact_root / "live_report.md").write_text(_live_report(results, cache_replay), encoding="utf-8")
+        (artifact_root / "live_report.md").write_text(
+            _live_report(results, cache_replay, use_env_assets=args.use_env_assets,
+                         asset_provider_label=asset_provider_label),
+            encoding="utf-8",
+        )
         print(f"Live report: {artifact_root / 'live_report.md'}")
     else:
-        (artifact_root / "scorecard.md").write_text(_scorecard(results, args.live_tts, args.render_3d), encoding="utf-8")
+        (artifact_root / "scorecard.md").write_text(
+            _scorecard(results, args.live_tts, args.render_3d,
+                       use_env_assets=args.use_env_assets, asset_provider_label=asset_provider_label),
+            encoding="utf-8",
+        )
         print(f"Scorecard: {artifact_root / 'scorecard.md'}")
     for result in results:
         print(f"{result['caseId']}: status={result['status']} stages={sum(s == 'passed' for s in result['stageStatuses'])}/8 "

@@ -48,6 +48,7 @@ export interface BuiltTopologyV7 {
     mood: LookDevMoodV7;
     cameraPosition: THREE.Vector3;
   }) => void;
+  setBackdropMode: (enabled: boolean) => void;
 }
 
 interface DynamicSkyHandle {
@@ -1020,6 +1021,22 @@ export function buildZoneTopologyV7(
     rim.position.copy(tempDir.normalize().multiplyScalar(16));
   };
 
+  const backdropObjectVisibility = new Map<THREE.Object3D, boolean>();
+  const setBackdropMode = (enabled: boolean) => {
+    group.traverse((object) => {
+      if (object.userData.v7BackdropShadowCatcher) {
+        object.visible = enabled;
+        return;
+      }
+      const renderable = object as THREE.Mesh & THREE.Points;
+      if (!renderable.isMesh && !renderable.isPoints) return;
+      if (!backdropObjectVisibility.has(object)) {
+        backdropObjectVisibility.set(object, object.visible);
+      }
+      object.visible = enabled ? false : backdropObjectVisibility.get(object)!;
+    });
+  };
+
   return {
     group,
     update: (localTimeSec: number, beatNorm: number) => {
@@ -1027,5 +1044,6 @@ export function buildZoneTopologyV7(
     },
     applyEnvironment,
     applyLookDevLighting,
+    setBackdropMode,
   };
 }

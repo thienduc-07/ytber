@@ -665,10 +665,19 @@ export class V7AssetLoader {
     return { loaded, missing, warnings: this.warningLog.slice() };
   }
 
+  hasActiveBgPlate(zoneId: string): boolean {
+    const hasZoneSpecific = this.plates.some((plate) => plate.zoneId === zoneId);
+    return this.plates.some(
+      (plate) =>
+        plate.group.visible &&
+        plate.mesh.visible &&
+        (plate.zoneId === zoneId || (plate.zoneId === null && !hasZoneSpecific))
+    );
+  }
+
   hasBackdropFor(zoneId: string): boolean {
     const hasZoneSpecific = this.plates.some((plate) => plate.zoneId === zoneId);
-    if (hasZoneSpecific) return true;
-    return this.plates.some((plate) => plate.zoneId === null);
+    return hasZoneSpecific || this.plates.some((plate) => plate.zoneId === null && !hasZoneSpecific);
   }
 
   update(options: {
@@ -707,7 +716,7 @@ export class V7AssetLoader {
       plate.mesh.position.set(0, 0, -PLATE_DISTANCE);
       plate.mesh.scale.set(plateWidth, plateHeight, 1);
       const uniforms = plate.material.uniforms;
-      uniforms.uMood.value = moodValue;
+      uniforms.uMood.value = moodValue * 0.28;
       (uniforms.uParallax.value as THREE.Vector2).set(parallaxX, parallaxY);
       const uvScale = uniforms.uUvScale.value as THREE.Vector2;
       if (camAspect > plate.textureAspect) {

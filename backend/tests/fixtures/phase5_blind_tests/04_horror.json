@@ -36,7 +36,14 @@
     { "id": "night_operator", "name": "Người trực" }
   ],
   "assetRequests": [
-    { "asset_id": "horror_planetarium_dome", "asset_type": "bg_plate" }
+    {
+      "asset_id": "horror_planetarium_dome",
+      "asset_type": "bg_plate",
+      "prompt": "A dark, empty planetarium screening room after closing, viewed from the back toward a vast domed ceiling with faint stars and a dim projector beam, rows of empty seats in silhouette, eerie restrained cinematic atmosphere, deep blue-black shadows, subtle practical light, layered 2.5D composition with foreground silhouettes and distant dome for gentle parallax. No people, no text, no letters, no numbers, no logos, no watermark.",
+      "width": 768,
+      "height": 1344,
+      "with_depth": true
+    }
   ],
   "beats": [
     {

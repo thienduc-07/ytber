@@ -217,8 +217,9 @@ class AssetRequest:
 
     @property
     def cache_key(self) -> str:
-        """Deterministic cache key: asset type + prompt + tags + params + metadata."""
+        """Deterministic cache key for this asset identity and its generation inputs."""
         payload = {
+            "assetId": self.asset_id,
             "assetType": self.asset_type,
             "prompt": self.prompt,
             "tags": self.tags,

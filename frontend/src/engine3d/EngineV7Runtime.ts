@@ -254,6 +254,18 @@ export class EngineV7Runtime {
       zRoot.visible = false;
 
       const topology = buildZoneTopologyV7(z, this.bag, this.svgCache);
+      const backdropShadowCatcher = new THREE.Mesh(
+        this.bag.trackGeometry(new THREE.PlaneGeometry(60, 60)),
+        this.bag.trackMaterial(new THREE.ShadowMaterial({ color: 0x18212b, opacity: 0.2 })),
+      );
+      backdropShadowCatcher.name = `__v7_bg_plate_shadow_catcher_${z.id}`;
+      backdropShadowCatcher.userData.v7BackdropShadowCatcher = true;
+      backdropShadowCatcher.rotation.x = -Math.PI / 2;
+      backdropShadowCatcher.position.y = -0.015;
+      backdropShadowCatcher.receiveShadow = true;
+      backdropShadowCatcher.visible = false;
+      topology.group.add(backdropShadowCatcher);
+      topology.setBackdropMode(false);
       zRoot.add(topology.group);
       const isStreetZone = /street|road|avenue|highway|roadside|boulevard/i.test(z.id || '');
       let neutralStage: THREE.Group | null = null;
@@ -367,16 +379,17 @@ export class EngineV7Runtime {
       mood: lookDevMood,
       activeZoneId,
     });
-    // No authored backdrop on a non-street zone means a clean neutral stage, not a
-    // generic urban-road plate. Authored topology stays intact when an actual bg_plate exists.
     if (!activeZone) return;
-    const hasBackdrop = loader.hasBackdropFor(activeZoneId);
+    const hasActiveBgPlate = loader.hasActiveBgPlate(activeZoneId);
     if (activeZone.neutralStage) {
-      activeZone.neutralStage.visible = !hasBackdrop;
-      activeZone.topology.group.visible = hasBackdrop;
+      activeZone.neutralStage.visible = !hasActiveBgPlate;
+      activeZone.topology.group.visible = hasActiveBgPlate;
     }
-    const skyDome = activeZone.topology.group.getObjectByName('__sky_dome');
-    if (skyDome) skyDome.visible = !hasBackdrop;
+    activeZone.topology.setBackdropMode(hasActiveBgPlate);
+    activeZone.topology.applyLookDevLighting({
+      mood: hasActiveBgPlate ? 'day_dramatic' : mood,
+      cameraPosition: this.camera.position,
+    });
   }
 
   private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
@@ -440,6 +453,14 @@ export class EngineV7Runtime {
     const moodText = `${storyGenre} ${activeZone?.spec.id || ''} ${beat.bgmMood || ''} ${beat.moodPreset || ''} ${beat.energy || ''} ${stagingMood}`.toLowerCase();
     const isNegativeMood = /fear|tense|tension|worried|cautious|sad|horror|dread|panic|nervous/.test(moodText);
     const lookDevMood: LookDevMoodV7 = isNegativeMood ? 'night_noir' : requestedLookDevMood;
+    this.assetLoader?.update({
+      timeSec,
+      beat,
+      camera: this.camera,
+      mood: lookDevMood,
+      activeZoneId: activeAssetZoneId,
+    });
+    const hasActiveBgPlate = Boolean(this.assetLoader?.hasActiveBgPlate(activeAssetZoneId));
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
       const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
@@ -453,7 +474,7 @@ export class EngineV7Runtime {
       );
       const zoneLabel = `${activeZone.spec.id} ${beat.zoneId}`.toLowerCase();
       const isStreetZone = /street|road|avenue|highway|roadside|boulevard/.test(zoneLabel);
-      const hasBackdrop = Boolean(this.assetLoader?.hasBackdropFor(activeAssetZoneId));
+      const hasBackdrop = hasActiveBgPlate;
       const stageColor = isNegativeMood ? '#101827' : isStreetZone ? '#47525B' : '#303941';
       const isNightNoir = lookDevMood === 'night_noir';
       this.paletteShadowTmp.set(LOOK_DEV_PALETTES[lookDevMood].shadowHex);
@@ -576,10 +597,7 @@ export class EngineV7Runtime {
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat, activeZone?.spec.topology);
-    activeZone?.topology.applyLookDevLighting({
-      mood: lookDevMood,
-      cameraPosition: this.camera.position,
-    });
+    if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
     // Phase 3B asset layer: camera-following parallax bg plate, billboard props, hero GLB.
     this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
 
@@ -652,10 +670,7 @@ export class EngineV7Runtime {
     if (isSplitVs) {
       // Left split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat, activeZone?.spec.topology);
-      activeZone?.topology.applyLookDevLighting({
-        mood: lookDevMood,
-        cameraPosition: this.camera.position,
-      });
+      if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
       this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
@@ -671,10 +686,7 @@ export class EngineV7Runtime {
 
       // Right split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat, activeZone?.spec.topology);
-      activeZone?.topology.applyLookDevLighting({
-        mood: lookDevMood,
-        cameraPosition: this.camera.position,
-      });
+      if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
       this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();

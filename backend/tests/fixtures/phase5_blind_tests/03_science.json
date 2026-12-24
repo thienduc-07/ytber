@@ -1,0 +1,91 @@
+{
+  "version": "7.0",
+  "engine": "v7_3d_hybrid",
+  "storyId": "phase5_blind_science_03",
+  "title": "Một hơi thở, nhiều tầng trao đổi",
+  "genre": "explainer_general",
+  "pacingMode": "fast_explainer",
+  "fps": 24,
+  "width": 270,
+  "height": 480,
+  "aspectRatio": "9:16",
+  "totalDurationSec": 12.0,
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "license_note": "Edge-TTS provider terms apply; verify commercial usage rights before distribution.",
+  "world": {
+    "zones": [
+      {
+        "id": "alveoli_lab",
+        "name": "Mô hình phế nang",
+        "topology": { "type": "open_horizon" },
+        "objects3D": []
+      }
+    ]
+  },
+  "cast": [],
+  "assetRequests": [
+    { "asset_id": "science_alveoli_model", "asset_type": "bg_plate" }
+  ],
+  "beats": [
+    {
+      "beatId": "science_01",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "curious",
+      "speech": { "mode": "narrator", "text": "Mỗi phút, phổi trao đổi khoảng sáu lít không khí." },
+      "camera": { "shotType": "crane_wide_3d", "movement": "push_in" },
+      "staging": []
+    },
+    {
+      "beatId": "science_02",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "curious",
+      "speech": { "mode": "narrator", "text": "Khí đi qua phế quản, rồi tới tiểu phế quản." },
+      "camera": { "shotType": "tracking_side", "movement": "quick_pan" },
+      "staging": []
+    },
+    {
+      "beatId": "science_03",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "curious",
+      "speech": { "mode": "narrator", "text": "Cuối đường là hàng triệu túi khí phế nang." },
+      "camera": { "shotType": "macro_closeup", "movement": "snap_zoom" },
+      "staging": []
+    },
+    {
+      "beatId": "science_04",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "focused",
+      "speech": { "mode": "narrator", "text": "Màng mỏng cho phép khuếch tán ôxy vào máu." },
+      "camera": { "shotType": "orbit_medium", "movement": "whip_pan" },
+      "staging": []
+    },
+    {
+      "beatId": "science_05",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "surprised",
+      "speech": { "mode": "narrator", "text": "Ngược chiều, khí cacbon điôxít rời máu." },
+      "camera": { "shotType": "dutch_tilt_detail", "movement": "snap_zoom" },
+      "staging": []
+    },
+    {
+      "beatId": "science_06",
+      "zoneId": "alveoli_lab",
+      "durationSec": 2.0,
+      "mood": "wonder",
+      "speech": { "mode": "narrator", "text": "Một lớp tế bào nhỏ tạo nên cuộc trao đổi thiết yếu." },
+      "camera": { "shotType": "crane_wide_3d", "movement": "pull_out" },
+      "staging": []
+    }
+  ],
+  "soundscape": {
+    "ambienceMood": "neutral",
+    "ambienceRequired": false,
+    "bgmRequired": false,
+    "sfxEvents": []
+  }
+}

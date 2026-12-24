@@ -1,0 +1,104 @@
+{
+  "version": "7.0",
+  "engine": "v7_3d_hybrid",
+  "storyId": "phase5_blind_finance_01",
+  "title": "Ba con số trước khi lập ngân sách",
+  "genre": "explainer_general",
+  "pacingMode": "measured_explainer",
+  "fps": 24,
+  "width": 270,
+  "height": 480,
+  "aspectRatio": "9:16",
+  "totalDurationSec": 12.0,
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "license_note": "Edge-TTS provider terms apply; verify commercial usage rights before distribution.",
+  "styleBible": {
+    "audio": {
+      "dramaticPause": {
+        "sentence_sec": 0.34,
+        "dramatic_multiplier": 1.45,
+        "max_pause_sec": 1.5
+      }
+    }
+  },
+  "world": {
+    "zones": [
+      {
+        "id": "budget_table",
+        "name": "Bàn lập ngân sách",
+        "topology": { "type": "open_horizon" },
+        "objects3D": []
+      }
+    ]
+  },
+  "cast": [
+    { "id": "budget_guide", "name": "Người dẫn chuyện" }
+  ],
+  "assetRequests": [
+    { "asset_id": "finance_budget_visual", "asset_type": "bg_plate" }
+  ],
+  "beats": [
+    {
+      "beatId": "finance_01",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "curious",
+      "speech": { "mode": "narrator", "text": "Thu nhập tháng này là 18.500.000 đồng." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": []
+    },
+    {
+      "beatId": "finance_02",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "focused",
+      "speech": { "mode": "narrator", "text": "Tiền nhà chiếm 30%, tức 5.550.000 đồng." },
+      "camera": { "shotType": "macro_closeup" },
+      "staging": []
+    },
+    {
+      "beatId": "finance_03",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "focused",
+      "speech": { "mode": "narrator", "text": "Ăn uống dự kiến 4.200.000 đồng, khoảng 23%." },
+      "camera": { "shotType": "orbit_medium" },
+      "staging": []
+    },
+    {
+      "beatId": "finance_04",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "concerned",
+      "tags": ["caution"],
+      "speech": { "mode": "narrator", "text": "Thẻ tín dụng còn dư nợ 2.750.000 đồng." },
+      "camera": { "shotType": "dutch_tilt_detail" },
+      "staging": [{ "characterId": "budget_guide", "expression": "worried", "pose": "still" }]
+    },
+    {
+      "beatId": "finance_05",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "cautious",
+      "tags": ["caution"],
+      "speech": { "mode": "narrator", "text": "Lãi suất 2,2% mỗi tháng có thể cộng dồn." },
+      "camera": { "shotType": "top_down" },
+      "staging": [{ "characterId": "budget_guide", "expression": "worried", "pose": "still" }]
+    },
+    {
+      "beatId": "finance_06",
+      "zoneId": "budget_table",
+      "durationSec": 2.0,
+      "mood": "calm",
+      "speech": { "mode": "narrator", "text": "Ví dụ minh họa, không phải lời khuyên đầu tư." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": []
+    }
+  ],
+  "soundscape": {
+    "ambienceMood": "neutral",
+    "ambienceRequired": false,
+    "bgmRequired": false,
+    "sfxEvents": []
+  }
+}

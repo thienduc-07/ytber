@@ -355,7 +355,12 @@ def build_soundscape_plan(
         labels.append("[bgm_ducked]")
         next_input += 1
     mix_inputs = ["[voice]", *labels]
-    filters.append("".join(mix_inputs) + f"amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=0,loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.891:level=disabled[out]")
+    filters.append(
+        "".join(mix_inputs)
+        + f"amix=inputs={len(mix_inputs)}:duration=first:dropout_transition=0,"
+        + f"loudnorm=I=-14:TP=-1:LRA=11,alimiter=limit=0.891:level=disabled,"
+        + f"apad=whole_dur={duration:.3f},asetpts=N/SR/TB,atrim=duration={duration:.3f}[out]"
+    )
     graph = ";".join(filters)
     return SoundscapePlan(duration, ambience, sfx, bgm, warnings, graph, args)
 

@@ -58,3 +58,6 @@ artifacts/phase5_blind_test/
 data/cache/
 data/audio/
 static/*.mp4
+
+artifacts/phase5_live_e2e/
+artifacts/phase5_render3d/

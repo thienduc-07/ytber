@@ -10,6 +10,9 @@ Endpoints:
   - POST /api/v7/import                        -> Shorthand alias for Universal V7 Import
   - POST /api/v1/director/v7/audio-stream      -> SSE streaming V7 Audio-First synthesis
   - POST /api/v1/director/v7/render-mp4        -> Headless Playwright WebGL -> FFmpeg VideoToolbox MP4 export
+  - POST /api/v1/director/v7/pipeline/runs     -> Run the 8-stage V7 pipeline (dry-run render stub by default)
+  - GET  /api/v1/director/v7/pipeline/runs/{run_id}        -> Read manifest.json + 06_qa_report.json
+  - POST /api/v1/director/v7/pipeline/runs/{run_id}/rerun  -> rerun_from_stage(start_stage)
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -41,6 +45,14 @@ from backend.director_v7.audio_pipeline import (
 )
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
 from backend.director_v7.aspect import resolve_v7_render_dimensions
+from backend.director_v7.pipeline import (
+    QA_REPORT_FILENAME,
+    PipelineError,
+    StageContext,
+    StageOutcome,
+    V7Pipeline,
+    resolve_stage_index,
+)
 from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
 from backend.director_v7.schemas import compute_storyboard_speech_hash, is_audio_locked_storyboard_v7
 from backend.director_v7.validator import (
@@ -134,6 +146,19 @@ class RenderV7Request(BaseModel):
     fps: int = 30
     skipAudioSynthesis: bool = False
     fallbackPolicy: str = "raise"
+
+
+class PipelineRunCreateV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Optional[Any] = None
+    run_id: Optional[str] = None
+    strict_assets: bool = False
+
+
+class PipelineRunRerunV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    start_stage: Optional[Any] = None
+    strict_assets: bool = False
 
 
 async def _run_universal_v7_import(
@@ -1223,3 +1248,230 @@ async def api_v7_render_mp4(req: RenderV7Request):
         "consoleErrors": render_res["consoleErrors"],
         "storyboard": sb,
     }
+
+
+# ---------------------------------------------------------------------------
+# Engine V7 8-stage pipeline routes (Phase 2B — Đợt 2)
+# ---------------------------------------------------------------------------
+
+def _v7_pipeline_runs_dir() -> Path:
+    """Default runs dir lives under ignored runtime storage; env can override for tests/ops."""
+    configured = str(os.environ.get("V7_PIPELINE_RUNS_DIR") or "").strip()
+    if configured:
+        return Path(configured)
+    return Path(settings.RENDER_STORAGE_PATH) / "v7_pipeline_runs"
+
+
+def _v7_pipeline_run_dir(run_id: str) -> Path:
+    return _v7_pipeline_runs_dir() / V7Pipeline._safe_run_dir_name(run_id)
+
+
+def _v7_pipeline_dry_run_render(ctx: StageContext) -> StageOutcome:
+    """Offline render stub: emits timing/drift metadata for QA Gate without MP4/Playwright."""
+    plan = ctx.read_stage_payload("director_plan") or {}
+    voice = ctx.read_stage_payload("voice_audio") or {}
+    planned_duration = 0.0
+    try:
+        planned_duration = float(plan.get("totalDurationSec") or 0.0)
+    except (TypeError, ValueError):
+        planned_duration = 0.0
+    if planned_duration <= 0.0:
+        beats = plan.get("beats") if isinstance(plan.get("beats"), list) else []
+        for beat in beats:
+            if not isinstance(beat, dict):
+                continue
+            try:
+                planned_duration += float(beat.get("durationSec") or 0.0)
+            except (TypeError, ValueError):
+                continue
+    if planned_duration <= 0.0:
+        planned_duration = 1.0
+
+    audio_raw = voice.get("audioDurationSec")
+    if audio_raw is not None:
+        try:
+            audio_duration = max(0.0, float(audio_raw))
+            video_duration = planned_duration
+            drift_sec = abs(video_duration - audio_duration)
+        except (TypeError, ValueError):
+            audio_duration = planned_duration
+            video_duration = planned_duration
+            drift_sec = 0.0
+    else:
+        audio_duration = planned_duration
+        video_duration = planned_duration
+        drift_sec = 0.0
+
+    try:
+        fps = max(1, int(plan.get("fps") or 30))
+    except (TypeError, ValueError):
+        fps = 30
+    metadata = {
+        "renderExecuted": False,
+        "renderMode": "dry_run_stub",
+        "dryRun": True,
+        "outputMp4": None,
+        "videoDurationSec": round(video_duration, 6),
+        "audioDurationSec": round(audio_duration, 6),
+        "audioDriftSec": round(drift_sec, 6),
+        "plannedFrames": max(1, int(round(video_duration * fps))),
+    }
+    warning = {
+        "code": "RENDER_DRY_RUN_STUB",
+        "severity": "warning",
+        "source": "pipeline",
+        "stage": "render",
+        "message": (
+            "API pipeline dry-run đang dùng render stub: không gọi Playwright/FFmpeg "
+            "và không xuất MP4 thật; chỉ tạo metadata duration/audio drift cho QA Gate."
+        ),
+    }
+    payload = {
+        **metadata,
+        "note": warning["message"],
+    }
+    return StageOutcome(payload=payload, metadata=metadata, warnings=[warning])
+
+
+def _build_v7_pipeline(*, strict_assets: bool = False) -> V7Pipeline:
+    return V7Pipeline(
+        runs_dir=_v7_pipeline_runs_dir(),
+        stage_handlers={"render": _v7_pipeline_dry_run_render},
+        strict_assets=bool(strict_assets),
+    )
+
+
+def _read_v7_pipeline_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _v7_pipeline_get_payload(
+    run_id: str,
+    manifest: Dict[str, Any],
+    *,
+    manifest_path: Optional[Path] = None,
+    qa_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    if manifest_path is None:
+        manifest_path = _v7_pipeline_run_dir(run_id) / "manifest.json"
+    if qa_path is None:
+        qa_path = manifest_path.parent / QA_REPORT_FILENAME
+    qa_report = _read_v7_pipeline_json(qa_path)
+    blocking_failures = (
+        list(qa_report.get("blockingFailures") or []) if isinstance(qa_report, dict) else []
+    )
+    return {
+        "runId": str(manifest.get("runId") or run_id),
+        "status": manifest.get("status"),
+        "manifest": manifest,
+        "qaReport": qa_report,
+        "manifestPath": str(manifest_path.resolve()),
+        "qaReportPath": str(qa_path.resolve()) if qa_report is not None else None,
+        "blockingFailures": blocking_failures,
+    }
+
+
+def _v7_pipeline_http_result(
+    pipeline: V7Pipeline,
+    run_id: str,
+    manifest: Dict[str, Any],
+):
+    run_dir = pipeline.get_run_dir(run_id)
+    payload = _v7_pipeline_get_payload(
+        run_id,
+        manifest,
+        manifest_path=run_dir / "manifest.json",
+        qa_path=run_dir / QA_REPORT_FILENAME,
+    )
+    status = str(manifest.get("status") or "")
+    if status == "blocked":
+        failures = payload.get("blockingFailures") or []
+        qa_report = payload.get("qaReport") if isinstance(payload.get("qaReport"), dict) else {}
+        detail = str(manifest.get("error") or "Pipeline bị QA Gate chặn publish.")
+        if failures:
+            detail = f"{detail} · QA blocking: {', '.join(str(f) for f in failures)}"
+        qa_summary = str(qa_report.get("summary") or "").strip()
+        if qa_summary:
+            detail = f"{detail} · {qa_summary}"
+        payload["detail"] = detail
+        return JSONResponse(status_code=409, content=payload)
+    if status == "failed":
+        payload["detail"] = str(manifest.get("error") or "Pipeline stage failed.")
+        return JSONResponse(status_code=422, content=payload)
+    return payload
+
+
+@router.post("/pipeline/runs")
+async def api_v7_pipeline_create_run(req: PipelineRunCreateV7Request):
+    """Creates and runs a pipeline run; default render stage is an offline dry-run stub."""
+    if not isinstance(req.storyboard, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu 'storyboard' (JSON object) để khởi tạo pipeline run V7.",
+        )
+    pipeline = _build_v7_pipeline(strict_assets=req.strict_assets)
+    requested_run_id = str(req.run_id or "").strip() or None
+    try:
+        manifest = await asyncio.to_thread(
+            pipeline.run,
+            req.storyboard,
+            run_id=requested_run_id,
+        )
+    except (PipelineError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    actual_run_id = str(manifest.get("runId") or requested_run_id or "")
+    return _v7_pipeline_http_result(pipeline, actual_run_id, manifest)
+
+
+@router.get("/pipeline/runs/{run_id}")
+async def api_v7_pipeline_get_run(run_id: str):
+    """Returns `manifest.json` and `06_qa_report.json` (when present) for a run."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    manifest_path = run_dir / "manifest.json"
+    manifest = _read_v7_pipeline_json(manifest_path)
+    if manifest is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' hoặc manifest.json không đọc được.",
+        )
+    return _v7_pipeline_get_payload(
+        run_id,
+        manifest,
+        manifest_path=manifest_path,
+        qa_path=run_dir / QA_REPORT_FILENAME,
+    )
+
+
+@router.post("/pipeline/runs/{run_id}/rerun")
+async def api_v7_pipeline_rerun_run(run_id: str, req: PipelineRunRerunV7Request):
+    """Calls `rerun_from_stage(start_stage)`, preserving valid earlier stages."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    if not (run_dir / "manifest.json").is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' để rerun.",
+        )
+    if req.start_stage is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu 'start_stage' (số 0..7 hoặc tên stage, ví dụ 2 hoặc 'assets').",
+        )
+    try:
+        stage_index = resolve_stage_index(req.start_stage)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    pipeline = _build_v7_pipeline(strict_assets=req.strict_assets)
+    try:
+        manifest = await asyncio.to_thread(
+            pipeline.rerun_from_stage,
+            run_id,
+            stage_index,
+        )
+    except (PipelineError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    actual_run_id = str(manifest.get("runId") or run_id)
+    return _v7_pipeline_http_result(pipeline, actual_run_id, manifest)

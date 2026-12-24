@@ -9,6 +9,7 @@
 import React, { useEffect, useRef } from 'react';
 import { EngineV7Runtime } from '../engine3d/EngineV7Runtime';
 import type { DebugStateV7, StoryboardV7 } from '../engine3d/typesV7';
+import { V7PipelineStatusPanel } from '../components/V7PipelineStatusPanel';
 
 declare global {
   interface Window {
@@ -33,6 +34,11 @@ export const RenderV7Page: React.FC = () => {
   // Default remains vertical 1080x1920; explicit w/h from the renderer remain authoritative.
   const w = Math.max(180, Math.min(2160, Number(params.get('w')) || fallbackW));
   const h = Math.max(180, Math.min(2160, Number(params.get('h')) || fallbackH));
+  const forcePipelineUi = params.get('pipelineUi') === '1';
+  const isHeadlessRender =
+    !forcePipelineUi &&
+    (params.has('w') || params.has('h') || params.has('headless') || Boolean(navigator.webdriver));
+  const pipelineRunId = params.get('pipelineRunId') || params.get('runId') || '';
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -55,24 +61,27 @@ export const RenderV7Page: React.FC = () => {
   }, [w, h]);
 
   return (
-    <div
-      style={{
-        margin: 0,
-        padding: 0,
-        width: `${w}px`,
-        height: `${h}px`,
-        overflow: 'hidden',
-        background: '#000000',
-      }}
-    >
-      <canvas
-        id="v7-output-canvas"
-        ref={canvasRef}
-        width={w}
-        height={h}
-        style={{ display: 'block', width: `${w}px`, height: `${h}px` }}
-      />
-    </div>
+    <>
+      <div
+        style={{
+          margin: 0,
+          padding: 0,
+          width: `${w}px`,
+          height: `${h}px`,
+          overflow: 'hidden',
+          background: '#000000',
+        }}
+      >
+        <canvas
+          id="v7-output-canvas"
+          ref={canvasRef}
+          width={w}
+          height={h}
+          style={{ display: 'block', width: `${w}px`, height: `${h}px` }}
+        />
+      </div>
+      {!isHeadlessRender && <V7PipelineStatusPanel initialRunId={pipelineRunId} />}
+    </>
   );
 };
 

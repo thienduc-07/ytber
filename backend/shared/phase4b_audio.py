@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Protocol, Sequence
@@ -51,20 +52,66 @@ class TTSProvider(Protocol):
 
 
 class EdgeTTSProvider:
-    """Lazy Edge-TTS adapter. The edge-tts package remains an optional existing runtime dep."""
+    """Lazy Edge-TTS adapter with bounded requests and serialized request pacing."""
 
     name = "edge_tts"
 
-    async def synthesize(self, request: TTSRequest, output_path: Path) -> None:
+    def __init__(
+        self, *, timeout_sec: Optional[float] = None, pacing_delay_sec: Optional[float] = None,
+        fallback_voices: Optional[Sequence[str]] = None,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    ) -> None:
+        self.timeout_sec = max(0.1, float(timeout_sec if timeout_sec is not None else os.getenv("EDGE_TTS_TIMEOUT_SEC", "20")))
+        self.pacing_delay_sec = max(0.0, float(pacing_delay_sec if pacing_delay_sec is not None else os.getenv("EDGE_TTS_PACING_DELAY_SEC", "2.0")))
+        configured_fallbacks = fallback_voices
+        if configured_fallbacks is None:
+            configured_fallbacks = [voice.strip() for voice in os.getenv("EDGE_TTS_FALLBACK_VOICES", "").split(",") if voice.strip()]
+        self.fallback_voices = tuple(dict.fromkeys(voice for voice in configured_fallbacks if voice))
+        self.sleep = sleep
+        self._last_request_at: Optional[float] = None
+        self._request_lock = asyncio.Lock()
+
+    async def _synthesize_voice(self, request: TTSRequest, output_path: Path, voice: str) -> None:
         try:
             import edge_tts  # type: ignore[import-not-found]
         except ImportError as exc:
             raise RuntimeError("edge-tts is unavailable; install the existing optional TTS runtime") from exc
+        async with self._request_lock:
+            if self._last_request_at is not None and self.pacing_delay_sec:
+                remaining = self.pacing_delay_sec - (time.monotonic() - self._last_request_at)
+                if remaining > 0:
+                    await self.sleep(remaining)
+            communicate = edge_tts.Communicate(
+                text=request.text, voice=voice, rate=request.rate, pitch=request.pitch
+            )
+            try:
+                await asyncio.wait_for(communicate.save(str(output_path)), timeout=self.timeout_sec)
+            finally:
+                self._last_request_at = time.monotonic()
+
+    async def synthesize(self, request: TTSRequest, output_path: Path) -> str:
         # Pass original Unicode text verbatim: no normalization/token rewrite is performed here.
-        communicate = edge_tts.Communicate(
-            text=request.text, voice=request.voice, rate=request.rate, pitch=request.pitch
-        )
-        await communicate.save(str(output_path))
+        await self._synthesize_voice(request, output_path, request.voice)
+        return request.voice
+
+    async def synthesize_fallback(self, request: TTSRequest, output_path: Path) -> tuple[str, Mapping[str, Any]]:
+        failures: list[str] = []
+        for voice in self.fallback_voices:
+            output_path.unlink(missing_ok=True)
+            try:
+                await self._synthesize_voice(request, output_path, voice)
+                warning = {
+                    "code": "TTS_FALLBACK_VOICE_USED", "severity": "warning",
+                    "source": self.name, "stage": "voice_audio", "beatId": request.beat_id,
+                    "requestedVoice": request.voice, "actualVoice": voice,
+                    "message": f"Primary voice {request.voice} failed; fallback voice {voice} was used.",
+                }
+                logger.warning("TTS provider warning: %s", warning)
+                return voice, warning
+            except Exception as exc:
+                output_path.unlink(missing_ok=True)
+                failures.append(f"{voice}: {type(exc).__name__}: {exc}")
+        raise RuntimeError("All configured Edge-TTS fallback voices failed: " + "; ".join(failures))
 
 
 class PerBeatTTSCache:
@@ -76,7 +123,7 @@ class PerBeatTTSCache:
         provider: Optional[TTSProvider] = None,
         *,
         retries: int = 3,
-        backoff_base_sec: float = 0.25,
+        backoff_base_sec: float = 1.0,
         sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     ) -> None:
         self.cache_dir = Path(cache_dir)
@@ -98,24 +145,35 @@ class PerBeatTTSCache:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         key = self.cache_key(request)
         target = self.cache_dir / f"{key}.audio"
+        metadata_path = self.cache_dir / f"{key}.meta.json"
         if target.is_file() and target.stat().st_size:
             digest = _sha256_file(target)
-            return TTSResult(str(target), _probe_duration(target), request.provider, request.voice,
+            actual_voice = request.voice
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                actual_voice = str(metadata.get("voice") or request.voice)
+            except (OSError, ValueError, AttributeError):
+                pass
+            return TTSResult(str(target), _probe_duration(target), request.provider, actual_voice,
                              request.license_note, digest, cache_hit=True)
 
         warnings: List[Mapping[str, Any]] = []
         last_error: Optional[BaseException] = None
+        actual_voice = request.voice
         for attempt in range(self.retries + 1):
             fd, temp_name = tempfile.mkstemp(prefix=f".{key}.", suffix=".tmp", dir=self.cache_dir)
             os.close(fd)
             temp_path = Path(temp_name)
             try:
-                await self.provider.synthesize(request, temp_path)
+                provider_result = await self.provider.synthesize(request, temp_path)
                 if not temp_path.is_file() or temp_path.stat().st_size == 0:
                     raise RuntimeError("TTS provider returned an empty audio artifact")
+                if isinstance(provider_result, str) and provider_result:
+                    actual_voice = provider_result
                 os.replace(temp_path, target)
                 digest = _sha256_file(target)
-                return TTSResult(str(target), _probe_duration(target), request.provider, request.voice,
+                metadata_path.write_text(json.dumps({"voice": actual_voice}, ensure_ascii=False), encoding="utf-8")
+                return TTSResult(str(target), _probe_duration(target), request.provider, actual_voice,
                                  request.license_note, digest, cache_hit=False, warnings=tuple(warnings))
             except Exception as exc:
                 last_error = exc
@@ -135,9 +193,31 @@ class PerBeatTTSCache:
                 if not transient or attempt >= self.retries:
                     break
                 await self.sleep(self.backoff_base_sec * (2 ** attempt))
-        raise TTSProviderError(
-            "TTS synthesis failed", warnings=warnings, cause=last_error
-        ) from last_error
+
+        fallback = getattr(self.provider, "synthesize_fallback", None)
+        if callable(fallback) and getattr(self.provider, "fallback_voices", ()):
+            fd, temp_name = tempfile.mkstemp(prefix=f".{key}.fallback.", suffix=".tmp", dir=self.cache_dir)
+            os.close(fd)
+            temp_path = Path(temp_name)
+            try:
+                actual_voice, fallback_warning = await fallback(request, temp_path)
+                if not temp_path.is_file() or temp_path.stat().st_size == 0:
+                    raise RuntimeError("TTS fallback returned an empty audio artifact")
+                warnings.append(fallback_warning)
+                os.replace(temp_path, target)
+                digest = _sha256_file(target)
+                metadata_path.write_text(json.dumps({"voice": actual_voice}, ensure_ascii=False), encoding="utf-8")
+                return TTSResult(str(target), _probe_duration(target), request.provider, actual_voice,
+                                 request.license_note, digest, cache_hit=False, warnings=tuple(warnings))
+            except Exception as exc:
+                last_error = exc
+                temp_path.unlink(missing_ok=True)
+                warning = {"code": "TTS_FALLBACK_VOICE_FAILED", "severity": "warning",
+                           "source": request.provider, "stage": "voice_audio", "beatId": request.beat_id,
+                           "message": f"{type(exc).__name__}: {exc}"}
+                warnings.append(warning)
+                logger.warning("TTS provider warning: %s", warning)
+        raise TTSProviderError("TTS synthesis failed", warnings=warnings, cause=last_error) from last_error
 
 
 class TTSProviderError(RuntimeError):
@@ -150,7 +230,7 @@ class TTSProviderError(RuntimeError):
 def _is_transient_tts_error(exc: BaseException) -> bool:
     message = str(exc).lower()
     return isinstance(exc, (ConnectionError, TimeoutError, OSError, asyncio.TimeoutError)) or any(
-        token in message for token in ("close=1006", "websocket", "connection reset", "temporarily unavailable", "timed out")
+        token in message for token in ("close=1006", "close code 1006", "websocket", "connection reset", "temporarily unavailable", "timed out")
     )
 
 

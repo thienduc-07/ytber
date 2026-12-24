@@ -954,8 +954,9 @@ export function drawKineticSubtitlesLayer(
     (highlightWords || []).map((w) => w.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim()).filter(Boolean)
   );
   const baseFontSize = Math.round(W * 0.06);
-  const maxLineW = W * 0.78;
-  const captionH = baseFontSize * 1.65;
+  // Keep a wider 14% horizontal inset on 9:16 frames, including the active-word pop.
+  const maxLineW = W * 0.72;
+  const captionH = baseFontSize * 2.55;
   const candidateYs = [0.675, 0.635, 0.705, 0.605].map((fraction) => Math.round(H * fraction));
   const captionBox = (centerY: number): OverlayAvoidRectV7 => ({
     x: (W - maxLineW) / 2,
@@ -968,7 +969,9 @@ export function drawKineticSubtitlesLayer(
   const centerY = safeCenterY ?? candidateYs[0];
 
   ctx.save();
-  ctx.globalAlpha *= Math.max(0, Math.min(1, options.opacity ?? 1));
+  const opacity = Math.max(0, Math.min(1, options.opacity ?? 1));
+  // Apply a quadratic fade uniformly to glyph fill, outline and shadow during dramatic pauses.
+  ctx.globalAlpha *= opacity * opacity;
   // Dialogue speaker pill stays above the karaoke line, inside the 9:16 subtitle safe zone.
   if (isDialogue && speakerLabel?.trim()) {
     const label = speakerLabel.trim().toLocaleUpperCase();
@@ -999,41 +1002,67 @@ export function drawKineticSubtitlesLayer(
 
   const gap = Math.round(baseFontSize * 0.28);
   const widths = words.map((w) => ctx.measureText(w).width);
-  let totalW = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, words.length - 1);
-  const scaleFit = totalW > maxLineW ? maxLineW / totalW : 1.0;
-  totalW *= scaleFit;
+  const measureLine = (start: number, end: number): number =>
+    widths.slice(start, end).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, end - start - 1);
+  let splitAt = words.length;
+  if (measureLine(0, words.length) > maxLineW * 0.91 && words.length > 1) {
+    let bestImbalance = Number.POSITIVE_INFINITY;
+    for (let candidate = 1; candidate < words.length; candidate++) {
+      // Avoid stranded one-word second lines when there are enough words to balance both rows.
+      if (words.length >= 3 && candidate === words.length - 1) continue;
+      const firstWidth = measureLine(0, candidate);
+      const secondWidth = measureLine(candidate, words.length);
+      const imbalance = Math.abs(firstWidth - secondWidth);
+      if (imbalance < bestImbalance) {
+        bestImbalance = imbalance;
+        splitAt = candidate;
+      }
+    }
+  }
+  const lineRanges: Array<[number, number]> = splitAt < words.length
+    ? [[0, splitAt], [splitAt, words.length]]
+    : [[0, words.length]];
+  const lineStep = baseFontSize * 1.08;
 
-  let cursorX = (W - totalW) / 2;
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    const cleanWord = word.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
-    const isKeyword = hlSet.has(cleanWord) || /\d/.test(word);
-    const isActive = i === activeWordIdx;
-    const wScaled = widths[i] * scaleFit;
-    const cx = cursorX + wScaled / 2;
+  for (let lineIndex = 0; lineIndex < lineRanges.length; lineIndex++) {
+    const [start, end] = lineRanges[lineIndex];
+    const lineWidth = measureLine(start, end);
+    // Reserve room for the active-word pop and leave breathing space inside the safe margins.
+    const scaleFit = Math.min(1, (maxLineW * 0.91) / Math.max(1, lineWidth));
+    const totalW = lineWidth * scaleFit;
+    let cursorX = (W - totalW) / 2;
+    const lineY = centerY + (lineIndex - (lineRanges.length - 1) / 2) * lineStep;
+    for (let i = start; i < end; i++) {
+      const word = words[i];
+      const cleanWord = word.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
+      const isKeyword = hlSet.has(cleanWord) || /\d/.test(word);
+      const isActive = i === activeWordIdx;
+      const wScaled = widths[i] * scaleFit;
+      const cx = cursorX + wScaled / 2;
 
-    const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
-    // A fixed bright yellow active fill stays legible on light/dark shots; the ink stroke anchors contrast.
-    const fillHex = isActive ? '#FFE45C' : isKeyword ? accentColor : isDialogue ? '#FEF08A' : '#FFFFFF';
+      const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
+      // A fixed bright yellow active fill stays legible on light/dark shots; the ink stroke anchors contrast.
+      const fillHex = isActive ? '#FFE45C' : isKeyword ? accentColor : isDialogue ? '#FEF08A' : '#FFFFFF';
 
-    ctx.save();
-    ctx.translate(cx, centerY);
-    ctx.scale(scaleFit * popScale, scaleFit * popScale);
-    ctx.textAlign = 'center';
+      ctx.save();
+      ctx.translate(cx, lineY);
+      ctx.scale(scaleFit * popScale, scaleFit * popScale);
+      ctx.textAlign = 'center';
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 5;
-    ctx.strokeStyle = INK_HEX;
-    ctx.lineWidth = Math.max(10, Math.round(baseFontSize * 0.22));
-    ctx.strokeText(word, 0, 0);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = Math.max(2, Math.round(baseFontSize * 0.1));
+      ctx.strokeText(word, 0, 0);
 
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = fillHex;
-    ctx.fillText(word, 0, 0);
-    ctx.restore();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = fillHex;
+      ctx.fillText(word, 0, 0);
+      ctx.restore();
 
-    cursorX += wScaled + gap * scaleFit;
+      cursorX += wScaled + gap * scaleFit;
+    }
   }
 
   ctx.restore();

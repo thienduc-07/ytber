@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import math
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from backend.shared.phase4b_audio import (
     DramaticPauseController,
+    EdgeTTSProvider,
     PerBeatTTSCache,
     TTSProviderError,
     TTSRequest,
@@ -178,6 +181,88 @@ def test_soundscape_bgm_sidechain_ducks_when_voice_is_present(tmp_path: Path) ->
     assert "[bgm_ducked]" in plan.filtergraph
     assert "between(t,0.400,2.200)" in plan.filtergraph
     assert "[voice][bgm_ducked]amix=inputs=2" in plan.filtergraph
+
+
+def test_edge_tts_request_timeout_is_bounded(monkeypatch: Any, tmp_path: Path) -> None:
+    class HangingCommunicate:
+        def __init__(self, **kwargs: Any) -> None:
+            pass
+
+        async def save(self, output_path: str) -> None:
+            await asyncio.Event().wait()
+
+    monkeypatch.setitem(sys.modules, "edge_tts", SimpleNamespace(Communicate=HangingCommunicate))
+    provider = EdgeTTSProvider(timeout_sec=0.01, pacing_delay_sec=0)
+
+    try:
+        asyncio.run(provider.synthesize(TTSRequest(text="timeout"), tmp_path / "timeout.audio"))
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("Edge-TTS network request must respect its configured timeout")
+
+
+def test_edge_tts_paces_only_repeated_network_calls_and_cache_hits_do_not_sleep(
+    monkeypatch: Any, tmp_path: Path,
+) -> None:
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    class QuickCommunicate:
+        def __init__(self, *, voice: str, **kwargs: Any) -> None:
+            self.voice = voice
+
+        async def save(self, output_path: str) -> None:
+            calls.append(self.voice)
+            Path(output_path).write_bytes(b"audio")
+
+    async def record_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setitem(sys.modules, "edge_tts", SimpleNamespace(Communicate=QuickCommunicate))
+    provider = EdgeTTSProvider(timeout_sec=1, pacing_delay_sec=2, sleep=record_sleep)
+    cache = PerBeatTTSCache(tmp_path / "paced-cache", provider=provider)
+
+    async def run() -> None:
+        await cache.synthesize(TTSRequest(text="same beat"))
+        await cache.synthesize(TTSRequest(text="same beat"))
+        await cache.synthesize(TTSRequest(text="next beat"))
+
+    asyncio.run(run())
+    assert len(calls) == 2
+    assert len(sleeps) == 1 and 0 < sleeps[0] <= 2
+
+
+def test_edge_tts_fallback_voice_is_visible_in_result_and_cached_metadata(
+    monkeypatch: Any, tmp_path: Path,
+) -> None:
+    calls: list[str] = []
+
+    class PrimaryFailsCommunicate:
+        def __init__(self, *, voice: str, **kwargs: Any) -> None:
+            self.voice = voice
+
+        async def save(self, output_path: str) -> None:
+            calls.append(self.voice)
+            if self.voice == "vi-VN-NamMinhNeural":
+                raise RuntimeError("websocket closed: close code 1006")
+            Path(output_path).write_bytes(b"fallback-audio")
+
+    monkeypatch.setitem(sys.modules, "edge_tts", SimpleNamespace(Communicate=PrimaryFailsCommunicate))
+    provider = EdgeTTSProvider(
+        timeout_sec=1, pacing_delay_sec=0, fallback_voices=["vi-VN-HoaiMyNeural"],
+    )
+    cache = PerBeatTTSCache(tmp_path / "fallback-cache", provider=provider, retries=0)
+    request = TTSRequest(text="fallback test", beat_id="fallback-beat")
+
+    first, second = asyncio.run(_synthesize_twice(cache, request))
+
+    assert calls == ["vi-VN-NamMinhNeural", "vi-VN-HoaiMyNeural"]
+    assert first.voice == "vi-VN-HoaiMyNeural"
+    assert first.warnings[-1]["code"] == "TTS_FALLBACK_VOICE_USED"
+    assert first.warnings[-1]["requestedVoice"] == "vi-VN-NamMinhNeural"
+    assert first.warnings[-1]["actualVoice"] == "vi-VN-HoaiMyNeural"
+    assert second.cache_hit is True and second.voice == "vi-VN-HoaiMyNeural"
 
 
 def test_timeline_rounding_keeps_expected_audio_drift_within_50ms() -> None:

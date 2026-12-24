@@ -916,19 +916,31 @@ export interface KineticSubtitleOptionsV7 {
 export function chunkKineticCaptionWords(text: string, maxWords = 4): string[][] {
   const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
   const chunks: string[][] = [];
-  let current: string[] = [];
-  for (const token of tokens) {
-    current.push(token);
-    const clauseEnd = /[,;:!?…。]$/.test(token);
-    if (current.length >= Math.max(1, maxWords) || (clauseEnd && current.length >= 2)) {
-      chunks.push(current);
-      current = [];
+  const limit = Math.max(1, maxWords);
+  const connectors = new Set(['một', 'của', 'và', 'là', 'với', 'trong', 'rất', 'đang', 'bị', 'thì', 'mà', 'cho', 'từ', 'đến', 'những', 'các']);
+  let index = 0;
+  while (index < tokens.length) {
+    const remaining = tokens.length - index;
+    if (remaining <= limit + 1) {
+      chunks.push(tokens.slice(index));
+      break;
     }
-  }
-  if (current.length === 1 && chunks.length && chunks[chunks.length - 1].length < maxWords && !/[.!?…]$/.test(chunks[chunks.length - 1][chunks[chunks.length - 1].length - 1] || '')) {
-    chunks[chunks.length - 1].push(current[0]);
-  } else if (current.length) {
-    chunks.push(current);
+    const candidates = [limit - 1, limit, limit + 1].filter((size) => size > 0 && size < remaining);
+    let bestSize = Math.min(limit, remaining);
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (const size of candidates) {
+      const last = tokens[index + size - 1].toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const terminal = /[.!?…]$/.test(tokens[index + size - 1]);
+      const clause = /[,;:]$/.test(tokens[index + size - 1]);
+      const score = Math.abs(limit - size) * 0.7 +
+        (connectors.has(last) ? 2.4 : 0) - (terminal ? 2.5 : clause ? 0.8 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestSize = size;
+      }
+    }
+    chunks.push(tokens.slice(index, index + bestSize));
+    index += bestSize;
   }
   return chunks;
 }
@@ -1000,10 +1012,17 @@ export function drawKineticSubtitlesLayer(
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
 
-  const gap = Math.round(baseFontSize * 0.28);
+  const gap = Math.round(baseFontSize * 0.38);
   const widths = words.map((w) => ctx.measureText(w).width);
+  const keywordAt = (index: number): boolean => {
+    const clean = words[index].toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
+    return hlSet.has(clean) || /\d/.test(words[index]);
+  };
+  const layoutWidthAt = (index: number): number =>
+    widths[index] * (index === activeWordIdx ? 1.09 : keywordAt(index) ? 1.04 : 1);
   const measureLine = (start: number, end: number): number =>
-    widths.slice(start, end).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, end - start - 1);
+    widths.slice(start, end).reduce((_sum, _width, offset) => _sum + layoutWidthAt(start + offset), 0) +
+    gap * Math.max(0, end - start - 1);
   let splitAt = words.length;
   if (measureLine(0, words.length) > maxLineW * 0.91 && words.length > 1) {
     let bestImbalance = Number.POSITIVE_INFINITY;
@@ -1037,8 +1056,8 @@ export function drawKineticSubtitlesLayer(
       const cleanWord = word.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
       const isKeyword = hlSet.has(cleanWord) || /\d/.test(word);
       const isActive = i === activeWordIdx;
-      const wScaled = widths[i] * scaleFit;
-      const cx = cursorX + wScaled / 2;
+      const layoutWidth = layoutWidthAt(i) * scaleFit;
+      const cx = cursorX + layoutWidth / 2;
 
       const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
       // A fixed bright yellow active fill stays legible on light/dark shots; the ink stroke anchors contrast.
@@ -1061,7 +1080,7 @@ export function drawKineticSubtitlesLayer(
       ctx.fillText(word, 0, 0);
       ctx.restore();
 
-      cursorX += wScaled + gap * scaleFit;
+      cursorX += layoutWidth + gap * scaleFit;
     }
   }
 

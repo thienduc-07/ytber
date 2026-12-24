@@ -42,6 +42,7 @@ export interface CharacterRenderParamsV7 {
   energy?: string | null;
   speechText?: string | null;
   speakingWindow?: SpeakingWindowV7 | null;
+  beatId?: string | number;
 }
 
 const FACE_TINT_COLORS: Record<FaceTintV7, string | null> = {
@@ -61,6 +62,9 @@ export class CharacterRigV7 {
   private readonly texture: THREE.CanvasTexture;
   private readonly plane: THREE.Mesh;
   private readonly contactShadow: THREE.Mesh;
+  private readonly transitionCanvas: HTMLCanvasElement;
+  private lastBeatId: string | null = null;
+  private transitionStartSec = -Infinity;
 
   constructor(spec: CastMemberV7, bag: DisposableBag) {
     this.id = spec.id;
@@ -72,6 +76,9 @@ export class CharacterRigV7 {
     this.canvas.width = 768;
     this.canvas.height = 1024;
     this.ctx = this.canvas.getContext('2d')!;
+    this.transitionCanvas = document.createElement('canvas');
+    this.transitionCanvas.width = 768;
+    this.transitionCanvas.height = 1024;
 
     this.texture = bag.trackTexture(new THREE.CanvasTexture(this.canvas));
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -136,10 +143,19 @@ export class CharacterRigV7 {
       energy,
       speechText,
       speakingWindow,
+      beatId,
     } = params;
     const ctx = this.ctx;
     const W = 768;
     const H = 1024;
+    const currentBeatId = String(beatId ?? '');
+    if (currentBeatId && this.lastBeatId && currentBeatId !== this.lastBeatId) {
+      const transitionCtx = this.transitionCanvas.getContext('2d');
+      transitionCtx?.clearRect(0, 0, W, H);
+      transitionCtx?.drawImage(this.canvas, 0, 0);
+      this.transitionStartSec = timeSec;
+    }
+    if (currentBeatId) this.lastBeatId = currentBeatId;
     ctx.clearRect(0, 0, W, H);
 
     const cx = W / 2;
@@ -163,7 +179,14 @@ export class CharacterRigV7 {
       twoHandActionKind: staging.twoHandAction?.kind,
     });
     const expr: ExpressionV7 = acting.expression;
-    const pose = acting.pose;
+    const negativeMood = /fear|tense|tension|worried|cautious|sad|horror|dread|panic|nervous/.test(
+      `${String(bgmMood || '')} ${String(moodPreset || '')} ${String(energy || '')} ${String(staging.expression || '')} ${String(staging.faceEffect || '')}`.toLowerCase()
+    );
+    const requestedPose = String(staging.pose || '').toLowerCase();
+    const positivePose = new Set(['still', 'point_up', 'deep_breath', 'idle_confident', 'wave', 'celebrate', 'cheer']);
+    const pose = negativeMood && (positivePose.has(requestedPose) || positivePose.has(String(acting.pose).toLowerCase()))
+      ? 'tense_guard'
+      : acting.pose;
 
     const isFalling = pose === 'panic_fall';
     const isRunning = pose === 'run_crouch';
@@ -303,6 +326,13 @@ export class CharacterRigV7 {
     );
 
     ctx.restore();
+    const transitionProgress = Math.max(0, Math.min(1, (timeSec - this.transitionStartSec) / 0.42));
+    if (transitionProgress < 1) {
+      ctx.save();
+      ctx.globalAlpha = 1 - transitionProgress;
+      ctx.drawImage(this.transitionCanvas, 0, 0);
+      ctx.restore();
+    }
     this.texture.needsUpdate = true;
   }
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import html
 import json
 import math
@@ -32,7 +33,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 WIDTH, HEIGHT = 270, 480
 LIVE_WIDTH, LIVE_HEIGHT = 540, 960
-FPS = 25
+FPS = 24
 CASE_FILES = (
     "01_finance.json",
     "02_history.json",
@@ -146,9 +147,11 @@ def _render_contact_sheet(storyboard: Mapping[str, Any], case_dir: Path) -> list
     return paths
 
 
-def _render_threejs_contact_sheet(storyboard: Mapping[str, Any], case_dir: Path) -> tuple[list[Path], dict[str, Any]]:
-    """Render six real EngineV7Runtime/WebGL frames with the production V7 scene code."""
-    from PIL import Image
+def _render_threejs_contact_sheet(
+    storyboard: Mapping[str, Any], case_dir: Path, duration_sec: float, fps: int = FPS,
+) -> tuple[list[Path], dict[str, Any]]:
+    """Render every output frame at its exact timestamp through EngineV7Runtime/WebGL."""
+    from PIL import Image, ImageChops, ImageStat
     from playwright.sync_api import sync_playwright
 
     frontend_dir = ROOT / "frontend"
@@ -176,29 +179,39 @@ def _render_threejs_contact_sheet(storyboard: Mapping[str, Any], case_dir: Path)
             raise RuntimeError("Timed out waiting for the local Vite server")
 
         frames_dir = case_dir / "frames_3d"
-        frames_dir.mkdir(parents=True, exist_ok=True)
+        sequence_dir = frames_dir / "sequence"
+        sequence_dir.mkdir(parents=True, exist_ok=True)
+        motion_dir = frames_dir / "motion_checks"
+        motion_dir.mkdir(parents=True, exist_ok=True)
         timeline = storyboard.get("audioTimeline") if isinstance(storyboard.get("audioTimeline"), list) else []
         beats = storyboard.get("beats") if isinstance(storyboard.get("beats"), list) else []
         if len(beats) != 6 or len(timeline) != 6:
-            raise RuntimeError(f"3D preview requires six beats and six real audio timings; got {len(beats)}/{len(timeline)}")
-
-        # Put the production runtime's beat clock on the actual synthesized speech/pause timeline.
+            raise RuntimeError(f"3D preview requires six beats and six audio timings; got {len(beats)}/{len(timeline)}")
         for beat, timing in zip(beats, timeline):
             start = float(timing.get("speech_start") or 0.0)
             duration = float(timing.get("total_duration") or 0.1)
             beat["startSec"] = start
             beat["endSec"] = start + duration
             beat["durationSec"] = duration
-        storyboard["totalDurationSec"] = max(
+        storyboard["totalDurationSec"] = max(float(duration_sec), max(
             float(item.get("speech_start") or 0.0) + float(item.get("total_duration") or 0.1)
             for item in timeline
-        )
+        ))
+        frame_count = max(1, int(math.ceil(duration_sec * fps)))
+        contact_indices = {
+            max(0, min(frame_count - 1, round(((float(item.get("speech_start") or 0.0) +
+                float(item.get("speech_end") or item.get("speech_start") or 0.0)) / 2) * fps)))
+            for item in timeline
+        }
+        if len(contact_indices) != 6:
+            raise RuntimeError(f"Six distinct beat samples are required; got {len(contact_indices)}")
 
         page_errors: list[str] = []
+        render_states: dict[int, dict[str, Any]] = {}
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 headless=True,
-                args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader"],
+                args=["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--disable-gpu-vsync"],
             )
             page = browser.new_page(viewport={"width": LIVE_WIDTH, "height": LIVE_HEIGHT}, device_scale_factor=1)
             page.on("pageerror", lambda exc: page_errors.append(str(exc)))
@@ -216,47 +229,97 @@ def _render_threejs_contact_sheet(storyboard: Mapping[str, Any], case_dir: Path)
                   const loaded = await runtime.loadStoryboard(storyboard);
                   return {{...loaded, rendererInfo: runtime.getRendererInfo()}};
                 }};
-                window.__phase5Render = (timeSec) => window.__phase5Runtime.seekAndRender(timeSec);
+                window.__phase5RenderFrame = (timeSec) => {{
+                  const state = window.__phase5Runtime.seekAndRender(timeSec);
+                  return {{state, frame: canvas.toDataURL('image/jpeg', 0.82)}};
+                }};
               </script></body></html>""", wait_until="load")
             page.wait_for_function("typeof window.__phase5Create === 'function'", timeout=45_000)
             load_info = page.evaluate("storyboard => window.__phase5Create(storyboard)", dict(storyboard))
             if not load_info.get("ok"):
                 raise RuntimeError(f"EngineV7Runtime failed to mount the 3D storyboard: {load_info}")
 
-            frame_paths: list[Path] = []
-            samples: list[dict[str, Any]] = []
-            for index, timing in enumerate(timeline):
-                start = float(timing.get("speech_start") or 0.0)
-                speech_end = float(timing.get("speech_end") or start)
-                pause = max(0.0, float(timing.get("pause_after") or 0.0))
-                # Sample the final horror pause near its end to verify the whole caption layer fades.
-                sample_time = speech_end + pause * 0.9 if index == len(timeline) - 1 and pause >= 0.5 else (start + speech_end) / 2
-                sample_time = min(sample_time, max(start, speech_end + pause - 0.02))
-                page.evaluate("timeSec => window.__phase5Render(timeSec)", sample_time)
-                frame_path = frames_dir / f"frame_{index + 1:02d}.png"
-                page.locator("#v7-output-canvas").screenshot(path=str(frame_path), animations="disabled")
-                frame_paths.append(frame_path)
-                samples.append({"beatId": beats[index].get("beatId"), "timeSec": round(sample_time, 3),
-                                "speechActive": start <= sample_time < speech_end,
-                                "pauseAfterSec": round(pause, 3)})
+            # Sequential timestamps are mandatory: no single image/beat loop and no FFmpeg frame holds.
+            for frame_idx in range(frame_count):
+                time_sec = frame_idx / fps
+                rendered = page.evaluate("timeSec => window.__phase5RenderFrame(timeSec)", time_sec)
+                state = rendered.get("state") or {}
+                data_url = str(rendered.get("frame") or "")
+                if not data_url.startswith("data:image/jpeg;base64,"):
+                    raise RuntimeError(f"Runtime returned no rendered canvas at t={time_sec:.4f}s")
+                frame_bytes = base64.b64decode(data_url.split(",", 1)[1])
+                frame_path = sequence_dir / f"frame_{frame_idx:06d}.jpg"
+                frame_path.write_bytes(frame_bytes)
+                if frame_idx in contact_indices:
+                    render_states[frame_idx] = {"timeSec": round(time_sec, 4), "activeBeatId": state.get("activeBeatId")}
             browser.close()
 
         if page_errors:
             raise RuntimeError("Browser runtime error(s): " + " | ".join(page_errors))
+
+        contact_paths: list[Path] = []
+        samples: list[dict[str, Any]] = []
+        for beat_index, timing in enumerate(timeline):
+            start = float(timing.get("speech_start") or 0.0)
+            speech_end = float(timing.get("speech_end") or start)
+            pause = max(0.0, float(timing.get("pause_after") or 0.0))
+            target = (start + speech_end) / 2
+            frame_idx = max(0, min(frame_count - 1, round(target * fps)))
+            source = sequence_dir / f"frame_{frame_idx:06d}.jpg"
+            contact_path = frames_dir / f"frame_{beat_index + 1:02d}.png"
+            with Image.open(source) as frame:
+                frame.convert("RGB").save(contact_path, format="PNG", optimize=True)
+            contact_paths.append(contact_path)
+            samples.append({"beatId": beats[beat_index].get("beatId"), "timeSec": round(frame_idx / fps, 3),
+                            "speechActive": start <= frame_idx / fps < speech_end, "pauseAfterSec": round(pause, 3)})
+
         tile_size = (LIVE_WIDTH // 3, LIVE_HEIGHT // 2)
         sheet = Image.new("RGB", (LIVE_WIDTH, LIVE_HEIGHT), "#080d14")
-        for index, path in enumerate(frame_paths):
+        cell_luma: list[float] = []
+        for index, path in enumerate(contact_paths):
             with Image.open(path) as frame:
-                sheet.paste(frame.convert("RGB").resize(tile_size, Image.Resampling.LANCZOS),
-                            ((index % 3) * tile_size[0], (index // 3) * tile_size[1]))
+                tile = frame.convert("RGB").resize(tile_size, Image.Resampling.LANCZOS)
+                cell_luma.append(sum(ImageStat.Stat(tile).mean) / 3)
+                sheet.paste(tile, ((index % 3) * tile_size[0], (index // 3) * tile_size[1]))
         sheet.save(case_dir / "contact_sheet_3d.png", format="PNG", optimize=True)
-        return frame_paths, {
+
+        motion_checks: list[dict[str, Any]] = []
+        for beat_index, timing in enumerate(timeline[:2]):
+            start = float(timing.get("speech_start") or 0.0)
+            speech_len = max(0.1, float(timing.get("speech_end") or start) - start)
+            offsets = [min(0.5, speech_len * 0.3), min(1.2, speech_len - 1 / fps)]
+            indices = [max(0, min(frame_count - 1, round((start + offset) * fps))) for offset in offsets]
+            paths = [sequence_dir / f"frame_{idx:06d}.jpg" for idx in indices]
+            diff_path_a = motion_dir / f"beat_{beat_index + 1:02d}_a.jpg"
+            diff_path_b = motion_dir / f"beat_{beat_index + 1:02d}_b.jpg"
+            diff_path_a.write_bytes(paths[0].read_bytes())
+            diff_path_b.write_bytes(paths[1].read_bytes())
+            with Image.open(paths[0]) as first, Image.open(paths[1]) as second:
+                # Measure the upper 62% (scene/background), excluding the subtitle band.
+                crop_box = (0, 0, LIVE_WIDTH, round(LIVE_HEIGHT * 0.62))
+                diff = ImageChops.difference(first.convert("RGB").crop(crop_box), second.convert("RGB").crop(crop_box))
+                mean_abs_diff = sum(ImageStat.Stat(diff).mean) / 3
+            motion_checks.append({"beatId": beats[beat_index].get("beatId"), "timesSec": [round(i / fps, 3) for i in indices],
+                                 "backgroundMeanAbsPixelDiff": round(mean_abs_diff, 4), "subtitleRegionExcluded": True})
+        if len(cell_luma) != 6 or any(value <= 2.0 for value in cell_luma):
+            raise RuntimeError(f"3D contact sheet contains a black/empty cell: luma={cell_luma}")
+        if len(motion_checks) < 2 or any(item["backgroundMeanAbsPixelDiff"] <= 0.01 for item in motion_checks):
+            raise RuntimeError(f"3D background is static within a beat: motionChecks={motion_checks}")
+
+        return contact_paths, {
             "renderer": load_info.get("rendererInfo") or load_info.get("renderer"),
             "threeJsWebgl": True,
             "runtimeBeats": load_info.get("beats"),
             "mountedZones": load_info.get("zones"),
             "castRigCount": len(storyboard.get("cast") or []),
+            "sequenceFrameCount": frame_count,
+            "sequenceFps": fps,
+            "frameTimestampRule": "frameIdx / fps",
             "samples": samples,
+            "motionChecks": motion_checks,
+            "contactCellMeanLuma": [round(value, 2) for value in cell_luma],
+            "allSixContactCellsNonBlack": len(cell_luma) == 6 and all(value > 2.0 for value in cell_luma),
+            "sequenceDir": str(sequence_dir),
         }
     finally:
         server.terminate()
@@ -311,6 +374,35 @@ def _render_preview_mp4(frame_paths: list[Path], audio_path: Path, output_path: 
     video_duration = _probe_duration(output_path)
     return {"videoDurationSec": video_duration, "audioDurationSec": _probe_duration(audio_path),
             "measuredContainerDurationSec": video_duration}
+
+
+def _render_temporal_preview_mp4(
+    sequence_dir: Path, audio_path: Path, output_path: Path, duration_sec: float,
+    frame_count: int, fps: int = FPS, width: int = LIVE_WIDTH, height: int = LIVE_HEIGHT,
+) -> dict[str, float]:
+    """Mux the already-temporal per-frame WebGL sequence without repeating beat stills."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or not shutil.which("ffprobe"):
+        raise RuntimeError("FFmpeg/ffprobe unavailable; temporal MP4 preview skipped")
+    first_frame = sequence_dir / "frame_%06d.jpg"
+    if frame_count < 1 or not (sequence_dir / "frame_000000.jpg").is_file():
+        raise RuntimeError("Temporal WebGL frame sequence is empty")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    total = max(0.1, float(duration_sec))
+    command = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-framerate", str(fps), "-start_number", "0", "-i", str(first_frame),
+        "-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0",
+        "-frames:v", str(frame_count), "-t", f"{total:.6f}", "-r", str(fps),
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "29", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(output_path),
+    ]
+    subprocess.run(command, capture_output=True, text=True, check=True, timeout=max(90, int(total * 10)))
+    video_duration = _probe_duration(output_path)
+    audio_duration = _probe_duration(audio_path)
+    return {"videoDurationSec": video_duration, "audioDurationSec": audio_duration,
+            "measuredContainerDurationSec": video_duration, "frameCount": float(frame_count),
+            "fps": float(fps), "driftSec": abs(video_duration - audio_duration)}
 
 
 def _pose_guard(storyboard: Mapping[str, Any],
@@ -390,35 +482,40 @@ def _case_worker(case_file: str, *, live_tts: bool, render_3d: bool = False) -> 
         if not audio_path.is_file():
             raise RuntimeError("Stage 3 did not produce an audio file")
         timeline = voice.get("audioTimeline") if isinstance(voice.get("audioTimeline"), list) else []
+        audio_duration = _probe_duration(audio_path)
         if render_3d:
             validation_path = case_dir / "04_validate_build.json"
             validation = _read_json(validation_path) if validation_path.is_file() else {}
             normalized = validation.get("storyboard") if isinstance(validation.get("storyboard"), Mapping) else storyboard
             render_storyboard = json.loads(json.dumps(normalized, ensure_ascii=False))
             render_storyboard["audioTimeline"] = timeline
-            frames, webgl_probe = _render_threejs_contact_sheet(render_storyboard, case_dir)
+            frames, webgl_probe = _render_threejs_contact_sheet(render_storyboard, case_dir, audio_duration, FPS)
             render_mode = "playwright_threejs_engine_v7_runtime"
             output = case_dir / "preview_3d.mp4"
             preview_width, preview_height = LIVE_WIDTH, LIVE_HEIGHT
+            render_probe = _render_temporal_preview_mp4(
+                Path(str(webgl_probe["sequenceDir"])), audio_path, output, audio_duration,
+                int(webgl_probe["sequenceFrameCount"]), fps=FPS,
+                width=preview_width, height=preview_height,
+            )
+            render_probe.update(webgl_probe)
         else:
             frames = _render_contact_sheet(storyboard, case_dir)
             webgl_probe = {}
             render_mode = "lightweight_playwright_ffmpeg_preview"
             output = case_dir / "preview.mp4"
             preview_width, preview_height = WIDTH, HEIGHT
-        durations = [max(0.1, float(item.get("total_duration") or 0.1)) for item in timeline if isinstance(item, Mapping)]
-        if len(durations) != len(frames):
-            durations = [max(0.1, float(storyboard.get("totalDurationSec") or 12.0) / len(frames))] * len(frames)
-        audio_duration = _probe_duration(audio_path)
-        render_probe = _render_preview_mp4(
-            frames, audio_path, output, durations, audio_duration, width=preview_width, height=preview_height,
-        )
-        render_probe.update(webgl_probe)
+            durations = [max(0.1, float(item.get("total_duration") or 0.1)) for item in timeline if isinstance(item, Mapping)]
+            if len(durations) != len(frames):
+                durations = [max(0.1, float(storyboard.get("totalDurationSec") or 12.0) / len(frames))] * len(frames)
+            render_probe = _render_preview_mp4(
+                frames, audio_path, output, durations, audio_duration, width=preview_width, height=preview_height,
+            )
         return StageOutcome(
             payload={"renderExecuted": True, "renderMode": render_mode,
                      "outputMp4": str(output), "previewProbe": render_probe,
                      "resolution": f"{preview_width}x{preview_height}", "fps": FPS,
-                     "note": "Six frames rendered by the real EngineV7Runtime/WebGL; NullAssetProvider only, no ComfyUI."},
+                     "note": "All temporal frames rendered by EngineV7Runtime/WebGL at frameIdx/fps; NullAssetProvider only, no ComfyUI."},
             metadata={"renderExecuted": True, "renderMode": render_mode,
                       "outputMp4": str(output), "previewContainerProbe": render_probe},
             artifact_path=str(output),

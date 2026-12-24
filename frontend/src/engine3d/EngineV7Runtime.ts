@@ -52,6 +52,7 @@ interface MountedZoneV7 {
   topology: BuiltTopologyV7;
   objects: Map<string, AssembledObjectV7>;
   modifiers: Map<string, ActiveModifierHandleV7>;
+  neutralStage: THREE.Group | null;
 }
 
 export function hasExplicitSplitScreenContrast(beat: BeatV7): boolean {
@@ -100,6 +101,8 @@ export class EngineV7Runtime {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+  private readonly keyLight = new THREE.DirectionalLight(0xfff0d7, 1.8);
   private readonly cameraDirector = new CameraDirectorV7();
 
   private bag = new DisposableBag();
@@ -131,10 +134,10 @@ export class EngineV7Runtime {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.webglCanvas,
-      antialias: true,
+      antialias: false,
       alpha: false,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
+      preserveDrawingBuffer: false,
+      powerPreference: 'low-power',
     });
     this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(1);
@@ -161,7 +164,10 @@ export class EngineV7Runtime {
     this.bloomCtx = this.bloomCanvas.getContext('2d')!;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#7DD3FC');
+    this.scene.background = new THREE.Color('#28313A');
+    this.scene.add(this.ambientLight);
+    this.keyLight.position.set(-4, 8, 6);
+    this.scene.add(this.keyLight);
     this.camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 220);
     this.characterGroup.name = '__v7_characters';
     this.scene.add(this.characterGroup);
@@ -249,6 +255,29 @@ export class EngineV7Runtime {
 
       const topology = buildZoneTopologyV7(z, this.bag, this.svgCache);
       zRoot.add(topology.group);
+      const isStreetZone = /street|road|avenue|highway|roadside|boulevard/i.test(z.id || '');
+      let neutralStage: THREE.Group | null = null;
+      if (!isStreetZone) {
+        neutralStage = new THREE.Group();
+        neutralStage.name = `__v7_neutral_stage_${z.id}`;
+        neutralStage.visible = false;
+        const floorMaterial = this.bag.trackMaterial(new THREE.MeshBasicMaterial({
+          color: 0x303941, toneMapped: false,
+        }));
+        const wallMaterial = this.bag.trackMaterial(new THREE.MeshBasicMaterial({
+          color: 0x252E38, toneMapped: false,
+        }));
+        const floor = new THREE.Mesh(this.bag.trackGeometry(new THREE.PlaneGeometry(40, 40)), floorMaterial);
+        floor.name = '__v7_neutral_stage_floor';
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.y = -0.035;
+        floor.receiveShadow = true;
+        const wall = new THREE.Mesh(this.bag.trackGeometry(new THREE.PlaneGeometry(40, 18)), wallMaterial);
+        wall.name = '__v7_neutral_stage_backdrop';
+        wall.position.set(0, 8.5, -14);
+        neutralStage.add(floor, wall);
+        zRoot.add(neutralStage);
+      }
 
       const objects = new Map<string, AssembledObjectV7>();
       for (const objSpec of z.objects3D || []) {
@@ -271,6 +300,7 @@ export class EngineV7Runtime {
         topology,
         objects,
         modifiers,
+        neutralStage,
       });
     }
 
@@ -337,13 +367,16 @@ export class EngineV7Runtime {
       mood: lookDevMood,
       activeZoneId,
     });
-    // An external `bg_plate` replaces the generative sky dome for its zone; 3D floor,
-    // horizon silhouettes, props, hero GLB and characters still render in front.
+    // No authored backdrop on a non-street zone means a clean neutral stage, not a
+    // generic urban-road plate. Authored topology stays intact when an actual bg_plate exists.
     if (!activeZone) return;
-    const skyDome = activeZone.topology.group.getObjectByName('__sky_dome');
-    if (skyDome) {
-      skyDome.visible = !loader.hasBackdropFor(activeZoneId);
+    const hasBackdrop = loader.hasBackdropFor(activeZoneId);
+    if (activeZone.neutralStage) {
+      activeZone.neutralStage.visible = !hasBackdrop;
+      activeZone.topology.group.visible = hasBackdrop;
     }
+    const skyDome = activeZone.topology.group.getObjectByName('__sky_dome');
+    if (skyDome) skyDome.visible = !hasBackdrop;
   }
 
   private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
@@ -401,32 +434,59 @@ export class EngineV7Runtime {
     const activeAssetZoneId = activeZone?.spec.id || beat.zoneId;
 
     // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
-    const lookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
+    const requestedLookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
+    const storyGenre = String((sb as unknown as { genre?: string }).genre || '');
+    const stagingMood = JSON.stringify(beat.staging || []);
+    const moodText = `${storyGenre} ${activeZone?.spec.id || ''} ${beat.bgmMood || ''} ${beat.moodPreset || ''} ${beat.energy || ''} ${stagingMood}`.toLowerCase();
+    const isNegativeMood = /fear|tense|tension|worried|cautious|sad|horror|dread|panic|nervous/.test(moodText);
+    const lookDevMood: LookDevMoodV7 = isNegativeMood ? 'night_noir' : requestedLookDevMood;
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
       const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
-      const envLerpT = sameZonePrev ? Math.min(1, beatNorm / 0.32) : 1.0;
+      const envT = sameZonePrev ? Math.max(0, Math.min(1, beatNorm / 0.32)) : 1.0;
+      const envLerpT = envT * envT * (3 - 2 * envT);
       const appliedEnv = activeZone.topology.applyEnvironment(
         beat.environment || activeZone.spec.environment,
         sameZonePrev || activeZone.spec.environment,
         envLerpT,
         timeSec
       );
-      // Look-Dev 2.5D: palette-tinted FogExp2. `day_dramatic` stays deliberately light
-      // (0.88x density, low tint) so far signs/props do not wash out when the camera backs off.
+      const zoneLabel = `${activeZone.spec.id} ${beat.zoneId}`.toLowerCase();
+      const isStreetZone = /street|road|avenue|highway|roadside|boulevard/.test(zoneLabel);
+      const hasBackdrop = Boolean(this.assetLoader?.hasBackdropFor(activeAssetZoneId));
+      const stageColor = isNegativeMood ? '#101827' : isStreetZone ? '#47525B' : '#303941';
       const isNightNoir = lookDevMood === 'night_noir';
       this.paletteShadowTmp.set(LOOK_DEV_PALETTES[lookDevMood].shadowHex);
       this.fogTmpColor
-        .set(appliedEnv.bgColor || '#7DD3FC')
-        .lerp(this.paletteShadowTmp, isNightNoir ? 0.12 : 0.03);
+        .set(!hasBackdrop && !isStreetZone ? stageColor : (appliedEnv.bgColor || stageColor))
+        .lerp(this.paletteShadowTmp, isNightNoir ? 0.26 : 0.035);
       this.scene.background = this.fogTmpColor.clone();
-      if (appliedEnv.fogDensity > 0.0005) {
+      this.ambientLight.color.set(isNegativeMood ? '#879BB8' : '#FFF3DE');
+      this.ambientLight.intensity = isNegativeMood ? 0.28 : 0.92;
+      this.keyLight.color.set(isNegativeMood ? '#7898C2' : '#FFF0D7');
+      this.keyLight.intensity = isNegativeMood ? 0.82 : 2.15;
+      if (activeZone.neutralStage?.visible) {
+        activeZone.neutralStage.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.material) return;
+          const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const material of materialList) {
+            if (!('color' in material)) continue;
+            const color = mesh.name.includes('backdrop')
+              ? (isNegativeMood ? '#080F1A' : '#56636C')
+              : (isNegativeMood ? '#101827' : '#727B80');
+            (material as THREE.MeshBasicMaterial).color.set(color);
+          }
+        });
+      }
+      const fogDensity = isNegativeMood ? Math.max(0.026, appliedEnv.fogDensity) : appliedEnv.fogDensity;
+      if (fogDensity > 0.0005) {
         this.fogTmpColor
-          .set(appliedEnv.fogColor || '#93C5FD')
-          .lerp(this.paletteShadowTmp, isNightNoir ? 0.24 : 0.06);
+          .set(isNegativeMood ? '#263449' : (appliedEnv.fogColor || '#667783'))
+          .lerp(this.paletteShadowTmp, isNightNoir ? 0.34 : 0.06);
         this.scene.fog = new THREE.FogExp2(
           this.fogTmpColor,
-          appliedEnv.fogDensity * (isNightNoir ? 1.08 : 0.88)
+          fogDensity * (isNightNoir ? 1.08 : 0.88)
         );
       } else {
         this.scene.fog = null;
@@ -466,8 +526,21 @@ export class EngineV7Runtime {
     }
 
     // 3. STRICT SINGLE-INSTANCE CHARACTER STAGING + NON-STICKY RESET + LIP-SYNC GATE!
+    const setRigOpacity = (rig: CharacterRigV7, opacity: number) => {
+      rig.root.traverse((object) => {
+        const material = (object as THREE.Mesh).material;
+        if (!material) return;
+        for (const item of Array.isArray(material) ? material : [material]) {
+          if ('opacity' in item) {
+            item.transparent = true;
+            item.opacity = Math.max(0, Math.min(1, opacity));
+          }
+        }
+      });
+    };
     for (const rig of this.characterRigs.values()) {
       rig.root.visible = false;
+      setRigOpacity(rig, 1);
     }
 
     const renderedCharacterIds: string[] = [];
@@ -553,8 +626,22 @@ export class EngineV7Runtime {
         energy: beat.energy || null,
         speechText: beat.speech?.text || null,
         speakingWindow: { startSec: windowStart, endSec: windowEnd },
+        beatId: beat.beatId,
       });
+      setRigOpacity(rig, 1);
       renderedCharacterIds.push(st.characterId);
+    }
+
+    if (prevBeat && prevBeat.zoneId === beat.zoneId) {
+      const currentStagedIds = new Set(stagingWithPos.map(({ st }) => st.characterId));
+      const fadeProgress = Math.max(0, Math.min(1, (timeSec - (beat.startSec ?? timeSec)) / 0.42));
+      for (const previousStage of prevBeat.staging || []) {
+        if (currentStagedIds.has(previousStage.characterId)) continue;
+        const previousRig = this.characterRigs.get(previousStage.characterId);
+        if (!previousRig) continue;
+        previousRig.root.visible = fadeProgress < 1;
+        setRigOpacity(previousRig, 1 - fadeProgress);
+      }
     }
 
     const ctx = this.outCtx;
@@ -650,9 +737,25 @@ export class EngineV7Runtime {
 
     // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
-    drawCinematicColorGradeLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
-    drawLookDevMoodPostLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
+    const gradeMood = isNegativeMood ? 'horror' : beat.bgmMood;
+    drawCinematicColorGradeLayer(ctx, W, H, gradeMood, beat.moodPreset || undefined);
+    drawLookDevMoodPostLayer(ctx, W, H, gradeMood, beat.moodPreset || undefined);
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
+    const lightSweepX = W * (0.5 + 0.28 * Math.sin(timeSec * 0.72));
+    const lightSweep = ctx.createRadialGradient(lightSweepX, H * 0.34, W * 0.04, lightSweepX, H * 0.34, H * 0.68);
+    lightSweep.addColorStop(0, isNegativeMood ? 'rgba(126, 158, 204, 0.055)' : 'rgba(255, 242, 214, 0.045)');
+    lightSweep.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.save();
+    ctx.fillStyle = lightSweep;
+    ctx.fillRect(0, 0, W, H * 0.78);
+    ctx.restore();
+    if (isNegativeMood) {
+      const flickerAlpha = 0.012 + (0.5 + 0.5 * Math.sin(timeSec * 2.7)) * 0.018;
+      ctx.save();
+      ctx.fillStyle = `rgba(8, 18, 34, ${flickerAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
     // 5. Optional script-authored top label, placed within the top safe area.
@@ -699,19 +802,16 @@ export class EngineV7Runtime {
       activeSubtitleText = this.drawCleanSubtitles(ctx, W, H, beat, timeSec, beatNorm);
     }
 
-    // 8. Real `iris_wipe` Ending (Zero-Regression Rule 7.7: 0.65s iris close + 0.20s pure black hold!)
+    // 8. Iris transitions are for interior beats only; the final scene must remain visible.
     let irisAlpha = 0;
-    const totalDur = sb.totalDurationSec || beat.endSec;
-    if (beat.transitionType === 'iris_wipe' || isLastBeat) {
-      const remaining = totalDur - timeSec;
-      if (beat.transitionType === 'iris_wipe' && remaining <= 0.85) {
+    if (beat.transitionType === 'iris_wipe' && !isLastBeat) {
+      const remaining = beat.endSec - timeSec;
+      if (remaining <= 0.85) {
         if (remaining <= 0.2) {
-          // Pure black hold during final `0.20s`
           ctx.fillStyle = '#000000';
           ctx.fillRect(0, 0, W, H);
-          irisAlpha = 1.0;
+          irisAlpha = 1;
         } else {
-          // Smooth circular iris closing from maxRadius -> 0 over `0.65s`
           const closeProgress = Math.max(0, Math.min(1, (0.85 - remaining) / 0.65));
           irisAlpha = closeProgress;
           const maxR = Math.hypot(W, H) * 0.58;

@@ -325,7 +325,7 @@ function resolveAutoShotPose(
   const kind = selectAutoShotKind(beat, cam, stagedActorsInput, tone);
   const aspectSafe = Math.max(0.3, Number.isFinite(aspect) && aspect > 0 ? aspect : 9 / 16);
   const eased = smooth01(beatNorm);
-  const side = idx % 2 === 0 ? 1 : -1;
+  const side = hashSeedV7(`${beat.zoneId || 'zone'}|camera-side`) < 0.5 ? -1 : 1;
   const seed = hashSeedV7(`${beat.beatId || beat.zoneId || 'beat'}|${kind}`);
 
   if (stagedActorsInput.length === 0) {
@@ -633,20 +633,50 @@ export class CameraDirectorV7 {
       let ty = pose.ty;
       let tz = pose.tz;
       let fov = pose.fov;
+      let shotRollRad = 0;
+      const shotType = String(cam.shotType || '');
+      const viewDx = px - tx;
+      const viewDz = pz - tz;
+      const viewDistance = Math.max(0.1, Math.hypot(viewDx, viewDz));
+      if (shotType === 'macro_closeup' || shotType === 'macro_detail_3d' || shotType === 'diegetic_screen_push') {
+        px = tx + viewDx * 0.76;
+        pz = tz + viewDz * 0.76;
+        fov = Math.min(fov, 37);
+      } else if (shotType === 'dutch_tilt_detail') {
+        px = tx + viewDx * 0.82 + 0.18;
+        pz = tz + viewDz * 0.82;
+        fov = Math.min(fov, 39);
+        shotRollRad = THREE.MathUtils.degToRad(4.5);
+      } else if (shotType === 'top_down') {
+        px = tx + 0.25;
+        py = Math.max(py, ty + viewDistance * 0.7);
+        pz = tz + viewDistance * 0.18;
+        ty = Math.max(0.25, ty - 0.4);
+        fov = 48;
+      } else if (shotType === 'orbit_medium') {
+        const angle = 0.38 + Math.sin(timeSec * 0.28) * 0.035;
+        px = tx + Math.sin(angle) * viewDistance;
+        pz = tz + Math.cos(angle) * viewDistance;
+        fov = 42;
+      } else if (shotType === 'tracking_side') {
+        px += 1.35 + Math.sin(timeSec * 0.32) * 0.12;
+        tx += 1.0;
+        fov = 43;
+      } else if (shotType === 'crane_wide_3d') {
+        py += 0.65;
+        pz += 2.2;
+        ty -= 0.18;
+        fov = 49;
+      }
 
       const transition = String(beat.entryTransition || '').toLowerCase().replaceAll('-', '_');
-      if (prevBeat && transition !== 'hard_cut') {
-        const blendDur =
-          transition === 'whip_pan'
-            ? 0.42
-            : transition === 'zoom_through'
-            ? 0.3
-            : Math.max(0.2, Math.min(0.45, cam.transitionDurationSec ?? 0.28));
+      if (prevBeat && prevBeat.zoneId === beat.zoneId) {
+        const blendDur = transition === 'whip_pan' ? 0.45 : 0.42;
         if (beatLocalSec < blendDur) {
           const prevPose = resolvePrevBeatEndPose(prevBeat, aspect, topology);
           if (prevPose) {
             const t = clamp01(beatLocalSec / blendDur);
-            const k = 1 - Math.pow(1 - t, transition === 'whip_pan' ? 2.6 : 3);
+            const k = t * t * (3 - 2 * t);
             px = prevPose.px + (px - prevPose.px) * k;
             py = prevPose.py + (py - prevPose.py) * k;
             pz = prevPose.pz + (pz - prevPose.pz) * k;
@@ -657,6 +687,10 @@ export class CameraDirectorV7 {
           }
         }
       }
+
+      const ambientDrift = timeSec * 1.1 + hashSeedV7(`${beat.beatId}|continuous-camera`) * Math.PI * 2;
+      px += Math.sin(ambientDrift) * 0.20;
+      py += Math.cos(ambientDrift * 0.73) * 0.11;
 
       if (Math.abs(camera.fov - fov) > 0.05) {
         camera.fov = fov;
@@ -684,7 +718,7 @@ export class CameraDirectorV7 {
       const dutchDeg = cam.dutchDeg
         ? Math.max(-3.5, Math.min(3.5, cam.dutchDeg))
         : 0;
-      const totalRoll = THREE.MathUtils.degToRad(dutchDeg) + pose.dutchRad;
+      const totalRoll = THREE.MathUtils.degToRad(dutchDeg) + pose.dutchRad + shotRollRad;
       if (Math.abs(totalRoll) > 0.0002) camera.rotateZ(totalRoll);
       return;
     }
@@ -775,10 +809,6 @@ export class CameraDirectorV7 {
     camera.position.set(px, py, pz);
     camera.lookAt(tx, ty, tz);
 
-    if (cam.dutchDeg) {
-      camera.rotateZ(THREE.MathUtils.degToRad(Math.max(-3.5, Math.min(3.5, cam.dutchDeg))));
-    }
-
     // V6 match-cut carryover: bridge camera pose from the prior beat before settling on
     // this beat's subject, preserving visual direction across a zone or subject change.
     const transition = String(beat.entryTransition || '').toLowerCase().replaceAll('-', '_');
@@ -812,6 +842,62 @@ export class CameraDirectorV7 {
       camera.lookAt(tx, ty, tz);
     }
 
+    // Shot-type framing remains distinct after the portrait-safe character fit.
+    const shotType = String(cam.shotType || '');
+    const dx = camera.position.x - tx;
+    const dz = camera.position.z - tz;
+    const distance = Math.max(0.1, Math.hypot(dx, dz));
+    let shotRollRad = 0;
+    if (shotType === 'macro_closeup' || shotType === 'macro_detail_3d' || shotType === 'diegetic_screen_push') {
+      camera.position.x = tx + dx * 0.76;
+      camera.position.z = tz + dz * 0.76;
+      camera.fov = Math.min(camera.fov, 35);
+    } else if (shotType === 'dutch_tilt_detail') {
+      camera.position.x = tx + dx * 0.82 + 0.18;
+      camera.position.z = tz + dz * 0.82;
+      camera.fov = Math.min(camera.fov, 38);
+      shotRollRad = THREE.MathUtils.degToRad(5);
+    } else if (shotType === 'top_down') {
+      camera.position.set(tx + 0.2, ty + distance * 0.72, tz + distance * 0.18);
+      ty = Math.max(0.2, ty - 0.35);
+      camera.fov = 48;
+    } else if (shotType === 'orbit_medium') {
+      const angle = 0.38 + Math.sin(timeSec * 0.28) * 0.035;
+      camera.position.x = tx + Math.sin(angle) * distance;
+      camera.position.z = tz + Math.cos(angle) * distance;
+      camera.fov = 42;
+    } else if (shotType === 'tracking_side') {
+      camera.position.x += 1.35 + Math.sin(timeSec * 0.32) * 0.12;
+      tx += 1.0;
+      camera.fov = 43;
+    } else if (shotType === 'crane_wide_3d') {
+      camera.position.y += 0.65;
+      camera.position.z += 2.2;
+      ty -= 0.18;
+      camera.fov = 49;
+    }
+
+    // Blend all same-zone shot changes over 0.42s, including authored hard cuts.
+    if (prevBeat && prevBeat.zoneId === beat.zoneId && beatLocalSec < 0.42) {
+      const prevPose = resolvePrevBeatEndPose(prevBeat, camera.aspect, topology);
+      if (prevPose) {
+        const t = clamp01(beatLocalSec / 0.42);
+        const k = t * t * (3 - 2 * t);
+        camera.position.set(
+          prevPose.px + (camera.position.x - prevPose.px) * k,
+          prevPose.py + (camera.position.y - prevPose.py) * k,
+          prevPose.pz + (camera.position.z - prevPose.pz) * k,
+        );
+        tx = prevPose.tx + (tx - prevPose.tx) * k;
+        ty = prevPose.ty + (ty - prevPose.ty) * k;
+        tz = prevPose.tz + (tz - prevPose.tz) * k;
+      }
+    }
+    const ambientDrift = timeSec * 1.1 + hashSeedV7(`${beat.beatId}|continuous-camera`) * Math.PI * 2;
+    camera.position.x += Math.sin(ambientDrift) * 0.20;
+    camera.position.y += Math.cos(ambientDrift * 0.73) * 0.11;
+    camera.lookAt(tx, ty, tz);
+
     // Spatial Clamping: keep the final camera (including match-cut carryover and staged fits)
     // inside interior walls/ceiling and above the floor so walls or foreground objects cannot
     // slice through the frame or block its bottom edge.
@@ -830,5 +916,8 @@ export class CameraDirectorV7 {
       camera.position.set(clampedX, clampedY, clampedZ);
       camera.lookAt(tx, ty, tz);
     }
+    camera.updateProjectionMatrix();
+    const authoredRoll = THREE.MathUtils.degToRad(Math.max(-3.5, Math.min(3.5, cam.dutchDeg || 0)));
+    if (Math.abs(authoredRoll + shotRollRad) > 0.0002) camera.rotateZ(authoredRoll + shotRollRad);
   }
 }

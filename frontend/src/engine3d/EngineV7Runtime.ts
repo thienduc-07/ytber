@@ -23,6 +23,7 @@ import { CameraDirectorV7, resolveCharacterStagingPositions } from './CameraDire
 import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
+import { V7AssetLoader } from './assetLoaderV7';
 import {
   drawCinematicColorGradeLayer,
   drawBeatEntryTransitionOverlay,
@@ -104,6 +105,7 @@ export class EngineV7Runtime {
   private svgCache = new Map<string, HTMLImageElement>();
   private storyboard: StoryboardV7 | null = null;
   private mountedZones = new Map<string, MountedZoneV7>();
+  private assetLoader: V7AssetLoader | null = null;
   private characterRigs = new Map<string, CharacterRigV7>();
   private characterGroup = new THREE.Group();
   private width: number;
@@ -169,6 +171,10 @@ export class EngineV7Runtime {
   }
 
   private clearMountedScene(): void {
+    if (this.assetLoader) {
+      this.assetLoader.dispose();
+      this.assetLoader = null;
+    }
     for (const mz of this.mountedZones.values()) {
       this.scene.remove(mz.root);
     }
@@ -275,6 +281,18 @@ export class EngineV7Runtime {
       this.characterRigs.set(cm.id, rig);
     }
 
+    // 3.5. Load optional Phase 3B URL assets (bg_plate / prop_25d / hero_glb) over HTTP.
+    // Failures keep clean empty slots and never fabricate yellow fallback geometry.
+    const assetLoader = new V7AssetLoader();
+    this.assetLoader = assetLoader;
+    this.scene.add(assetLoader.root);
+    await assetLoader.mountStoryboard(sb);
+    if (this.assetLoader !== assetLoader || this.storyboard !== sb) {
+      // Storyboard was replaced or runtime disposed while assets were loading.
+      assetLoader.dispose();
+      return { ok: false, renderer: this.rendererLabel, zones: this.mountedZones.size, beats: 0 };
+    }
+
     // Ensure beat timing fields exist even if loaded raw before backend audio pass
     let cursor = 0;
     for (let i = 0; i < (sb.beats || []).length; i++) {
@@ -300,6 +318,31 @@ export class EngineV7Runtime {
       zones: this.mountedZones.size,
       beats: (sb.beats || []).length,
     };
+  }
+
+  private syncAssetLayer(
+    timeSec: number,
+    beat: BeatV7,
+    lookDevMood: LookDevMoodV7,
+    activeZoneId: string,
+    activeZone: MountedZoneV7 | undefined
+  ): void {
+    const loader = this.assetLoader;
+    if (!loader) return;
+    loader.update({
+      timeSec,
+      beat,
+      camera: this.camera,
+      mood: lookDevMood,
+      activeZoneId,
+    });
+    // An external `bg_plate` replaces the generative sky dome for its zone; 3D floor,
+    // horizon silhouettes, props, hero GLB and characters still render in front.
+    if (!activeZone) return;
+    const skyDome = activeZone.topology.group.getObjectByName('__sky_dome');
+    if (skyDome) {
+      skyDome.visible = !loader.hasBackdropFor(activeZoneId);
+    }
   }
 
   private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
@@ -354,6 +397,7 @@ export class EngineV7Runtime {
         activeZone = firstEntry[1];
       }
     }
+    const activeAssetZoneId = activeZone?.spec.id || beat.zoneId;
 
     // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
     const lookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
@@ -451,6 +495,8 @@ export class EngineV7Runtime {
       mood: lookDevMood,
       cameraPosition: this.camera.position,
     });
+    // Phase 3B asset layer: camera-following parallax bg plate, billboard props, hero GLB.
+    this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -488,6 +534,7 @@ export class EngineV7Runtime {
         mood: lookDevMood,
         cameraPosition: this.camera.position,
       });
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -506,6 +553,7 @@ export class EngineV7Runtime {
         mood: lookDevMood,
         cameraPosition: this.camera.position,
       });
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();

@@ -22,10 +22,24 @@ interface PipelineStage {
   error?: string | null;
 }
 
+interface PipelineAssetSummary {
+  assetId?: string;
+  assetType?: string;
+  status?: string;
+  provider?: string | null;
+  workflowOrModel?: string | null;
+  licenseNote?: string | null;
+  checksum?: string | null;
+  artifactUrl?: string | null;
+  depthMapUrl?: string | null;
+  warning?: unknown;
+}
+
 interface PipelineManifest {
   runId?: string;
   status?: string;
   stages?: PipelineStage[];
+  assets?: PipelineAssetSummary[];
   missingAssets?: unknown[];
   warnings?: unknown[];
   [key: string]: unknown;
@@ -44,6 +58,7 @@ interface PipelineRunPayload {
   runId?: string;
   status?: string;
   manifest?: PipelineManifest;
+  assets?: PipelineAssetSummary[];
   qaReport?: QaReport | null;
   detail?: string;
   blockingFailures?: string[];
@@ -63,6 +78,37 @@ const formatWarning = (warning: unknown): string => {
     (part): part is string => typeof part === 'string' && part.length > 0,
   );
   return parts.length > 0 ? parts.join(' · ') : JSON.stringify(record);
+};
+
+const shortenChecksum = (value?: string | null): string => {
+  const clean = String(value || '').trim();
+  if (!clean) return '—';
+  if (clean.length <= 14) return clean;
+  return `${clean.slice(0, 8)}…${clean.slice(-4)}`;
+};
+
+const ASSET_TYPE_BADGES: Record<string, { color: string; background: string }> = {
+  bg_plate: { color: '#93c5fd', background: 'rgba(37, 99, 235, 0.28)' },
+  prop_25d: { color: '#f9a8d4', background: 'rgba(190, 24, 93, 0.28)' },
+  hero_glb: { color: '#6ee7b7', background: 'rgba(5, 150, 105, 0.28)' },
+};
+
+const assetBadgeStyle = (assetType?: string): { color: string; background: string } => {
+  const key = String(assetType || '').toLowerCase();
+  return ASSET_TYPE_BADGES[key] || { color: '#cbd5e1', background: 'rgba(100, 116, 139, 0.3)' };
+};
+
+const assetStatusColor = (status?: string): string => {
+  switch (String(status || '').toLowerCase()) {
+    case 'ready':
+    case 'resolved':
+      return '#34d399';
+    case 'missing':
+    case 'failed':
+      return '#fbbf24';
+    default:
+      return '#94a3b8';
+  }
 };
 
 const statusColor = (status?: string): string => {
@@ -88,6 +134,7 @@ export const V7PipelineStatusPanel: React.FC<V7PipelineStatusPanelProps> = ({
   const [runId, setRunId] = useState(initialRunId);
   const [loadedRunId, setLoadedRunId] = useState('');
   const [manifest, setManifest] = useState<PipelineManifest | null>(null);
+  const [assets, setAssets] = useState<PipelineAssetSummary[]>([]);
   const [qaReport, setQaReport] = useState<QaReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [rerunningStage, setRerunningStage] = useState<number | null>(null);
@@ -110,12 +157,20 @@ export const V7PipelineStatusPanel: React.FC<V7PipelineStatusPanelProps> = ({
         setError(payload.detail || `Không tải được pipeline run (HTTP ${response.status}).`);
         if (response.status === 404) {
           setManifest(null);
+          setAssets([]);
           setQaReport(null);
           setLoadedRunId('');
         }
         return;
       }
       setManifest(payload.manifest ?? null);
+      setAssets(
+        Array.isArray(payload.assets)
+          ? payload.assets
+          : Array.isArray(payload.manifest?.assets)
+            ? payload.manifest.assets
+            : [],
+      );
       setQaReport(payload.qaReport ?? null);
       setLoadedRunId(payload.runId || clean);
     } catch (err) {
@@ -142,6 +197,13 @@ export const V7PipelineStatusPanel: React.FC<V7PipelineStatusPanelProps> = ({
       const payload = (await response.json().catch(() => ({}))) as PipelineRunPayload;
       if (payload.manifest) {
         setManifest(payload.manifest);
+        setAssets(
+          Array.isArray(payload.assets)
+            ? payload.assets
+            : Array.isArray(payload.manifest.assets)
+              ? payload.manifest.assets
+              : [],
+        );
         setQaReport(payload.qaReport ?? null);
         setLoadedRunId(payload.runId || target);
       } else if (payload.qaReport !== undefined) {
@@ -182,6 +244,8 @@ export const V7PipelineStatusPanel: React.FC<V7PipelineStatusPanelProps> = ({
           warnings: [],
         }));
   const missingAssets = manifest && Array.isArray(manifest.missingAssets) ? manifest.missingAssets : [];
+  const resolvedAssets = assets.filter((asset) => String(asset.status || '').toLowerCase() === 'ready');
+  const unresolvedAssets = assets.filter((asset) => String(asset.status || '').toLowerCase() !== 'ready');
   const blockingFailures = qaReport?.blockingFailures ?? [];
   const panelBusy = loading || rerunningStage !== null;
 
@@ -386,6 +450,85 @@ export const V7PipelineStatusPanel: React.FC<V7PipelineStatusPanelProps> = ({
                       warning: {formatWarning(warning)}
                     </div>
                   ))}
+                </div>
+              )}
+              {stage.name === 'assets' && assets.length > 0 && (
+                <div
+                  style={{
+                    marginTop: '6px',
+                    padding: '6px 7px',
+                    borderRadius: '6px',
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(148, 163, 184, 0.18)',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', color: '#94a3b8', marginBottom: '4px' }}>
+                    assets: {resolvedAssets.length} resolved · {unresolvedAssets.length} missing
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {assets.map((asset, assetIndex) => {
+                      const assetType = String(asset.assetType || 'asset');
+                      const badge = assetBadgeStyle(assetType);
+                      const assetId = asset.assetId || `asset_${assetIndex}`;
+                      const assetStatus = String(asset.status || 'missing');
+                      return (
+                        <div
+                          key={`stage-asset-${assetIndex}-${assetId}`}
+                          style={{
+                            padding: '4px 6px',
+                            borderRadius: '5px',
+                            background: 'rgba(2, 6, 23, 0.5)',
+                            border: '1px solid rgba(148, 163, 184, 0.14)',
+                            fontSize: '10px',
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                color: badge.color,
+                                background: badge.background,
+                                border: `1px solid ${badge.color}55`,
+                                borderRadius: '999px',
+                                padding: '1px 6px',
+                                fontWeight: 700,
+                                fontSize: '9px',
+                              }}
+                            >
+                              {assetType}
+                            </span>
+                            <strong style={{ color: '#e2e8f0' }}>{assetId}</strong>
+                            <span style={{ color: assetStatusColor(assetStatus), fontWeight: 600 }}>
+                              {assetStatus}
+                            </span>
+                          </div>
+                          <div style={{ color: '#94a3b8' }}>
+                            provider: <span style={{ color: '#cbd5e1' }}>{asset.provider || '—'}</span>
+                            {' · '}workflow/model:{' '}
+                            <span style={{ color: '#cbd5e1' }}>{asset.workflowOrModel || '—'}</span>
+                          </div>
+                          <div style={{ color: '#94a3b8' }}>
+                            license: <span style={{ color: '#cbd5e1' }}>{asset.licenseNote || '—'}</span>
+                            {' · '}checksum:{' '}
+                            <span
+                              title={asset.checksum || ''}
+                              style={{
+                                color: '#cbd5e1',
+                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              }}
+                            >
+                              {shortenChecksum(asset.checksum)}
+                            </span>
+                          </div>
+                          {assetStatus.toLowerCase() !== 'ready' && (
+                            <div style={{ color: '#fbbf24' }}>
+                              missing — giữ slot trống, không fallback giả
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>

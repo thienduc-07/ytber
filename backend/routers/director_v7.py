@@ -12,6 +12,7 @@ Endpoints:
   - POST /api/v1/director/v7/render-mp4        -> Headless Playwright WebGL -> FFmpeg VideoToolbox MP4 export
   - POST /api/v1/director/v7/pipeline/runs     -> Run the 8-stage V7 pipeline (dry-run render stub by default)
   - GET  /api/v1/director/v7/pipeline/runs/{run_id}        -> Read manifest.json + 06_qa_report.json
+  - GET  /api/v1/director/v7/pipeline/runs/{run_id}/assets/{filename} -> Serve cached PNG/WEBP/GLB asset safely
   - POST /api/v1/director/v7/pipeline/runs/{run_id}/rerun  -> rerun_from_stage(start_stage)
 """
 
@@ -30,9 +31,10 @@ import traceback
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from backend.core.asset_scene_compiler import compile_visual_svgs_with_gemini_cached
@@ -1267,6 +1269,134 @@ def _v7_pipeline_run_dir(run_id: str) -> Path:
     return _v7_pipeline_runs_dir() / V7Pipeline._safe_run_dir_name(run_id)
 
 
+_V7_PIPELINE_ASSET_MIME_TYPES: Dict[str, str] = {
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".glb": "model/gltf-binary",
+}
+_V7_PIPELINE_ASSET_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+
+
+def _v7_pipeline_asset_url(run_id: str, filename: Optional[str]) -> Optional[str]:
+    if not filename:
+        return None
+    return (
+        f"/api/v1/director/v7/pipeline/runs/{quote(str(run_id), safe='')}"
+        f"/assets/{quote(str(filename), safe='')}"
+    )
+
+
+def _v7_pipeline_asset_mime(filename: str) -> Optional[str]:
+    return _V7_PIPELINE_ASSET_MIME_TYPES.get(Path(str(filename)).suffix.lower())
+
+
+def _v7_pipeline_asset_results(run_dir: Path) -> list[Dict[str, Any]]:
+    payload = _read_v7_pipeline_json(run_dir / "02_assets.json")
+    raw_results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(raw_results, list):
+        return []
+    return [dict(item) for item in raw_results if isinstance(item, dict)]
+
+
+def _v7_pipeline_assets_summary(run_id: str, run_dir: Path) -> list[Dict[str, Any]]:
+    summary: list[Dict[str, Any]] = []
+    for raw in _v7_pipeline_asset_results(run_dir):
+        artifact_path = raw.get("artifact_path") or raw.get("artifactPath")
+        depth_path = raw.get("depth_map_path") or raw.get("depthMapPath")
+        metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+        artifact_name = Path(str(artifact_path)).name if artifact_path else None
+        depth_name = Path(str(depth_path)).name if depth_path else None
+        warning = raw.get("warning") if isinstance(raw.get("warning"), dict) else None
+        summary.append(
+            {
+                "assetId": str(raw.get("asset_id") or raw.get("assetId") or ""),
+                "assetType": str(raw.get("asset_type") or raw.get("assetType") or ""),
+                "status": str(raw.get("status") or "missing"),
+                "provider": raw.get("provider"),
+                "workflowOrModel": raw.get("workflow_or_model") or raw.get("workflowOrModel"),
+                "licenseNote": raw.get("license_note") or raw.get("licenseNote"),
+                "checksum": raw.get("checksum"),
+                "tags": list(raw.get("tags") or []) if isinstance(raw.get("tags"), list) else [],
+                "artifactFilename": artifact_name,
+                "depthMapFilename": depth_name,
+                "artifactUrl": (
+                    _v7_pipeline_asset_url(run_id, artifact_name)
+                    if artifact_name and raw.get("status") == "ready"
+                    else None
+                ),
+                "depthMapUrl": (
+                    _v7_pipeline_asset_url(run_id, depth_name)
+                    if depth_name and raw.get("status") == "ready"
+                    else None
+                ),
+                "depthMapChecksum": metadata.get("depthMapChecksum"),
+                "warning": warning,
+            }
+        )
+    return summary
+
+
+def _v7_pipeline_asset_allowed_roots(run_dir: Path) -> list[Path]:
+    roots: list[Path] = []
+    for candidate in (run_dir, _v7_pipeline_runs_dir() / "_asset_cache"):
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved not in roots:
+            roots.append(resolved)
+    return roots
+
+
+def _v7_pipeline_safe_asset_path(path: Path, allowed_roots: list[Path]) -> Optional[Path]:
+    """Resolve symlinks and only allow whitelisted regular files inside allowed roots."""
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_file():
+        return None
+    if _v7_pipeline_asset_mime(resolved.name) is None:
+        return None
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        return None
+    return resolved
+
+
+def _v7_pipeline_find_asset(run_dir: Path, asset_ref: str) -> Optional[Path]:
+    allowed_roots = _v7_pipeline_asset_allowed_roots(run_dir)
+    candidates: list[Path] = [run_dir / asset_ref]
+    for raw in _v7_pipeline_asset_results(run_dir):
+        if str(raw.get("status") or "") != "ready":
+            continue
+        asset_id = str(raw.get("asset_id") or raw.get("assetId") or "")
+        for key in ("artifact_path", "artifactPath"):
+            raw_path = raw.get(key)
+            if not raw_path:
+                continue
+            candidate = Path(str(raw_path))
+            aliases = {candidate.name}
+            if asset_id:
+                aliases.add(f"{asset_id}{candidate.suffix.lower()}")
+            if asset_ref in aliases:
+                candidates.append(candidate)
+        for key in ("depth_map_path", "depthMapPath"):
+            raw_path = raw.get(key)
+            if not raw_path:
+                continue
+            candidate = Path(str(raw_path))
+            aliases = {candidate.name}
+            if asset_id:
+                aliases.add(f"{asset_id}_depth{candidate.suffix.lower()}")
+            if asset_ref in aliases:
+                candidates.append(candidate)
+    for candidate in candidates:
+        resolved = _v7_pipeline_safe_asset_path(candidate, allowed_roots)
+        if resolved is not None:
+            return resolved
+    return None
+
+
 def _v7_pipeline_dry_run_render(ctx: StageContext) -> StageOutcome:
     """Offline render stub: emits timing/drift metadata for QA Gate without MP4/Playwright."""
     plan = ctx.read_stage_payload("director_plan") or {}
@@ -1366,10 +1496,15 @@ def _v7_pipeline_get_payload(
     blocking_failures = (
         list(qa_report.get("blockingFailures") or []) if isinstance(qa_report, dict) else []
     )
+    assets = _v7_pipeline_assets_summary(run_id, manifest_path.parent)
+    manifest_payload = dict(manifest)
+    # Backward-compatible additive field: readable URLs + provenance for Stage 2 assets.
+    manifest_payload["assets"] = assets
     return {
         "runId": str(manifest.get("runId") or run_id),
         "status": manifest.get("status"),
-        "manifest": manifest,
+        "manifest": manifest_payload,
+        "assets": assets,
         "qaReport": qa_report,
         "manifestPath": str(manifest_path.resolve()),
         "qaReportPath": str(qa_path.resolve()) if qa_report is not None else None,
@@ -1445,6 +1580,56 @@ async def api_v7_pipeline_get_run(run_id: str):
         manifest,
         manifest_path=manifest_path,
         qa_path=run_dir / QA_REPORT_FILENAME,
+    )
+
+
+@router.get("/pipeline/runs/{run_id}/assets/{asset_ref}")
+async def api_v7_pipeline_get_asset(run_id: str, asset_ref: str):
+    """Read-only safe serving of cached PNG/WEBP/GLB assets for UI + headless Chromium."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    if not (run_dir / "manifest.json").is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' để phục vụ asset.",
+        )
+    clean_ref = str(asset_ref or "").strip()
+    if (
+        not clean_ref
+        or not _V7_PIPELINE_ASSET_REF_RE.fullmatch(clean_ref)
+        or ".." in clean_ref
+        or "/" in clean_ref
+        or "\\" in clean_ref
+        or "\x00" in clean_ref
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Asset reference không hợp lệ hoặc chứa path traversal.",
+        )
+    media_type = _v7_pipeline_asset_mime(clean_ref)
+    if media_type is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Phần mở rộng asset không được phép; chỉ phục vụ "
+                f"{', '.join(sorted(_V7_PIPELINE_ASSET_MIME_TYPES))}."
+            ),
+        )
+    resolved = _v7_pipeline_find_asset(run_dir, clean_ref)
+    if resolved is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy asset '{clean_ref}' trong run '{run_id}'.",
+        )
+    return FileResponse(
+        str(resolved),
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=60",
+            "Content-Disposition": (
+                f'inline; filename="{re.sub(r"[^A-Za-z0-9._-]", "_", resolved.name)}"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

@@ -18,6 +18,7 @@ Stage cache hit = input checksum unchanged + status passed + artifact(s) still e
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -42,7 +43,17 @@ from backend.director_v7.renderer import (
 )
 from backend.director_v7.validator import validate_and_repair_v7_storyboard
 from backend.shared.audio_director import run_mp4_qa_gate
-from backend.shared.phase4b_audio import DramaticPauseController, timeline_total_duration
+from backend.shared.phase4b_audio import (
+    DramaticPauseController,
+    PerBeatTTSCache,
+    TTSProvider,
+    TTSRequest,
+    assemble_speech_timeline_ffmpeg,
+    build_soundscape_plan,
+    mix_soundscape_ffmpeg,
+    probe_audio_duration_sec,
+    timeline_total_duration,
+)
 
 STAGE_NAMES: Tuple[str, ...] = (
     "ingest",
@@ -507,6 +518,7 @@ class V7Pipeline:
         mp4_qa_runner: Optional[Callable[..., Dict[str, Any]]] = None,
         strict_assets: bool = False,
         audio_drift_threshold_sec: float = AUDIO_DRIFT_THRESHOLD_SEC,
+        tts_provider: Optional[TTSProvider] = None,
     ) -> None:
         if runs_dir is None:
             runs_dir = Path(
@@ -525,6 +537,7 @@ class V7Pipeline:
         self.mp4_qa_runner = mp4_qa_runner or run_mp4_qa_gate
         self.strict_assets = bool(strict_assets)
         self.audio_drift_threshold_sec = float(audio_drift_threshold_sec)
+        self.tts_provider = tts_provider
 
     @staticmethod
     def _normalize_stage_handlers(handlers: Mapping[Union[int, str], StageHandler]) -> Dict[int, StageHandler]:
@@ -868,6 +881,195 @@ class V7Pipeline:
         }
         return StageOutcome(payload=payload, metadata=metadata, warnings=warnings)
 
+    def _stage_opt_in_voice_audio(
+        self,
+        ctx: StageContext,
+        raw: Mapping[str, Any],
+        source_beats: Sequence[Any],
+        pause_config: Optional[Mapping[str, Any]],
+    ) -> StageOutcome:
+        warnings: List[Any] = []
+        beat_jobs: List[Dict[str, Any]] = []
+        requests: List[TTSRequest] = []
+        provider_name = str(getattr(self.tts_provider, "name", "edge_tts"))
+        default_voice = str(raw.get("lockedNarratorVoice") or raw.get("voiceId") or "vi-VN-NamMinhNeural")
+        default_license = str(raw.get("license_note") or raw.get("licenseNote") or "Provider terms apply; verify commercial usage rights before distribution.")
+
+        for index, beat in enumerate(source_beats):
+            if not isinstance(beat, Mapping):
+                continue
+            speech = beat.get("speech") if isinstance(beat.get("speech"), Mapping) else {}
+            text = str(beat.get("text") or speech.get("text") or beat.get("narration") or beat.get("dialogue") or "")
+            if not text.strip():
+                continue
+            beat_id = str(beat.get("beatId") or beat.get("id") or f"beat_{index + 1:02d}")
+            voice = str(speech.get("voiceId") or beat.get("voiceId") or default_voice)
+            request = TTSRequest(
+                text=text,
+                voice=voice,
+                rate=str(speech.get("rate") or beat.get("rate") or "+0%"),
+                pitch=str(speech.get("pitch") or beat.get("pitch") or "+0Hz"),
+                provider=provider_name,
+                license_note=str(speech.get("license_note") or beat.get("license_note") or default_license),
+                beat_id=beat_id,
+            )
+            requests.append(request)
+            beat_jobs.append({
+                "id": beat_id,
+                "text": text,
+                "speaker": speech.get("speakerId") or beat.get("speakerId") or beat.get("speaker"),
+                "mood": beat.get("moodPreset") or beat.get("mood") or beat.get("bgmMood"),
+                "tags": beat.get("tags"),
+                "twist": beat.get("twist"),
+                "sfxEvents": beat.get("sfx") if isinstance(beat.get("sfx"), list) else [],
+            })
+
+        if not requests:
+            warning = {
+                "code": "AUDIO_SYNTHESIS_NO_SPEECH", "severity": "error", "source": provider_name,
+                "stage": "voice_audio", "message": "synthesizeAudio=true nhưng không có beat thoại hợp lệ.",
+            }
+            return StageOutcome(
+                payload={"audioAvailable": False, "synthesisEnabled": True, "source": "tts", "warnings": [warning]},
+                metadata={"audioAvailable": False, "synthesisEnabled": True},
+                warnings=[warning], block_pipeline=True, block_reason=warning["message"],
+            )
+
+        try:
+            cache = PerBeatTTSCache(ctx.run_dir / "tts_cache", provider=self.tts_provider)
+
+            async def synthesize_all() -> List[Any]:
+                return [await cache.synthesize(request) for request in requests]
+
+            results = asyncio.run(synthesize_all())
+            timed_beats: List[Dict[str, Any]] = []
+            clip_meta: List[Dict[str, Any]] = []
+            provenance: List[Dict[str, Any]] = []
+            for beat_job, request, result in zip(beat_jobs, requests, results):
+                actual_clip_duration = probe_audio_duration_sec(result.audio_path)
+                if actual_clip_duration <= 0.0:
+                    raise RuntimeError(f"TTS beat {request.beat_id} có duration không hợp lệ.")
+                timed_beats.append({**beat_job, "speech_duration_sec": actual_clip_duration})
+                warnings.extend(dict(warning) for warning in result.warnings)
+                provenance.append({
+                    "beatId": request.beat_id,
+                    "provider": result.provider,
+                    "voice": result.voice,
+                    "license_note": result.license_note,
+                    "checksum": result.checksum,
+                    "durationSec": actual_clip_duration,
+                    "cacheHit": result.cache_hit,
+                })
+                clip_meta.append({"audio_path": result.audio_path, "speech_duration_sec": actual_clip_duration})
+
+            timeline = DramaticPauseController(pause_config).build_timeline(timed_beats)
+            clip_inputs = []
+            for clip, timing in zip(clip_meta, timeline):
+                clip_inputs.append({
+                    **clip,
+                    "speech_start": timing["speech_start"],
+                    "speech_duration_sec": timing["speech_end"] - timing["speech_start"],
+                })
+            timeline_duration = timeline_total_duration(timeline)
+            voice_timeline_path = ctx.run_dir / "voice_timeline.wav"
+            assemble_speech_timeline_ffmpeg(
+                clip_inputs, total_duration_sec=timeline_duration, output_path=voice_timeline_path,
+            )
+
+            soundscape = raw.get("soundscape") if isinstance(raw.get("soundscape"), Mapping) else {}
+            sfx_events: List[Dict[str, Any]] = [dict(ev) for ev in (soundscape.get("sfxEvents") or []) if isinstance(ev, Mapping)]
+            for index, beat_job in enumerate(timed_beats):
+                beat_sfx = beat_job.get("sfxEvents") or []
+                for event in beat_sfx:
+                    if isinstance(event, Mapping):
+                        sfx_events.append({
+                            **dict(event),
+                            "path": event.get("path") or event.get("assetPath"),
+                            "time_sec": event.get("time_sec", event.get("timeSec", timeline[index]["speech_start"])),
+                        })
+            speech_intervals = [
+                {"speech_start": item["speech_start"], "speech_end": item["speech_end"]}
+                for item in timeline
+            ]
+            plan = build_soundscape_plan(
+                duration_sec=timeline_duration,
+                voice_path=str(voice_timeline_path),
+                speech_intervals=speech_intervals,
+                ambience_path=soundscape.get("ambiencePath"),
+                ambience_required=bool(soundscape.get("ambienceRequired", False)),
+                sfx_events=sfx_events,
+                bgm_path=soundscape.get("bgmPath"),
+                bgm_required=bool(soundscape.get("bgmRequired", False)),
+                ambience_mood=str(soundscape.get("ambienceMood") or "neutral"),
+            )
+            warnings.extend(plan.warnings)
+            missing_required_layers = {
+                layer for layer, required in (
+                    ("ambience", bool(soundscape.get("ambienceRequired", False))),
+                    ("bgm", bool(soundscape.get("bgmRequired", False))),
+                ) if required and any(w.get("layer") == layer for w in plan.warnings)
+            }
+            if missing_required_layers:
+                raise RuntimeError("Thiếu soundscape asset bắt buộc: " + ", ".join(sorted(missing_required_layers)))
+
+            audio_path = ctx.run_dir / "voice_audio.wav"
+            mix_soundscape_ffmpeg(plan, voice_path=str(voice_timeline_path), output_path=str(audio_path))
+            if any(warning.get("code") == "SOUNDSCAPE_MIX_FAILED" for warning in plan.warnings):
+                raise RuntimeError("FFmpeg không trộn được soundscape.")
+            actual_duration = probe_audio_duration_sec(audio_path)
+            drift = abs(actual_duration - timeline_duration)
+            if drift > self.audio_drift_threshold_sec:
+                raise RuntimeError(
+                    f"AUDIO_TIMELINE_DRIFT: mixed duration {actual_duration:.3f}s differs from timeline "
+                    f"{timeline_duration:.3f}s by {drift:.3f}s."
+                )
+
+            timeline_with_text = [
+                {**timing, "text": beat_job["text"], "speaker_id": beat_job.get("speaker")}
+                for timing, beat_job in zip(timeline, beat_jobs)
+            ]
+            unique_providers = sorted({str(item["provider"]) for item in provenance})
+            license_notes = sorted({str(item["license_note"]) for item in provenance})
+            checksum = _sha256_file(audio_path)
+            metadata = {
+                "audioAvailable": True,
+                "synthesisEnabled": True,
+                "audioPath": str(audio_path.resolve()),
+                "actualDurationSec": actual_duration,
+                "audioDurationSec": actual_duration,
+                "expectedVoiceEndSec": actual_duration,
+                "audioTimeline": timeline_with_text,
+                "provider": unique_providers[0] if len(unique_providers) == 1 else unique_providers,
+                "license_note": license_notes,
+                "provenance": provenance,
+                "checksum": checksum,
+                "soundscapeWarnings": plan.warnings,
+            }
+            return StageOutcome(
+                payload={**metadata, "source": "tts_soundscape", "audioSpeechHash": hashlib.sha256(
+                    "\\n".join(request.text for request in requests).encode("utf-8")
+                ).hexdigest()},
+                metadata=metadata,
+                warnings=warnings,
+                artifact_path=str(audio_path),
+                extra_artifacts=[str(voice_timeline_path)],
+            )
+        except Exception as exc:
+            failure_warnings = list(getattr(exc, "warnings", []) or [])
+            failure_warnings.extend(warnings)
+            failure_warnings.append({
+                "code": "AUDIO_SYNTHESIS_FAILED", "severity": "error", "source": provider_name,
+                "stage": "voice_audio", "message": f"{type(exc).__name__}: {exc}",
+            })
+            metadata = {"audioAvailable": False, "synthesisEnabled": True, "provider": provider_name}
+            return StageOutcome(
+                payload={**metadata, "audioPath": None, "warnings": failure_warnings},
+                metadata=metadata,
+                warnings=failure_warnings,
+                block_pipeline=True,
+                block_reason=failure_warnings[-1]["message"],
+            )
+
     def _stage_voice_audio(self, ctx: StageContext) -> StageOutcome:
         raw = ctx.raw_input if isinstance(ctx.raw_input, Mapping) else {}
         source_beats = raw.get("voiceBeats", raw.get("beats"))
@@ -878,6 +1080,8 @@ class V7Pipeline:
         if isinstance(style_bible, Mapping) and isinstance(style_bible.get("audio"), Mapping):
             audio_config = style_bible["audio"]
         pause_config = audio_config.get("dramaticPause") if isinstance(audio_config, Mapping) else None
+        if raw.get("synthesizeAudio") is True:
+            return self._stage_opt_in_voice_audio(ctx, raw, source_beats or [], pause_config)
         audio_timeline = None
         timeline_duration = None
         if source_beats:
@@ -885,11 +1089,12 @@ class V7Pipeline:
             for index, beat in enumerate(source_beats):
                 if not isinstance(beat, Mapping):
                     continue
+                speech = beat.get("speech") if isinstance(beat.get("speech"), Mapping) else {}
                 timeline_beats.append({
                     **dict(beat),
                     "id": beat.get("id", beat.get("beatId", index)),
-                    "text": beat.get("text", beat.get("speech", beat.get("narration", beat.get("dialogue", "")))),
-                    "speaker": beat.get("speaker", beat.get("speakerId")),
+                    "text": beat.get("text") or speech.get("text") or beat.get("narration") or beat.get("dialogue", ""),
+                    "speaker": beat.get("speaker", beat.get("speakerId", speech.get("speakerId"))),
                 })
             audio_timeline = DramaticPauseController(pause_config).build_timeline(timeline_beats)
             timeline_duration = timeline_total_duration(audio_timeline)

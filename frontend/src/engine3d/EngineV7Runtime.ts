@@ -28,6 +28,7 @@ import {
   drawCinematicColorGradeLayer,
   drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
+  chunkKineticCaptionWords,
   drawKineticSubtitlesLayer,
   drawLookDevMoodPostLayer,
   drawSubtleMoodVfxLayer,
@@ -470,13 +471,24 @@ export class EngineV7Runtime {
     }
 
     const renderedCharacterIds: string[] = [];
-    // Compute RMS amplitude deterministically from `beat.rmsEnvelope`
+    const speechTiming = sb.audioTimeline?.find(
+      (entry) => String(entry.beat_id) === String(beat.beatId)
+    );
+    const speechStart = speechTiming?.speech_start;
+    const speechEnd = speechTiming?.speech_end;
+    const actualSpeechActive = speechTiming
+      ? timeSec >= speechTiming.speech_start && timeSec < speechTiming.speech_end
+      : true;
+    const speechNorm = speechTiming && speechTiming.speech_end > speechTiming.speech_start
+      ? Math.max(0, Math.min(1, (timeSec - speechTiming.speech_start) / (speechTiming.speech_end - speechTiming.speech_start)))
+      : beatNorm;
+    // Actual audio timing controls RMS/lip-sync when available; older storyboards keep the old beat clock.
     const rmsArr = beat.rmsEnvelope || [];
     let rmsAmp = 0.0;
-    if (rmsArr.length > 0) {
-      const idx = Math.min(rmsArr.length - 1, Math.floor(beatNorm * rmsArr.length));
+    if (rmsArr.length > 0 && actualSpeechActive) {
+      const idx = Math.min(rmsArr.length - 1, Math.floor(speechNorm * rmsArr.length));
       rmsAmp = Number(rmsArr[idx] || 0);
-    } else if (beat.speech?.mode === 'dialogue') {
+    } else if (!speechTiming && beat.speech?.mode === 'dialogue') {
       // Deterministic syllable-like fallback when rendering preview before audio pass
       rmsAmp = Math.max(0, 0.35 + 0.35 * Math.sin(timeSec * 16.0));
     }
@@ -514,12 +526,16 @@ export class EngineV7Runtime {
       const speechMeta = beat.speech as
         | (typeof beat.speech & { startSec?: number; endSec?: number })
         | undefined;
-      const windowStart = Number.isFinite(speechMeta?.startSec)
+      const windowStart = Number.isFinite(speechStart)
+        ? Number(speechStart)
+        : Number.isFinite(speechMeta?.startSec)
         ? Number(speechMeta?.startSec)
         : Number.isFinite(beat.startSec)
         ? Number(beat.startSec)
         : 0;
-      const windowEnd = Number.isFinite(speechMeta?.endSec)
+      const windowEnd = Number.isFinite(speechEnd)
+        ? Number(speechEnd)
+        : Number.isFinite(speechMeta?.endSec)
         ? Number(speechMeta?.endSec)
         : Number.isFinite(beat.audioEndSec)
         ? Number(beat.audioEndSec)
@@ -528,7 +544,7 @@ export class EngineV7Runtime {
         staging: st,
         beatNorm,
         timeSec,
-        isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId),
+        isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId && actualSpeechActive),
         rmsAmplitude: rmsAmp,
         closeNeighbor,
         svgCache: this.svgCache,
@@ -807,13 +823,33 @@ export class EngineV7Runtime {
     let words: string[] = [];
     let activeIdx = -1;
     let isDialogue = beat.speech?.mode === 'dialogue';
+    let captionNorm = beatNorm;
+    let opacity = 1;
+    const audioTiming = this.storyboard?.audioTimeline?.find(
+      (entry) => String(entry.beat_id) === String(beat.beatId)
+    );
+    if (audioTiming) {
+      const speechStart = Math.max(0, audioTiming.speech_start);
+      const speechEnd = Math.max(speechStart, audioTiming.speech_end);
+      const pauseEnd = speechEnd + Math.max(0, audioTiming.pause_after);
+      if (timeSec < speechStart || timeSec >= pauseEnd || speechEnd <= speechStart) return '';
+      if (timeSec < speechEnd) {
+        captionNorm = Math.max(0, Math.min(1, (timeSec - speechStart) / (speechEnd - speechStart)));
+      } else {
+        const pauseProgress = (timeSec - speechEnd) / Math.max(0.001, audioTiming.pause_after);
+        opacity = Math.max(0, 1 - pauseProgress);
+        captionNorm = 1;
+      }
+    }
 
     const caps = (beat.captions || []) as Array<any>;
     if (caps.length > 0 && typeof caps[0]?.word === 'string') {
-      // Word-level timed captions from `audio_pipeline.py` grouped by `chunkIndex`
-      let activeCap = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      // Keep authored word timing when present; audioTimeline controls fallback and pause visibility.
+      let activeCap = audioTiming
+        ? caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))]
+        : caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
       if (!activeCap) {
-        activeCap = caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+        activeCap = caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))];
       }
       const chunkIdx = activeCap?.chunkIndex ?? 0;
       const chunkCaps = caps.filter((c) => (c.chunkIndex ?? 0) === chunkIdx);
@@ -821,24 +857,20 @@ export class EngineV7Runtime {
       activeIdx = Math.max(0, chunkCaps.indexOf(activeCap));
       isDialogue = Boolean(activeCap?.isDialogue || isDialogue);
     } else if (caps.length > 0) {
-      const hit = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
-      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+      const hit = audioTiming ? undefined : caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))];
       if (chosen) {
         words = String(chosen.text || '').trim().split(/\s+/).filter(Boolean);
-        activeIdx = Math.min(words.length - 1, Math.floor(beatNorm * words.length));
+        activeIdx = Math.min(words.length - 1, Math.floor(captionNorm * words.length));
         isDialogue = Boolean(chosen.isDialogue || isDialogue);
       }
     } else if (beat.speech?.text) {
-      const allWords = beat.speech.text
-        .replace(/["“”«»]/g, '')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      const chunkSize = 3;
-      const totalChunks = Math.max(1, Math.ceil(allWords.length / chunkSize));
-      const ci = Math.min(totalChunks - 1, Math.floor(beatNorm * totalChunks));
-      words = allWords.slice(ci * chunkSize, ci * chunkSize + chunkSize);
-      const localP = (beatNorm * totalChunks) - ci;
+      // Preserve source Unicode tokens verbatim, including all Vietnamese tone marks.
+      const chunks = chunkKineticCaptionWords(beat.speech.text, 4);
+      const totalChunks = Math.max(1, chunks.length);
+      const ci = Math.min(totalChunks - 1, Math.floor(captionNorm * totalChunks));
+      words = chunks[ci] || [];
+      const localP = (captionNorm * totalChunks) - ci;
       activeIdx = Math.min(words.length - 1, Math.max(0, Math.floor(localP * words.length)));
     }
 
@@ -850,7 +882,17 @@ export class EngineV7Runtime {
       ? this.storyboard?.cast?.find((character) => character.id === speakerId)?.name || speakerId
       : null;
     const accent = this.mountedZones.get(beat.zoneId)?.spec.palette?.accent || '#FACC15';
-    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent);
+    this.scene.updateMatrixWorld(true);
+    const avoidRects: OverlayAvoidRectV7[] = [];
+    for (const rig of this.characterRigs.values()) {
+      if (!rig.root.visible) continue;
+      const projected = projectObjectRect(rig.root, this.camera, W, H);
+      if (projected) avoidRects.push({ ...projected, height: projected.height * 0.56 });
+    }
+    drawKineticSubtitlesLayer(
+      ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent,
+      { opacity, avoidRects },
+    );
     return words.join(' ');
   }
 

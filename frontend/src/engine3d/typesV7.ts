@@ -382,6 +382,16 @@ export interface CaptionChunkV7 {
   accentColor?: string;
 }
 
+export interface AudioTimelineEntryV7 {
+  beat_id: string | number;
+  speech_start: number;
+  speech_end: number;
+  pause_after: number;
+  total_duration: number;
+  text?: string;
+  speaker_id?: string | null;
+}
+
 export interface BeatV7 {
   beatId: string;
   beatIndex: number;
@@ -512,6 +522,8 @@ export interface StoryboardV7 {
   totalDurationSec?: number;
   totalFrames?: number;
   expectedVoiceEndSec?: number | null;
+  actualDurationSec?: number | null;
+  audioTimeline?: AudioTimelineEntryV7[];
   audioUrl?: string | null;
   audioSpeechHash?: string | null;
   showCaptions?: boolean;

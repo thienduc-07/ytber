@@ -907,9 +907,34 @@ export function drawExplainerOverlaysLayer(
   }
 }
 
+export interface KineticSubtitleOptionsV7 {
+  opacity?: number;
+  avoidRects?: OverlayAvoidRectV7[];
+}
+
+/** Group short caption phrases at punctuation first, then at a phone-readable word limit. */
+export function chunkKineticCaptionWords(text: string, maxWords = 4): string[][] {
+  const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  for (const token of tokens) {
+    current.push(token);
+    const clauseEnd = /[,;:!?…。]$/.test(token);
+    if (current.length >= Math.max(1, maxWords) || (clauseEnd && current.length >= 2)) {
+      chunks.push(current);
+      current = [];
+    }
+  }
+  if (current.length === 1 && chunks.length && chunks[chunks.length - 1].length < maxWords && !/[.!?…]$/.test(chunks[chunks.length - 1][chunks[chunks.length - 1].length - 1] || '')) {
+    chunks[chunks.length - 1].push(current[0]);
+  } else if (current.length) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
 /**
- * Layer 1 — Kinetic Subtitles with Keyword Highlighting (`highlightWords[]`) + subtle scale pop
- * strictly inside the 9:16 bottom Safe Zone (`y = 75.5%`).
+ * Layer 1 — audioTimeline-synced kinetic subtitles in the 9:16 platform-safe band.
  */
 export function drawKineticSubtitlesLayer(
   ctx: CanvasRenderingContext2D,
@@ -921,6 +946,7 @@ export function drawKineticSubtitlesLayer(
   isDialogue: boolean,
   speakerLabel?: string | null,
   accentColor = '#FACC15',
+  options: KineticSubtitleOptionsV7 = {},
 ): void {
   if (!words || words.length === 0) return;
 
@@ -928,10 +954,21 @@ export function drawKineticSubtitlesLayer(
     (highlightWords || []).map((w) => w.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim()).filter(Boolean)
   );
   const baseFontSize = Math.round(W * 0.06);
-  const centerY = Math.round(H * 0.755);
   const maxLineW = W * 0.78;
+  const captionH = baseFontSize * 1.65;
+  const candidateYs = [0.675, 0.635, 0.705, 0.605].map((fraction) => Math.round(H * fraction));
+  const captionBox = (centerY: number): OverlayAvoidRectV7 => ({
+    x: (W - maxLineW) / 2,
+    y: centerY - captionH / 2,
+    width: maxLineW,
+    height: captionH,
+  });
+  const safeCenterY = candidateYs.find((y) => !(options.avoidRects || []).some((avoid) => rectsOverlap(captionBox(y), avoid)));
+  if (safeCenterY === undefined && (options.avoidRects || []).length > 0) return;
+  const centerY = safeCenterY ?? candidateYs[0];
 
   ctx.save();
+  ctx.globalAlpha *= Math.max(0, Math.min(1, options.opacity ?? 1));
   // Dialogue speaker pill stays above the karaoke line, inside the 9:16 subtitle safe zone.
   if (isDialogue && speakerLabel?.trim()) {
     const label = speakerLabel.trim().toLocaleUpperCase();
@@ -941,16 +978,19 @@ export function drawKineticSubtitlesLayer(
     ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
     const badgeW = Math.min(W * 0.62, ctx.measureText(label).width + badgePadX * 2);
     const badgeX = (W - badgeW) / 2;
-    const badgeY = Math.round(H * 0.705 - badgeH / 2);
-    ctx.beginPath();
-    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
-    ctx.fillStyle = accentColor;
-    ctx.fill();
-    ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
-    ctx.fillStyle = '#17151C';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, W / 2, badgeY + badgeH / 2, badgeW - badgePadX);
+    const badgeY = Math.round(centerY - captionH / 2 - badgeH - H * 0.01);
+    const badgeRect = { x: badgeX, y: badgeY, width: badgeW, height: badgeH };
+    if (!(options.avoidRects || []).some((avoid) => rectsOverlap(badgeRect, avoid))) {
+      ctx.beginPath();
+      ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillStyle = '#17151C';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, W / 2, badgeY + badgeH / 2, badgeW - badgePadX);
+    }
   }
 
   ctx.font = `900 ${baseFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
@@ -973,15 +1013,8 @@ export function drawKineticSubtitlesLayer(
     const cx = cursorX + wScaled / 2;
 
     const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
-    const fillHex = isKeyword
-      ? accentColor
-      : isActive
-      ? isDialogue
-        ? accentColor
-        : accentColor
-      : isDialogue
-      ? '#FEF08A'
-      : '#FFFFFF';
+    // A fixed bright yellow active fill stays legible on light/dark shots; the ink stroke anchors contrast.
+    const fillHex = isActive ? '#FFE45C' : isKeyword ? accentColor : isDialogue ? '#FEF08A' : '#FFFFFF';
 
     ctx.save();
     ctx.translate(cx, centerY);

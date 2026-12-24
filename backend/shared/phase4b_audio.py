@@ -378,6 +378,56 @@ def _missing_asset_warning(layer: str, asset: str, at: Any = None) -> Dict[str, 
     return warning
 
 
+def assemble_speech_timeline_ffmpeg(
+    clips: Sequence[Mapping[str, Any]], *, total_duration_sec: float,
+    output_path: str | Path, ffmpeg: str = "ffmpeg",
+) -> Path:
+    """Place per-beat TTS clips on the canonical timeline and preserve pauses as silence."""
+    if not clips:
+        raise ValueError("Không có beat thoại để ráp timeline.")
+    duration = max(0.0, float(total_duration_sec))
+    args: List[str] = []
+    filters: List[str] = []
+    for index, clip in enumerate(clips):
+        path = str(clip["audio_path"])
+        speech_start = max(0.0, float(clip["speech_start"]))
+        speech_duration = max(0.0, float(clip["speech_duration_sec"]))
+        delay_ms = int(round(speech_start * 1000))
+        args.extend(["-i", path])
+        filters.append(
+            f"[{index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"atrim=duration={speech_duration:.3f},asetpts=PTS-STARTPTS,"
+            f"adelay={delay_ms}|{delay_ms}[speech{index}]"
+        )
+    silence_idx = len(clips)
+    args.extend(["-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={duration:.3f}"])
+    inputs = ["[silence]", *[f"[speech{index}]" for index in range(len(clips))]]
+    filters.append(f"[{silence_idx}:a]atrim=duration={duration:.3f},asetpts=PTS-STARTPTS[silence]")
+    filters.append(
+        "".join(inputs)
+        + f"amix=inputs={len(inputs)}:duration=first:normalize=0,alimiter=limit=0.891:level=disabled[out]"
+    )
+    target = Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    command = [ffmpeg, "-y", "-hide_banner", *args, "-filter_complex", ";".join(filters),
+               "-map", "[out]", "-t", f"{duration:.3f}", "-c:a", "pcm_s16le", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=max(30, int(duration * 3)))
+    if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        target.unlink(missing_ok=True)
+        detail = (result.stderr or "FFmpeg tạo voice timeline thất bại")[-1200:]
+        raise RuntimeError(f"VOICE_TIMELINE_FFMPEG_FAILED: {detail}")
+    return target
+
+
+def probe_audio_duration_sec(path: str | Path) -> float:
+    """Probe a real audio artifact; never treat an unmeasurable/empty file as successful audio."""
+    candidate = Path(path)
+    duration = _probe_duration(candidate)
+    if not candidate.is_file() or candidate.stat().st_size == 0 or duration <= 0.0:
+        raise RuntimeError(f"Không đo được duration audio hợp lệ: {candidate}")
+    return duration
+
+
 def mix_soundscape_ffmpeg(
     plan: SoundscapePlan, *, voice_path: str, output_path: str, ffmpeg: str = "ffmpeg",
 ) -> SoundscapePlan:
@@ -390,14 +440,18 @@ def mix_soundscape_ffmpeg(
                               "source": "soundscape", "stage": "voice_audio",
                               "message": "Không tìm thấy input voice trong soundscape plan."})
         return plan
+    Path(output_path).unlink(missing_ok=True)
+    output_codec = ["-c:a", "pcm_s16le"] if Path(output_path).suffix.lower() == ".wav" else ["-c:a", "aac", "-b:a", "192k"]
     command = [ffmpeg, "-y", "-hide_banner", *ffmpeg_args, "-filter_complex", plan.filtergraph,
-               "-map", "[out]", "-t", f"{plan.duration_sec:.3f}", "-c:a", "aac", "-b:a", "192k", output_path]
+               "-map", "[out]", "-t", f"{plan.duration_sec:.3f}", *output_codec, output_path]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=max(30, int(plan.duration_sec * 3)))
         if result.returncode:
+            Path(output_path).unlink(missing_ok=True)
             plan.warnings.append({"code": "SOUNDSCAPE_MIX_FAILED", "severity": "warning", "source": "ffmpeg",
                                   "stage": "voice_audio", "message": (result.stderr or "FFmpeg mix failed")[-1000:]})
     except (OSError, subprocess.SubprocessError) as exc:
+        Path(output_path).unlink(missing_ok=True)
         plan.warnings.append({"code": "SOUNDSCAPE_MIX_FAILED", "severity": "warning", "source": "ffmpeg",
                               "stage": "voice_audio", "message": f"{type(exc).__name__}: {exc}"})
     return plan

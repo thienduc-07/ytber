@@ -156,6 +156,7 @@ class PipelineRunCreateV7Request(BaseModel):
     storyboard: Optional[Any] = None
     run_id: Optional[str] = None
     strict_assets: bool = False
+    synthesizeAudio: bool = False
 
 
 class PipelineRunRerunV7Request(BaseModel):
@@ -1552,10 +1553,13 @@ async def api_v7_pipeline_create_run(req: PipelineRunCreateV7Request):
         )
     pipeline = _build_v7_pipeline(strict_assets=req.strict_assets)
     requested_run_id = str(req.run_id or "").strip() or None
+    storyboard = dict(req.storyboard)
+    if "synthesizeAudio" in req.model_fields_set:
+        storyboard["synthesizeAudio"] = bool(req.synthesizeAudio)
     try:
         manifest = await asyncio.to_thread(
             pipeline.run,
-            req.storyboard,
+            storyboard,
             run_id=requested_run_id,
         )
     except (PipelineError, ValueError) as exc:

@@ -510,6 +510,20 @@ export class EngineV7Runtime {
       const closeNeighbor = stagingWithPos.some(
         (other, oi) => oi !== i && Math.abs(other.pos[0] - pos[0]) < 1.15
       );
+      // Phase 4A: pass beat mood / energy / speech context into the modular rig performance.
+      const speechMeta = beat.speech as
+        | (typeof beat.speech & { startSec?: number; endSec?: number })
+        | undefined;
+      const windowStart = Number.isFinite(speechMeta?.startSec)
+        ? Number(speechMeta?.startSec)
+        : Number.isFinite(beat.startSec)
+        ? Number(beat.startSec)
+        : 0;
+      const windowEnd = Number.isFinite(speechMeta?.endSec)
+        ? Number(speechMeta?.endSec)
+        : Number.isFinite(beat.audioEndSec)
+        ? Number(beat.audioEndSec)
+        : windowStart + Math.max(0.1, Number(beat.durationSec) || 2.4);
       rig.renderFrame({
         staging: st,
         beatNorm,
@@ -518,6 +532,11 @@ export class EngineV7Runtime {
         rmsAmplitude: rmsAmp,
         closeNeighbor,
         svgCache: this.svgCache,
+        bgmMood: beat.bgmMood || null,
+        moodPreset: beat.moodPreset || null,
+        energy: beat.energy || null,
+        speechText: beat.speech?.text || null,
+        speakingWindow: { startSec: windowStart, endSec: windowEnd },
       });
       renderedCharacterIds.push(st.characterId);
     }

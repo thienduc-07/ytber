@@ -3,10 +3,22 @@
  *
  * Evaluates deterministic camera position, lookAt target, FOV, microDrift,
  * shock shake, and dutch roll across all 9 V7 `shotType`s!
+ *
+ * Phase 4A Auto-Director:
+ *   - Respects explicit authored camera coordinates when supplied.
+ *   - When camera directives are generic/defaults, deterministically selects varied
+ *     safe shot presets (establishing wide, medium two-shot, speaking close-up,
+ *     subtle push-in / pull-back, light pan/whip transition, tense handheld drift)
+ *     from beat mood, speaker and staging structure.
+ *   - Keeps heads uncropped in 9:16, hero action above the bottom subtitle band,
+ *     preserves Phase 2A spatial clamping and Phase 3A floor/apron safety, and
+ *     smoothly carries camera pose across beats for calm bg_plate parallax.
  */
 
 import * as THREE from 'three';
 import type { BeatV7, CameraDirectiveV7, CharacterStagingV7, TopologySpecV7 } from './typesV7';
+import { hashSeedV7 } from './characterRigPerformanceV7';
+import { resolveMoodToneV7, type MoodToneV7 } from './moodPoseGuardV7';
 
 interface SpatialClampBoundsV7 {
   minX: number;
@@ -27,11 +39,17 @@ function resolveSpatialClampBounds(topology?: TopologySpecV7 | null): SpatialCla
   const type = topology?.type;
 
   if (type === 'enclosed_box' || type === 'windowed_interior') {
+    // `open_rafters` has no ceiling slab: rafters sit at H-0.18 and the ridge top
+    // reaches ~H+0.05. A flat `H-0.5` ceiling clamp would cut off the roof top, so
+    // allow high shots above the open roof while still keeping walls bounded.
+    const maxY = topology?.ceilingStyle === 'open_rafters'
+      ? H + 0.75
+      : Math.max(1.4, H - 0.5);
     return {
       minX: -W / 2 + wallMargin,
       maxX: W / 2 - wallMargin,
       minY: 0.85,
-      maxY: Math.max(1.4, H - 0.5),
+      maxY,
       minZ: -D / 2 + wallMargin,
       maxZ: Infinity,
       targetMinY: 0.45,
@@ -53,15 +71,29 @@ function resolveSpatialClampBounds(topology?: TopologySpecV7 | null): SpatialCla
     };
   }
 
-  // Open topologies (`open_horizon`, `aerial_void`): no walls, but never sink into the ground.
+  if (type === 'aerial_void') {
+    // Space / underwater / sky void has no walls, floor, or ceiling: never constrain it.
+    return {
+      minX: -Infinity,
+      maxX: Infinity,
+      minY: -Infinity,
+      maxY: Infinity,
+      minZ: -Infinity,
+      maxZ: Infinity,
+      targetMinY: -Infinity,
+    };
+  }
+
+  // `open_horizon` (and any unknown no-wall topology): no walls/ceiling, only keep
+  // the camera above the ground plane at y=0.
   return {
     minX: -Infinity,
     maxX: Infinity,
-    minY: 0.5,
+    minY: 0.35,
     maxY: Infinity,
     minZ: -Infinity,
     maxZ: Infinity,
-    targetMinY: 0.15,
+    targetMinY: 0.05,
   };
 }
 
@@ -115,6 +147,456 @@ function applyEase(t: number, ease: CameraDirectiveV7['ease'] = 'cubic'): number
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+
+function smooth01(v: number): number {
+  const x = clamp01(v);
+  return x * x * (3 - 2 * x);
+}
+
+function vec3Eq(a: number[] | undefined | null, b: number[], eps = 0.02): boolean {
+  if (!a || !Array.isArray(a) || a.length < 3) return false;
+  return (
+    Math.abs(Number(a[0]) - b[0]) <= eps &&
+    Math.abs(Number(a[1]) - b[1]) <= eps &&
+    Math.abs(Number(a[2]) - b[2]) <= eps
+  );
+}
+
+/**
+ * Distinguishes authored camera moves from generic/default directives. Validator
+ * coercion stamps `[0,4.2,10.5] / [0,1.8,0]` when a beat only declares a shot type,
+ * and newer storyboards may omit coordinates entirely.
+ */
+function hasExplicitCameraDirective(cam: CameraDirectiveV7, beat: BeatV7): boolean {
+  if (cam.shotType === 'split_screen_vs' || beat.camera?.shotType === 'split_screen_vs') return true;
+  const hasAnyCoord =
+    Array.isArray(cam.fromPos) ||
+    Array.isArray(cam.toPos) ||
+    Array.isArray(cam.fromTarget) ||
+    Array.isArray(cam.toTarget);
+  if (!hasAnyCoord) return false;
+
+  const legacyPos = [0, 4.2, 10.5];
+  const legacyTarget = [0, 1.8, 0];
+  const fromPosLegacy = !cam.fromPos || vec3Eq(cam.fromPos, legacyPos);
+  const toPosLegacy = !cam.toPos || vec3Eq(cam.toPos, legacyPos);
+  const fromTgtLegacy = !cam.fromTarget || vec3Eq(cam.fromTarget, legacyTarget);
+  const toTgtLegacy = !cam.toTarget || vec3Eq(cam.toTarget, legacyTarget);
+  if (fromPosLegacy && toPosLegacy && fromTgtLegacy && toTgtLegacy) return false;
+
+  // Engine fallback pose when fields are partially missing.
+  const fallbackPos = [0, 3.8, 9.6];
+  const fallbackTarget = [0, 1.8, 0];
+  const fromPosFallback = !cam.fromPos || vec3Eq(cam.fromPos, fallbackPos);
+  const toPosFallback = !cam.toPos || vec3Eq(cam.toPos, fallbackPos) || vec3Eq(cam.toPos, [0, 3.4, 8.2]);
+  const fromTgtFallback = !cam.fromTarget || vec3Eq(cam.fromTarget, fallbackTarget);
+  const toTgtFallback = !cam.toTarget || vec3Eq(cam.toTarget, fallbackTarget);
+  if (fromPosFallback && toPosFallback && fromTgtFallback && toTgtFallback) return false;
+
+  return true;
+}
+
+type AutoShotKindV7 =
+  | 'establishing_wide'
+  | 'medium_two_shot'
+  | 'medium_single'
+  | 'speaking_close'
+  | 'push_in'
+  | 'pull_back'
+  | 'tense_handheld'
+  | 'scene_establishing'
+  | 'scene_push'
+  | 'scene_pull_back'
+  | 'scene_tense';
+
+interface AutoShotPoseV7 {
+  px: number;
+  py: number;
+  pz: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  fov: number;
+  dutchRad: number;
+  kind: AutoShotKindV7;
+}
+
+interface StagedActorPosV7 {
+  st: CharacterStagingV7;
+  x: number;
+  y: number;
+  z: number;
+}
+
+function beatOrdinal(beat: BeatV7): number {
+  if (Number.isFinite(beat.beatIndex)) return Math.max(0, Math.trunc(Number(beat.beatIndex)));
+  return Math.floor(hashSeedV7(String(beat.beatId || 'beat')) * 7);
+}
+
+function resolveSpeakerActor(
+  beat: BeatV7,
+  stagedActors: StagedActorPosV7[]
+): StagedActorPosV7 | null {
+  if (beat.speech?.mode !== 'dialogue') return null;
+  const wanted = beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null;
+  if (wanted) {
+    const found = stagedActors.find((a) => a.st.characterId === wanted);
+    if (found) return found;
+  }
+  if (stagedActors.length === 1) return stagedActors[0];
+  return null;
+}
+
+function selectAutoShotKind(
+  beat: BeatV7,
+  cam: CameraDirectiveV7,
+  stagedActors: StagedActorPosV7[],
+  tone: MoodToneV7
+): AutoShotKindV7 {
+  const idx = beatOrdinal(beat);
+  const n = stagedActors.length;
+  const speakerActor = resolveSpeakerActor(beat, stagedActors);
+  const isDialogue = beat.speech?.mode === 'dialogue';
+  const hasPropAction = stagedActors.some(
+    (a) => Boolean(a.st.twoHandAction && a.st.twoHandAction.kind && a.st.twoHandAction.kind !== 'none')
+  );
+
+  if (n === 0) {
+    if (cam.shotType === 'macro_detail_3d' || cam.shotType === 'diegetic_screen_push') {
+      return idx % 2 === 0 ? 'scene_push' : 'scene_tense';
+    }
+    if (tone === 'tense') return idx % 2 === 0 ? 'scene_tense' : 'scene_push';
+    if (tone === 'sad') return idx % 2 === 0 ? 'scene_establishing' : 'scene_pull_back';
+    if (tone === 'angry' || tone === 'happy') return idx % 2 === 0 ? 'scene_push' : 'scene_establishing';
+    return idx % 2 === 0 ? 'scene_establishing' : 'scene_pull_back';
+  }
+
+  if (n >= 2) {
+    if (tone === 'tense' && idx % 2 === 0) return 'tense_handheld';
+    if (isDialogue && speakerActor && idx % 2 === 1) return 'speaking_close';
+    if (tone === 'sad' && idx % 2 === 1) return 'pull_back';
+    if (tone === 'angry' && idx % 2 === 1) return 'push_in';
+    if (tone === 'happy' && idx % 2 === 1 && !hasPropAction) return 'push_in';
+    return 'medium_two_shot';
+  }
+
+  // Single staged actor
+  if (hasPropAction || cam.shotType === 'character_two_hand_demo') return 'medium_single';
+  if (isDialogue) return 'speaking_close';
+  if (cam.shotType === 'character_reaction') return 'speaking_close';
+  if (idx === 0) return 'establishing_wide';
+
+  switch (tone) {
+    case 'tense':
+      return idx % 2 === 1 ? 'tense_handheld' : 'establishing_wide';
+    case 'sad':
+      return idx % 2 === 1 ? 'pull_back' : 'medium_single';
+    case 'angry':
+      return idx % 2 === 1 ? 'push_in' : 'medium_single';
+    case 'happy':
+      return idx % 2 === 1 ? 'push_in' : 'establishing_wide';
+    default:
+      return idx % 2 === 1 ? 'medium_single' : 'push_in';
+  }
+}
+
+/**
+ * Deterministic auto-director pose builder for generic/default camera directives.
+ * All vertical framing uses portrait-safe bands:
+ *   - full figure: top ~8-15% .. feet ~62-65% (above 66% caption safe band)
+ *   - close-up: head top ~7-12% .. chin ~40-48% (face inside hero band 25-62%)
+ */
+function resolveAutoShotPose(
+  beat: BeatV7,
+  beatNorm: number,
+  timeSec: number,
+  aspect: number,
+  cam: CameraDirectiveV7,
+  stagedActorsInput: StagedActorPosV7[],
+  topology?: TopologySpecV7 | null
+): AutoShotPoseV7 {
+  const toneInfo = resolveMoodToneV7(beat.bgmMood, beat.moodPreset, beat.energy);
+  const tone = toneInfo.tone;
+  const idx = beatOrdinal(beat);
+  const kind = selectAutoShotKind(beat, cam, stagedActorsInput, tone);
+  const aspectSafe = Math.max(0.3, Number.isFinite(aspect) && aspect > 0 ? aspect : 9 / 16);
+  const eased = smooth01(beatNorm);
+  const side = idx % 2 === 0 ? 1 : -1;
+  const seed = hashSeedV7(`${beat.beatId || beat.zoneId || 'beat'}|${kind}`);
+
+  if (stagedActorsInput.length === 0) {
+    return buildSceneAutoPose(kind, beatNorm, timeSec, aspectSafe, cam, topology, side, seed, idx);
+  }
+
+  const actors = stagedActorsInput;
+  const speaker = resolveSpeakerActor(beat, actors);
+
+  if (kind === 'speaking_close') {
+    const focus = speaker || actors[0];
+    const other = actors.find((a) => a !== focus) || null;
+    const seated = focus.st.attachSlot === 'seated';
+    const fov = 40;
+    const halfFovTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+    const anchorHeadY = seated ? 2.08 : 2.26;
+    const anchorTopPct = 0.06;
+    // Gentle push-in over the beat while keeping head anchor fixed.
+    const zoom = 1.045 - 0.095 * eased;
+    let visH = 2.34 * zoom;
+    const padX = 0.1;
+    const requiredWidth = (2 * 0.5) / (aspectSafe * (1 - 2 * padX));
+    visH = Math.max(visH, requiredWidth);
+    const targetY = anchorHeadY - (0.5 - anchorTopPct) * visH;
+    const leadX = other
+      ? Math.max(-0.06, Math.min(0.06, (other.x - focus.x) * 0.08))
+      : 0;
+    const targetX = focus.x + leadX;
+    const targetZ = focus.z;
+    const dist = visH / (2 * halfFovTan);
+    const breathing = Math.sin(timeSec * 0.75 + seed * Math.PI * 2) * 0.025;
+    return {
+      px: targetX + side * 0.07 + breathing * 0.4,
+      py: Math.max(0.95, targetY + 0.1) + breathing * 0.25,
+      pz: targetZ + dist - eased * 0.18,
+      tx: targetX + breathing * 0.18,
+      ty: targetY,
+      tz: targetZ,
+      fov,
+      dutchRad: side * 0.004 + Math.sin(timeSec * 0.6 + seed * 4.1) * 0.003,
+      kind,
+    };
+  }
+
+  // Full-figure / medium / two-shot framing presets.
+  let bodyFrac = 0.535;
+  let midPct = 0.372;
+  let padX = 0.09;
+  let halfW = 0.68;
+  let zoomStart = 0.98;
+  let zoomEnd = 1.015;
+  let fov = 42;
+  let camOffsetX = side * 0.18;
+  let driftX = 0;
+  let driftY = 0;
+  let dutchRad = 0;
+  let includeAll = true;
+  let focusActor: StagedActorPosV7 | null = null;
+
+  switch (kind) {
+    case 'establishing_wide':
+      bodyFrac = 0.5;
+      midPct = 0.375;
+      padX = 0.1;
+      halfW = 0.68;
+      zoomStart = 0.955;
+      zoomEnd = 1.015;
+      camOffsetX = side * 0.22;
+      break;
+    case 'medium_two_shot':
+      bodyFrac = 0.53;
+      midPct = 0.37;
+      padX = 0.075;
+      halfW = 0.62;
+      zoomStart = 0.98;
+      zoomEnd = 1.012;
+      camOffsetX = side * 0.18;
+      break;
+    case 'medium_single':
+      bodyFrac = 0.545;
+      midPct = 0.372;
+      padX = 0.09;
+      halfW = 0.66;
+      zoomStart = 0.975;
+      zoomEnd = 1.02;
+      camOffsetX = side * 0.16;
+      includeAll = actors.length === 1;
+      focusActor = actors[0];
+      break;
+    case 'push_in':
+      bodyFrac = 0.528;
+      midPct = 0.37;
+      padX = 0.09;
+      halfW = 0.66;
+      zoomStart = 0.965;
+      zoomEnd = 1.04;
+      fov = 41;
+      camOffsetX = side * 0.15;
+      break;
+    case 'pull_back':
+      bodyFrac = 0.537;
+      midPct = 0.372;
+      padX = 0.09;
+      halfW = 0.66;
+      zoomStart = 1.035;
+      zoomEnd = 0.965;
+      camOffsetX = side * 0.2;
+      break;
+    case 'tense_handheld':
+      bodyFrac = 0.53;
+      midPct = 0.372;
+      padX = 0.09;
+      halfW = 0.68;
+      zoomStart = 0.99;
+      zoomEnd = 1.025;
+      fov = 41;
+      camOffsetX = side * 0.12;
+      break;
+    default:
+      break;
+  }
+
+  if (kind === 'tense_handheld') {
+    const phase = seed * Math.PI * 2;
+    driftX =
+      Math.sin(timeSec * 1.12 + phase) * 0.05 + Math.sin(timeSec * 0.53 + phase * 1.7) * 0.028;
+    driftY =
+      Math.cos(timeSec * 0.9 + phase * 0.8) * 0.026 + Math.sin(timeSec * 1.7 + phase) * 0.011;
+    dutchRad = Math.sin(timeSec * 0.72 + phase * 1.3) * 0.011 + Math.cos(timeSec * 1.3 + phase) * 0.004;
+  }
+
+  const focusList = includeAll || !focusActor ? actors : [focusActor];
+  const minAx = Math.min(...focusList.map((a) => a.x));
+  const maxAx = Math.max(...focusList.map((a) => a.x));
+  const topY = Math.max(...focusList.map((a) => (a.st.attachSlot === 'seated' ? 2.14 : 2.3)));
+  const bottomY = 0.0;
+  const yMid = (topY + bottomY) / 2;
+  const zoom = zoomStart + (zoomEnd - zoomStart) * eased;
+  const effectiveFrac = bodyFrac * zoom;
+  const halfFovTan = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+  const visHv = (topY - bottomY) / Math.max(0.2, effectiveFrac);
+  const spanX = maxAx - minAx + 2 * halfW;
+  const visWh = spanX / Math.max(0.05, aspectSafe * (1 - 2 * padX));
+  const visH = Math.max(visHv, visWh);
+  const targetY = yMid + (midPct - 0.5) * visH;
+  const targetX = (minAx + maxAx) / 2;
+  const targetZ =
+    focusList.reduce((sum, a) => sum + a.z, 0) / Math.max(1, focusList.length);
+  const maxZ = Math.max(...actors.map((a) => a.z));
+  const dist = visH / (2 * halfFovTan);
+
+  return {
+    px: targetX + camOffsetX + driftX,
+    py: Math.max(0.95, targetY + 0.07) + driftY,
+    pz: maxZ + dist,
+    tx: targetX + driftX * 0.42,
+    ty: targetY + driftY * 0.35,
+    tz: targetZ,
+    fov,
+    dutchRad,
+    kind,
+  };
+}
+
+function buildSceneAutoPose(
+  kind: AutoShotKindV7,
+  beatNorm: number,
+  timeSec: number,
+  aspectSafe: number,
+  cam: CameraDirectiveV7,
+  topology: TopologySpecV7 | null | undefined,
+  side: number,
+  seed: number,
+  idx: number
+): AutoShotPoseV7 {
+  const dims = topology?.dimensions || [16, 8, 18];
+  const H = Math.max(4, Number(dims[1]) || 8);
+  const D = Math.max(6, Number(dims[2]) || 18);
+  const eased = smooth01(beatNorm);
+  const baseD = Math.min(Math.max(D * 0.42, 5.8), 9.6);
+  const isMacro = cam.shotType === 'macro_detail_3d';
+  let fov = isMacro ? 38 : 44;
+  let px = side * 1.1;
+  let py = Math.min(H - 0.6, 3.35);
+  let pz = baseD;
+  let tx = side * 0.18;
+  let ty = 1.72;
+  let tz = 0;
+  let dutchRad = 0;
+
+  if (kind === 'scene_push') {
+    const d0 = baseD * (isMacro ? 0.64 : 1.04);
+    const d1 = baseD * (isMacro ? 0.54 : 0.9);
+    pz = d0 + (d1 - d0) * eased;
+    py = Math.min(H - 0.6, isMacro ? 2.45 : 3.1);
+    ty = isMacro ? 1.3 : 1.55 + 0.14 * eased;
+    px = side * (isMacro ? 0.65 : 1.0);
+    tx = side * 0.16;
+  } else if (kind === 'scene_pull_back') {
+    const d0 = baseD * 0.88;
+    const d1 = baseD * 1.04;
+    pz = d0 + (d1 - d0) * eased;
+    py = Math.min(H - 0.6, 3.25);
+    ty = 1.68;
+    px = side * 1.15;
+    tx = side * 0.2;
+  } else if (kind === 'scene_tense') {
+    const phase = seed * Math.PI * 2;
+    const hx =
+      Math.sin(timeSec * 1.1 + phase) * 0.06 + Math.sin(timeSec * 0.51 + phase * 1.6) * 0.032;
+    const hy = Math.cos(timeSec * 0.88 + phase * 0.7) * 0.03;
+    px = side * 0.95 + hx;
+    py = Math.min(H - 0.6, 3.02) + hy;
+    pz = baseD * 0.93;
+    tx = side * 0.14 + hx * 0.35;
+    ty = 1.58 + hy * 0.3;
+    dutchRad = Math.sin(timeSec * 0.7 + phase) * 0.012;
+  } else {
+    // scene_establishing
+    pz = baseD * (1.05 - 0.055 * eased);
+    py = Math.min(H - 0.55, 3.4);
+    ty = 1.72;
+    px = side * 1.25;
+    tx = side * 0.22;
+  }
+
+  // Portrait-safe sanity: ensure reasonable distance and camera above floor (clamped later too).
+  if (aspectSafe > 1.2) pz *= 0.94;
+  pz += ((idx % 3) - 1) * 0.14;
+  return { px, py, pz, tx, ty, tz, fov, dutchRad, kind };
+}
+
+/**
+ * Computes the deterministic end pose of the previous beat so the auto-director can
+ * carry the camera continuously across a shot change (calm bg_plate parallax).
+ */
+function resolvePrevBeatEndPose(
+  prevBeat: BeatV7,
+  aspect: number,
+  topology: TopologySpecV7 | null | undefined
+): AutoShotPoseV7 | null {
+  const prevCam = prevBeat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
+  const prevDur = Math.max(0.2, (prevBeat.endSec ?? prevBeat.durationSec ?? 2) - (prevBeat.startSec ?? 0));
+  const prevEndTime = (prevBeat.startSec ?? 0) + prevDur;
+  if (!hasExplicitCameraDirective(prevCam, prevBeat)) {
+    const prevStagedRaw = resolveCharacterStagingPositions(prevBeat, 1.0);
+    const prevActors: StagedActorPosV7[] = prevStagedRaw.map(({ st, pos }) => ({
+      st,
+      x: pos[0],
+      y: pos[1],
+      z: pos[2],
+    }));
+    return resolveAutoShotPose(prevBeat, 1.0, prevEndTime, aspect, prevCam, prevActors, topology);
+  }
+  const fp = prevCam.fromPos || [0, 3.8, 9.6];
+  const tp = prevCam.toPos || fp;
+  const ft = prevCam.fromTarget || [0, 1.8, 0];
+  const tt = prevCam.toTarget || ft;
+  return {
+    px: tp[0],
+    py: tp[1],
+    pz: tp[2],
+    tx: tt[0],
+    ty: tt[1],
+    tz: tt[2],
+    fov: prevCam.fov ?? 44,
+    dutchRad: 0,
+    kind: 'scene_establishing',
+  };
+}
+
 export class CameraDirectorV7 {
   applyToCamera(
     camera: THREE.PerspectiveCamera,
@@ -126,6 +608,87 @@ export class CameraDirectorV7 {
     topology?: TopologySpecV7 | null
   ): void {
     const cam = beat.camera || ({ shotType: 'crane_wide_3d' } as CameraDirectiveV7);
+
+    // -----------------------------------------------------------------------
+    // PHASE 4A AUTO-DIRECTOR: generic/default camera directives get varied,
+    // portrait-safe cinematic presets driven by mood, speaker & beat structure.
+    // Explicit authored coordinates keep the legacy pipeline below untouched.
+    // -----------------------------------------------------------------------
+    if (!splitSide && !hasExplicitCameraDirective(cam, beat) && cam.shotType !== 'split_screen_vs') {
+      const beatDur = Math.max(0.2, (beat.endSec ?? beat.durationSec ?? 2) - (beat.startSec ?? 0));
+      const beatLocalSec = Math.max(0, beatNorm * beatDur);
+      const stagedRaw = resolveCharacterStagingPositions(beat, beatNorm);
+      const stagedActors: StagedActorPosV7[] = stagedRaw.map(({ st, pos }) => ({
+        st,
+        x: pos[0],
+        y: pos[1],
+        z: pos[2],
+      }));
+      const aspect = camera.aspect || 9 / 16;
+      const pose = resolveAutoShotPose(beat, beatNorm, timeSec, aspect, cam, stagedActors, topology);
+      let px = pose.px;
+      let py = pose.py;
+      let pz = pose.pz;
+      let tx = pose.tx;
+      let ty = pose.ty;
+      let tz = pose.tz;
+      let fov = pose.fov;
+
+      const transition = String(beat.entryTransition || '').toLowerCase().replaceAll('-', '_');
+      if (prevBeat && transition !== 'hard_cut') {
+        const blendDur =
+          transition === 'whip_pan'
+            ? 0.42
+            : transition === 'zoom_through'
+            ? 0.3
+            : Math.max(0.2, Math.min(0.45, cam.transitionDurationSec ?? 0.28));
+        if (beatLocalSec < blendDur) {
+          const prevPose = resolvePrevBeatEndPose(prevBeat, aspect, topology);
+          if (prevPose) {
+            const t = clamp01(beatLocalSec / blendDur);
+            const k = 1 - Math.pow(1 - t, transition === 'whip_pan' ? 2.6 : 3);
+            px = prevPose.px + (px - prevPose.px) * k;
+            py = prevPose.py + (py - prevPose.py) * k;
+            pz = prevPose.pz + (pz - prevPose.pz) * k;
+            tx = prevPose.tx + (tx - prevPose.tx) * k;
+            ty = prevPose.ty + (ty - prevPose.ty) * k;
+            tz = prevPose.tz + (tz - prevPose.tz) * k;
+            fov = prevPose.fov + (fov - prevPose.fov) * k;
+          }
+        }
+      }
+
+      if (Math.abs(camera.fov - fov) > 0.05) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      camera.position.set(px, py, pz);
+      camera.lookAt(tx, ty, tz);
+
+      // Phase 2A spatial clamp (walls / ceiling / floor) + Phase 3A floor/apron safety.
+      const bounds = resolveSpatialClampBounds(topology);
+      const clampedX = Math.max(bounds.minX, Math.min(bounds.maxX, camera.position.x));
+      const clampedY = Math.max(bounds.minY, Math.min(bounds.maxY, camera.position.y));
+      const clampedZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, camera.position.z));
+      const clampedTargetY = Math.max(bounds.targetMinY, ty);
+      if (
+        Math.abs(clampedX - camera.position.x) > 1e-4 ||
+        Math.abs(clampedY - camera.position.y) > 1e-4 ||
+        Math.abs(clampedZ - camera.position.z) > 1e-4 ||
+        Math.abs(clampedTargetY - ty) > 1e-4
+      ) {
+        ty = clampedTargetY;
+        camera.position.set(clampedX, clampedY, clampedZ);
+        camera.lookAt(tx, ty, tz);
+      }
+      const dutchDeg = cam.dutchDeg
+        ? Math.max(-3.5, Math.min(3.5, cam.dutchDeg))
+        : 0;
+      const totalRoll = THREE.MathUtils.degToRad(dutchDeg) + pose.dutchRad;
+      if (Math.abs(totalRoll) > 0.0002) camera.rotateZ(totalRoll);
+      return;
+    }
+
     const vfx = beat.vfx || {};
     const beatDur = Math.max(0.2, (beat.endSec ?? beat.durationSec) - (beat.startSec ?? 0));
     const beatLocalSec = beatNorm * beatDur;

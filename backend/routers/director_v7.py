@@ -10,6 +10,10 @@ Endpoints:
   - POST /api/v7/import                        -> Shorthand alias for Universal V7 Import
   - POST /api/v1/director/v7/audio-stream      -> SSE streaming V7 Audio-First synthesis
   - POST /api/v1/director/v7/render-mp4        -> Headless Playwright WebGL -> FFmpeg VideoToolbox MP4 export
+  - POST /api/v1/director/v7/pipeline/runs     -> Run the 8-stage V7 pipeline (dry-run render stub by default)
+  - GET  /api/v1/director/v7/pipeline/runs/{run_id}        -> Read manifest.json + 06_qa_report.json
+  - GET  /api/v1/director/v7/pipeline/runs/{run_id}/assets/{filename} -> Serve cached PNG/WEBP/GLB asset safely
+  - POST /api/v1/director/v7/pipeline/runs/{run_id}/rerun  -> rerun_from_stage(start_stage)
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -26,9 +31,10 @@ import traceback
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from backend.core.asset_scene_compiler import compile_visual_svgs_with_gemini_cached
@@ -40,6 +46,16 @@ from backend.director_v7.audio_pipeline import (
     synthesize_v7_storyboard_audio_stream,
 )
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
+from backend.director_v7.aspect import resolve_v7_render_dimensions
+from backend.director_v7.asset_provider import build_asset_provider_from_env
+from backend.director_v7.pipeline import (
+    QA_REPORT_FILENAME,
+    PipelineError,
+    StageContext,
+    StageOutcome,
+    V7Pipeline,
+    resolve_stage_index,
+)
 from backend.director_v7.renderer import V7_RENDERS_DIR, render_v7_mp4
 from backend.director_v7.schemas import compute_storyboard_speech_hash, is_audio_locked_storyboard_v7
 from backend.director_v7.validator import (
@@ -128,9 +144,25 @@ class RenderV7Request(BaseModel):
     bgmPack: Optional[str] = None
     width: Optional[int] = None
     height: Optional[int] = None
+    aspectRatio: Optional[str] = None
+    aspect_ratio: Optional[str] = None
     fps: int = 30
     skipAudioSynthesis: bool = False
     fallbackPolicy: str = "raise"
+
+
+class PipelineRunCreateV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    storyboard: Optional[Any] = None
+    run_id: Optional[str] = None
+    strict_assets: bool = False
+    synthesizeAudio: bool = False
+
+
+class PipelineRunRerunV7Request(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    start_stage: Optional[Any] = None
+    strict_assets: bool = False
 
 
 async def _run_universal_v7_import(
@@ -955,16 +987,21 @@ async def _execute_v7_export_job(
             message="Audio sẵn sàng · đang khởi chạy Chromium/WebGL...",
         )
 
+        req_aspect = req.aspectRatio or req.aspect_ratio
+        render_w, render_h = resolve_v7_render_dimensions(
+            sb, req.width, req.height, aspect_ratio=req_aspect
+        )
         render_res = await asyncio.to_thread(
             render_v7_mp4,
             sb,
             str(out_mp4),
             audio_m4a_path,
-            req.width,
-            req.height,
+            render_w,
+            render_h,
             req.fps,
             _on_frame_progress,
             lambda: _v7_export_cancel_requested(job_id),
+            aspect_ratio=req_aspect,
         )
         if _v7_export_cancel_requested(job_id):
             raise RuntimeError("EXPORT_CANCELLED")
@@ -1055,8 +1092,8 @@ async def api_v7_render_mp4_start(req: RenderV7Request):
 
     ensure_export_dirs()
     story_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(sb.get("storyId") or f"v7_{uuid.uuid4().hex[:8]}"))
-    w = int(req.width or sb.get("width") or 1080)
-    h = int(req.height or sb.get("height") or 1920)
+    req_aspect = req.aspectRatio or req.aspect_ratio
+    w, h = resolve_v7_render_dimensions(sb, req.width, req.height, aspect_ratio=req_aspect)
     fps = int(req.fps or sb.get("fps") or 30)
     planned_dur = float(sb.get("totalDurationSec") or 0.0)
     if planned_dur <= 0.0:
@@ -1183,14 +1220,17 @@ async def api_v7_render_mp4(req: RenderV7Request):
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname
 
+    req_aspect = req.aspectRatio or req.aspect_ratio
+    render_w, render_h = resolve_v7_render_dimensions(sb, req.width, req.height, aspect_ratio=req_aspect)
     render_res = await asyncio.to_thread(
         render_v7_mp4,
         sb,
         str(out_mp4),
         audio_m4a_path,
-        req.width,
-        req.height,
+        render_w,
+        render_h,
         req.fps,
+        aspect_ratio=req_aspect,
     )
     file_size = verify_valid_mp4_file(out_mp4)
     preview_url = f"/api/studio/videos/preview/{out_fname}"
@@ -1212,3 +1252,417 @@ async def api_v7_render_mp4(req: RenderV7Request):
         "consoleErrors": render_res["consoleErrors"],
         "storyboard": sb,
     }
+
+
+# ---------------------------------------------------------------------------
+# Engine V7 8-stage pipeline routes (Phase 2B — Đợt 2)
+# ---------------------------------------------------------------------------
+
+def _v7_pipeline_runs_dir() -> Path:
+    """Default runs dir lives under ignored runtime storage; env can override for tests/ops."""
+    configured = str(os.environ.get("V7_PIPELINE_RUNS_DIR") or "").strip()
+    if configured:
+        return Path(configured)
+    return Path(settings.RENDER_STORAGE_PATH) / "v7_pipeline_runs"
+
+
+def _v7_pipeline_run_dir(run_id: str) -> Path:
+    return _v7_pipeline_runs_dir() / V7Pipeline._safe_run_dir_name(run_id)
+
+
+_V7_PIPELINE_ASSET_MIME_TYPES: Dict[str, str] = {
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".glb": "model/gltf-binary",
+}
+_V7_PIPELINE_ASSET_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+
+
+def _v7_pipeline_asset_url(run_id: str, filename: Optional[str]) -> Optional[str]:
+    if not filename:
+        return None
+    return (
+        f"/api/v1/director/v7/pipeline/runs/{quote(str(run_id), safe='')}"
+        f"/assets/{quote(str(filename), safe='')}"
+    )
+
+
+def _v7_pipeline_asset_mime(filename: str) -> Optional[str]:
+    return _V7_PIPELINE_ASSET_MIME_TYPES.get(Path(str(filename)).suffix.lower())
+
+
+def _v7_pipeline_asset_results(run_dir: Path) -> list[Dict[str, Any]]:
+    payload = _read_v7_pipeline_json(run_dir / "02_assets.json")
+    raw_results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(raw_results, list):
+        return []
+    return [dict(item) for item in raw_results if isinstance(item, dict)]
+
+
+def _v7_pipeline_assets_summary(run_id: str, run_dir: Path) -> list[Dict[str, Any]]:
+    summary: list[Dict[str, Any]] = []
+    for raw in _v7_pipeline_asset_results(run_dir):
+        artifact_path = raw.get("artifact_path") or raw.get("artifactPath")
+        depth_path = raw.get("depth_map_path") or raw.get("depthMapPath")
+        metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+        artifact_name = Path(str(artifact_path)).name if artifact_path else None
+        depth_name = Path(str(depth_path)).name if depth_path else None
+        warning = raw.get("warning") if isinstance(raw.get("warning"), dict) else None
+        summary.append(
+            {
+                "assetId": str(raw.get("asset_id") or raw.get("assetId") or ""),
+                "assetType": str(raw.get("asset_type") or raw.get("assetType") or ""),
+                "status": str(raw.get("status") or "missing"),
+                "provider": raw.get("provider"),
+                "workflowOrModel": raw.get("workflow_or_model") or raw.get("workflowOrModel"),
+                "licenseNote": raw.get("license_note") or raw.get("licenseNote"),
+                "checksum": raw.get("checksum"),
+                "tags": list(raw.get("tags") or []) if isinstance(raw.get("tags"), list) else [],
+                "artifactFilename": artifact_name,
+                "depthMapFilename": depth_name,
+                "artifactUrl": (
+                    _v7_pipeline_asset_url(run_id, artifact_name)
+                    if artifact_name and raw.get("status") == "ready"
+                    else None
+                ),
+                "depthMapUrl": (
+                    _v7_pipeline_asset_url(run_id, depth_name)
+                    if depth_name and raw.get("status") == "ready"
+                    else None
+                ),
+                "depthMapChecksum": metadata.get("depthMapChecksum"),
+                "warning": warning,
+            }
+        )
+    return summary
+
+
+def _v7_pipeline_asset_allowed_roots(run_dir: Path) -> list[Path]:
+    roots: list[Path] = []
+    for candidate in (run_dir, _v7_pipeline_runs_dir() / "_asset_cache"):
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved not in roots:
+            roots.append(resolved)
+    return roots
+
+
+def _v7_pipeline_safe_asset_path(path: Path, allowed_roots: list[Path]) -> Optional[Path]:
+    """Resolve symlinks and only allow whitelisted regular files inside allowed roots."""
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_file():
+        return None
+    if _v7_pipeline_asset_mime(resolved.name) is None:
+        return None
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        return None
+    return resolved
+
+
+def _v7_pipeline_find_asset(run_dir: Path, asset_ref: str) -> Optional[Path]:
+    allowed_roots = _v7_pipeline_asset_allowed_roots(run_dir)
+    candidates: list[Path] = [run_dir / asset_ref]
+    for raw in _v7_pipeline_asset_results(run_dir):
+        if str(raw.get("status") or "") != "ready":
+            continue
+        asset_id = str(raw.get("asset_id") or raw.get("assetId") or "")
+        for key in ("artifact_path", "artifactPath"):
+            raw_path = raw.get(key)
+            if not raw_path:
+                continue
+            candidate = Path(str(raw_path))
+            aliases = {candidate.name}
+            if asset_id:
+                aliases.add(f"{asset_id}{candidate.suffix.lower()}")
+            if asset_ref in aliases:
+                candidates.append(candidate)
+        for key in ("depth_map_path", "depthMapPath"):
+            raw_path = raw.get(key)
+            if not raw_path:
+                continue
+            candidate = Path(str(raw_path))
+            aliases = {candidate.name}
+            if asset_id:
+                aliases.add(f"{asset_id}_depth{candidate.suffix.lower()}")
+            if asset_ref in aliases:
+                candidates.append(candidate)
+    for candidate in candidates:
+        resolved = _v7_pipeline_safe_asset_path(candidate, allowed_roots)
+        if resolved is not None:
+            return resolved
+    return None
+
+
+def _v7_pipeline_dry_run_render(ctx: StageContext) -> StageOutcome:
+    """Offline render stub: emits timing/drift metadata for QA Gate without MP4/Playwright."""
+    plan = ctx.read_stage_payload("director_plan") or {}
+    voice = ctx.read_stage_payload("voice_audio") or {}
+    planned_duration = 0.0
+    try:
+        planned_duration = float(plan.get("totalDurationSec") or 0.0)
+    except (TypeError, ValueError):
+        planned_duration = 0.0
+    if planned_duration <= 0.0:
+        beats = plan.get("beats") if isinstance(plan.get("beats"), list) else []
+        for beat in beats:
+            if not isinstance(beat, dict):
+                continue
+            try:
+                planned_duration += float(beat.get("durationSec") or 0.0)
+            except (TypeError, ValueError):
+                continue
+    if planned_duration <= 0.0:
+        planned_duration = 1.0
+
+    audio_raw = voice.get("audioDurationSec")
+    if audio_raw is not None:
+        try:
+            audio_duration = max(0.0, float(audio_raw))
+            video_duration = planned_duration
+            drift_sec = abs(video_duration - audio_duration)
+        except (TypeError, ValueError):
+            audio_duration = planned_duration
+            video_duration = planned_duration
+            drift_sec = 0.0
+    else:
+        audio_duration = planned_duration
+        video_duration = planned_duration
+        drift_sec = 0.0
+
+    try:
+        fps = max(1, int(plan.get("fps") or 30))
+    except (TypeError, ValueError):
+        fps = 30
+    metadata = {
+        "renderExecuted": False,
+        "renderMode": "dry_run_stub",
+        "dryRun": True,
+        "outputMp4": None,
+        "videoDurationSec": round(video_duration, 6),
+        "audioDurationSec": round(audio_duration, 6),
+        "audioDriftSec": round(drift_sec, 6),
+        "plannedFrames": max(1, int(round(video_duration * fps))),
+    }
+    warning = {
+        "code": "RENDER_DRY_RUN_STUB",
+        "severity": "warning",
+        "source": "pipeline",
+        "stage": "render",
+        "message": (
+            "API pipeline dry-run đang dùng render stub: không gọi Playwright/FFmpeg "
+            "và không xuất MP4 thật; chỉ tạo metadata duration/audio drift cho QA Gate."
+        ),
+    }
+    payload = {
+        **metadata,
+        "note": warning["message"],
+    }
+    return StageOutcome(payload=payload, metadata=metadata, warnings=[warning])
+
+
+def _build_v7_pipeline(*, strict_assets: bool = False) -> V7Pipeline:
+    return V7Pipeline(
+        runs_dir=_v7_pipeline_runs_dir(),
+        stage_handlers={"render": _v7_pipeline_dry_run_render},
+        provider=build_asset_provider_from_env(),
+        strict_assets=bool(strict_assets),
+    )
+
+
+def _read_v7_pipeline_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _v7_pipeline_get_payload(
+    run_id: str,
+    manifest: Dict[str, Any],
+    *,
+    manifest_path: Optional[Path] = None,
+    qa_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    if manifest_path is None:
+        manifest_path = _v7_pipeline_run_dir(run_id) / "manifest.json"
+    if qa_path is None:
+        qa_path = manifest_path.parent / QA_REPORT_FILENAME
+    qa_report = _read_v7_pipeline_json(qa_path)
+    blocking_failures = (
+        list(qa_report.get("blockingFailures") or []) if isinstance(qa_report, dict) else []
+    )
+    assets = _v7_pipeline_assets_summary(run_id, manifest_path.parent)
+    manifest_payload = dict(manifest)
+    # Backward-compatible additive field: readable URLs + provenance for Stage 2 assets.
+    manifest_payload["assets"] = assets
+    return {
+        "runId": str(manifest.get("runId") or run_id),
+        "status": manifest.get("status"),
+        "manifest": manifest_payload,
+        "assets": assets,
+        "qaReport": qa_report,
+        "manifestPath": str(manifest_path.resolve()),
+        "qaReportPath": str(qa_path.resolve()) if qa_report is not None else None,
+        "blockingFailures": blocking_failures,
+    }
+
+
+def _v7_pipeline_http_result(
+    pipeline: V7Pipeline,
+    run_id: str,
+    manifest: Dict[str, Any],
+):
+    run_dir = pipeline.get_run_dir(run_id)
+    payload = _v7_pipeline_get_payload(
+        run_id,
+        manifest,
+        manifest_path=run_dir / "manifest.json",
+        qa_path=run_dir / QA_REPORT_FILENAME,
+    )
+    status = str(manifest.get("status") or "")
+    if status == "blocked":
+        failures = payload.get("blockingFailures") or []
+        qa_report = payload.get("qaReport") if isinstance(payload.get("qaReport"), dict) else {}
+        detail = str(manifest.get("error") or "Pipeline bị QA Gate chặn publish.")
+        if failures:
+            detail = f"{detail} · QA blocking: {', '.join(str(f) for f in failures)}"
+        qa_summary = str(qa_report.get("summary") or "").strip()
+        if qa_summary:
+            detail = f"{detail} · {qa_summary}"
+        payload["detail"] = detail
+        return JSONResponse(status_code=409, content=payload)
+    if status == "failed":
+        payload["detail"] = str(manifest.get("error") or "Pipeline stage failed.")
+        return JSONResponse(status_code=422, content=payload)
+    return payload
+
+
+@router.post("/pipeline/runs")
+async def api_v7_pipeline_create_run(req: PipelineRunCreateV7Request):
+    """Creates and runs a pipeline run; default render stage is an offline dry-run stub."""
+    if not isinstance(req.storyboard, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu 'storyboard' (JSON object) để khởi tạo pipeline run V7.",
+        )
+    pipeline = _build_v7_pipeline(strict_assets=req.strict_assets)
+    requested_run_id = str(req.run_id or "").strip() or None
+    storyboard = dict(req.storyboard)
+    if "synthesizeAudio" in req.model_fields_set:
+        storyboard["synthesizeAudio"] = bool(req.synthesizeAudio)
+    try:
+        manifest = await asyncio.to_thread(
+            pipeline.run,
+            storyboard,
+            run_id=requested_run_id,
+        )
+    except (PipelineError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    actual_run_id = str(manifest.get("runId") or requested_run_id or "")
+    return _v7_pipeline_http_result(pipeline, actual_run_id, manifest)
+
+
+@router.get("/pipeline/runs/{run_id}")
+async def api_v7_pipeline_get_run(run_id: str):
+    """Returns `manifest.json` and `06_qa_report.json` (when present) for a run."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    manifest_path = run_dir / "manifest.json"
+    manifest = _read_v7_pipeline_json(manifest_path)
+    if manifest is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' hoặc manifest.json không đọc được.",
+        )
+    return _v7_pipeline_get_payload(
+        run_id,
+        manifest,
+        manifest_path=manifest_path,
+        qa_path=run_dir / QA_REPORT_FILENAME,
+    )
+
+
+@router.get("/pipeline/runs/{run_id}/assets/{asset_ref}")
+async def api_v7_pipeline_get_asset(run_id: str, asset_ref: str):
+    """Read-only safe serving of cached PNG/WEBP/GLB assets for UI + headless Chromium."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    if not (run_dir / "manifest.json").is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' để phục vụ asset.",
+        )
+    clean_ref = str(asset_ref or "").strip()
+    if (
+        not clean_ref
+        or not _V7_PIPELINE_ASSET_REF_RE.fullmatch(clean_ref)
+        or ".." in clean_ref
+        or "/" in clean_ref
+        or "\\" in clean_ref
+        or "\x00" in clean_ref
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Asset reference không hợp lệ hoặc chứa path traversal.",
+        )
+    media_type = _v7_pipeline_asset_mime(clean_ref)
+    if media_type is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Phần mở rộng asset không được phép; chỉ phục vụ "
+                f"{', '.join(sorted(_V7_PIPELINE_ASSET_MIME_TYPES))}."
+            ),
+        )
+    resolved = _v7_pipeline_find_asset(run_dir, clean_ref)
+    if resolved is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy asset '{clean_ref}' trong run '{run_id}'.",
+        )
+    return FileResponse(
+        str(resolved),
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=60",
+            "Content-Disposition": (
+                f'inline; filename="{re.sub(r"[^A-Za-z0-9._-]", "_", resolved.name)}"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/pipeline/runs/{run_id}/rerun")
+async def api_v7_pipeline_rerun_run(run_id: str, req: PipelineRunRerunV7Request):
+    """Calls `rerun_from_stage(start_stage)`, preserving valid earlier stages."""
+    run_dir = _v7_pipeline_run_dir(run_id)
+    if not (run_dir / "manifest.json").is_file():
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy pipeline run V7 '{run_id}' để rerun.",
+        )
+    if req.start_stage is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu 'start_stage' (số 0..7 hoặc tên stage, ví dụ 2 hoặc 'assets').",
+        )
+    try:
+        stage_index = resolve_stage_index(req.start_stage)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    pipeline = _build_v7_pipeline(strict_assets=req.strict_assets)
+    try:
+        manifest = await asyncio.to_thread(
+            pipeline.rerun_from_stage,
+            run_id,
+            stage_index,
+        )
+    except (PipelineError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    actual_run_id = str(manifest.get("runId") or run_id)
+    return _v7_pipeline_http_result(pipeline, actual_run_id, manifest)

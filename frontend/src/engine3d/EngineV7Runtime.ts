@@ -23,15 +23,27 @@ import { CameraDirectorV7, resolveCharacterStagingPositions } from './CameraDire
 import { CharacterRigV7 } from './CharacterRigV7';
 import { ActiveModifierHandleV7, buildZoneModifiersV7 } from './modifiers3d';
 import { assembleObject3DV7, AssembledObjectV7 } from './objectAssembler';
+import { V7AssetLoader } from './assetLoaderV7';
 import {
   drawCinematicColorGradeLayer,
   drawBeatEntryTransitionOverlay,
   drawExplainerOverlaysLayer,
+  chunkKineticCaptionWords,
   drawKineticSubtitlesLayer,
+  drawLookDevMoodPostLayer,
   drawSubtleMoodVfxLayer,
   OverlayAvoidRectV7,
 } from './overlaysAndMoodV7';
-import { DisposableBag, INK_HEX, preloadSvgImage } from './toonMaterials';
+import {
+  DisposableBag,
+  INK_HEX,
+  LOOK_DEV_PALETTES,
+  LOOK_DEV_STYLE,
+  preloadSvgImage,
+  resolveLookDevMood,
+  setInkOutlineViewportHeight,
+  type LookDevMoodV7,
+} from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
 
 interface MountedZoneV7 {
@@ -94,11 +106,16 @@ export class EngineV7Runtime {
   private svgCache = new Map<string, HTMLImageElement>();
   private storyboard: StoryboardV7 | null = null;
   private mountedZones = new Map<string, MountedZoneV7>();
+  private assetLoader: V7AssetLoader | null = null;
   private characterRigs = new Map<string, CharacterRigV7>();
   private characterGroup = new THREE.Group();
   private width: number;
   private height: number;
   private rendererLabel = 'unknown';
+  private readonly bloomCanvas: HTMLCanvasElement;
+  private readonly bloomCtx: CanvasRenderingContext2D;
+  private readonly fogTmpColor = new THREE.Color();
+  private readonly paletteShadowTmp = new THREE.Color();
 
   constructor(outputCanvas: HTMLCanvasElement, width = 1080, height = 1920) {
     this.outputCanvas = outputCanvas;
@@ -124,8 +141,9 @@ export class EngineV7Runtime {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    setInkOutlineViewportHeight(height);
 
     try {
       const gl = this.renderer.getContext();
@@ -136,6 +154,11 @@ export class EngineV7Runtime {
     } catch {
       this.rendererLabel = 'webgl';
     }
+
+    this.bloomCanvas = document.createElement('canvas');
+    this.bloomCanvas.width = Math.max(96, Math.round(width / 4));
+    this.bloomCanvas.height = Math.max(96, Math.round(height / 4));
+    this.bloomCtx = this.bloomCanvas.getContext('2d')!;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7DD3FC');
@@ -149,6 +172,10 @@ export class EngineV7Runtime {
   }
 
   private clearMountedScene(): void {
+    if (this.assetLoader) {
+      this.assetLoader.dispose();
+      this.assetLoader = null;
+    }
     for (const mz of this.mountedZones.values()) {
       this.scene.remove(mz.root);
     }
@@ -232,7 +259,9 @@ export class EngineV7Runtime {
 
       const modifiers = buildZoneModifiersV7(z.modifiers || [], objects, this.bag, this.svgCache, z.palette?.accent);
       for (const handle of modifiers.values()) {
-        zRoot.add(handle.group);
+        // Attach to the real target object when the modifier provides one so it
+        // inherits target transforms/visibility; otherwise mount at zone root.
+        (handle.attachTo ?? zRoot).add(handle.group);
       }
 
       this.scene.add(zRoot);
@@ -251,6 +280,18 @@ export class EngineV7Runtime {
       rig.root.visible = false;
       this.characterGroup.add(rig.root);
       this.characterRigs.set(cm.id, rig);
+    }
+
+    // 3.5. Load optional Phase 3B URL assets (bg_plate / prop_25d / hero_glb) over HTTP.
+    // Failures keep clean empty slots and never fabricate yellow fallback geometry.
+    const assetLoader = new V7AssetLoader();
+    this.assetLoader = assetLoader;
+    this.scene.add(assetLoader.root);
+    await assetLoader.mountStoryboard(sb);
+    if (this.assetLoader !== assetLoader || this.storyboard !== sb) {
+      // Storyboard was replaced or runtime disposed while assets were loading.
+      assetLoader.dispose();
+      return { ok: false, renderer: this.rendererLabel, zones: this.mountedZones.size, beats: 0 };
     }
 
     // Ensure beat timing fields exist even if loaded raw before backend audio pass
@@ -278,6 +319,31 @@ export class EngineV7Runtime {
       zones: this.mountedZones.size,
       beats: (sb.beats || []).length,
     };
+  }
+
+  private syncAssetLayer(
+    timeSec: number,
+    beat: BeatV7,
+    lookDevMood: LookDevMoodV7,
+    activeZoneId: string,
+    activeZone: MountedZoneV7 | undefined
+  ): void {
+    const loader = this.assetLoader;
+    if (!loader) return;
+    loader.update({
+      timeSec,
+      beat,
+      camera: this.camera,
+      mood: lookDevMood,
+      activeZoneId,
+    });
+    // An external `bg_plate` replaces the generative sky dome for its zone; 3D floor,
+    // horizon silhouettes, props, hero GLB and characters still render in front.
+    if (!activeZone) return;
+    const skyDome = activeZone.topology.group.getObjectByName('__sky_dome');
+    if (skyDome) {
+      skyDome.visible = !loader.hasBackdropFor(activeZoneId);
+    }
   }
 
   private findBeatAtTime(timeSec: number): { beat: BeatV7; prevBeat: BeatV7 | null; beatNorm: number; isLastBeat: boolean } {
@@ -332,8 +398,10 @@ export class EngineV7Runtime {
         activeZone = firstEntry[1];
       }
     }
+    const activeAssetZoneId = activeZone?.spec.id || beat.zoneId;
 
     // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
+    const lookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
     const activeModifierIds = new Set(beat.activeModifiers || []);
     if (activeZone) {
       const sameZonePrev = prevBeat && prevBeat.zoneId === beat.zoneId ? prevBeat.environment : null;
@@ -344,11 +412,25 @@ export class EngineV7Runtime {
         envLerpT,
         timeSec
       );
-      this.scene.background = new THREE.Color(appliedEnv.bgColor || '#7DD3FC');
-      this.scene.fog =
-        appliedEnv.fogDensity > 0.0005
-          ? new THREE.FogExp2(new THREE.Color(appliedEnv.fogColor || '#93C5FD'), appliedEnv.fogDensity)
-          : null;
+      // Look-Dev 2.5D: palette-tinted FogExp2. `day_dramatic` stays deliberately light
+      // (0.88x density, low tint) so far signs/props do not wash out when the camera backs off.
+      const isNightNoir = lookDevMood === 'night_noir';
+      this.paletteShadowTmp.set(LOOK_DEV_PALETTES[lookDevMood].shadowHex);
+      this.fogTmpColor
+        .set(appliedEnv.bgColor || '#7DD3FC')
+        .lerp(this.paletteShadowTmp, isNightNoir ? 0.12 : 0.03);
+      this.scene.background = this.fogTmpColor.clone();
+      if (appliedEnv.fogDensity > 0.0005) {
+        this.fogTmpColor
+          .set(appliedEnv.fogColor || '#93C5FD')
+          .lerp(this.paletteShadowTmp, isNightNoir ? 0.24 : 0.06);
+        this.scene.fog = new THREE.FogExp2(
+          this.fogTmpColor,
+          appliedEnv.fogDensity * (isNightNoir ? 1.08 : 0.88)
+        );
+      } else {
+        this.scene.fog = null;
+      }
 
       activeZone.topology.update(timeSec, beatNorm);
 
@@ -389,13 +471,24 @@ export class EngineV7Runtime {
     }
 
     const renderedCharacterIds: string[] = [];
-    // Compute RMS amplitude deterministically from `beat.rmsEnvelope`
+    const speechTiming = sb.audioTimeline?.find(
+      (entry) => String(entry.beat_id) === String(beat.beatId)
+    );
+    const speechStart = speechTiming?.speech_start;
+    const speechEnd = speechTiming?.speech_end;
+    const actualSpeechActive = speechTiming
+      ? timeSec >= speechTiming.speech_start && timeSec < speechTiming.speech_end
+      : true;
+    const speechNorm = speechTiming && speechTiming.speech_end > speechTiming.speech_start
+      ? Math.max(0, Math.min(1, (timeSec - speechTiming.speech_start) / (speechTiming.speech_end - speechTiming.speech_start)))
+      : beatNorm;
+    // Actual audio timing controls RMS/lip-sync when available; older storyboards keep the old beat clock.
     const rmsArr = beat.rmsEnvelope || [];
     let rmsAmp = 0.0;
-    if (rmsArr.length > 0) {
-      const idx = Math.min(rmsArr.length - 1, Math.floor(beatNorm * rmsArr.length));
+    if (rmsArr.length > 0 && actualSpeechActive) {
+      const idx = Math.min(rmsArr.length - 1, Math.floor(speechNorm * rmsArr.length));
       rmsAmp = Number(rmsArr[idx] || 0);
-    } else if (beat.speech?.mode === 'dialogue') {
+    } else if (!speechTiming && beat.speech?.mode === 'dialogue') {
       // Deterministic syllable-like fallback when rendering preview before audio pass
       rmsAmp = Math.max(0, 0.35 + 0.35 * Math.sin(timeSec * 16.0));
     }
@@ -410,6 +503,12 @@ export class EngineV7Runtime {
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat, activeZone?.spec.topology);
+    activeZone?.topology.applyLookDevLighting({
+      mood: lookDevMood,
+      cameraPosition: this.camera.position,
+    });
+    // Phase 3B asset layer: camera-following parallax bg plate, billboard props, hero GLB.
+    this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -423,14 +522,37 @@ export class EngineV7Runtime {
       const closeNeighbor = stagingWithPos.some(
         (other, oi) => oi !== i && Math.abs(other.pos[0] - pos[0]) < 1.15
       );
+      // Phase 4A: pass beat mood / energy / speech context into the modular rig performance.
+      const speechMeta = beat.speech as
+        | (typeof beat.speech & { startSec?: number; endSec?: number })
+        | undefined;
+      const windowStart = Number.isFinite(speechStart)
+        ? Number(speechStart)
+        : Number.isFinite(speechMeta?.startSec)
+        ? Number(speechMeta?.startSec)
+        : Number.isFinite(beat.startSec)
+        ? Number(beat.startSec)
+        : 0;
+      const windowEnd = Number.isFinite(speechEnd)
+        ? Number(speechEnd)
+        : Number.isFinite(speechMeta?.endSec)
+        ? Number(speechMeta?.endSec)
+        : Number.isFinite(beat.audioEndSec)
+        ? Number(beat.audioEndSec)
+        : windowStart + Math.max(0.1, Number(beat.durationSec) || 2.4);
       rig.renderFrame({
         staging: st,
         beatNorm,
         timeSec,
-        isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId),
+        isSpeaking: Boolean(lipSyncTargetId && lipSyncTargetId === st.characterId && actualSpeechActive),
         rmsAmplitude: rmsAmp,
         closeNeighbor,
         svgCache: this.svgCache,
+        bgmMood: beat.bgmMood || null,
+        moodPreset: beat.moodPreset || null,
+        energy: beat.energy || null,
+        speechText: beat.speech?.text || null,
+        speakingWindow: { startSec: windowStart, endSec: windowEnd },
       });
       renderedCharacterIds.push(st.characterId);
     }
@@ -443,6 +565,11 @@ export class EngineV7Runtime {
     if (isSplitVs) {
       // Left split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat, activeZone?.spec.topology);
+      activeZone?.topology.applyLookDevLighting({
+        mood: lookDevMood,
+        cameraPosition: this.camera.position,
+      });
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -457,6 +584,11 @@ export class EngineV7Runtime {
 
       // Right split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat, activeZone?.spec.topology);
+      activeZone?.topology.applyLookDevLighting({
+        mood: lookDevMood,
+        cameraPosition: this.camera.position,
+      });
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -513,9 +645,13 @@ export class EngineV7Runtime {
       }
     }
 
+    // 4.4 Look-Dev 2.5D lightweight highlight bloom (style bible: threshold 0.88 / strength 0.22 / radius 0.35)
+    this.applyLookDevBloom(ctx, W, H);
+
     // 4.5 Real Dynamic Beat VFX (`uv_rays`, `sun_burn`, `pressure_wave`, `dust_crumble`, `vapor_rise`, `speed_lines_soft`, `freeze_desaturate`, `vignette_focus`)
     const beatLocalSec = Math.max(0, timeSec - (beat.startSec ?? 0));
     drawCinematicColorGradeLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
+    drawLookDevMoodPostLayer(ctx, W, H, beat.bgmMood, beat.moodPreset || undefined);
     drawSubtleMoodVfxLayer(ctx, W, H, beat.vfx, beatLocalSec, timeSec, beatNorm);
     drawBeatEntryTransitionOverlay(ctx, W, H, beat.entryTransition, beatLocalSec);
 
@@ -687,13 +823,33 @@ export class EngineV7Runtime {
     let words: string[] = [];
     let activeIdx = -1;
     let isDialogue = beat.speech?.mode === 'dialogue';
+    let captionNorm = beatNorm;
+    let opacity = 1;
+    const audioTiming = this.storyboard?.audioTimeline?.find(
+      (entry) => String(entry.beat_id) === String(beat.beatId)
+    );
+    if (audioTiming) {
+      const speechStart = Math.max(0, audioTiming.speech_start);
+      const speechEnd = Math.max(speechStart, audioTiming.speech_end);
+      const pauseEnd = speechEnd + Math.max(0, audioTiming.pause_after);
+      if (timeSec < speechStart || timeSec >= pauseEnd || speechEnd <= speechStart) return '';
+      if (timeSec < speechEnd) {
+        captionNorm = Math.max(0, Math.min(1, (timeSec - speechStart) / (speechEnd - speechStart)));
+      } else {
+        const pauseProgress = (timeSec - speechEnd) / Math.max(0.001, audioTiming.pause_after);
+        opacity = Math.max(0, 1 - pauseProgress);
+        captionNorm = 1;
+      }
+    }
 
     const caps = (beat.captions || []) as Array<any>;
     if (caps.length > 0 && typeof caps[0]?.word === 'string') {
-      // Word-level timed captions from `audio_pipeline.py` grouped by `chunkIndex`
-      let activeCap = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      // Keep authored word timing when present; audioTimeline controls fallback and pause visibility.
+      let activeCap = audioTiming
+        ? caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))]
+        : caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
       if (!activeCap) {
-        activeCap = caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+        activeCap = caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))];
       }
       const chunkIdx = activeCap?.chunkIndex ?? 0;
       const chunkCaps = caps.filter((c) => (c.chunkIndex ?? 0) === chunkIdx);
@@ -701,24 +857,20 @@ export class EngineV7Runtime {
       activeIdx = Math.max(0, chunkCaps.indexOf(activeCap));
       isDialogue = Boolean(activeCap?.isDialogue || isDialogue);
     } else if (caps.length > 0) {
-      const hit = caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
-      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(beatNorm * caps.length))];
+      const hit = audioTiming ? undefined : caps.find((c) => timeSec >= c.startSec && timeSec <= c.endSec);
+      const chosen = hit || caps[Math.min(caps.length - 1, Math.floor(captionNorm * caps.length))];
       if (chosen) {
         words = String(chosen.text || '').trim().split(/\s+/).filter(Boolean);
-        activeIdx = Math.min(words.length - 1, Math.floor(beatNorm * words.length));
+        activeIdx = Math.min(words.length - 1, Math.floor(captionNorm * words.length));
         isDialogue = Boolean(chosen.isDialogue || isDialogue);
       }
     } else if (beat.speech?.text) {
-      const allWords = beat.speech.text
-        .replace(/["“”«»]/g, '')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      const chunkSize = 3;
-      const totalChunks = Math.max(1, Math.ceil(allWords.length / chunkSize));
-      const ci = Math.min(totalChunks - 1, Math.floor(beatNorm * totalChunks));
-      words = allWords.slice(ci * chunkSize, ci * chunkSize + chunkSize);
-      const localP = (beatNorm * totalChunks) - ci;
+      // Preserve source Unicode tokens verbatim, including all Vietnamese tone marks.
+      const chunks = chunkKineticCaptionWords(beat.speech.text, 4);
+      const totalChunks = Math.max(1, chunks.length);
+      const ci = Math.min(totalChunks - 1, Math.floor(captionNorm * totalChunks));
+      words = chunks[ci] || [];
+      const localP = (captionNorm * totalChunks) - ci;
       activeIdx = Math.min(words.length - 1, Math.max(0, Math.floor(localP * words.length)));
     }
 
@@ -730,12 +882,58 @@ export class EngineV7Runtime {
       ? this.storyboard?.cast?.find((character) => character.id === speakerId)?.name || speakerId
       : null;
     const accent = this.mountedZones.get(beat.zoneId)?.spec.palette?.accent || '#FACC15';
-    drawKineticSubtitlesLayer(ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent);
+    this.scene.updateMatrixWorld(true);
+    const avoidRects: OverlayAvoidRectV7[] = [];
+    for (const rig of this.characterRigs.values()) {
+      if (!rig.root.visible) continue;
+      const projected = projectObjectRect(rig.root, this.camera, W, H);
+      if (projected) avoidRects.push({ ...projected, height: projected.height * 0.56 });
+    }
+    drawKineticSubtitlesLayer(
+      ctx, W, H, words, activeIdx, beat.highlightWords, isDialogue, speakerLabel, accent,
+      { opacity, avoidRects },
+    );
     return words.join(' ');
+  }
+
+  /**
+   * Cheap screen-space bloom pass (no post-processing dependency, M3 8GB friendly):
+   * downsample WebGL frame to 1/4 res, crush darks to approximate the 0.88 highlight threshold,
+   * then screen-blend a blurred copy back at style-bible strength 0.22.
+   */
+  private applyLookDevBloom(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+    const bloom = LOOK_DEV_STYLE.bloom;
+    const bw = Math.max(96, Math.round(W / 4));
+    const bh = Math.max(96, Math.round(H / 4));
+    if (this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
+      this.bloomCanvas.width = bw;
+      this.bloomCanvas.height = bh;
+    }
+    const bctx = this.bloomCtx;
+    bctx.clearRect(0, 0, bw, bh);
+    bctx.save();
+    // Contrast threshold approximation: only bright pixels survive the extraction pass.
+    bctx.filter = `brightness(0.95) contrast(${(2.2 + (1 - bloom.threshold) * 4.5).toFixed(2)}) saturate(1.08)`;
+    bctx.drawImage(this.webglCanvas, 0, 0, bw, bh);
+    bctx.restore();
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = Math.max(0.06, Math.min(0.14, bloom.strength));
+    const blurPx = Math.max(1.5, W * 0.013 * (bloom.radius / 0.35));
+    try {
+      ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+    } catch {
+      // Older canvas implementations fall back to a crisp low-alpha screen blend.
+    }
+    ctx.drawImage(this.bloomCanvas, 0, 0, W, H);
+    ctx.restore();
   }
 
   dispose(): void {
     this.clearMountedScene();
+    this.bloomCanvas.width = 1;
+    this.bloomCanvas.height = 1;
     this.renderer.dispose();
   }
 }

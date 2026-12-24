@@ -1,0 +1,91 @@
+{
+  "version": "7.0",
+  "engine": "v7_3d_hybrid",
+  "storyId": "phase5_blind_history_02",
+  "title": "Dấu khắc bên dòng Nile",
+  "genre": "explainer_general",
+  "pacingMode": "measured_explainer",
+  "fps": 24,
+  "width": 270,
+  "height": 480,
+  "aspectRatio": "9:16",
+  "totalDurationSec": 12.0,
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "license_note": "Edge-TTS provider terms apply; verify commercial usage rights before distribution.",
+  "world": {
+    "zones": [
+      {
+        "id": "karnak_archive",
+        "name": "Kho tư liệu Karnak",
+        "topology": { "type": "open_horizon" },
+        "objects3D": []
+      }
+    ]
+  },
+  "cast": [],
+  "assetRequests": [
+    { "asset_id": "history_karnak_relief", "asset_type": "bg_plate" }
+  ],
+  "beats": [
+    {
+      "beatId": "history_01",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "solemn",
+      "speech": { "mode": "narrator", "text": "Buổi sớm phủ ánh vàng lên Karnak cổ đại." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": []
+    },
+    {
+      "beatId": "history_02",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "reflective",
+      "speech": { "mode": "narrator", "text": "Hatshepsut trị vì Ai Cập vào thế kỷ mười lăm trước Công nguyên." },
+      "camera": { "shotType": "dolly_in" },
+      "staging": []
+    },
+    {
+      "beatId": "history_03",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "solemn",
+      "speech": { "mode": "narrator", "text": "Những đoàn thuyền chở hương liệu qua Biển Đỏ." },
+      "camera": { "shotType": "tracking_side" },
+      "staging": []
+    },
+    {
+      "beatId": "history_04",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "curious",
+      "speech": { "mode": "narrator", "text": "Một phù điêu ghi lại chuyến đi đến Punt." },
+      "camera": { "shotType": "macro_closeup" },
+      "staging": []
+    },
+    {
+      "beatId": "history_05",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "reflective",
+      "speech": { "mode": "narrator", "text": "Tên gọi Punt vẫn được học giả thảo luận thận trọng." },
+      "camera": { "shotType": "orbit_medium" },
+      "staging": []
+    },
+    {
+      "beatId": "history_06",
+      "zoneId": "karnak_archive",
+      "durationSec": 2.0,
+      "mood": "solemn",
+      "speech": { "mode": "narrator", "text": "Đá im lặng, nhưng dấu tích mở ra nhiều câu hỏi." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": []
+    }
+  ],
+  "soundscape": {
+    "ambienceMood": "dramatic",
+    "ambienceRequired": false,
+    "bgmRequired": false,
+    "sfxEvents": []
+  }
+}

@@ -49,6 +49,10 @@ from backend.director_v7.schemas import (
     convert_v6_to_v7_storyboard,
     is_audio_locked_storyboard_v7,
 )
+from backend.director_v7.aspect import (
+    align_aspect_and_dimensions,
+    extract_explicit_aspect_ratio,
+)
 
 _DIVERSIFY_CYCLE = (
     "crane_wide_3d",
@@ -296,8 +300,19 @@ def _coerce_raw_v7_payload(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], List[st
     d["lockedNarratorVoice"] = str(d.get("lockedNarratorVoice") or "vi-VN-NamMinhNeural")
     d["ttsEngineUsed"] = str(d.get("ttsEngineUsed") or "none")
     d["fps"] = _clamp_i(d.get("fps"), 12, 60, 30)
-    d["width"] = _clamp_i(d.get("width"), 360, 2160, 1080)
-    d["height"] = _clamp_i(d.get("height"), 360, 2160, 1920)
+    explicit_aspect = extract_explicit_aspect_ratio(d)
+    raw_w = _clamp_i(d.get("width"), 360, 2160, 1080)
+    raw_h = _clamp_i(d.get("height"), 360, 2160, 1920)
+    if explicit_aspect is not None:
+        aspect_ratio, aligned_w, aligned_h = align_aspect_and_dimensions(raw_w, raw_h, explicit_aspect)
+        d["aspectRatio"] = aspect_ratio
+        d["width"] = aligned_w
+        d["height"] = aligned_h
+    else:
+        aspect_ratio, aligned_w, aligned_h = align_aspect_and_dimensions(raw_w, raw_h, None)
+        d["aspectRatio"] = aspect_ratio
+        d["width"] = aligned_w
+        d["height"] = aligned_h
     d["totalDurationSec"] = _clamp_f(d.get("totalDurationSec"), 0.0, 3600.0, 0.0)
     d["totalFrames"] = _clamp_i(d.get("totalFrames"), 0, 216000, 0)
     d["showCaptions"] = bool(True if d.get("showCaptions") is None else d.get("showCaptions"))

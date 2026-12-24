@@ -1,0 +1,111 @@
+{
+  "version": "7.0",
+  "engine": "v7_3d_hybrid",
+  "storyId": "phase5_blind_horror_04",
+  "title": "Tín hiệu sau giờ đóng cửa",
+  "genre": "psychological_thriller",
+  "pacingMode": "slow_burn",
+  "fps": 24,
+  "width": 270,
+  "height": 480,
+  "aspectRatio": "9:16",
+  "totalDurationSec": 12.0,
+  "lockedNarratorVoice": "vi-VN-NamMinhNeural",
+  "license_note": "Edge-TTS provider terms apply; verify commercial usage rights before distribution.",
+  "styleBible": {
+    "audio": {
+      "dramaticPause": {
+        "sentence_sec": 0.45,
+        "dramatic_multiplier": 1.6,
+        "twist_sec": 1.1,
+        "max_pause_sec": 1.5
+      }
+    }
+  },
+  "world": {
+    "zones": [
+      {
+        "id": "closed_planetarium",
+        "name": "Phòng chiếu thiên văn đã đóng cửa",
+        "topology": { "type": "open_horizon" },
+        "objects3D": []
+      }
+    ]
+  },
+  "cast": [
+    { "id": "night_operator", "name": "Người trực" }
+  ],
+  "assetRequests": [
+    { "asset_id": "horror_planetarium_dome", "asset_type": "bg_plate" }
+  ],
+  "beats": [
+    {
+      "beatId": "horror_01",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "tense",
+      "tags": ["suspense"],
+      "speech": { "mode": "narrator", "text": "Phòng chiếu đóng cửa đã ba mươi phút." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    },
+    {
+      "beatId": "horror_02",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "tense",
+      "tags": ["suspense"],
+      "speech": { "mode": "narrator", "text": "Bộ đàm phát ra một tiếng rè rất khẽ." },
+      "camera": { "shotType": "macro_closeup" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    },
+    {
+      "beatId": "horror_03",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "fear",
+      "tags": ["suspense"],
+      "speech": { "mode": "narrator", "text": "Giọng nói bên kia đọc đúng giờ hiện tại." },
+      "camera": { "shotType": "dutch_tilt_detail" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    },
+    {
+      "beatId": "horror_04",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "tense",
+      "tags": ["suspense"],
+      "speech": { "mode": "narrator", "text": "Người trực nhìn quanh: căn phòng vẫn trống." },
+      "camera": { "shotType": "orbit_medium" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    },
+    {
+      "beatId": "horror_05",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "fear",
+      "tags": ["suspense", "dramatic"],
+      "speech": { "mode": "narrator", "text": "Bộ đàm lặp lại chính câu họ vừa nghĩ." },
+      "camera": { "shotType": "tracking_side" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    },
+    {
+      "beatId": "horror_06",
+      "zoneId": "closed_planetarium",
+      "durationSec": 2.0,
+      "mood": "tense",
+      "tags": ["suspense", "dramatic"],
+      "twist": true,
+      "pause_after": 1.5,
+      "speech": { "mode": "narrator", "text": "Rồi bộ đàm tắt. Trên màn hình, bộ đàm vẫn đang phát." },
+      "camera": { "shotType": "crane_wide_3d" },
+      "staging": [{ "characterId": "night_operator", "expression": "fear", "pose": "still" }]
+    }
+  ],
+  "soundscape": {
+    "ambienceMood": "night",
+    "ambienceRequired": false,
+    "bgmRequired": false,
+    "sfxEvents": []
+  }
+}

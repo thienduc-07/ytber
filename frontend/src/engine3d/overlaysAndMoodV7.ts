@@ -13,7 +13,7 @@
  *      (`whip_pan`, `light_flash`, `zoom_through`, `hard_cut`).
  */
 
-import { INK_HEX } from './toonMaterials';
+import { INK_HEX, LOOK_DEV_PALETTES, resolveLookDevMood } from './toonMaterials';
 
 export interface ExplainerOverlaySpec {
   enabled?: boolean;
@@ -441,6 +441,67 @@ export function drawCinematicColorGradeLayer(
   ctx.restore();
 }
 
+function parseHexRgbLocal(hex: string): [number, number, number] {
+  const clean = String(hex || '').replace('#', '').trim();
+  if (clean.length === 6) {
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  }
+  return [20, 20, 24];
+}
+
+/**
+ * Look-Dev 2.5D mood post pass (Pha 3A):
+ *  - Palette-split key-side atmospheric sheen (`ricks_clips.json -> lightingAndPost.paletteSplits`)
+ *  - Soft outer vignette in a darkened shade of the mood shadow colour for depth separation
+ *  - Hero center stays fully transparent so the 2D inked character face is never dimmed
+ */
+export function drawLookDevMoodPostLayer(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  bgmMood: string | undefined,
+  moodPreset: string | undefined
+): void {
+  const mood = resolveLookDevMood(bgmMood, moodPreset);
+  const palette = LOOK_DEV_PALETTES[mood];
+  const [kr, kg, kb] = parseHexRgbLocal(palette.keyHex);
+  const [sr, sg, sb] = parseHexRgbLocal(palette.shadowHex);
+  ctx.save();
+
+  // 1. Directional key-side sheen (top-right -> lower-left) for rim/volume separation.
+  const keyGrad = ctx.createLinearGradient(W * 0.12, 0, W, H * 0.74);
+  const keyAlpha = mood === 'night_noir' ? 0.075 : 0.06;
+  keyGrad.addColorStop(0, `rgba(${kr},${kg},${kb},0)`);
+  keyGrad.addColorStop(0.68, `rgba(${kr},${kg},${kb},${(keyAlpha * 0.5).toFixed(3)})`);
+  keyGrad.addColorStop(1, `rgba(${kr},${kg},${kb},${keyAlpha.toFixed(3)})`);
+  ctx.fillStyle = keyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Palette-shadow vignette mixed toward ink-dark, transparent through the hero band.
+  const edgeR = Math.round(sr * 0.34 + 8 * 0.66);
+  const edgeG = Math.round(sg * 0.34 + 10 * 0.66);
+  const edgeB = Math.round(sb * 0.34 + 18 * 0.66);
+  const edgeAlpha = mood === 'night_noir' ? 0.24 : 0.17;
+  const vig = ctx.createRadialGradient(
+    W * 0.5,
+    H * 0.43,
+    Math.max(1, W * 0.44),
+    W * 0.5,
+    H * 0.48,
+    H * 0.72
+  );
+  vig.addColorStop(0, `rgba(${edgeR},${edgeG},${edgeB},0)`);
+  vig.addColorStop(0.62, `rgba(${edgeR},${edgeG},${edgeB},${(edgeAlpha * 0.35).toFixed(3)})`);
+  vig.addColorStop(1, `rgba(${edgeR},${edgeG},${edgeB},${edgeAlpha.toFixed(3)})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
 /**
  * Beat Entry Transitions (`whip_pan`, `light_flash`, `zoom_through`, `diagonal_wipe`, `hard_cut`):
  * Applies directional motion streaks, bloom flashes, or zoom lines across the opening `0.24s`.
@@ -846,9 +907,34 @@ export function drawExplainerOverlaysLayer(
   }
 }
 
+export interface KineticSubtitleOptionsV7 {
+  opacity?: number;
+  avoidRects?: OverlayAvoidRectV7[];
+}
+
+/** Group short caption phrases at punctuation first, then at a phone-readable word limit. */
+export function chunkKineticCaptionWords(text: string, maxWords = 4): string[][] {
+  const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  for (const token of tokens) {
+    current.push(token);
+    const clauseEnd = /[,;:!?…。]$/.test(token);
+    if (current.length >= Math.max(1, maxWords) || (clauseEnd && current.length >= 2)) {
+      chunks.push(current);
+      current = [];
+    }
+  }
+  if (current.length === 1 && chunks.length && chunks[chunks.length - 1].length < maxWords && !/[.!?…]$/.test(chunks[chunks.length - 1][chunks[chunks.length - 1].length - 1] || '')) {
+    chunks[chunks.length - 1].push(current[0]);
+  } else if (current.length) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
 /**
- * Layer 1 — Kinetic Subtitles with Keyword Highlighting (`highlightWords[]`) + subtle scale pop
- * strictly inside the 9:16 bottom Safe Zone (`y = 75.5%`).
+ * Layer 1 — audioTimeline-synced kinetic subtitles in the 9:16 platform-safe band.
  */
 export function drawKineticSubtitlesLayer(
   ctx: CanvasRenderingContext2D,
@@ -860,6 +946,7 @@ export function drawKineticSubtitlesLayer(
   isDialogue: boolean,
   speakerLabel?: string | null,
   accentColor = '#FACC15',
+  options: KineticSubtitleOptionsV7 = {},
 ): void {
   if (!words || words.length === 0) return;
 
@@ -867,10 +954,24 @@ export function drawKineticSubtitlesLayer(
     (highlightWords || []).map((w) => w.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim()).filter(Boolean)
   );
   const baseFontSize = Math.round(W * 0.06);
-  const centerY = Math.round(H * 0.755);
-  const maxLineW = W * 0.78;
+  // Keep a wider 14% horizontal inset on 9:16 frames, including the active-word pop.
+  const maxLineW = W * 0.72;
+  const captionH = baseFontSize * 2.55;
+  const candidateYs = [0.675, 0.635, 0.705, 0.605].map((fraction) => Math.round(H * fraction));
+  const captionBox = (centerY: number): OverlayAvoidRectV7 => ({
+    x: (W - maxLineW) / 2,
+    y: centerY - captionH / 2,
+    width: maxLineW,
+    height: captionH,
+  });
+  const safeCenterY = candidateYs.find((y) => !(options.avoidRects || []).some((avoid) => rectsOverlap(captionBox(y), avoid)));
+  if (safeCenterY === undefined && (options.avoidRects || []).length > 0) return;
+  const centerY = safeCenterY ?? candidateYs[0];
 
   ctx.save();
+  const opacity = Math.max(0, Math.min(1, options.opacity ?? 1));
+  // Apply a quadratic fade uniformly to glyph fill, outline and shadow during dramatic pauses.
+  ctx.globalAlpha *= opacity * opacity;
   // Dialogue speaker pill stays above the karaoke line, inside the 9:16 subtitle safe zone.
   if (isDialogue && speakerLabel?.trim()) {
     const label = speakerLabel.trim().toLocaleUpperCase();
@@ -880,16 +981,19 @@ export function drawKineticSubtitlesLayer(
     ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
     const badgeW = Math.min(W * 0.62, ctx.measureText(label).width + badgePadX * 2);
     const badgeX = (W - badgeW) / 2;
-    const badgeY = Math.round(H * 0.705 - badgeH / 2);
-    ctx.beginPath();
-    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
-    ctx.fillStyle = accentColor;
-    ctx.fill();
-    ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
-    ctx.fillStyle = '#17151C';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, W / 2, badgeY + badgeH / 2, badgeW - badgePadX);
+    const badgeY = Math.round(centerY - captionH / 2 - badgeH - H * 0.01);
+    const badgeRect = { x: badgeX, y: badgeY, width: badgeW, height: badgeH };
+    if (!(options.avoidRects || []).some((avoid) => rectsOverlap(badgeRect, avoid))) {
+      ctx.beginPath();
+      ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH / 2);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.font = `900 ${badgeFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillStyle = '#17151C';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, W / 2, badgeY + badgeH / 2, badgeW - badgePadX);
+    }
   }
 
   ctx.font = `900 ${baseFontSize}px "Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif`;
@@ -898,48 +1002,67 @@ export function drawKineticSubtitlesLayer(
 
   const gap = Math.round(baseFontSize * 0.28);
   const widths = words.map((w) => ctx.measureText(w).width);
-  let totalW = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, words.length - 1);
-  const scaleFit = totalW > maxLineW ? maxLineW / totalW : 1.0;
-  totalW *= scaleFit;
+  const measureLine = (start: number, end: number): number =>
+    widths.slice(start, end).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, end - start - 1);
+  let splitAt = words.length;
+  if (measureLine(0, words.length) > maxLineW * 0.91 && words.length > 1) {
+    let bestImbalance = Number.POSITIVE_INFINITY;
+    for (let candidate = 1; candidate < words.length; candidate++) {
+      // Avoid stranded one-word second lines when there are enough words to balance both rows.
+      if (words.length >= 3 && candidate === words.length - 1) continue;
+      const firstWidth = measureLine(0, candidate);
+      const secondWidth = measureLine(candidate, words.length);
+      const imbalance = Math.abs(firstWidth - secondWidth);
+      if (imbalance < bestImbalance) {
+        bestImbalance = imbalance;
+        splitAt = candidate;
+      }
+    }
+  }
+  const lineRanges: Array<[number, number]> = splitAt < words.length
+    ? [[0, splitAt], [splitAt, words.length]]
+    : [[0, words.length]];
+  const lineStep = baseFontSize * 1.08;
 
-  let cursorX = (W - totalW) / 2;
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    const cleanWord = word.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
-    const isKeyword = hlSet.has(cleanWord) || /\d/.test(word);
-    const isActive = i === activeWordIdx;
-    const wScaled = widths[i] * scaleFit;
-    const cx = cursorX + wScaled / 2;
+  for (let lineIndex = 0; lineIndex < lineRanges.length; lineIndex++) {
+    const [start, end] = lineRanges[lineIndex];
+    const lineWidth = measureLine(start, end);
+    // Reserve room for the active-word pop and leave breathing space inside the safe margins.
+    const scaleFit = Math.min(1, (maxLineW * 0.91) / Math.max(1, lineWidth));
+    const totalW = lineWidth * scaleFit;
+    let cursorX = (W - totalW) / 2;
+    const lineY = centerY + (lineIndex - (lineRanges.length - 1) / 2) * lineStep;
+    for (let i = start; i < end; i++) {
+      const word = words[i];
+      const cleanWord = word.toLowerCase().replace(/[.,!?;:"“”()]/g, '').trim();
+      const isKeyword = hlSet.has(cleanWord) || /\d/.test(word);
+      const isActive = i === activeWordIdx;
+      const wScaled = widths[i] * scaleFit;
+      const cx = cursorX + wScaled / 2;
 
-    const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
-    const fillHex = isKeyword
-      ? accentColor
-      : isActive
-      ? isDialogue
-        ? accentColor
-        : accentColor
-      : isDialogue
-      ? '#FEF08A'
-      : '#FFFFFF';
+      const popScale = isActive ? 1.09 : isKeyword ? 1.04 : 1.0;
+      // A fixed bright yellow active fill stays legible on light/dark shots; the ink stroke anchors contrast.
+      const fillHex = isActive ? '#FFE45C' : isKeyword ? accentColor : isDialogue ? '#FEF08A' : '#FFFFFF';
 
-    ctx.save();
-    ctx.translate(cx, centerY);
-    ctx.scale(scaleFit * popScale, scaleFit * popScale);
-    ctx.textAlign = 'center';
+      ctx.save();
+      ctx.translate(cx, lineY);
+      ctx.scale(scaleFit * popScale, scaleFit * popScale);
+      ctx.textAlign = 'center';
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 5;
-    ctx.strokeStyle = INK_HEX;
-    ctx.lineWidth = Math.max(10, Math.round(baseFontSize * 0.22));
-    ctx.strokeText(word, 0, 0);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.strokeStyle = INK_HEX;
+      ctx.lineWidth = Math.max(2, Math.round(baseFontSize * 0.1));
+      ctx.strokeText(word, 0, 0);
 
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = fillHex;
-    ctx.fillText(word, 0, 0);
-    ctx.restore();
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = fillHex;
+      ctx.fillText(word, 0, 0);
+      ctx.restore();
 
-    cursorX += wScaled + gap * scaleFit;
+      cursorX += wScaled + gap * scaleFit;
+    }
   }
 
   ctx.restore();

@@ -382,6 +382,16 @@ export interface CaptionChunkV7 {
   accentColor?: string;
 }
 
+export interface AudioTimelineEntryV7 {
+  beat_id: string | number;
+  speech_start: number;
+  speech_end: number;
+  pause_after: number;
+  total_duration: number;
+  text?: string;
+  speaker_id?: string | null;
+}
+
 export interface BeatV7 {
   beatId: string;
   beatIndex: number;
@@ -457,6 +467,44 @@ export interface BeatV7 {
   rmsEnvelope?: number[];
 }
 
+export type AssetTypeV7 = 'bg_plate' | 'prop_25d' | 'hero_glb';
+
+/**
+ * Optional Phase 3B external asset entry attached to a Storyboard V7.
+ * Accepts both the camelCase pipeline `/pipeline/runs/{id}` asset summary and
+ * snake_case `02_assets.json` result fields for frictionless wiring.
+ */
+export interface StoryboardAssetV7 {
+  assetId?: string;
+  asset_id?: string;
+  assetType?: AssetTypeV7 | string;
+  asset_type?: string;
+  status?: string;
+  url?: string | null;
+  assetUrl?: string | null;
+  artifactUrl?: string | null;
+  artifact_url?: string | null;
+  depthMapUrl?: string | null;
+  depth_map_url?: string | null;
+  provider?: string | null;
+  workflowOrModel?: string | null;
+  workflow_or_model?: string | null;
+  licenseNote?: string | null;
+  license_note?: string | null;
+  checksum?: string | null;
+  depthMapChecksum?: string | null;
+  zoneId?: string | null;
+  zone_id?: string | null;
+  position?: [number, number, number];
+  rotationY?: number;
+  height?: number;
+  scale?: number | [number, number, number];
+  billboard?: boolean;
+  visibleBeatIds?: string[];
+  metadata?: Record<string, unknown>;
+  warning?: Record<string, unknown> | string | null;
+}
+
 export interface StoryboardV7 {
   version: string;
   engine: 'v7_3d_hybrid';
@@ -470,15 +518,20 @@ export interface StoryboardV7 {
   fps?: number;
   width?: number;
   height?: number;
+  aspectRatio?: '9:16' | '16:9' | '1:1' | string;
   totalDurationSec?: number;
   totalFrames?: number;
   expectedVoiceEndSec?: number | null;
+  actualDurationSec?: number | null;
+  audioTimeline?: AudioTimelineEntryV7[];
   audioUrl?: string | null;
   audioSpeechHash?: string | null;
   showCaptions?: boolean;
   world: { zones: ZoneV7[] };
   cast: CastMemberV7[];
   beats: BeatV7[];
+  /** Optional Phase 3B 2.5D/3D asset layer entries (`bg_plate`, `prop_25d`, `hero_glb`). */
+  assets?: StoryboardAssetV7[];
 }
 
 export interface DebugStateV7 {

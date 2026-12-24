@@ -19,8 +19,21 @@ import {
   addToonOutline,
   createToonMaterial,
   DisposableBag,
+  getThreeBandToonGradient,
+  LOOK_DEV_PALETTES,
+  LOOK_DEV_STYLE,
   seededRand,
+  type LookDevMoodV7,
 } from './toonMaterials';
+
+/**
+ * Floor/ground apron extending toward +Z (camera side). Staged portrait framing backs
+ * the camera far behind the authored room/corridor depth; without this apron the frame
+ * bottom exposes the bare sky/background colour.
+ */
+const FLOOR_FRONT_APRON = 80;
+/** Symmetric horizon ground span (within sky dome radius 90) for open_horizon. */
+const OPEN_GROUND_SPAN = 180;
 
 export interface BuiltTopologyV7 {
   group: THREE.Group;
@@ -31,6 +44,10 @@ export interface BuiltTopologyV7 {
     lerpT: number,
     timeSec: number
   ) => { fogColor: string; fogDensity: number; bgColor: string; starfieldOpacity: number };
+  applyLookDevLighting: (options: {
+    mood: LookDevMoodV7;
+    cameraPosition: THREE.Vector3;
+  }) => void;
 }
 
 interface DynamicSkyHandle {
@@ -440,6 +457,18 @@ export function buildZoneTopologyV7(
 
   const groundType = String(zone.environment?.groundType || (topo as any).groundType || '');
 
+  const corridorBays = Math.max(3, topo.bayCount || 6);
+  const corridorBayLen = Math.max(1.8, topo.bayLength || 3.4);
+  const corridorTotalLen = corridorBays * corridorBayLen;
+  const floorTextSpan =
+    topo.type === 'corridor_tunnel'
+      ? corridorTotalLen + 8 + FLOOR_FRONT_APRON * 0.5
+      : topo.type === 'enclosed_box' || topo.type === 'windowed_interior'
+        ? D + FLOOR_FRONT_APRON * 0.5
+        : topo.type === 'open_horizon'
+          ? OPEN_GROUND_SPAN
+          : D;
+
   // Floor & Wall materials
   const floorMat = createToonMaterial(topo.floorSurface?.baseColor || '#8B8177', bag, {
     surface: topo.floorSurface || {
@@ -450,7 +479,7 @@ export function buildZoneTopologyV7(
     },
     svgCache,
     repeatX: Math.max(2, Math.round(W / 4)),
-    repeatY: Math.max(2, Math.round(D / 4)),
+    repeatY: Math.max(2, Math.round(floorTextSpan / 4)),
   });
   const wallMat = createToonMaterial(topo.wallSurface?.baseColor || '#77716B', bag, {
     surface: topo.wallSurface || {
@@ -465,10 +494,11 @@ export function buildZoneTopologyV7(
   });
 
   if (topo.type === 'enclosed_box') {
-    // Floor
-    const floorGeo = bag.trackGeometry(new THREE.PlaneGeometry(W, D));
+    // Floor extends forward (+Z) so a back-off staged camera never exposes a bare bottom edge.
+    const floorGeo = bag.trackGeometry(new THREE.PlaneGeometry(W, D + FLOOR_FRONT_APRON));
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
+    floor.position.z = FLOOR_FRONT_APRON / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
@@ -559,8 +589,10 @@ export function buildZoneTopologyV7(
       group.add(archMesh);
     }
   } else if (topo.type === 'open_horizon') {
-    const segs = topo.groundStyle === 'rolling_hills' ? 32 : 8;
-    const gGeo = bag.trackGeometry(new THREE.PlaneGeometry(140, 140, segs, segs));
+    const segs = topo.groundStyle === 'rolling_hills' ? 40 : 8;
+    const gGeo = bag.trackGeometry(
+      new THREE.PlaneGeometry(OPEN_GROUND_SPAN, OPEN_GROUND_SPAN, segs, segs)
+    );
     if (topo.groundStyle === 'rolling_hills') {
       const pos = gGeo.attributes.position;
       const amp = Math.max(0.6, topo.heightNoise || 1.2);
@@ -581,12 +613,16 @@ export function buildZoneTopologyV7(
     group.add(ground);
 
     if (topo.groundStyle === 'road_marked') {
+      const roadLength = OPEN_GROUND_SPAN;
       const roadMat = createToonMaterial('#334155', bag, {
         surface: { pattern: 'road_asphalt', baseColor: '#334155', accentColor: '#FACC15', scale: 1.0 },
         repeatX: 1,
-        repeatY: 16,
+        repeatY: Math.max(16, Math.round((16 * roadLength) / 120)),
       });
-      const road = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(8.5, 120)), roadMat);
+      const road = new THREE.Mesh(
+        bag.trackGeometry(new THREE.PlaneGeometry(8.5, roadLength)),
+        roadMat
+      );
       road.rotation.x = -Math.PI / 2;
       road.position.y = 0.02;
       road.receiveShadow = true;
@@ -632,7 +668,17 @@ export function buildZoneTopologyV7(
       oceanTex.wrapT = THREE.RepeatWrapping;
       oceanTex.repeat.set(6, 2);
       oceanTex.colorSpace = THREE.SRGBColorSpace;
-      const oceanMat = bag.trackMaterial(new THREE.MeshToonMaterial({ map: oceanTex }));
+      const oceanMat = bag.trackMaterial(
+        new THREE.MeshToonMaterial({
+          map: oceanTex,
+          gradientMap: getThreeBandToonGradient(),
+          emissive: new THREE.Color(isLake ? '#0F766E' : '#0369A1'),
+          emissiveIntensity: 0.05,
+          polygonOffset: true,
+          polygonOffsetFactor: 1.1,
+          polygonOffsetUnits: 1.1,
+        })
+      );
       const oceanPlane = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(160, 88)), oceanMat);
       oceanPlane.rotation.x = -Math.PI / 2;
       oceanPlane.position.set(0, 0.03, isLake ? -34 : -50);
@@ -668,12 +714,14 @@ export function buildZoneTopologyV7(
       group.add(buildHorizonSilhouette(topo.horizonProfile || 'mountains', atmo, bag));
     }
   } else if (topo.type === 'corridor_tunnel') {
-    const bays = Math.max(3, topo.bayCount || 6);
-    const bayLen = Math.max(1.8, topo.bayLength || 3.4);
-    const totalLen = bays * bayLen;
-    const floor = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, totalLen + 8)), floorMat);
+    const bays = corridorBays;
+    const bayLen = corridorBayLen;
+    const totalLen = corridorTotalLen;
+    // Extend the corridor floor forward (+Z) while keeping the authored deep end fixed.
+    const floorLength = totalLen + 8 + FLOOR_FRONT_APRON;
+    const floor = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, floorLength)), floorMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.z = -totalLen * 0.35;
+    floor.position.z = -totalLen * 0.35 + FLOOR_FRONT_APRON / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
@@ -782,8 +830,12 @@ export function buildZoneTopologyV7(
   } else if (topo.type === 'windowed_interior') {
     // Generic interior: data-authored openings are respected. Without them, use a
     // broad flat architectural window (never an aircraft porthole or cabin props).
-    const floor = new THREE.Mesh(bag.trackGeometry(new THREE.PlaneGeometry(W, D)), floorMat);
+    const floor = new THREE.Mesh(
+      bag.trackGeometry(new THREE.PlaneGeometry(W, D + FLOOR_FRONT_APRON)),
+      floorMat
+    );
     floor.rotation.x = -Math.PI / 2;
+    floor.position.z = FLOOR_FRONT_APRON / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
@@ -811,30 +863,48 @@ export function buildZoneTopologyV7(
     updaters.push((t) => particles.update(t));
   }
 
-  // Dedicated zone lighting rig (Directional + Hemisphere + Fill)
+  // Look-Dev 2.5D lighting rig: palette-split Key + Hemisphere/Fill + camera-relative Rim
   const sunDir = atmo.sunDirection || [8, 14, 10];
-  const sun = new THREE.DirectionalLight(new THREE.Color(atmo.sunColor || '#FFFBEB'), atmo.sunIntensity ?? 1.6);
+  const baseSunColor = new THREE.Color(atmo.sunColor || '#FFFBEB');
+  const baseHemiSkyColor = new THREE.Color(atmo.hemiSkyColor || '#E0F2FE');
+  const baseHemiGroundColor = new THREE.Color(atmo.hemiGroundColor || '#475569');
+  const sun = new THREE.DirectionalLight(baseSunColor.clone(), atmo.sunIntensity ?? 1.6);
+  sun.name = '__lookdev_key_light';
   sun.position.set(sunDir[0], sunDir[1], sunDir[2]);
   sun.castShadow = true;
-  sun.shadow.mapSize.width = 2048;
-  sun.shadow.mapSize.height = 2048;
+  const previewShadowPx = LOOK_DEV_STYLE.shadowMapPx.preview;
+  sun.shadow.mapSize.width = previewShadowPx;
+  sun.shadow.mapSize.height = previewShadowPx;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 45;
   sun.shadow.camera.left = -14;
   sun.shadow.camera.right = 14;
   sun.shadow.camera.top = 14;
   sun.shadow.camera.bottom = -14;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.025;
   group.add(sun);
 
   const hemi = new THREE.HemisphereLight(
-    new THREE.Color(atmo.hemiSkyColor || '#E0F2FE'),
-    new THREE.Color(atmo.hemiGroundColor || '#475569'),
+    baseHemiSkyColor.clone(),
+    baseHemiGroundColor.clone(),
     0.88
   );
+  hemi.name = '__lookdev_hemi_light';
   group.add(hemi);
 
-  const rim = new THREE.DirectionalLight(0xfff7ed, 0.35);
+  // Shadow-palette fill light keeps dark sides colored (never crushed black).
+  const fill = new THREE.DirectionalLight(
+    new THREE.Color(LOOK_DEV_PALETTES.day_dramatic.shadowHex),
+    0.34
+  );
+  fill.name = '__lookdev_fill_light';
+  fill.position.set(-sunDir[0] * 0.75, Math.max(3.5, sunDir[1] * 0.35), -sunDir[2] * 0.25 + 4);
+  group.add(fill);
+
+  // Camera-relative rim light separates 2D ink characters from the 3D background.
+  const rim = new THREE.DirectionalLight(0xfff7ed, 0.42);
+  rim.name = '__lookdev_rim_light';
   rim.position.set(-sunDir[0] * 0.7, 6, -sunDir[2] * 0.7);
   group.add(rim);
 
@@ -895,9 +965,11 @@ export function buildZoneTopologyV7(
     const curFog = fromFog + (toFog - fromFog) * t;
 
     skyHandle.redraw(curTop, curHor, curBot, curStar, timeSec);
-    sun.intensity = curSun;
-    hemi.intensity = curAmb;
-    rim.intensity = Math.max(0.12, curAmb * 0.4);
+    // Keep faces luminous: slightly lower key, lifted hemi/fill/rim so shadows stay painted.
+    sun.intensity = curSun * 0.88;
+    hemi.intensity = Math.max(0.42, curAmb * 0.84);
+    fill.intensity = 0.30 + curAmb * 0.14;
+    rim.intensity = 0.34 + curAmb * 0.20;
 
     return {
       fogColor: curHor,
@@ -907,11 +979,53 @@ export function buildZoneTopologyV7(
     };
   };
 
+  const paletteKeyColor = new THREE.Color();
+  const paletteShadowColor = new THREE.Color();
+  const rimWhite = new THREE.Color('#FFFFFF');
+  const tempDir = new THREE.Vector3();
+
+  const applyLookDevLighting = (options: {
+    mood: LookDevMoodV7;
+    cameraPosition: THREE.Vector3;
+  }) => {
+    const mood = options.mood || 'day_dramatic';
+    const palette = LOOK_DEV_PALETTES[mood] || LOOK_DEV_PALETTES.day_dramatic;
+    paletteKeyColor.set(palette.keyHex);
+    paletteShadowColor.set(palette.shadowHex);
+
+    // Palette split: warm/cool key + tinted shadow fill (day_dramatic / night_noir).
+    sun.color.copy(baseSunColor).lerp(paletteKeyColor, 0.58);
+    hemi.color.copy(baseHemiSkyColor).lerp(paletteKeyColor, 0.16);
+    hemi.groundColor.copy(baseHemiGroundColor).lerp(paletteShadowColor, 0.5);
+    fill.color.copy(paletteShadowColor);
+    rim.color.copy(paletteKeyColor).lerp(rimWhite, 0.28);
+
+    const cam = options.cameraPosition || tempDir.set(0, 3, 8);
+    const cx = Number.isFinite(cam.x) ? cam.x : 0;
+    const cy = Number.isFinite(cam.y) ? cam.y : 3;
+    const cz = Number.isFinite(cam.z) ? cam.z : 8;
+
+    // Fill comes from camera-left / opposite key, low angle, no shadow.
+    tempDir.set(
+      -cx * 0.55 - sunDir[0] * 0.45,
+      Math.max(3.2, cy * 0.45),
+      -cz * 0.35 - sunDir[2] * 0.25
+    );
+    if (tempDir.lengthSq() < 1e-4) tempDir.set(-6, 6, 4);
+    fill.position.copy(tempDir.normalize().multiplyScalar(14));
+
+    // Rim stays behind the subject opposite the camera for a crisp edge highlight.
+    tempDir.set(-cx, Math.max(4.5, cy * 0.55 + 2.4), -cz);
+    if (tempDir.lengthSq() < 1e-4) tempDir.set(-4, 6, -8);
+    rim.position.copy(tempDir.normalize().multiplyScalar(16));
+  };
+
   return {
     group,
     update: (localTimeSec: number, beatNorm: number) => {
       for (const fn of updaters) fn(localTimeSec, beatNorm);
     },
     applyEnvironment,
+    applyLookDevLighting,
   };
 }

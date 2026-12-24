@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "v7_comfy_workflow_template_v1",
+  "assetType": "hero_glb",
+  "description": "Reference optional hero mesh export: image concept + Hunyuan3D 2.1 image-to-3D slot saving a binary .glb.",
+  "workflow": {
+    "1": {
+      "class_type": "CheckpointLoaderSimple",
+      "inputs": {
+        "ckpt_name": "replace_with_your_checkpoint.safetensors"
+      }
+    },
+    "2": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "hero 2.5D prop concept, clean silhouette, painted texture, orthographic-friendly, plain background",
+        "clip": ["1", 1]
+      }
+    },
+    "3": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "text": "cluttered scene, text, watermark, cropped silhouette",
+        "clip": ["1", 2]
+      }
+    },
+    "4": {
+      "class_type": "EmptyLatentImage",
+      "inputs": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      }
+    },
+    "5": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": 0,
+        "steps": 24,
+        "cfg": 6.5,
+        "sampler_name": "dpmpp_2m",
+        "scheduler": "karras",
+        "positive": ["2", 0],
+        "negative": ["3", 0],
+        "latent_image": ["4", 0],
+        "denoise": 1.0
+      }
+    },
+    "6": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": ["5", 0],
+        "vae": ["1", 2]
+      }
+    },
+    "7": {
+      "class_type": "Hunyuan3D21Conditioning",
+      "inputs": {
+        "image": ["6", 0],
+        "prompt": ["2", 0]
+      }
+    },
+    "8": {
+      "class_type": "Hunyuan3D21Generate",
+      "inputs": {
+        "conditioning": ["7", 0],
+        "seed": ["5", 0]
+      }
+    },
+    "9": {
+      "class_type": "SaveGLB",
+      "inputs": {
+        "filename_prefix": "v7_hero_glb",
+        "mesh": ["8", 0]
+      }
+    }
+  },
+  "mapping": {
+    "prompt": { "node_id": "2", "input": "text" },
+    "negative_prompt": { "node_id": "3", "input": "text" },
+    "width": { "node_id": "4", "input": "width" },
+    "height": { "node_id": "4", "input": "height" },
+    "seed": { "node_id": "5", "input": "seed" },
+    "filename_prefix": { "node_id": "9", "input": "filename_prefix" }
+  },
+  "outputs": {
+    "artifact": { "node_id": "9", "output": "glb" }
+  },
+  "slotNotes": {
+    "mesh": "Optional 3D export slot: replace nodes 7-9 with actual Hunyuan3D 2.1 (or compatible) nodes installed in ComfyUI. Save node must write a binary .glb with magic 'glTF'.",
+    "outputKey": "If your exporter reports files under another output key (files/3d/gltf), update outputs.artifact.node_id/output or omit outputs to auto-pick the first .glb file."
+  }
+}

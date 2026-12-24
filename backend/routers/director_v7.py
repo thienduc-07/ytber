@@ -45,6 +45,7 @@ from backend.director_v7.audio_pipeline import (
 )
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
 from backend.director_v7.aspect import resolve_v7_render_dimensions
+from backend.director_v7.asset_provider import build_asset_provider_from_env
 from backend.director_v7.pipeline import (
     QA_REPORT_FILENAME,
     PipelineError,
@@ -1337,6 +1338,7 @@ def _build_v7_pipeline(*, strict_assets: bool = False) -> V7Pipeline:
     return V7Pipeline(
         runs_dir=_v7_pipeline_runs_dir(),
         stage_handlers={"render": _v7_pipeline_dry_run_render},
+        provider=build_asset_provider_from_env(),
         strict_assets=bool(strict_assets),
     )
 

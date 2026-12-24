@@ -530,7 +530,8 @@ def test_asset_provider_skeleton_defaults_and_comfy_config_never_call_network(tm
     result = service.resolve(request)
     assert result.status == "missing"
     assert result.provider == "comfyui"
-    assert result.warning["code"] == "ASSET_PROVIDER_NOT_IMPLEMENTED"
+    # Phase 3B: configured workflow name 'alley_v1' is missing -> structured missing warning, no network.
+    assert result.warning["code"] == "COMFYUI_WORKFLOW_MISSING"
     assert result.warning["workflow_or_model"] == "alley_v1"
     assert result.warning["license_note"] == "Local Comfy workflow test"
     assert result.artifact_path is None

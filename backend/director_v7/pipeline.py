@@ -33,8 +33,8 @@ from backend.director_v7.asset_provider import (
     AssetProvider,
     AssetRequest,
     AssetService,
+    build_asset_provider_from_env,
     build_asset_warning,
-    create_asset_provider_from_env,
 )
 from backend.director_v7.renderer import (
     _check_frontend_dist_freshness,
@@ -516,7 +516,7 @@ class V7Pipeline:
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.cache_dir = Path(cache_dir) if cache_dir is not None else (self.runs_dir / "_asset_cache")
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self.provider = provider if provider is not None else create_asset_provider_from_env()
+        self.provider = provider if provider is not None else build_asset_provider_from_env()
         self.asset_service = AssetService(self.cache_dir, provider=self.provider)
         self.stage_handlers = self._normalize_stage_handlers(stage_handlers or {})
         self.freshness_checker = freshness_checker or _check_frontend_dist_freshness

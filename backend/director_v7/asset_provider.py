@@ -12,11 +12,17 @@ Default provider is `NullAssetProvider` / `DisabledAssetProvider`: a cache miss 
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
 import re
 import shutil
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -45,6 +51,35 @@ ASSET_STATUS_MISSING = "missing"
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _GLB_SIGNATURE = b"glTF"
+_COMFY_DEFAULT_WORKFLOW_DIR = (
+    Path(__file__).resolve().parents[1] / "assets" / "comfy_workflows"
+)
+_COMFY_DEFAULT_WORKFLOWS: Dict[str, str] = {
+    "bg_plate": "bg_plate.template.json",
+    "prop_25d": "prop_25d.template.json",
+    "hero_glb": "hero_glb.template.json",
+}
+_COMFY_TRUTHY = {"1", "true", "yes", "on"}
+_COMFY_DEFAULT_MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024
+_COMFY_JSON_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _first_env(source: Mapping[str, str], *names: str, default: str = "") -> str:
+    for name in names:
+        value = source.get(name)
+        if value is not None and str(value).strip() != "":
+            return str(value).strip()
+    return default
+
+
+class _ComfyFailure(RuntimeError):
+    """Structured internal failure mapped to a `missing` AssetResult warning."""
+
+    def __init__(self, code: str, message: str, details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = dict(details or {})
 
 
 def _now_iso() -> str:
@@ -379,21 +414,28 @@ class NullAssetProvider(DisabledAssetProvider):
 @dataclass
 class ComfyAssetProviderConfig:
     """
-    Environment config skeleton for the future `ComfyAssetProvider` HTTP client (Phase 3B).
+    Phase 3B ComfyUI HTTP client configuration (stdlib `urllib` only, no network here).
 
-    Phase 2B never sends any network request.  Read only env vars:
-      - V7_ASSET_PROVIDER=null|disabled|comfyui
-      - V7_COMFYUI_BASE_URL (fallback COMFYUI_BASE_URL)
-      - V7_COMFYUI_API_KEY (fallback COMFYUI_API_KEY)
-      - V7_COMFYUI_TIMEOUT_SEC
-      - V7_COMFYUI_WORKFLOWS (JSON map or `type=workflow,type=workflow`)
-      - V7_COMFYUI_LICENSE_NOTE
+    Supported env vars (bare names are canonical; `V7_*` aliases stay supported):
+      - ASSET_PROVIDER=disabled|null|comfyui (also V7_ASSET_PROVIDER)
+      - COMFYUI_BASE_URL (fallback V7_COMFYUI_BASE_URL)
+      - COMFYUI_API_KEY (optional Bearer auth; fallback V7_COMFYUI_API_KEY)
+      - COMFYUI_WORKFLOW_DIR (folder containing workflow JSON + mapping)
+      - COMFYUI_TIMEOUT_SEC (overall submit + poll + download budget)
+      - COMFYUI_OFFLINE=1 blocks every network call (safe CI / tests)
+      - COMFYUI_WORKFLOWS (JSON map or `type=workflow,type=workflow`)
+      - COMFYUI_LICENSE_NOTE (provenance note persisted with every asset)
     """
 
     enabled: bool = False
     base_url: str = ""
     api_key: str = ""
     timeout_sec: float = 120.0
+    poll_interval_sec: float = 1.0
+    max_retries: int = 2
+    max_download_bytes: int = _COMFY_DEFAULT_MAX_DOWNLOAD_BYTES
+    offline: bool = False
+    workflow_dir: str = field(default_factory=lambda: str(_COMFY_DEFAULT_WORKFLOW_DIR))
     workflows: Dict[str, str] = field(default_factory=dict)
     license_note: str = "ComfyUI workflow/model — kiểm tra license thương mại trước khi phát hành."
     provider_name: str = "comfyui"
@@ -401,24 +443,54 @@ class ComfyAssetProviderConfig:
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "ComfyAssetProviderConfig":
         source: Mapping[str, str] = os.environ if env is None else env
-        backend = str(source.get("V7_ASSET_PROVIDER") or source.get("V7_ASSET_BACKEND") or "").strip().lower()
+        backend = _first_env(
+            source,
+            "ASSET_PROVIDER",
+            "V7_ASSET_PROVIDER",
+            "V7_ASSET_BACKEND",
+        ).lower()
         enabled = backend in ("comfyui", "comfy", "comfy_http")
-        base_url = str(
-            source.get("V7_COMFYUI_BASE_URL")
-            or source.get("COMFYUI_BASE_URL")
-            or ""
-        ).strip()
-        api_key = str(
-            source.get("V7_COMFYUI_API_KEY")
-            or source.get("COMFYUI_API_KEY")
-            or ""
-        ).strip()
+        base_url = _first_env(source, "COMFYUI_BASE_URL", "V7_COMFYUI_BASE_URL")
+        api_key = _first_env(source, "COMFYUI_API_KEY", "V7_COMFYUI_API_KEY")
+        offline = _first_env(
+            source, "COMFYUI_OFFLINE", "V7_COMFYUI_OFFLINE", default="0"
+        ).lower() in _COMFY_TRUTHY
+        raw_timeout = _first_env(
+            source, "COMFYUI_TIMEOUT_SEC", "V7_COMFYUI_TIMEOUT_SEC", default="120"
+        )
         try:
-            timeout_sec = max(1.0, float(source.get("V7_COMFYUI_TIMEOUT_SEC") or 120.0))
+            timeout_sec = max(0.05, float(raw_timeout))
         except ValueError:
             timeout_sec = 120.0
+        raw_poll = _first_env(
+            source, "COMFYUI_POLL_INTERVAL_SEC", "V7_COMFYUI_POLL_INTERVAL_SEC", default="1.0"
+        )
+        try:
+            poll_interval_sec = max(0.01, float(raw_poll))
+        except ValueError:
+            poll_interval_sec = 1.0
+        raw_retries = _first_env(
+            source, "COMFYUI_MAX_RETRIES", "V7_COMFYUI_MAX_RETRIES", default="2"
+        )
+        try:
+            max_retries = max(0, min(5, int(raw_retries)))
+        except ValueError:
+            max_retries = 2
+        raw_max_mb = _first_env(
+            source, "COMFYUI_MAX_DOWNLOAD_MB", "V7_COMFYUI_MAX_DOWNLOAD_MB", default="128"
+        )
+        try:
+            max_download_bytes = max(1024, int(float(raw_max_mb) * 1024 * 1024))
+        except ValueError:
+            max_download_bytes = _COMFY_DEFAULT_MAX_DOWNLOAD_BYTES
+        workflow_dir = _first_env(
+            source,
+            "COMFYUI_WORKFLOW_DIR",
+            "V7_COMFYUI_WORKFLOW_DIR",
+            default=str(_COMFY_DEFAULT_WORKFLOW_DIR),
+        )
         workflows: Dict[str, str] = {}
-        raw_workflows = str(source.get("V7_COMFYUI_WORKFLOWS") or "").strip()
+        raw_workflows = _first_env(source, "COMFYUI_WORKFLOWS", "V7_COMFYUI_WORKFLOWS")
         if raw_workflows:
             if raw_workflows.startswith("{"):
                 try:
@@ -440,14 +512,22 @@ class ComfyAssetProviderConfig:
                         workflows[_normalize_asset_type(key)] = value.strip()
                     except ValueError:
                         continue
-        license_note = str(
-            source.get("V7_COMFYUI_LICENSE_NOTE") or cls.license_note
-        ).strip()
+        license_note = _first_env(
+            source,
+            "COMFYUI_LICENSE_NOTE",
+            "V7_COMFYUI_LICENSE_NOTE",
+            default=cls.license_note,
+        )
         return cls(
             enabled=enabled,
             base_url=base_url,
             api_key=api_key,
             timeout_sec=timeout_sec,
+            poll_interval_sec=poll_interval_sec,
+            max_retries=max_retries,
+            max_download_bytes=max_download_bytes,
+            offline=offline,
+            workflow_dir=workflow_dir,
             workflows=workflows,
             license_note=license_note,
         )
@@ -462,18 +542,713 @@ class ComfyAssetProviderConfig:
             "base_url": self.base_url,
             "apiKeyConfigured": bool(self.api_key),
             "timeout_sec": self.timeout_sec,
+            "poll_interval_sec": self.poll_interval_sec,
+            "max_retries": self.max_retries,
+            "max_download_bytes": self.max_download_bytes,
+            "offline": bool(self.offline),
+            "workflow_dir": self.workflow_dir,
             "workflows": dict(self.workflows),
             "license_note": self.license_note,
         }
 
 
+def _comfy_workflow_display_name(
+    config: ComfyAssetProviderConfig, asset_type: str
+) -> str:
+    configured = (config.workflows.get(asset_type) or "").strip()
+    if configured:
+        return configured
+    return _COMFY_DEFAULT_WORKFLOWS.get(asset_type, f"{asset_type}.template.json")
+
+
+def _resolve_comfy_workflow_path(
+    config: ComfyAssetProviderConfig, asset_type: str
+) -> Tuple[Path, str]:
+    workflow_dir = Path(config.workflow_dir).expanduser()
+    configured = (config.workflows.get(asset_type) or "").strip()
+    if configured:
+        names = [configured]
+        if not configured.lower().endswith(".json"):
+            names.extend([f"{configured}.json", f"{configured}.template.json"])
+    else:
+        default_name = _COMFY_DEFAULT_WORKFLOWS.get(
+            asset_type, f"{asset_type}.template.json"
+        )
+        names = [default_name, f"{asset_type}.json"]
+    candidates: List[Path] = []
+    seen = set()
+    for name in names:
+        raw_path = Path(name).expanduser()
+        options = (
+            [raw_path]
+            if raw_path.is_absolute()
+            else [
+                workflow_dir / raw_path,
+                Path.cwd() / raw_path,
+                Path.cwd() / "backend" / "assets" / "comfy_workflows" / raw_path,
+            ]
+        )
+        for option in options:
+            key = str(option)
+            if key not in seen:
+                seen.add(key)
+                candidates.append(option)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate, (configured or candidate.name)
+    raise _ComfyFailure(
+        "COMFYUI_WORKFLOW_MISSING",
+        f"Không tìm thấy workflow JSON cho '{asset_type}' "
+        f"({configured or 'mặc định'}). Không gọi network, không tạo asset giả.",
+        details={
+            "assetType": asset_type,
+            "workflow": configured or _comfy_workflow_display_name(config, asset_type),
+            "workflowDir": str(workflow_dir),
+            "searched": [str(p) for p in candidates[:8]],
+        },
+    )
+
+
+def _load_comfy_workflow_bundle(path: Path, asset_type: str) -> Dict[str, Any]:
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        raise _ComfyFailure(
+            "COMFYUI_WORKFLOW_INVALID",
+            f"Không đọc được workflow '{path}': {exc}",
+            details={"workflowPath": str(path)},
+        ) from exc
+    try:
+        data = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _ComfyFailure(
+            "COMFYUI_WORKFLOW_INVALID",
+            f"Workflow '{path}' không phải JSON hợp lệ: {exc}",
+            details={"workflowPath": str(path)},
+        ) from exc
+    if not isinstance(data, dict):
+        raise _ComfyFailure(
+            "COMFYUI_WORKFLOW_INVALID",
+            f"Workflow '{path}' phải là JSON object (ComfyUI API format).",
+            details={"workflowPath": str(path)},
+        )
+    mapping_raw: Any
+    outputs_raw: Any
+    prompt_extra: Any
+    if isinstance(data.get("workflow"), dict):
+        workflow_raw = data["workflow"]
+        mapping_raw = (
+            data.get("mapping")
+            or data.get("bindings")
+            or data.get("_v7_mapping")
+            or {}
+        )
+        outputs_raw = (
+            data.get("outputs")
+            or data.get("outputMapping")
+            or data.get("_v7_outputs")
+            or {}
+        )
+        prompt_extra = (
+            data.get("prompt_extra")
+            or data.get("promptExtra")
+            or data.get("_v7_prompt_extra")
+            or {}
+        )
+    else:
+        workflow_raw = {
+            str(key): value
+            for key, value in data.items()
+            if not str(key).startswith("_")
+        }
+        mapping_raw = data.get("_v7_mapping") or data.get("_v7_bindings") or {}
+        outputs_raw = data.get("_v7_outputs") or {}
+        prompt_extra = data.get("_v7_prompt_extra") or {}
+
+    companion_candidates = [path.with_name(path.stem + ".mapping.json")]
+    if path.name.endswith(".template.json"):
+        companion_candidates.append(
+            path.with_name(path.name[: -len(".template.json")] + ".mapping.json")
+        )
+    for companion in companion_candidates:
+        if not companion.is_file() or companion.resolve() == path.resolve():
+            continue
+        try:
+            comp_data = json.loads(companion.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise _ComfyFailure(
+                "COMFYUI_WORKFLOW_INVALID",
+                f"Mapping companion '{companion}' không hợp lệ: {exc}",
+                details={"workflowPath": str(path), "mappingPath": str(companion)},
+            ) from exc
+        if isinstance(comp_data, dict):
+            comp_map = comp_data.get("mapping") or comp_data.get("bindings") or {}
+            comp_out = comp_data.get("outputs") or comp_data.get("outputMapping") or {}
+            if isinstance(comp_map, dict):
+                mapping_raw = {
+                    **comp_map,
+                    **(mapping_raw if isinstance(mapping_raw, dict) else {}),
+                }
+            if isinstance(comp_out, dict):
+                outputs_raw = {
+                    **comp_out,
+                    **(outputs_raw if isinstance(outputs_raw, dict) else {}),
+                }
+        break
+
+    if not isinstance(workflow_raw, dict) or not workflow_raw:
+        raise _ComfyFailure(
+            "COMFYUI_WORKFLOW_INVALID",
+            f"Workflow '{path}' không có node API-format nào.",
+            details={"workflowPath": str(path)},
+        )
+    workflow: Dict[str, Any] = {}
+    for node_id, node in workflow_raw.items():
+        nid = str(node_id)
+        if nid.startswith("_"):
+            continue
+        if not isinstance(node, dict):
+            raise _ComfyFailure(
+                "COMFYUI_WORKFLOW_INVALID",
+                f"Node '{nid}' trong workflow '{path}' phải là object.",
+                details={"workflowPath": str(path), "nodeId": nid},
+            )
+        inputs = node.get("inputs")
+        if inputs is None:
+            inputs = {}
+        if not isinstance(inputs, dict):
+            raise _ComfyFailure(
+                "COMFYUI_WORKFLOW_INVALID",
+                f"Node '{nid}' thiếu object 'inputs' hợp lệ.",
+                details={"workflowPath": str(path), "nodeId": nid},
+            )
+        node_copy = copy.deepcopy(node)
+        node_copy["inputs"] = copy.deepcopy(inputs)
+        workflow[nid] = node_copy
+    if not workflow:
+        raise _ComfyFailure(
+            "COMFYUI_WORKFLOW_INVALID",
+            f"Workflow '{path}' rỗng sau khi lọc metadata.",
+            details={"workflowPath": str(path)},
+        )
+    return {
+        "workflow": workflow,
+        "mapping": dict(mapping_raw) if isinstance(mapping_raw, dict) else {},
+        "outputs": dict(outputs_raw) if isinstance(outputs_raw, dict) else {},
+        "prompt_extra": (
+            dict(prompt_extra) if isinstance(prompt_extra, dict) else {}
+        ),
+        "sha256": _sha256_bytes(raw_bytes),
+        "path": str(path),
+    }
+
+
+def _normalize_comfy_bindings(
+    field: str, spec: Any
+) -> List[Tuple[str, str, Any]]:
+    bindings: List[Tuple[str, str, Any]] = []
+    if spec is None:
+        return bindings
+    if isinstance(spec, str):
+        text = spec.strip()
+        if "." not in text:
+            raise _ComfyFailure(
+                "COMFYUI_WORKFLOW_INVALID",
+                f"Mapping '{field}' dạng chuỗi phải là '<node_id>.<input_key>' (nhận {spec!r}).",
+                details={"field": field, "mapping": spec},
+            )
+        node_id, input_key = text.split(".", 1)
+        bindings.append((node_id.strip(), input_key.strip(), None))
+        return bindings
+    if isinstance(spec, dict):
+        if (
+            isinstance(spec.get("bindings"), list)
+            and not any(k in spec for k in ("node_id", "nodeId", "node"))
+        ):
+            default = spec.get("default", spec.get("value"))
+            for item in spec["bindings"]:
+                for node_id, input_key, item_default in _normalize_comfy_bindings(
+                    field, item
+                ):
+                    bindings.append(
+                        (
+                            node_id,
+                            input_key,
+                            item_default if item_default is not None else default,
+                        )
+                    )
+            return bindings
+        node_id = spec.get("node_id") or spec.get("nodeId") or spec.get("node")
+        input_key = (
+            spec.get("input")
+            or spec.get("input_key")
+            or spec.get("inputKey")
+            or spec.get("key")
+            or spec.get("field")
+        )
+        if node_id is None or input_key is None:
+            raise _ComfyFailure(
+                "COMFYUI_WORKFLOW_INVALID",
+                f"Mapping '{field}' thiếu node_id/input.",
+                details={"field": field, "mapping": spec},
+            )
+        default = spec.get("default", spec.get("value"))
+        bindings.append((str(node_id), str(input_key), default))
+        return bindings
+    if isinstance(spec, (list, tuple)):
+        for item in spec:
+            bindings.extend(_normalize_comfy_bindings(field, item))
+        return bindings
+    raise _ComfyFailure(
+        "COMFYUI_WORKFLOW_INVALID",
+        f"Mapping '{field}' không hợp lệ (kiểu {type(spec).__name__}).",
+        details={"field": field},
+    )
+
+
+def _auto_detect_comfy_mapping(workflow: Mapping[str, Any]) -> Dict[str, Any]:
+    """Best-effort mapping for raw ComfyUI API-format JSON exports without metadata."""
+    auto: Dict[str, Any] = {}
+    text_candidates: List[Tuple[str, str, str, bool]] = []
+    width_binding = height_binding = seed_binding = prefix_binding = None
+    for node_id, node in workflow.items():
+        if not isinstance(node, Mapping):
+            continue
+        inputs = node.get("inputs") if isinstance(node.get("inputs"), Mapping) else {}
+        cls_name = str(node.get("class_type") or "")
+        meta = node.get("_meta") if isinstance(node.get("_meta"), Mapping) else {}
+        label = f"{cls_name} {meta.get('title') or ''}".lower()
+        for key in ("text", "prompt"):
+            if isinstance(inputs.get(key), str):
+                text_candidates.append(
+                    (str(node_id), key, str(inputs[key]), "negative" in label)
+                )
+                break
+        if width_binding is None and "width" in inputs:
+            width_binding = {"node_id": str(node_id), "input": "width"}
+        if height_binding is None and "height" in inputs:
+            height_binding = {"node_id": str(node_id), "input": "height"}
+        if seed_binding is None:
+            for key in ("seed", "noise_seed"):
+                if key in inputs:
+                    seed_binding = {"node_id": str(node_id), "input": key}
+                    break
+        if prefix_binding is None and "filename_prefix" in inputs:
+            prefix_binding = {"node_id": str(node_id), "input": "filename_prefix"}
+    positive = next((item for item in text_candidates if not item[3]), None)
+    if positive is None and text_candidates:
+        positive = text_candidates[0]
+    negative = next(
+        (
+            item
+            for item in text_candidates
+            if item[3]
+            and (positive is None or (item[0], item[1]) != positive[:2])
+        ),
+        None,
+    )
+    if negative is None and positive is not None:
+        for item in text_candidates:
+            if (item[0], item[1]) != positive[:2]:
+                negative = item
+                break
+    if positive is not None:
+        auto["prompt"] = {"node_id": positive[0], "input": positive[1]}
+    if negative is not None and (
+        positive is None or (negative[0], negative[1]) != positive[:2]
+    ):
+        auto["negative_prompt"] = {"node_id": negative[0], "input": negative[1]}
+    if width_binding:
+        auto["width"] = width_binding
+    if height_binding:
+        auto["height"] = height_binding
+    if seed_binding:
+        auto["seed"] = seed_binding
+    if prefix_binding:
+        auto["filename_prefix"] = prefix_binding
+    return auto
+
+
+def _effective_comfy_mapping(
+    explicit: Mapping[str, Any], workflow: Mapping[str, Any]
+) -> Dict[str, Any]:
+    merged = dict(explicit or {})
+    for field, spec in _auto_detect_comfy_mapping(workflow).items():
+        merged.setdefault(field, spec)
+    return merged
+
+
+def _camel_case_field(field: str) -> str:
+    return re.sub(
+        r"_([a-zA-Z0-9])", lambda match: match.group(1).upper(), field
+    )
+
+
+def _metadata_lookup(metadata: Mapping[str, Any], field: str) -> Any:
+    candidates = [field]
+    camel = _camel_case_field(field)
+    if camel not in candidates:
+        candidates.append(camel)
+    params = metadata.get("params")
+    workflow_params = metadata.get("workflow_params")
+    containers: List[Mapping[str, Any]] = [metadata]
+    if isinstance(params, Mapping):
+        containers.append(params)
+    if isinstance(workflow_params, Mapping):
+        containers.append(workflow_params)
+    for container in containers:
+        for key in candidates:
+            if key in container and container[key] is not None:
+                return container[key]
+    return None
+
+
+def _coerce_comfy_value(field: str, value: Any, existing: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return value
+    if isinstance(existing, bool):
+        if isinstance(value, str):
+            return value.strip().lower() in _COMFY_TRUTHY
+        return bool(value)
+    if isinstance(existing, int):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            pass
+    if isinstance(existing, float):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            pass
+    if field in ("width", "height", "seed", "steps", "batch_size"):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return value
+    if field in ("cfg", "denoise"):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return value
+    return value
+
+
+def _patch_comfy_workflow(
+    workflow: Mapping[str, Any],
+    mapping: Mapping[str, Any],
+    request: AssetRequest,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    patched: Dict[str, Any] = copy.deepcopy(dict(workflow))
+    metadata = request.metadata if isinstance(request.metadata, Mapping) else {}
+    applied: Dict[str, Any] = {}
+    safe_id = (
+        re.sub(r"[^A-Za-z0-9_.-]+", "_", request.asset_id).strip("._") or "asset"
+    )
+    derived_seed = int(request.cache_key[:8], 16) % (2 ** 32)
+    for field, spec in mapping.items():
+        bindings = _normalize_comfy_bindings(field, spec)
+        if not bindings:
+            continue
+        resolved: Any = None
+        if field == "prompt":
+            resolved = request.prompt if request.prompt else _metadata_lookup(metadata, "prompt")
+        elif field in ("width", "height"):
+            resolved = getattr(request, field)
+            if resolved is None:
+                resolved = _metadata_lookup(metadata, field)
+        elif field == "seed":
+            resolved = _metadata_lookup(metadata, "seed")
+            if resolved is None:
+                resolved = _metadata_lookup(metadata, "noise_seed")
+            if resolved is None:
+                resolved = derived_seed
+        elif field == "filename_prefix":
+            resolved = _metadata_lookup(metadata, "filename_prefix")
+            if resolved is None or str(resolved).strip() == "":
+                resolved = f"v7_{request.asset_type}_{safe_id}"
+            resolved = (
+                re.sub(r"[^A-Za-z0-9_.-]+", "_", str(resolved).strip())
+                or f"v7_{request.asset_type}_{safe_id}"
+            )
+        elif field == "depth_filename_prefix":
+            resolved = _metadata_lookup(metadata, "depth_filename_prefix")
+            if resolved is None or str(resolved).strip() == "":
+                base_prefix = applied.get("filename_prefix") or (
+                    f"v7_{request.asset_type}_{safe_id}"
+                )
+                resolved = f"{base_prefix}_depth"
+            resolved = re.sub(
+                r"[^A-Za-z0-9_.-]+", "_", str(resolved).strip()
+            ) or f"v7_{request.asset_type}_{safe_id}_depth"
+        else:
+            resolved = _metadata_lookup(metadata, field)
+        if resolved is None:
+            for _node_id, _input_key, default in bindings:
+                if default is not None:
+                    resolved = default
+                    break
+        if resolved is None:
+            continue
+        for node_id, input_key, _default in bindings:
+            node = patched.get(node_id)
+            if not isinstance(node, dict):
+                raise _ComfyFailure(
+                    "COMFYUI_WORKFLOW_INVALID",
+                    f"Mapping '{field}' trỏ tới node '{node_id}' không tồn tại trong workflow.",
+                    details={"field": field, "node_id": node_id},
+                )
+            inputs = node.get("inputs")
+            if not isinstance(inputs, dict):
+                raise _ComfyFailure(
+                    "COMFYUI_WORKFLOW_INVALID",
+                    f"Node '{node_id}' của mapping '{field}' thiếu inputs.",
+                    details={"field": field, "node_id": node_id},
+                )
+            if input_key not in inputs:
+                raise _ComfyFailure(
+                    "COMFYUI_WORKFLOW_INVALID",
+                    f"Mapping '{field}' trỏ tới input '{input_key}' không có trong node '{node_id}'.",
+                    details={
+                        "field": field,
+                        "node_id": node_id,
+                        "input_key": input_key,
+                    },
+                )
+            coerced = _coerce_comfy_value(field, resolved, inputs.get(input_key))
+            inputs[input_key] = coerced
+            applied[field] = coerced
+    return patched, applied
+
+
+def _sanitize_local_filename(raw_name: Any, fallback: str) -> str:
+    text = str(raw_name or "").replace("\\", "/").split("/")[-1]
+    text = re.sub(r"[\x00-\x1f\x7f]", "", text).strip().strip(".")
+    if not text or text in (".", ".."):
+        text = fallback
+    if ".." in text:
+        text = text.replace("..", "_")
+    text = re.sub(r"[^A-Za-z0-9._-]+", "_", text)
+    if not text or text in (".", ".."):
+        text = fallback
+    if len(text) > 140:
+        stem = Path(text).stem[:100]
+        suffix = Path(text).suffix[:16]
+        text = f"{stem}{suffix}"
+    return text
+
+
+def _download_filename(descriptor: Mapping[str, Any], fallback_base: str, expected_ext: str) -> str:
+    raw = descriptor.get("filename")
+    if not raw:
+        raw_url = (
+            descriptor.get("url")
+            or descriptor.get("download_url")
+            or descriptor.get("downloadUrl")
+        )
+        if raw_url:
+            raw = Path(urllib.parse.urlparse(str(raw_url)).path).name
+    fallback = (
+        fallback_base
+        if fallback_base.lower().endswith(expected_ext)
+        else f"{fallback_base}{expected_ext}"
+    )
+    name = _sanitize_local_filename(raw, fallback)
+    if not Path(name).suffix:
+        name = f"{name}{expected_ext}"
+    return name
+
+
+def _validate_view_components(filename: str, subfolder: str) -> None:
+    if (
+        not filename
+        or filename.startswith("/")
+        or "\\" in filename
+        or "/" in filename
+        or any(part in ("..", ".") for part in filename.split("/"))
+    ):
+        raise _ComfyFailure(
+            "COMFYUI_OUTPUT_PATH_INVALID",
+            f"Tên file output ComfyUI không an toàn: {filename!r}",
+            details={"filename": filename},
+        )
+    if subfolder:
+        if (
+            subfolder.startswith("/")
+            or "\\" in subfolder
+            or any(part == ".." for part in subfolder.split("/"))
+        ):
+            raise _ComfyFailure(
+                "COMFYUI_OUTPUT_PATH_INVALID",
+                f"Subfolder output ComfyUI không an toàn: {subfolder!r}",
+                details={"subfolder": subfolder},
+            )
+
+
+def _collect_comfy_output_files(outputs: Any) -> Dict[str, List[Dict[str, Any]]]:
+    files: Dict[str, List[Dict[str, Any]]] = {}
+    if not isinstance(outputs, Mapping):
+        return files
+
+    def add_file(node_id: str, output_key: str, item: Any) -> None:
+        if isinstance(item, str) and item.strip():
+            files.setdefault(node_id, []).append(
+                {"filename": item.strip(), "output_key": output_key}
+            )
+            return
+        if not isinstance(item, Mapping):
+            return
+        if any(
+            key in item for key in ("filename", "url", "download_url", "downloadUrl")
+        ):
+            descriptor = dict(item)
+            descriptor["output_key"] = output_key
+            files.setdefault(node_id, []).append(descriptor)
+            return
+        for sub_key, sub_value in item.items():
+            if isinstance(sub_value, list):
+                for sub_item in sub_value:
+                    add_file(node_id, str(sub_key), sub_item)
+
+    for node_id, node_out in outputs.items():
+        nid = str(node_id)
+        if not isinstance(node_out, Mapping):
+            continue
+        for out_key, value in node_out.items():
+            okey = str(out_key)
+            if isinstance(value, list):
+                for item in value:
+                    add_file(nid, okey, item)
+            elif isinstance(value, (Mapping, str)):
+                add_file(nid, okey, value)
+    return files
+
+
+def _select_comfy_output(
+    files_by_node: Mapping[str, List[Dict[str, Any]]],
+    spec: Any,
+    asset_type: str,
+    *,
+    depth: bool = False,
+    required: bool = True,
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    expected_ext = ".glb" if asset_type == "hero_glb" else ".png"
+    flat: List[Tuple[str, Dict[str, Any]]] = [
+        (nid, descriptor)
+        for nid, descriptors in files_by_node.items()
+        for descriptor in descriptors
+    ]
+
+    def display(descriptor: Mapping[str, Any]) -> str:
+        return str(
+            descriptor.get("filename")
+            or descriptor.get("url")
+            or descriptor.get("download_url")
+            or descriptor.get("downloadUrl")
+            or ""
+        )
+
+    if depth and not spec:
+        candidates = [
+            item
+            for item in flat
+            if "depth" in display(item[1]).lower()
+            or "depth" in str(item[1].get("output_key") or "").lower()
+            or "depth" in item[0].lower()
+        ]
+        return candidates[0] if candidates else None
+
+    if not spec:
+        candidates = [
+            item
+            for item in flat
+            if display(item[1]).lower().split("?")[0].endswith(expected_ext)
+        ]
+        if not candidates and not depth:
+            candidates = flat
+        if candidates:
+            return candidates[0]
+        if not required:
+            return None
+        raise _ComfyFailure(
+            "COMFYUI_OUTPUT_MISSING",
+            f"Workflow không trả file output hợp lệ cho '{asset_type}'.",
+            details={
+                "assetType": asset_type,
+                "availableFiles": [display(item[1]) for item in flat][:20],
+            },
+        )
+
+    if not isinstance(spec, Mapping):
+        spec = {}
+    node_ref = spec.get("node_id") or spec.get("nodeId") or spec.get("node")
+    out_ref = spec.get("output_key") or spec.get("outputKey") or spec.get("output")
+    fname_ref = (
+        spec.get("filename")
+        or spec.get("filename_contains")
+        or spec.get("filenameContains")
+    )
+    node_ref_s = None if node_ref is None else str(node_ref)
+    out_ref_s = None if out_ref is None else str(out_ref)
+    fname_ref_s = None if fname_ref is None else str(fname_ref).lower()
+
+    def filter_items(
+        use_out: bool = True, use_name: bool = True, use_ext: bool = False
+    ) -> List[Tuple[str, Dict[str, Any]]]:
+        matched: List[Tuple[str, Dict[str, Any]]] = []
+        for nid, descriptor in flat:
+            if node_ref_s is not None and str(nid) != node_ref_s:
+                continue
+            if use_out and out_ref_s is not None and str(descriptor.get("output_key") or "") != out_ref_s:
+                continue
+            if use_name and fname_ref_s is not None and fname_ref_s not in display(descriptor).lower():
+                continue
+            if use_ext and not display(descriptor).lower().split("?")[0].endswith(expected_ext):
+                continue
+            matched.append((nid, descriptor))
+        return matched
+
+    for kwargs in (
+        {"use_out": True, "use_name": True},
+        {"use_out": False, "use_name": True},
+        {"use_out": False, "use_name": False, "use_ext": True},
+        {"use_out": False, "use_name": False},
+    ):
+        matched = filter_items(**kwargs)
+        if matched:
+            return matched[0]
+    if not required:
+        return None
+    raise _ComfyFailure(
+        "COMFYUI_OUTPUT_MISSING",
+        f"Không tìm thấy output khớp mapping cho '{asset_type}'"
+        f"{' (depth map)' if depth else ''}.",
+        details={
+            "assetType": asset_type,
+            "outputSpec": dict(spec) if isinstance(spec, Mapping) else spec,
+            "availableFiles": [display(item[1]) for item in flat][:20],
+        },
+    )
+
+
+def _first_comfy_output_spec(outputs_meta: Any, keys: Sequence[str]) -> Any:
+    if not isinstance(outputs_meta, Mapping):
+        return None
+    for key in keys:
+        value = outputs_meta.get(key)
+        if value:
+            return value
+    return None
+
+
 class ComfyAssetProvider(AssetProvider):
     """
-    Phase 2B HTTP-client scaffold for ComfyUI (to be implemented in Phase 3B).
+    Phase 3B ComfyUI HTTP client (stdlib `urllib` only).
 
-    Deliberately contains ZERO network calls and no heavy dependency.  Even when env
-    config is complete, `generate()` returns a structured `missing` result so the
-    pipeline stays offline and never invents fallback geometry.
+    Flow: load API-format workflow JSON + explicit mapping -> patch request params
+    -> POST `/prompt` -> poll `/history/{prompt_id}` -> download outputs from `/view`
+    or response URL -> validate via `validate_asset_artifact` -> return ready result
+    (AssetService then persists it into AssetCache with provenance metadata).
+    Failures always return `missing` + structured warning; no fake fallback asset.
     """
 
     provider_id = "comfyui"
@@ -484,26 +1259,24 @@ class ComfyAssetProvider(AssetProvider):
             workflow_or_model=None,
             license_note=self.config.license_note,
         )
+        self._local_opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({})
+        )
+        self._default_opener = urllib.request.build_opener()
 
     @property
     def is_configured(self) -> bool:
         return bool(self.config.is_configured)
 
-    def generate(self, request: AssetRequest, output_dir: Path) -> AssetResult:
-        del output_dir
-        workflow = self.config.workflows.get(request.asset_type)
-        if not self.config.enabled:
-            code = "ASSET_PROVIDER_DISABLED"
-            message = "ComfyAssetProvider chưa được bật (V7_ASSET_PROVIDER != comfyui)."
-        elif not self.config.base_url:
-            code = "ASSET_PROVIDER_NOT_CONFIGURED"
-            message = "ComfyAssetProvider thiếu V7_COMFYUI_BASE_URL/COMFYUI_BASE_URL; không gọi network."
-        else:
-            code = "ASSET_PROVIDER_NOT_IMPLEMENTED"
-            message = (
-                "ComfyAssetProvider HTTP client sẽ được cắm ở Pha 3B; "
-                "Pha 2B chưa gọi API thật và không tạo fallback giả."
-            )
+    def _missing_result(
+        self,
+        request: AssetRequest,
+        code: str,
+        message: str,
+        *,
+        workflow: Optional[str],
+        details: Optional[Dict[str, Any]] = None,
+    ) -> AssetResult:
         warning = build_asset_warning(
             code,
             message,
@@ -512,12 +1285,7 @@ class ComfyAssetProvider(AssetProvider):
             provider=self.provider_id,
             workflow_or_model=workflow,
             license_note=self.config.license_note,
-            details={
-                "config": self.config.public_dict(),
-                "plannedEndpoint": (
-                    f"{self.config.base_url.rstrip('/')}/prompt" if self.config.base_url else None
-                ),
-            },
+            details=details,
         )
         return AssetResult(
             asset_id=request.asset_id,
@@ -529,16 +1297,704 @@ class ComfyAssetProvider(AssetProvider):
             tags=list(request.tags),
             warning=warning,
             warnings=[warning],
-            metadata={"request": request.to_dict(), "config": self.config.public_dict()},
+            metadata={
+                "request": request.to_dict(),
+                "config": self.config.public_dict(),
+                "provider": self.provider_id,
+                "workflow_or_model": workflow,
+                "license_note": self.config.license_note,
+                **({"details": details} if details else {}),
+            },
         )
+
+    def generate(self, request: AssetRequest, output_dir: Path) -> AssetResult:
+        workflow_name = _comfy_workflow_display_name(self.config, request.asset_type)
+        if not self.config.enabled:
+            return self._missing_result(
+                request,
+                "ASSET_PROVIDER_DISABLED",
+                "ComfyAssetProvider chưa được bật (ASSET_PROVIDER != comfyui).",
+                workflow=workflow_name,
+            )
+        if self.config.offline:
+            return self._missing_result(
+                request,
+                "ASSET_PROVIDER_OFFLINE",
+                "COMFYUI_OFFLINE đang bật; chặn mọi network call và không tạo asset giả.",
+                workflow=workflow_name,
+            )
+        if not self.config.base_url:
+            return self._missing_result(
+                request,
+                "ASSET_PROVIDER_NOT_CONFIGURED",
+                "ComfyAssetProvider thiếu COMFYUI_BASE_URL/V7_COMFYUI_BASE_URL.",
+                workflow=workflow_name,
+            )
+        try:
+            return self._generate_online(request, Path(output_dir), workflow_name)
+        except _ComfyFailure as exc:
+            workflow = workflow_name
+            if isinstance(exc.details, Mapping) and exc.details.get("workflow"):
+                workflow = str(exc.details.get("workflow"))
+            return self._missing_result(
+                request,
+                exc.code,
+                exc.message,
+                workflow=workflow,
+                details=exc.details,
+            )
+        except Exception as exc:
+            return self._missing_result(
+                request,
+                "COMFYUI_ERROR",
+                f"ComfyAssetProvider lỗi không mong đợi: {type(exc).__name__}: {exc}",
+                workflow=workflow_name,
+                details={"errorType": type(exc).__name__},
+            )
+
+    # -- HTTP helpers -----------------------------------------------------
+
+    @staticmethod
+    def _validate_http_url(url: str) -> None:
+        parsed = urllib.parse.urlparse(str(url))
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise _ComfyFailure(
+                "COMFYUI_URL_INVALID",
+                f"URL ComfyUI không hợp lệ (chỉ hỗ trợ http/https): {url!r}",
+                details={"url": str(url)},
+            )
+
+    def _opener_for(self, url: str) -> urllib.request.OpenerDirector:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        if host in ("127.0.0.1", "localhost", "::1"):
+            return self._local_opener
+        return self._default_opener
+
+    def _request_headers(
+        self, url: str, *, accept: str, content_type: Optional[str] = None
+    ) -> Dict[str, str]:
+        headers: Dict[str, str] = {
+            "Accept": accept,
+            "User-Agent": "ytbshorts-v7-comfy-provider/1.0",
+        }
+        if content_type:
+            headers["Content-Type"] = content_type
+        if self.config.api_key:
+            base = urllib.parse.urlparse(self.config.base_url)
+            target = urllib.parse.urlparse(url)
+            if target.netloc.lower() == base.netloc.lower():
+                headers["Authorization"] = f"Bearer {self.config.api_key}"
+        return headers
+
+    def _remaining(self, deadline: float) -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _ComfyFailure(
+                "COMFYUI_TIMEOUT",
+                f"ComfyUI vượt quá timeout {self.config.timeout_sec}s.",
+                details={"timeoutSec": self.config.timeout_sec},
+            )
+        return remaining
+
+    def _retry_sleep(self, attempt: int, deadline: float) -> bool:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.05 * (attempt + 1), remaining))
+        return time.monotonic() < deadline
+
+    def _http_json(
+        self,
+        method: str,
+        url: str,
+        *,
+        payload: Optional[Mapping[str, Any]] = None,
+        deadline: float,
+    ) -> Any:
+        self._validate_http_url(url)
+        body_bytes = (
+            json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            if payload is not None
+            else None
+        )
+        retries = max(0, int(self.config.max_retries))
+        last_reason = ""
+        for attempt in range(retries + 1):
+            remaining = self._remaining(deadline)
+            timeout = max(0.05, min(self.config.timeout_sec, remaining))
+            headers = self._request_headers(
+                url,
+                accept="application/json, */*",
+                content_type="application/json" if body_bytes is not None else None,
+            )
+            request = urllib.request.Request(
+                url, data=body_bytes, headers=headers, method=method
+            )
+            try:
+                with self._opener_for(url).open(request, timeout=timeout) as response:
+                    header_length = response.headers.get("Content-Length")
+                    if (
+                        header_length
+                        and header_length.isdigit()
+                        and int(header_length) > _COMFY_JSON_MAX_BYTES
+                    ):
+                        raise _ComfyFailure(
+                            "COMFYUI_RESPONSE_TOO_LARGE",
+                            "Response JSON ComfyUI vượt quá giới hạn an toàn.",
+                            details={"url": url},
+                        )
+                    chunks: List[bytes] = []
+                    total = 0
+                    while True:
+                        chunk = response.read(65536)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > _COMFY_JSON_MAX_BYTES:
+                            raise _ComfyFailure(
+                                "COMFYUI_RESPONSE_TOO_LARGE",
+                                "Response JSON ComfyUI vượt quá giới hạn an toàn.",
+                                details={"url": url},
+                            )
+                        chunks.append(chunk)
+                    raw_text = b"".join(chunks).decode("utf-8", errors="replace").strip()
+                    if not raw_text:
+                        return {}
+                    return json.loads(raw_text)
+            except _ComfyFailure:
+                raise
+            except urllib.error.HTTPError as exc:
+                try:
+                    body_text = exc.read(2048).decode("utf-8", errors="replace")
+                except Exception:
+                    body_text = ""
+                status = int(exc.code)
+                last_reason = f"HTTP {status}"
+                if status in (408, 425, 429, 500, 502, 503, 504) and attempt < retries:
+                    if self._retry_sleep(attempt, deadline):
+                        continue
+                code = (
+                    "COMFYUI_AUTH_ERROR"
+                    if status in (401, 403)
+                    else "COMFYUI_HTTP_ERROR"
+                )
+                raise _ComfyFailure(
+                    code,
+                    f"ComfyUI trả HTTP {status} tại {urllib.parse.urlparse(url).path}: {body_text[:240]}",
+                    details={
+                        "status": status,
+                        "url": url,
+                        "endpoint": urllib.parse.urlparse(url).path,
+                        "bodyPreview": body_text[:240],
+                    },
+                ) from exc
+            except (socket.timeout, TimeoutError) as exc:
+                last_reason = "timeout"
+                if time.monotonic() < deadline and attempt < retries:
+                    if self._retry_sleep(attempt, deadline):
+                        continue
+                raise _ComfyFailure(
+                    "COMFYUI_TIMEOUT",
+                    f"ComfyUI không phản hồi trong {self.config.timeout_sec}s tại "
+                    f"{urllib.parse.urlparse(url).path}.",
+                    details={
+                        "timeoutSec": self.config.timeout_sec,
+                        "url": url,
+                        "reason": "timeout",
+                    },
+                ) from exc
+            except urllib.error.URLError as exc:
+                reason = exc.reason
+                if isinstance(reason, (socket.timeout, TimeoutError)):
+                    last_reason = "timeout"
+                    if time.monotonic() < deadline and attempt < retries:
+                        if self._retry_sleep(attempt, deadline):
+                            continue
+                    raise _ComfyFailure(
+                        "COMFYUI_TIMEOUT",
+                        f"ComfyUI timeout trong {self.config.timeout_sec}s tại "
+                        f"{urllib.parse.urlparse(url).path}.",
+                        details={
+                            "timeoutSec": self.config.timeout_sec,
+                            "url": url,
+                            "reason": "timeout",
+                        },
+                    ) from exc
+                last_reason = str(reason)
+                if attempt < retries and self._retry_sleep(attempt, deadline):
+                    continue
+                raise _ComfyFailure(
+                    "COMFYUI_UNREACHABLE",
+                    f"Không kết nối được ComfyUI tại {self.config.base_url}: {reason}",
+                    details={"url": url, "reason": str(reason)},
+                ) from exc
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise _ComfyFailure(
+                    "COMFYUI_RESPONSE_INVALID",
+                    f"ComfyUI trả response không phải JSON hợp lệ tại "
+                    f"{urllib.parse.urlparse(url).path}: {exc}",
+                    details={"url": url},
+                ) from exc
+            except OSError as exc:
+                last_reason = str(exc)
+                if attempt < retries and self._retry_sleep(attempt, deadline):
+                    continue
+                raise _ComfyFailure(
+                    "COMFYUI_UNREACHABLE",
+                    f"Lỗi kết nối ComfyUI tại {self.config.base_url}: {exc}",
+                    details={"url": url, "reason": str(exc)},
+                ) from exc
+        raise _ComfyFailure(
+            "COMFYUI_UNREACHABLE",
+            f"Không kết nối được ComfyUI tại {self.config.base_url}: {last_reason}",
+            details={"url": url, "reason": last_reason},
+        )
+
+    def _download_to_file(self, url: str, dest: Path, deadline: float) -> Path:
+        self._validate_http_url(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_name(dest.name + ".part")
+        retries = max(0, int(self.config.max_retries))
+        last_reason = ""
+        for attempt in range(retries + 1):
+            remaining = self._remaining(deadline)
+            timeout = max(0.05, min(self.config.timeout_sec, remaining))
+            request = urllib.request.Request(
+                url,
+                headers=self._request_headers(url, accept="*/*"),
+                method="GET",
+            )
+            try:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                with self._opener_for(url).open(request, timeout=timeout) as response:
+                    header_length = response.headers.get("Content-Length")
+                    if (
+                        header_length
+                        and header_length.isdigit()
+                        and int(header_length) > self.config.max_download_bytes
+                    ):
+                        raise _ComfyFailure(
+                            "COMFYUI_DOWNLOAD_TOO_LARGE",
+                            f"Output ComfyUI vượt quá giới hạn tải "
+                            f"{self.config.max_download_bytes} bytes.",
+                            details={
+                                "url": url,
+                                "contentLength": int(header_length),
+                                "maxDownloadBytes": self.config.max_download_bytes,
+                            },
+                        )
+                    total = 0
+                    with part.open("wb") as handle:
+                        while True:
+                            chunk = response.read(65536)
+                            if not chunk:
+                                break
+                            total += len(chunk)
+                            if total > self.config.max_download_bytes:
+                                raise _ComfyFailure(
+                                    "COMFYUI_DOWNLOAD_TOO_LARGE",
+                                    f"Output ComfyUI vượt quá giới hạn tải "
+                                    f"{self.config.max_download_bytes} bytes.",
+                                    details={
+                                        "url": url,
+                                        "maxDownloadBytes": self.config.max_download_bytes,
+                                    },
+                                )
+                            handle.write(chunk)
+                os.replace(part, dest)
+                return dest
+            except _ComfyFailure:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                raise
+            except urllib.error.HTTPError as exc:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                status = int(exc.code)
+                last_reason = f"HTTP {status}"
+                if status in (408, 425, 429, 500, 502, 503, 504) and attempt < retries:
+                    if self._retry_sleep(attempt, deadline):
+                        continue
+                raise _ComfyFailure(
+                    "COMFYUI_HTTP_ERROR",
+                    f"Tải output ComfyUI thất bại (HTTP {status}) tại {url}.",
+                    details={"status": status, "url": url},
+                ) from exc
+            except (socket.timeout, TimeoutError) as exc:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                last_reason = "timeout"
+                if time.monotonic() < deadline and attempt < retries:
+                    if self._retry_sleep(attempt, deadline):
+                        continue
+                raise _ComfyFailure(
+                    "COMFYUI_TIMEOUT",
+                    f"Tải output ComfyUI timeout sau {self.config.timeout_sec}s.",
+                    details={"url": url, "timeoutSec": self.config.timeout_sec},
+                ) from exc
+            except urllib.error.URLError as exc:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                reason = exc.reason
+                if isinstance(reason, (socket.timeout, TimeoutError)):
+                    last_reason = "timeout"
+                    if time.monotonic() < deadline and attempt < retries:
+                        if self._retry_sleep(attempt, deadline):
+                            continue
+                    raise _ComfyFailure(
+                        "COMFYUI_TIMEOUT",
+                        f"Tải output ComfyUI timeout sau {self.config.timeout_sec}s.",
+                        details={"url": url, "timeoutSec": self.config.timeout_sec},
+                    ) from exc
+                last_reason = str(reason)
+                if attempt < retries and self._retry_sleep(attempt, deadline):
+                    continue
+                raise _ComfyFailure(
+                    "COMFYUI_UNREACHABLE",
+                    f"Không tải được output ComfyUI: {reason}",
+                    details={"url": url, "reason": str(reason)},
+                ) from exc
+            except OSError as exc:
+                try:
+                    if part.exists():
+                        part.unlink()
+                except OSError:
+                    pass
+                last_reason = str(exc)
+                if attempt < retries and self._retry_sleep(attempt, deadline):
+                    continue
+                raise _ComfyFailure(
+                    "COMFYUI_UNREACHABLE",
+                    f"Lỗi tải output ComfyUI: {exc}",
+                    details={"url": url, "reason": str(exc)},
+                ) from exc
+        raise _ComfyFailure(
+            "COMFYUI_UNREACHABLE",
+            f"Không tải được output ComfyUI: {last_reason}",
+            details={"url": url, "reason": last_reason},
+        )
+
+    # -- ComfyUI API flow -------------------------------------------------
+
+    def _build_output_url(self, base_url: str, descriptor: Mapping[str, Any]) -> str:
+        raw_url = (
+            descriptor.get("url")
+            or descriptor.get("download_url")
+            or descriptor.get("downloadUrl")
+        )
+        base = base_url.rstrip("/")
+        if raw_url:
+            raw = str(raw_url).strip()
+            if not raw:
+                raise _ComfyFailure(
+                    "COMFYUI_OUTPUT_MISSING",
+                    "Output ComfyUI có URL rỗng.",
+                    details={"descriptor": dict(descriptor)},
+                )
+            if raw.startswith("/"):
+                candidate = base + raw
+            elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", raw):
+                candidate = raw
+            else:
+                candidate = f"{base}/{raw.lstrip('/')}"
+            self._validate_http_url(candidate)
+            return candidate
+        filename = str(descriptor.get("filename") or "").strip()
+        if not filename:
+            raise _ComfyFailure(
+                "COMFYUI_OUTPUT_MISSING",
+                "Output ComfyUI thiếu filename và URL.",
+                details={"descriptor": dict(descriptor)},
+            )
+        subfolder = str(descriptor.get("subfolder") or "").strip()
+        _validate_view_components(filename, subfolder)
+        params = {
+            "filename": filename,
+            "type": str(descriptor.get("type") or "output"),
+        }
+        if subfolder:
+            params["subfolder"] = subfolder
+        return f"{base}/view?{urllib.parse.urlencode(params)}"
+
+    def _poll_history(
+        self, base_url: str, prompt_id: str, deadline: float
+    ) -> Dict[str, Any]:
+        history_url = f"{base_url}/history/{urllib.parse.quote(prompt_id, safe='')}"
+        while True:
+            data = self._http_json("GET", history_url, deadline=deadline)
+            entry: Optional[Mapping[str, Any]] = None
+            if isinstance(data, Mapping):
+                candidate = data.get(prompt_id)
+                if isinstance(candidate, Mapping):
+                    entry = candidate
+                elif "outputs" in data or "status" in data:
+                    entry = data
+            if isinstance(entry, Mapping):
+                status = (
+                    entry.get("status")
+                    if isinstance(entry.get("status"), Mapping)
+                    else {}
+                )
+                status_str = str(status.get("status_str") or "").lower()
+                status_messages = status.get("messages")
+                if status_str in ("error", "failed") or status.get("completed") is False and status_str == "error":
+                    preview = json.dumps(
+                        status_messages if status_messages is not None else status,
+                        ensure_ascii=False,
+                    )[:600]
+                    raise _ComfyFailure(
+                        "COMFYUI_PROMPT_FAILED",
+                        f"ComfyUI workflow lỗi khi thực thi (status={status_str or 'error'}): {preview}",
+                        details={
+                            "promptId": prompt_id,
+                            "status": status_str or "error",
+                            "messagesPreview": preview,
+                        },
+                    )
+                outputs = entry.get("outputs")
+                if isinstance(outputs, Mapping) and outputs:
+                    return dict(outputs)
+                if status.get("completed") is True:
+                    raise _ComfyFailure(
+                        "COMFYUI_OUTPUT_MISSING",
+                        "ComfyUI báo workflow completed nhưng không có outputs.",
+                        details={"promptId": prompt_id},
+                    )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _ComfyFailure(
+                    "COMFYUI_TIMEOUT",
+                    f"Chờ ComfyUI history quá {self.config.timeout_sec}s.",
+                    details={"promptId": prompt_id, "timeoutSec": self.config.timeout_sec},
+                )
+            time.sleep(min(self.config.poll_interval_sec, remaining))
+
+    def _generate_online(
+        self, request: AssetRequest, output_dir: Path, workflow_name: str
+    ) -> AssetResult:
+        base_url = self.config.base_url.strip().rstrip("/")
+        self._validate_http_url(f"{base_url}/prompt")
+        workflow_path, resolved_name = _resolve_comfy_workflow_path(
+            self.config, request.asset_type
+        )
+        workflow_name = resolved_name
+        bundle = _load_comfy_workflow_bundle(workflow_path, request.asset_type)
+        mapping = _effective_comfy_mapping(bundle["mapping"], bundle["workflow"])
+        patched_workflow, applied = _patch_comfy_workflow(
+            bundle["workflow"], mapping, request
+        )
+        deadline = time.monotonic() + self.config.timeout_sec
+        client_id = f"ytbshorts-v7-{uuid.uuid4().hex[:16]}"
+        submit_payload: Dict[str, Any] = dict(bundle.get("prompt_extra") or {})
+        submit_payload["prompt"] = patched_workflow
+        submit_payload["client_id"] = client_id
+        submit_response = self._http_json(
+            "POST", f"{base_url}/prompt", payload=submit_payload, deadline=deadline
+        )
+        if not isinstance(submit_response, Mapping):
+            raise _ComfyFailure(
+                "COMFYUI_RESPONSE_INVALID",
+                "ComfyUI /prompt trả response không phải object.",
+                details={"workflow": workflow_name},
+            )
+        node_errors = submit_response.get("node_errors")
+        if node_errors:
+            preview = json.dumps(node_errors, ensure_ascii=False)[:600]
+            raise _ComfyFailure(
+                "COMFYUI_PROMPT_FAILED",
+                f"ComfyUI từ chối workflow (node_errors): {preview}",
+                details={"workflow": workflow_name, "nodeErrorsPreview": preview},
+            )
+        prompt_id = submit_response.get("prompt_id") or submit_response.get("promptId")
+        if not prompt_id:
+            preview = json.dumps(dict(submit_response), ensure_ascii=False)[:400]
+            raise _ComfyFailure(
+                "COMFYUI_PROMPT_FAILED",
+                f"ComfyUI /prompt không trả prompt_id: {preview}",
+                details={"workflow": workflow_name},
+            )
+        prompt_id = str(prompt_id)
+        outputs = self._poll_history(base_url, prompt_id, deadline)
+        files_by_node = _collect_comfy_output_files(outputs)
+        outputs_meta = bundle.get("outputs") or {}
+        artifact_spec = _first_comfy_output_spec(
+            outputs_meta, ("artifact", "primary", "output", request.asset_type)
+        )
+        depth_spec = _first_comfy_output_spec(
+            outputs_meta, ("depth", "depth_map", "depthMap")
+        )
+        selected_artifact = _select_comfy_output(
+            files_by_node,
+            artifact_spec,
+            request.asset_type,
+            depth=False,
+            required=True,
+        )
+        assert selected_artifact is not None
+        _artifact_node, artifact_desc = selected_artifact
+        expected_ext = ".glb" if request.asset_type == "hero_glb" else ".png"
+        fallback_name = (
+            request.asset_id
+            if request.asset_id.lower().endswith(expected_ext)
+            else f"{request.asset_id}{expected_ext}"
+        )
+        artifact_name = _download_filename(
+            artifact_desc, fallback_name, expected_ext
+        )
+        output_dir.mkdir(parents=True, exist_ok=True)
+        artifact_path = output_dir / artifact_name
+        artifact_url = self._build_output_url(base_url, artifact_desc)
+        self._download_to_file(artifact_url, artifact_path, deadline)
+
+        depth_path: Optional[Path] = None
+        depth_validation_error: Optional[str] = None
+        if request.asset_type == "bg_plate":
+            selected_depth = _select_comfy_output(
+                files_by_node,
+                depth_spec,
+                request.asset_type,
+                depth=True,
+                required=False,
+            )
+            if selected_depth is not None:
+                _depth_node, depth_desc = selected_depth
+                depth_name = _download_filename(
+                    depth_desc, f"{request.asset_id}_depth", ".png"
+                )
+                if depth_name == artifact_name:
+                    depth_name = (
+                        f"{Path(artifact_name).stem}_depth{Path(artifact_name).suffix}"
+                    )
+                depth_candidate = output_dir / depth_name
+                depth_url = self._build_output_url(base_url, depth_desc)
+                try:
+                    self._download_to_file(depth_url, depth_candidate, deadline)
+                    depth_ok, depth_err, _depth_meta = validate_asset_artifact(
+                        "bg_plate", str(depth_candidate)
+                    )
+                    if depth_ok:
+                        depth_path = depth_candidate
+                    else:
+                        depth_validation_error = depth_err
+                        try:
+                            depth_candidate.unlink()
+                        except OSError:
+                            pass
+                except _ComfyFailure as exc:
+                    if exc.code == "COMFYUI_TIMEOUT":
+                        raise
+                    depth_validation_error = exc.message
+
+        ok, validation_error, artifact_meta = validate_asset_artifact(
+            request.asset_type, str(artifact_path)
+        )
+        if not ok:
+            for candidate in (artifact_path, depth_path):
+                if candidate is not None:
+                    try:
+                        candidate.unlink()
+                    except OSError:
+                        pass
+            raise _ComfyFailure(
+                "COMFYUI_ARTIFACT_INVALID",
+                f"Output ComfyUI không hợp lệ cho '{request.asset_type}': {validation_error}",
+                details={
+                    "artifactFilename": artifact_name,
+                    "validation": validation_error,
+                    "workflow": workflow_name,
+                },
+            )
+        artifact_checksum = _sha256_file(artifact_path)
+        depth_checksum = _sha256_file(depth_path) if depth_path else None
+
+        metadata: Dict[str, Any] = {
+            "request": request.to_dict(),
+            "provider": self.provider_id,
+            "workflow_or_model": workflow_name,
+            "license_note": self.config.license_note,
+            "workflowPath": str(workflow_path),
+            "workflowSha256": bundle["sha256"],
+            "promptId": prompt_id,
+            "patchedParams": dict(applied),
+            "patchedFields": sorted(applied.keys()),
+            "artifactFilename": artifact_name,
+            "artifactValidation": artifact_meta,
+            "checksum": artifact_checksum,
+            "depth_path": str(depth_path) if depth_path else None,
+            "depthMapChecksum": depth_checksum,
+        }
+        if depth_validation_error:
+            metadata["depthValidationError"] = depth_validation_error
+        return AssetResult(
+            asset_id=request.asset_id,
+            asset_type=request.asset_type,
+            status=ASSET_STATUS_READY,
+            artifact_path=str(artifact_path),
+            depth_map_path=str(depth_path) if depth_path else None,
+            provider=self.provider_id,
+            workflow_or_model=workflow_name,
+            license_note=self.config.license_note,
+            checksum=artifact_checksum,
+            cached=False,
+            tags=list(request.tags),
+            warning=None,
+            warnings=[],
+            metadata=metadata,
+            cache_key=request.cache_key,
+        )
+
+
+def _asset_provider_backend_from_env(source: Mapping[str, str]) -> str:
+    return _first_env(
+        source,
+        "ASSET_PROVIDER",
+        "V7_ASSET_PROVIDER",
+        "V7_ASSET_BACKEND",
+    ).lower()
+
+
+def build_asset_provider_from_env(
+    env: Optional[Mapping[str, str]] = None,
+) -> AssetProvider:
+    """
+    Phase 3B factory used by pipeline/router.
+
+    Unset/invalid env -> `DisabledAssetProvider` (safe offline default, no fake fallback).
+    `ASSET_PROVIDER=comfyui` -> `ComfyAssetProvider` (real client, still governed by
+    `COMFYUI_OFFLINE` / config validation). `ASSET_PROVIDER=null` -> `NullAssetProvider`
+    kept for legacy API tests.
+    """
+    source: Mapping[str, str] = os.environ if env is None else env
+    backend = _asset_provider_backend_from_env(source)
+    if backend in ("comfyui", "comfy", "comfy_http"):
+        return ComfyAssetProvider(ComfyAssetProviderConfig.from_env(source))
+    if backend == "null":
+        return NullAssetProvider()
+    return DisabledAssetProvider()
 
 
 def create_asset_provider_from_env(
     env: Optional[Mapping[str, str]] = None,
 ) -> AssetProvider:
-    """Resolve default provider from env. Unset/invalid -> NullAssetProvider (safe default)."""
+    """Phase 2B-compatible factory (unset/unknown -> NullAssetProvider)."""
     source: Mapping[str, str] = os.environ if env is None else env
-    backend = str(source.get("V7_ASSET_PROVIDER") or source.get("V7_ASSET_BACKEND") or "").strip().lower()
+    backend = _asset_provider_backend_from_env(source)
     if backend in ("disabled", "off", "0", "false"):
         return DisabledAssetProvider()
     if backend in ("comfyui", "comfy", "comfy_http"):
@@ -733,11 +2189,17 @@ class AssetCache:
         metadata = dict(result.metadata or {})
         if dest_depth:
             metadata.setdefault("depthMapChecksum", depth_checksum)
+        metadata["provider"] = result.provider or "unknown"
+        metadata["workflow_or_model"] = result.workflow_or_model
+        metadata["license_note"] = result.license_note
+        metadata["checksum"] = checksum
+        metadata["depth_path"] = dest_depth
         metadata.setdefault("provenance", {
             "provider": result.provider or "unknown",
             "workflow_or_model": result.workflow_or_model,
             "license_note": result.license_note,
             "checksum": checksum,
+            "depth_path": dest_depth,
             "tags": list(request.tags),
         })
 

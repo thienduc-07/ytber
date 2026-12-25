@@ -154,6 +154,52 @@ def test_v7_api_demos_and_v6_legacy_upgrade():
     assert upgraded["world"]["zones"][0]["topology"]["type"] == "enclosed_box"
 
 
+def test_studio_render_mp4_start_alias_passes_request_to_master_worker(monkeypatch):
+    from backend.routers import director_v7 as master
+
+    forwarded_base_urls = []
+
+    async def fake_export_worker(
+        _job_id, _storyboard, _req, _warnings, _variety, api_base_url=""
+    ):
+        forwarded_base_urls.append(api_base_url)
+
+    monkeypatch.setattr(master, "_execute_v7_export_job", fake_export_worker)
+    storyboard = build_demo_saigon_alley_v7("YTBER")
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/studio/render-mp4/start",
+            json={"storyboard": storyboard, "skipAudioSynthesis": True, "width": 360, "height": 640, "fps": 15},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "queued"
+    assert forwarded_base_urls == ["http://testserver"]
+
+
+def test_studio_render_mp4_start_alias_passes_request_to_master_worker(monkeypatch):
+    from backend.routers import director_v7 as master
+
+    forwarded_base_urls = []
+
+    async def fake_export_worker(
+        _job_id, _storyboard, _req, _warnings, _variety, api_base_url=""
+    ):
+        forwarded_base_urls.append(api_base_url)
+
+    monkeypatch.setattr(master, "_execute_v7_export_job", fake_export_worker)
+    storyboard = build_demo_saigon_alley_v7("YTBER")
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/studio/render-mp4/start",
+            json={"storyboard": storyboard, "skipAudioSynthesis": True, "width": 360, "height": 640, "fps": 15},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "queued"
+    assert forwarded_base_urls == ["http://testserver"]
+
+
 def test_v7_webgl_renders_all_5_topologies_and_modifiers_with_pixel_diff():
     """
     Real Playwright + Three.js WebGL verification across ALL 3 demos (covering all 5 topologies:

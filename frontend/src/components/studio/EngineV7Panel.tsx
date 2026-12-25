@@ -160,6 +160,7 @@ export const MasterStudioPanel: React.FC = () => {
   const [activeDemoId, setActiveDemoId] = useState<string | null>(null);
   const [channelBrand, setChannelBrand] = useState('YTBER');
   const [scriptText, setScriptText] = useState('');
+  const [scriptTextDirty, setScriptTextDirty] = useState(false);
   const [pastedJson, setPastedJson] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -281,7 +282,10 @@ export const MasterStudioPanel: React.FC = () => {
       setFieldErrors([]);
       setShotVariety(res.data.shotVariety || null);
       const joinedScript = buildScriptTextFromV7Storyboard(sb);
-      if (joinedScript) setScriptText(joinedScript);
+      if (joinedScript) {
+        setScriptText(joinedScript);
+        setScriptTextDirty(false);
+      }
       setPastedJson(JSON.stringify(sb, null, 2));
       await mountStoryboardIntoRuntime(sb);
       setStatusMsg(`Đã nạp "${sb.title}" (${sb.world.zones.length} zone 3D · ${sb.beats.length} beats).`);
@@ -482,7 +486,10 @@ export const MasterStudioPanel: React.FC = () => {
           clearStaleAudioAndExports();
           setActiveDemoId(null);
           const importedScriptOffline = buildScriptTextFromV7Storyboard(localSb);
-          if (importedScriptOffline) setScriptText(importedScriptOffline);
+          if (importedScriptOffline) {
+            setScriptText(importedScriptOffline);
+            setScriptTextDirty(false);
+          }
           setWarnings([
             'Backend API (cổng 8000) hiện đang tắt — đã dựng xem trước 3D trực tiếp trên trình duyệt. Hãy chạy Backend để chuẩn hóa đầy đủ, tạo giọng đọc TTS & xuất MP4.',
           ]);
@@ -511,6 +518,7 @@ export const MasterStudioPanel: React.FC = () => {
       const importedScript = buildScriptTextFromV7Storyboard(sb);
       if (importedScript) {
         setScriptText(importedScript);
+        setScriptTextDirty(false);
       }
       setStoryboard(sb);
       setCurrentTime(0);
@@ -621,6 +629,10 @@ export const MasterStudioPanel: React.FC = () => {
 
   const handlePreviewV7 = async () => {
     if (!storyboard || isBusy) return;
+    if (scriptTextDirty) {
+      setStatusMsg('Kịch bản text đã đổi nhưng chưa thành storyboard. Hãy dùng “Copy Prompt Chuẩn”, tạo JSON bằng LLM rồi dán vào Import JSON và nhấn “Nhập JSON”; chưa có API tự sinh storyboard từ text.');
+      return;
+    }
     setIsBusy(true);
     setExportResult(null);
     let sourceSb = storyboard;
@@ -787,6 +799,10 @@ export const MasterStudioPanel: React.FC = () => {
 
   const handleRenderMp4V7 = async (preset: ExportPresetV7 = 'final') => {
     if (!storyboard) return;
+    if (scriptTextDirty) {
+      setStatusMsg('Không xuất MP4 từ storyboard cũ: kịch bản text đã đổi. Hãy tạo/dán JSON storyboard mới vào Import JSON rồi nhấn “Nhập JSON”.');
+      return;
+    }
     const presetDims = preset === 'preview'
       ? { width: 540, height: 960, fps: 15, label: 'Preview 540×960@15fps' }
       : { width: 1080, height: 1920, fps: 30, label: 'Final 1080×1920@30fps' };
@@ -1114,12 +1130,22 @@ export const MasterStudioPanel: React.FC = () => {
               rows={3}
               value={scriptText}
               onChange={(e) => {
-                setScriptText(e.target.value);
+                const nextText = e.target.value;
+                const changedFromLoadedStoryboard = Boolean(storyboard)
+                  && nextText.trim() !== buildScriptTextFromV7Storyboard(storyboard!).trim();
+                setScriptText(nextText);
+                setScriptTextDirty(changedFromLoadedStoryboard);
                 setActiveDemoId(null);
+                if (changedFromLoadedStoryboard) {
+                  setStatusMsg('Kịch bản text đã đổi nhưng storyboard preview vẫn là bản cũ. Ô này chỉ tạo prompt; hãy tạo JSON bằng LLM rồi dán vào Import JSON và nhấn “Nhập JSON”.');
+                }
               }}
               className="w-full rounded-xl bg-[#110f1a] border border-[#342c4e] p-3 text-xs text-[#f4eee5] focus:outline-none focus:border-amber-400"
               placeholder="Nhập bất kỳ chủ đề nào (khoa học, đại dương, hẻm phố, y học, vũ trụ, lịch sử)..."
             />
+            <p className="text-[10px] text-[#aaa0bf]">
+              Ô này chỉ dùng để tạo prompt. Ứng dụng chưa tự chuyển văn bản thành storyboard; hãy tạo JSON bằng LLM rồi dán vào Import JSON.
+            </p>
           </div>
 
           {/* One universal JSON import field */}

@@ -199,8 +199,8 @@ def test_v6_render_aliases_forward_to_the_master_export_handler(monkeypatch):
     async def fake_import(*, raw_payload, **_kwargs):
         return {"storyboard": {"version": "7.0", "engine": "v7_3d_hybrid", "storyId": "alias", "beats": []}}
 
-    async def fake_export(req):
-        forwarded.append(req)
+    async def fake_export(req, request):
+        forwarded.append((req, request))
         return {"job_id": f"v7_alias_{len(forwarded)}", "status": "queued"}
 
     monkeypatch.setattr(master, "_run_universal_v7_import", fake_import)
@@ -214,8 +214,9 @@ def test_v6_render_aliases_forward_to_the_master_export_handler(monkeypatch):
             assert response.json()["status"] == "queued"
 
     assert len(forwarded) == 2
-    assert all(req.storyboard["engine"] == "v7_3d_hybrid" for req in forwarded)
-    assert all(req.width == 360 and req.height == 640 and req.fps == 15 for req in forwarded)
+    assert all(req.storyboard["engine"] == "v7_3d_hybrid" for req, _request in forwarded)
+    assert all(req.width == 360 and req.height == 640 and req.fps == 15 for req, _request in forwarded)
+    assert all(str(request.base_url).startswith("http://testserver") for _req, request in forwarded)
 
 
 def test_v7_async_export_can_be_cancelled_before_audio_render():

@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -482,7 +482,7 @@ class RenderV6Request(BaseModel):
 
 
 @router.post("/v2/render-mp4/start")
-async def api_v6_render_mp4_start(req: RenderV6Request):
+async def api_v6_render_mp4_start(req: RenderV6Request, request: Request):
     """Legacy V6 export alias forwarding the storyboard to the Master Studio renderer."""
     from backend.routers import director_v7 as master
 
@@ -498,7 +498,7 @@ async def api_v6_render_mp4_start(req: RenderV6Request):
         height=req.height,
         fps=req.fps,
         skipAudioSynthesis=req.skipAudioSynthesis,
-    ))
+    ), request)
 
 
 @router.get("/v2/render-mp4/status/{job_id}")

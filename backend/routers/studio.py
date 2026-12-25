@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -97,8 +97,8 @@ async def studio_audio_stream(req: master.AudioV7Request):
 
 
 @router.post("/render-mp4/start")
-async def studio_render_start(req: master.RenderV7Request):
-    return await master.api_v7_render_mp4_start(req)
+async def studio_render_start(req: master.RenderV7Request, request: Request):
+    return await master.api_v7_render_mp4_start(req, request)
 
 
 @router.get("/render-mp4/status/{job_id}")
@@ -159,7 +159,7 @@ async def v6_audio_compat(req: master.AudioV7Request):
 
 
 @v6_compat_router.post("/render-mp4/start")
-async def v6_render_start_compat(req: LegacyRenderRequest):
+async def v6_render_start_compat(req: LegacyRenderRequest, request: Request):
     storyboard = await _import_legacy_storyboard(req.storyboard)
     if isinstance(storyboard, JSONResponse):
         return storyboard
@@ -172,7 +172,7 @@ async def v6_render_start_compat(req: LegacyRenderRequest):
         height=req.height,
         fps=req.fps,
         skipAudioSynthesis=req.skipAudioSynthesis,
-    ))
+    ), request)
 
 
 @v6_compat_router.get("/render-mp4/status/{job_id}")

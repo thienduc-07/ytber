@@ -106,9 +106,11 @@ class _StubReadyProvider(AssetProvider):
             license_note="Stub test provider — offline only, no commercial asset.",
         )
         self.calls: List[str] = []
+        self.requests: List[AssetRequest] = []
 
     def generate(self, request: AssetRequest, output_dir: Path) -> AssetResult:
         self.calls.append(request.asset_id)
+        self.requests.append(request)
         if request.asset_type == "hero_glb":
             artifact = output_dir / f"{request.asset_id}.glb"
             artifact.write_bytes(b"glTF" + b"\x00" * 12)
@@ -174,6 +176,7 @@ def _make_pipeline(
     render_stub: _RenderStub | None = None,
     freshness_checker=None,
     strict_assets: bool = False,
+    auto_bg_plate_requests: bool = False,
 ) -> tuple[V7Pipeline, _RenderStub]:
     stub = render_stub or _RenderStub(drift_sec=0.0)
     pipeline = V7Pipeline(
@@ -183,6 +186,7 @@ def _make_pipeline(
         stage_handlers={5: stub, "render": stub},
         freshness_checker=freshness_checker or (lambda: None),
         strict_assets=strict_assets,
+        auto_bg_plate_requests=auto_bg_plate_requests,
     )
     return pipeline, stub
 
@@ -335,6 +339,45 @@ def test_rerun_from_stage_only_invalidates_target_and_later_stages(tmp_path: Pat
         assert stage["cacheHit"] is False
     assert render_stub.calls == 3
     assert len(provider.calls) == 1  # Stage 2 reran but asset cache still avoided provider
+
+
+def test_auto_bg_plate_requests_are_english_per_zone_and_use_sdxl_dimensions(tmp_path: Path):
+    provider = _StubReadyProvider()
+    pipeline, _render_stub = _make_pipeline(
+        tmp_path, provider=provider, auto_bg_plate_requests=True
+    )
+    storyboard = _minimal_storyboard()
+    storyboard["world"]["zones"] = [
+        {
+            "id": "rainy_city_street",
+            "name": "Rainy city street",
+            "setting": "a rainy city street at dusk",
+            "topology": {"type": "open_horizon"},
+            "objects3D": [],
+        },
+        {
+            "id": "quiet_planetarium",
+            "name": "Phòng chiếu thiên văn đã đóng cửa",
+            "topology": {"type": "enclosed_box"},
+            "objects3D": [],
+        },
+    ]
+    manifest = pipeline.run(storyboard, run_id="run_auto_zone_bg_plates")
+
+    assert manifest["status"] == "completed"
+    assert len(provider.requests) == 2
+    requests_by_zone = {request.metadata["zoneId"]: request for request in provider.requests}
+    assert set(requests_by_zone) == {"rainy_city_street", "quiet_planetarium"}
+    prompts = [request.prompt for request in provider.requests]
+    assert all("eye-level medium-wide shot" in prompt for prompt in prompts)
+    assert all("clean empty flat floor in the lower third" in prompt for prompt in prompts)
+    assert all("no people" in prompt and "no characters" in prompt for prompt in prompts)
+    assert prompts[0] != prompts[1]
+    assert "planetarium" in requests_by_zone["quiet_planetarium"].prompt
+    assert all(prompt.isascii() for prompt in prompts)
+    assert all(request.width == 768 and request.height == 1344 for request in provider.requests)
+    assert all(request.with_depth is True for request in provider.requests)
+    assert all(request.prompt.strip() for request in provider.requests)
 
 
 def test_missing_asset_warning_persisted_to_manifest_and_qa_report_without_fallback(tmp_path: Path):

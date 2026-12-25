@@ -12,6 +12,7 @@ from backend.director_v7.validator import (
     validate_v7_with_normalization,
 )
 from backend.director_v7.asset_provider import AssetRequest
+from backend.director_v7.asset_serving import storyboard_with_local_bg_plate_results
 from backend.director_v7.pipeline import _extract_asset_request_dicts
 from backend.scripts.run_phase5_blind_test import (
     _local_bg_plate_routes,
@@ -156,6 +157,43 @@ def test_finance_and_horror_stage2_asset_requests_keep_prompts_and_distinct_cach
     assert "planetarium" in horror.prompt.casefold()
     assert finance.prompt != horror.prompt
     assert finance.cache_key != horror.cache_key
+
+
+def test_production_asset_serving_helper_injects_ready_asset_and_maps_urls_to_local_files(tmp_path: Path) -> None:
+    storyboard = json.loads((FIXTURE_DIR / "01_finance.json").read_text(encoding="utf-8"))
+    image_path = tmp_path / "finance_budget_visual.png"
+    depth_path = tmp_path / "finance_budget_visual_depth.png"
+    image_path.write_bytes(b"local png fixture")
+    depth_path.write_bytes(b"local depth fixture")
+    asset_payload_path = tmp_path / "02_assets.json"
+    asset_payload_path.write_text(json.dumps({
+        "results": [{
+            "asset_id": "finance_budget_visual",
+            "asset_type": "bg_plate",
+            "status": "ready",
+            "artifact_path": str(image_path),
+            "depth_map_path": str(depth_path),
+        }],
+    }), encoding="utf-8")
+
+    run_id = "export_assets_test"
+    base_url = "http://api.example.test"
+    render_storyboard, routes = storyboard_with_local_bg_plate_results(
+        storyboard,
+        asset_payload_path,
+        lambda _asset_id, filename: f"{base_url}/api/v1/director/v7/pipeline/runs/{run_id}/assets/{filename}",
+        asset_zone_ids={"finance_budget_visual": "budget_table"},
+    )
+
+    runtime_asset = render_storyboard["assets"][0]
+    image_url = f"{base_url}/api/v1/director/v7/pipeline/runs/{run_id}/assets/{image_path.name}"
+    depth_url = f"{base_url}/api/v1/director/v7/pipeline/runs/{run_id}/assets/{depth_path.name}"
+    assert runtime_asset["assetType"] == "bg_plate"
+    assert runtime_asset["status"] == "ready"
+    assert runtime_asset["zoneId"] == "budget_table"
+    assert runtime_asset["url"] == image_url
+    assert runtime_asset["depthMapUrl"] == depth_url
+    assert routes == {image_url: image_path.resolve(), depth_url: depth_path.resolve()}
 
 
 def test_local_bg_plate_route_serves_stage_asset_png(tmp_path: Path) -> None:

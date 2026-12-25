@@ -39,7 +39,7 @@
     {
       "asset_id": "horror_planetarium_dome",
       "asset_type": "bg_plate",
-      "prompt": "A dark, empty planetarium screening room after closing, viewed from the back toward a vast domed ceiling with faint stars and a dim projector beam, rows of empty seats in silhouette, eerie restrained cinematic atmosphere, deep blue-black shadows, subtle practical light, layered 2.5D composition with foreground silhouettes and distant dome for gentle parallax. No people, no text, no letters, no numbers, no logos, no watermark.",
+      "prompt": "Eye-level medium-wide shot inside a dark planetarium after closing, camera at standing eye height looking horizontally down the central aisle toward the far end of the room, not from above. A clean, unobstructed flat aisle floor fills the lower third of the frame as clear empty standing space for a character; rows of empty seats stay in the distant midground and along the sides, with the dome and a faint projector beam kept in the upper background. Restrained eerie blue-black cinematic lighting and layered room depth for subtle 2.5D parallax. No people, no text, no letters, no numbers, no logos, no watermark.",
       "width": 768,
       "height": 1344,
       "with_depth": true

@@ -183,55 +183,16 @@ def _storyboard_with_local_asset_results(
     storyboard: Mapping[str, Any], asset_payload_path: Path,
 ) -> dict[str, Any]:
     """Expose ready local stage-2 image artifacts to EngineV7Runtime as HTTP URLs."""
-    result = json.loads(json.dumps(storyboard, ensure_ascii=False))
+    from backend.director_v7.asset_serving import storyboard_with_local_bg_plate_results
 
-    def local_artifact(value: Any) -> Optional[Path]:
-        if not isinstance(value, str) or not value.strip():
-            return None
-        raw = value.strip()
-        if raw.startswith("file://"):
-            raw = urllib.parse.unquote(urllib.parse.urlparse(raw).path)
-        path = Path(raw).expanduser()
-        if not path.is_absolute():
-            path = ROOT / path
-        try:
-            resolved = path.resolve()
-            return resolved if resolved.is_file() and resolved.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".avif"} else None
-        except OSError:
-            return None
-
-    assets = [dict(item) for item in result.get("assets", []) if isinstance(item, Mapping)]
-    asset_indexes = {
-        str(item.get("assetId") or item.get("asset_id") or ""): index
-        for index, item in enumerate(assets)
-    }
-    if asset_payload_path.is_file():
-        payload = _read_json(asset_payload_path)
-        stage_results = payload.get("results") if isinstance(payload.get("results"), list) else []
-        for item in stage_results:
-            if not isinstance(item, Mapping):
-                continue
-            asset_id = str(item.get("asset_id") or item.get("assetId") or "").strip()
-            asset_type = str(item.get("asset_type") or item.get("assetType") or "").lower()
-            artifact = local_artifact(item.get("artifact_path") or item.get("artifactPath"))
-            if not asset_id or "bg_plate" not in asset_type or not artifact or item.get("status") != "ready":
-                continue
-            asset = dict(item)
-            asset.update({
-                "assetId": asset_id,
-                "assetType": "bg_plate",
-                "status": "ready",
-                "url": f"/__phase5_assets/{urllib.parse.quote(asset_id, safe='')}/{urllib.parse.quote(artifact.name, safe='')}",
-            })
-            depth = local_artifact(item.get("depth_map_path") or item.get("depthMapPath"))
-            if depth:
-                asset["depthMapUrl"] = f"/__phase5_assets/{urllib.parse.quote(asset_id, safe='')}/{urllib.parse.quote(depth.name, safe='')}"
-            if asset_id in asset_indexes:
-                assets[asset_indexes[asset_id]].update(asset)
-            else:
-                asset_indexes[asset_id] = len(assets)
-                assets.append(asset)
-    result["assets"] = assets
+    result, _routes = storyboard_with_local_bg_plate_results(
+        storyboard,
+        asset_payload_path,
+        lambda asset_id, filename: (
+            f"/__phase5_assets/{urllib.parse.quote(asset_id, safe='')}/"
+            f"{urllib.parse.quote(filename, safe='')}"
+        ),
+    )
     return result
 
 

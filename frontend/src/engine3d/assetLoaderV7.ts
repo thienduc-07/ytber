@@ -686,6 +686,7 @@ export class V7AssetLoader {
     camera: THREE.PerspectiveCamera;
     mood: LookDevMoodV7;
     activeZoneId?: string;
+    focusPosition?: THREE.Vector3;
   }): void {
     if (this.disposed) return;
     const { beat, camera, mood } = options;
@@ -700,6 +701,12 @@ export class V7AssetLoader {
     const plateHeight =
       2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * PLATE_DISTANCE * PLATE_OVERSCAN;
     const plateWidth = plateHeight * camAspect;
+    const focusDistance = options.focusPosition
+      ? Math.max(0.1, camera.position.distanceTo(options.focusPosition))
+      : PLATE_DISTANCE;
+    // Keep the 2.5D backdrop moving subtly with the subject's camera dolly.
+    // The existing shader clamp and inward crop keep the image edge-to-edge.
+    const plateZoom = THREE.MathUtils.clamp(PLATE_DISTANCE / focusDistance, 0.94, 1.12);
     const parallaxX = THREE.MathUtils.clamp(camera.position.x * 0.016, -0.045, 0.045);
     const parallaxY = THREE.MathUtils.clamp(
       (camera.position.y - 3.0) * 0.012 + (camera.position.z - 8.0) * 0.004,
@@ -720,9 +727,9 @@ export class V7AssetLoader {
       (uniforms.uParallax.value as THREE.Vector2).set(parallaxX, parallaxY);
       const uvScale = uniforms.uUvScale.value as THREE.Vector2;
       if (camAspect > plate.textureAspect) {
-        uvScale.set(1, plate.textureAspect / camAspect);
+        uvScale.set(1 / plateZoom, (plate.textureAspect / camAspect) / plateZoom);
       } else {
-        uvScale.set(camAspect / plate.textureAspect, 1);
+        uvScale.set((camAspect / plate.textureAspect) / plateZoom, 1 / plateZoom);
       }
     }
 

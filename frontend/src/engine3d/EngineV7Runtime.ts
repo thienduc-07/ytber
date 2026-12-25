@@ -53,6 +53,7 @@ interface MountedZoneV7 {
   objects: Map<string, AssembledObjectV7>;
   modifiers: Map<string, ActiveModifierHandleV7>;
   neutralStage: THREE.Group | null;
+  shadowCatcher: THREE.Mesh;
 }
 
 export function hasExplicitSplitScreenContrast(beat: BeatV7): boolean {
@@ -119,6 +120,7 @@ export class EngineV7Runtime {
   private readonly bloomCtx: CanvasRenderingContext2D;
   private readonly fogTmpColor = new THREE.Color();
   private readonly paletteShadowTmp = new THREE.Color();
+  private readonly assetFocusTmp = new THREE.Vector3();
 
   constructor(outputCanvas: HTMLCanvasElement, width = 1080, height = 1920) {
     this.outputCanvas = outputCanvas;
@@ -313,6 +315,7 @@ export class EngineV7Runtime {
         objects,
         modifiers,
         neutralStage,
+        shadowCatcher: backdropShadowCatcher,
       });
     }
 
@@ -368,7 +371,8 @@ export class EngineV7Runtime {
     beat: BeatV7,
     lookDevMood: LookDevMoodV7,
     activeZoneId: string,
-    activeZone: MountedZoneV7 | undefined
+    activeZone: MountedZoneV7 | undefined,
+    focusPosition?: THREE.Vector3
   ): void {
     const loader = this.assetLoader;
     if (!loader) return;
@@ -378,16 +382,20 @@ export class EngineV7Runtime {
       camera: this.camera,
       mood: lookDevMood,
       activeZoneId,
+      focusPosition,
     });
     if (!activeZone) return;
     const hasActiveBgPlate = loader.hasActiveBgPlate(activeZoneId);
+    const shadowCatcherMaterial = activeZone.shadowCatcher.material as THREE.ShadowMaterial;
+    shadowCatcherMaterial.opacity = hasActiveBgPlate ? 0.075 : 0.2;
+    shadowCatcherMaterial.color.set(hasActiveBgPlate ? 0x283444 : 0x18212b);
     if (activeZone.neutralStage) {
       activeZone.neutralStage.visible = !hasActiveBgPlate;
       activeZone.topology.group.visible = hasActiveBgPlate;
     }
     activeZone.topology.setBackdropMode(hasActiveBgPlate);
     activeZone.topology.applyLookDevLighting({
-      mood: hasActiveBgPlate ? 'day_dramatic' : mood,
+      mood: hasActiveBgPlate ? 'day_dramatic' : lookDevMood,
       cameraPosition: this.camera.position,
     });
   }
@@ -445,6 +453,10 @@ export class EngineV7Runtime {
       }
     }
     const activeAssetZoneId = activeZone?.spec.id || beat.zoneId;
+    const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
+    const assetFocusPosition = stagingWithPos.length > 0
+      ? this.assetFocusTmp.set(...stagingWithPos[0].pos)
+      : undefined;
 
     // 2. Update active zone dynamic environment (smooth sky/starfield/lighting lerp!), topology, objects & modifiers
     const requestedLookDevMood: LookDevMoodV7 = resolveLookDevMood(beat.bgmMood, beat.moodPreset);
@@ -459,6 +471,7 @@ export class EngineV7Runtime {
       camera: this.camera,
       mood: lookDevMood,
       activeZoneId: activeAssetZoneId,
+      focusPosition: assetFocusPosition,
     });
     const hasActiveBgPlate = Boolean(this.assetLoader?.hasActiveBgPlate(activeAssetZoneId));
     const activeModifierIds = new Set(beat.activeModifiers || []);
@@ -592,14 +605,14 @@ export class EngineV7Runtime {
       beat.speech?.mode === 'dialogue' ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null : null;
 
     // Position every staged character (enforcing `|dx| >= 0.58m` clearance!)
-    const stagingWithPos = resolveCharacterStagingPositions(beat, beatNorm);
+    // `stagingWithPos` and `assetFocusPosition` are prepared before the asset-layer update above.
 
     // 4. Camera evaluation + WebGL render (handles BOTH standard 3D & `split_screen_vs`!)
     const isSplitVs = hasExplicitSplitScreenContrast(beat);
     this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, undefined, prevBeat, activeZone?.spec.topology);
     if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
     // Phase 3B asset layer: camera-following parallax bg plate, billboard props, hero GLB.
-    this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
+    this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone, assetFocusPosition);
 
     // Update character rigs & billboard cleanly toward camera
     for (let i = 0; i < stagingWithPos.length; i++) {
@@ -671,7 +684,7 @@ export class EngineV7Runtime {
       // Left split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'left', prevBeat, activeZone?.spec.topology);
       if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
-      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone, assetFocusPosition);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();
@@ -687,7 +700,7 @@ export class EngineV7Runtime {
       // Right split render
       this.cameraDirector.applyToCamera(this.camera, beat, beatNorm, timeSec, 'right', prevBeat, activeZone?.spec.topology);
       if (hasActiveBgPlate) this.camera.rotateX(THREE.MathUtils.degToRad(1.6));
-      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone);
+      this.syncAssetLayer(timeSec, beat, lookDevMood, activeAssetZoneId, activeZone, assetFocusPosition);
       this.renderer.render(this.scene, this.camera);
       ctx.save();
       ctx.beginPath();

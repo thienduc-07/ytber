@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -266,6 +267,150 @@ def _extract_asset_request_dicts(storyboard: Mapping[str, Any]) -> List[Dict[str
                 req["metadata"] = meta
                 requests.append(req)
     return requests
+
+
+_VI_ZONE_CONTEXTS = (
+    ("phong chieu thien van", "a closed planetarium screening room"),
+    ("phong thi nghiem", "a modern science laboratory"),
+    ("phong lam viec", "a warm home office"),
+    ("phong khach", "a quiet living room"),
+    ("phong bep", "a home kitchen"),
+    ("hanh lang", "a long interior corridor"),
+    ("loi di", "a clear central walkway"),
+    ("san van dong", "an open sports stadium"),
+    ("nha ga", "a railway station interior"),
+    ("benh vien", "a hospital interior"),
+    ("nha kho", "an industrial warehouse"),
+    ("van phong", "a contemporary office"),
+    ("phong", "a simple interior room"),
+    ("rung", "a dense forest clearing"),
+    ("bien", "a quiet coastal landscape"),
+    ("sa mac", "a wide desert landscape"),
+    ("cong vien", "a calm city park"),
+    ("pho", "an urban street scene"),
+    ("hem", "a narrow city alley"),
+    ("den", "an old temple interior"),
+    ("chua", "a quiet temple courtyard"),
+    ("cung dien", "a historic palace interior"),
+    ("nha may", "an industrial factory interior"),
+)
+_VI_ASCII_WORDS = {"phong", "chieu", "thien", "van", "canh", "duong", "nha", "ben", "khu", "ngoai", "trong", "mot", "va", "cua", "da", "dong", "mo", "cu", "phia", "truoc", "sau"}
+_EN_ZONE_WORDS = {"office", "room", "living", "forest", "street", "alley", "planetarium", "hall", "home", "city", "warehouse", "school", "hospital", "station", "kitchen", "market", "temple", "desert", "coastal", "laboratory", "factory", "stadium", "corridor", "park", "interior", "exterior", "landscape", "night", "sunset", "theater", "theatre", "cinema", "museum", "bridge", "cave", "house", "apartment", "lake", "mountain", "river", "garden", "harbor", "farm", "village", "bedroom", "classroom", "library", "court", "bank", "shop", "cafe", "restaurant", "mall", "dock", "farmhouse", "office", "workshop"}
+
+
+def _ascii_fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char)).replace("đ", "d")
+
+
+def _safe_english_zone_text(value: Any, *, require_environment_word: bool = True) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.strip().split())
+    if not text or any(ord(char) > 127 for char in text):
+        return ""
+    words = set(re.findall(r"[a-z]+", text.casefold()))
+    if words & _VI_ASCII_WORDS or (require_environment_word and not words & _EN_ZONE_WORDS):
+        return ""
+    return re.sub(r"[^A-Za-z0-9 ,.'-]", " ", text)[:180].strip(" ,.")
+
+
+def _zone_environment_context(zone: Mapping[str, Any]) -> str:
+    environment = zone.get("environment")
+    english_context_keys = (
+        "visualPrompt", "visual_prompt", "settingPrompt", "setting_prompt",
+        "environmentPrompt", "environment_prompt", "setting",
+    )
+    for key in english_context_keys:
+        safe = _safe_english_zone_text(zone.get(key), require_environment_word=False)
+        if safe:
+            return safe
+    if isinstance(environment, Mapping):
+        for key in ("visualPrompt", "visual_prompt", "setting", "description", "location", "timeOfDay", "lighting", "weather"):
+            safe = _safe_english_zone_text(environment.get(key), require_environment_word=False)
+            if safe:
+                return safe
+    for key in ("visualDescription", "visual_description", "description", "name", "title"):
+        safe = _safe_english_zone_text(zone.get(key))
+        if safe:
+            return safe
+
+    source_text = " ".join(str(zone.get(key) or "") for key in ("name", "description", "visualDescription", "visual_description", "setting", "id"))
+    folded = _ascii_fold(source_text)
+    for needle, translation in _VI_ZONE_CONTEXTS:
+        if needle in folded:
+            return translation
+
+    zone_id = _safe_english_zone_text(str(zone.get("id") or ""))
+    if zone_id:
+        return f"the {zone_id.casefold()} story location"
+    topology = zone.get("topology")
+    topology_type = topology.get("type") if isinstance(topology, Mapping) else topology
+    if str(topology_type or "").casefold() in {"open_horizon", "outdoor", "open"}:
+        return "an open outdoor environment"
+    return "a story-specific cinematic interior environment"
+
+
+def _build_auto_bg_plate_asset_requests(
+    storyboard: Mapping[str, Any],
+    existing_requests: Optional[Sequence[Mapping[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Build one English SDXL bg_plate request for every zone without a declaration."""
+    world = storyboard.get("world")
+    if isinstance(world, list):
+        zones = world
+    elif isinstance(world, Mapping) and isinstance(world.get("zones"), list):
+        zones = world.get("zones") or []
+    elif isinstance(storyboard.get("zones"), list):
+        zones = storyboard.get("zones") or []
+    else:
+        zones = []
+
+    requests = list(existing_requests) if existing_requests is not None else _extract_asset_request_dicts(storyboard)
+    global_plate_declared = False
+    covered_zone_ids: set[str] = set()
+    for request in requests:
+        if not isinstance(request, Mapping):
+            continue
+        asset_type = str(request.get("asset_type") or request.get("assetType") or "").casefold()
+        if asset_type != "bg_plate":
+            continue
+        metadata = request.get("metadata") if isinstance(request.get("metadata"), Mapping) else {}
+        zone_id = request.get("zone_id") or request.get("zoneId") or metadata.get("zoneId") or metadata.get("zone_id")
+        if zone_id:
+            covered_zone_ids.add(str(zone_id))
+        else:
+            global_plate_declared = True
+
+    generated: List[Dict[str, Any]] = []
+    used_ids: set[str] = set()
+    for index, zone in enumerate(zones):
+        if not isinstance(zone, Mapping):
+            continue
+        zone_id = str(zone.get("id") or "").strip()
+        if not zone_id or zone_id in covered_zone_ids or global_plate_declared:
+            continue
+        slug = re.sub(r"[^a-z0-9]+", "_", zone_id.casefold()).strip("_") or f"zone_{index + 1:02d}"
+        asset_id = f"bg_plate_{slug}"
+        if asset_id in used_ids:
+            asset_id = f"{asset_id}_{index + 1:02d}"
+        used_ids.add(asset_id)
+        context = _zone_environment_context(zone)
+        generated.append({
+            "asset_id": asset_id,
+            "asset_type": "bg_plate",
+            "prompt": (
+                "2.5D stylized ink-outline editorial illustration, eye-level medium-wide shot, "
+                "clean empty flat floor in the lower third for character placement, no people, "
+                "no characters, no text, no numbers, no watermark. "
+                f"Scene setting: {context}."
+            ),
+            "width": 768,
+            "height": 1344,
+            "with_depth": True,
+            "metadata": {"zoneId": zone_id, "generatedBy": "v7_zone_bg_plate_builder"},
+        })
+    return generated
 
 
 def _extract_audio_drift_from_render(
@@ -517,6 +662,7 @@ class V7Pipeline:
         schema_validator: Optional[Callable[..., Any]] = None,
         mp4_qa_runner: Optional[Callable[..., Dict[str, Any]]] = None,
         strict_assets: bool = False,
+        auto_bg_plate_requests: bool = False,
         audio_drift_threshold_sec: float = AUDIO_DRIFT_THRESHOLD_SEC,
         tts_provider: Optional[TTSProvider] = None,
     ) -> None:
@@ -536,6 +682,7 @@ class V7Pipeline:
         self.schema_validator = schema_validator or validate_and_repair_v7_storyboard
         self.mp4_qa_runner = mp4_qa_runner or run_mp4_qa_gate
         self.strict_assets = bool(strict_assets)
+        self.auto_bg_plate_requests = bool(auto_bg_plate_requests)
         self.audio_drift_threshold_sec = float(audio_drift_threshold_sec)
         self.tts_provider = tts_provider
 
@@ -791,6 +938,8 @@ class V7Pipeline:
         except (TypeError, ValueError):
             total_duration = computed_duration
         asset_requests = _extract_asset_request_dicts(raw)
+        if self.auto_bg_plate_requests:
+            asset_requests.extend(_build_auto_bg_plate_asset_requests(raw, asset_requests))
         style_bible = _load_style_bible_summary("ricks_clips")
         payload = {
             "storyId": raw.get("storyId"),

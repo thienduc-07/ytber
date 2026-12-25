@@ -19,7 +19,7 @@
     "3": {
       "class_type": "CLIPTextEncode",
       "inputs": {
-        "text": "character, person, human, face, text, watermark, logo, subtitles, blurry, photorealistic HDR",
+        "text": "top-down, flat-lay, aerial view, overhead, macro, distorted text, numbers, calculator digits, crowded foreground objects, character, person, human, face, text, watermark, logo, subtitles, blurry, photorealistic HDR",
         "clip": ["1", 1]
       }
     },

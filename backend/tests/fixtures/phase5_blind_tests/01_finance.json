@@ -38,7 +38,7 @@
     {
       "asset_id": "finance_budget_visual",
       "asset_type": "bg_plate",
-      "prompt": "A polished 2.5D editorial illustration of a calm personal finance budgeting scene: an organized wooden desk with a blank open ledger, neatly arranged unlabeled coins, a simple calculator with no readable display, neutral household budget objects, warm directional studio light, layered foreground and background with clear depth for subtle parallax. No people, no text, no letters, no numbers, no logos, no watermark.",
+      "prompt": "Eye-level medium-wide shot of a minimalist warm home office and living room set up for personal budgeting, camera at standing eye height looking horizontally across the room, not from above. A simple wooden desk and blank open ledger sit in the midground with a few neatly grouped unlabeled coins; warm directional light and restrained household details. A clean, unobstructed flat wooden floor fills the lower third of the frame as clear empty standing space for a character. Layered room depth for subtle 2.5D parallax. No people, no text, no letters, no numbers, no computer, no calculator, no logos, no watermark.",
       "width": 768,
       "height": 1344,
       "with_depth": true

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -48,7 +48,10 @@ from backend.director_v7.audio_pipeline import (
 from backend.director_v7.demos import get_v7_demo, list_v7_demos
 from backend.director_v7.aspect import resolve_v7_render_dimensions
 from backend.director_v7.asset_provider import build_asset_provider_from_env
+from backend.director_v7.asset_serving import storyboard_with_local_bg_plate_results
 from backend.director_v7.pipeline import (
+    _build_auto_bg_plate_asset_requests,
+    _extract_asset_request_dicts,
     QA_REPORT_FILENAME,
     PipelineError,
     StageContext,
@@ -798,17 +801,104 @@ def _resolve_existing_v7_audio_path(audio_url: Optional[str]) -> Optional[str]:
     return None
 
 
+def _prepare_v7_export_assets(
+    storyboard: Dict[str, Any],
+    api_base_url: str,
+    export_job_id: str,
+) -> tuple[Dict[str, Any], str, Dict[str, Any]]:
+    """Resolve Stage-2 assets for a real MP4 export and expose cache files by API URL."""
+    asset_run_id = f"export_assets_{re.sub(r'[^A-Za-z0-9_-]+', '_', export_job_id)}"
+    pipeline = _build_v7_pipeline(strict_assets=False)
+    manifest = pipeline.run(storyboard, run_id=asset_run_id)
+    asset_run_id = str(manifest.get("runId") or asset_run_id)
+    run_dir = pipeline.get_run_dir(asset_run_id)
+    payload_path = run_dir / "02_assets.json"
+
+    requests = _extract_asset_request_dicts(storyboard)
+    generated_requests = _build_auto_bg_plate_asset_requests(storyboard, requests)
+    requests.extend(generated_requests)
+    zone_ids: Dict[str, str] = {}
+    for item in requests:
+        if not isinstance(item, dict):
+            continue
+        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        asset_id = str(item.get("asset_id") or item.get("assetId") or "").strip()
+        zone_id = item.get("zone_id") or item.get("zoneId") or metadata.get("zoneId") or metadata.get("zone_id")
+        if asset_id and zone_id:
+            zone_ids[asset_id] = str(zone_id)
+
+    def asset_url_for_file(_asset_id: str, filename: str) -> str:
+        route = _v7_pipeline_asset_url(asset_run_id, filename) or ""
+        return f"{api_base_url.rstrip('/')}{route}"
+
+    render_storyboard, routes = storyboard_with_local_bg_plate_results(
+        storyboard,
+        payload_path,
+        asset_url_for_file,
+        asset_zone_ids=zone_ids,
+    )
+    available = {str(path) for path in routes.values()}
+    with _V7_EXPORT_ASSET_ROUTE_LOCK:
+        _V7_EXPORT_ASSET_ROUTE_STATS[asset_run_id] = {
+            "routeCount": 0,
+            "served": set(),
+            "available": available,
+            "routes": routes,
+        }
+    logging.getLogger(__name__).info(
+        "V7 export asset stage run=%s ready_bg_plates=%d local_files=%d",
+        asset_run_id,
+        sum(1 for asset in render_storyboard.get("assets", []) if asset.get("assetType") == "bg_plate" and asset.get("status") == "ready"),
+        len(available),
+    )
+    return render_storyboard, asset_run_id, {
+        "localBgPlateRouteCount": 0,
+        "localBgPlateFilesAvailable": sorted(available),
+        "localBgPlateFilesServed": [],
+        "bgPlateAssetRunId": asset_run_id,
+    }
+
+
+def _v7_export_asset_metrics(asset_run_id: Optional[str], *, pop: bool = False) -> Dict[str, Any]:
+    if not asset_run_id:
+        return {
+            "localBgPlateRouteCount": 0,
+            "localBgPlateFilesAvailable": [],
+            "localBgPlateFilesServed": [],
+        }
+    with _V7_EXPORT_ASSET_ROUTE_LOCK:
+        state = _V7_EXPORT_ASSET_ROUTE_STATS.get(asset_run_id)
+        if state is None:
+            return {
+                "localBgPlateRouteCount": 0,
+                "localBgPlateFilesAvailable": [],
+                "localBgPlateFilesServed": [],
+                "bgPlateAssetRunId": asset_run_id,
+            }
+        metrics = {
+            "localBgPlateRouteCount": int(state["routeCount"]),
+            "localBgPlateFilesAvailable": sorted(state["available"]),
+            "localBgPlateFilesServed": sorted(state["served"]),
+            "bgPlateAssetRunId": asset_run_id,
+        }
+        if pop:
+            _V7_EXPORT_ASSET_ROUTE_STATS.pop(asset_run_id, None)
+        return metrics
+
+
 async def _execute_v7_export_job(
     job_id: str,
     sb: Dict[str, Any],
     req: RenderV7Request,
     warnings: list,
     variety: Dict[str, Any],
+    api_base_url: str = "",
 ) -> None:
     """Background worker executing Audio Synthesis + Playwright WebGL -> FFmpeg libx264/yuv420p/aac/+faststart."""
     audio_m4a_path: Optional[str] = None
     generated_audio_path: Optional[Path] = None
     out_mp4: Optional[Path] = None
+    asset_run_id: Optional[str] = None
     try:
         if _v7_export_cancel_requested(job_id):
             raise RuntimeError("EXPORT_CANCELLED")
@@ -987,6 +1077,19 @@ async def _execute_v7_export_job(
             message="Audio sẵn sàng · đang khởi chạy Chromium/WebGL...",
         )
 
+        export_job_store.update_job(
+            job_id,
+            progress=29,
+            stage="preparing_assets",
+            phase="preparing_assets",
+            message="Đang tạo/nạp bg_plate theo zone và nối asset cache cho Chromium...",
+        )
+        sb, asset_run_id, _asset_metrics = await asyncio.to_thread(
+            _prepare_v7_export_assets,
+            sb,
+            api_base_url,
+            job_id,
+        )
         req_aspect = req.aspectRatio or req.aspect_ratio
         render_w, render_h = resolve_v7_render_dimensions(
             sb, req.width, req.height, aspect_ratio=req_aspect
@@ -1047,6 +1150,7 @@ async def _execute_v7_export_job(
             renderFpsAvg=render_res.get("renderFpsAvg"),
             captureMode=render_res.get("captureMode"),
             webglRenderer=render_res.get("webglRenderer"),
+            **_v7_export_asset_metrics(asset_run_id, pop=True),
         )
     except Exception as exc:
         cancelled = _v7_export_cancel_requested(job_id) or str(exc) == "EXPORT_CANCELLED"
@@ -1071,6 +1175,7 @@ async def _execute_v7_export_job(
                 if cancelled
                 else f"Lỗi xuất MP4 V7: {exc}"
             ),
+            **_v7_export_asset_metrics(asset_run_id, pop=True),
         )
 
 
@@ -1080,7 +1185,7 @@ def _v7_export_cancel_requested(job_id: str) -> bool:
 
 
 @router.post("/render-mp4/start")
-async def api_v7_render_mp4_start(req: RenderV7Request):
+async def api_v7_render_mp4_start(req: RenderV7Request, request: Request):
     """Starts an isolated Async V7 MP4 Export Job and immediately returns `{job_id}` (<1s, HTTP 200)."""
     brand = load_dashboard_channel_brand("YTBER")
     try:
@@ -1110,7 +1215,12 @@ async def api_v7_render_mp4_start(req: RenderV7Request):
         fps=fps,
         total_frames=planned_frames,
     )
-    asyncio.create_task(_execute_v7_export_job(job["job_id"], sb, req, warnings, variety))
+    asyncio.create_task(
+        _execute_v7_export_job(
+            job["job_id"], sb, req, warnings, variety,
+            api_base_url=str(request.base_url).rstrip("/"),
+        )
+    )
     return {
         "job_id": job["job_id"],
         "status": "queued",
@@ -1173,7 +1283,7 @@ async def api_v7_download_video(filename: str):
 
 
 @router.post("/render-mp4")
-async def api_v7_render_mp4(req: RenderV7Request):
+async def api_v7_render_mp4(req: RenderV7Request, request: Request):
     """Backward-compatible synchronous V7 MP4 export (writes strictly to isolated temp dir outside source tree)."""
     brand = load_dashboard_channel_brand("YTBER")
     try:
@@ -1217,21 +1327,31 @@ async def api_v7_render_mp4(req: RenderV7Request):
                 ),
             )
 
+    sb, asset_run_id, _asset_metrics = await asyncio.to_thread(
+        _prepare_v7_export_assets,
+        sb,
+        str(request.base_url).rstrip("/"),
+        f"sync_{story_id}_{run_id}",
+    )
     out_fname = f"story25d_v7_{story_id}_{run_id}.mp4"
     out_mp4 = V7_RENDERS_DIR / out_fname
 
     req_aspect = req.aspectRatio or req.aspect_ratio
     render_w, render_h = resolve_v7_render_dimensions(sb, req.width, req.height, aspect_ratio=req_aspect)
-    render_res = await asyncio.to_thread(
-        render_v7_mp4,
-        sb,
-        str(out_mp4),
-        audio_m4a_path,
-        render_w,
-        render_h,
-        req.fps,
-        aspect_ratio=req_aspect,
-    )
+    try:
+        render_res = await asyncio.to_thread(
+            render_v7_mp4,
+            sb,
+            str(out_mp4),
+            audio_m4a_path,
+            render_w,
+            render_h,
+            req.fps,
+            aspect_ratio=req_aspect,
+        )
+    except Exception:
+        _v7_export_asset_metrics(asset_run_id, pop=True)
+        raise
     file_size = verify_valid_mp4_file(out_mp4)
     preview_url = f"/api/studio/videos/preview/{out_fname}"
     download_url = f"/api/studio/videos/download/{out_fname}"
@@ -1251,6 +1371,7 @@ async def api_v7_render_mp4(req: RenderV7Request):
         "shotVariety": variety,
         "consoleErrors": render_res["consoleErrors"],
         "storyboard": sb,
+        **_v7_export_asset_metrics(asset_run_id, pop=True),
     }
 
 
@@ -1273,9 +1394,14 @@ def _v7_pipeline_run_dir(run_id: str) -> Path:
 _V7_PIPELINE_ASSET_MIME_TYPES: Dict[str, str] = {
     ".png": "image/png",
     ".webp": "image/webp",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".avif": "image/avif",
     ".glb": "model/gltf-binary",
 }
 _V7_PIPELINE_ASSET_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+_V7_EXPORT_ASSET_ROUTE_LOCK = threading.Lock()
+_V7_EXPORT_ASSET_ROUTE_STATS: Dict[str, Dict[str, Any]] = {}
 
 
 def _v7_pipeline_asset_url(run_id: str, filename: Optional[str]) -> Optional[str]:
@@ -1471,6 +1597,7 @@ def _build_v7_pipeline(*, strict_assets: bool = False) -> V7Pipeline:
         stage_handlers={"render": _v7_pipeline_dry_run_render},
         provider=build_asset_provider_from_env(),
         strict_assets=bool(strict_assets),
+        auto_bg_plate_requests=True,
     )
 
 
@@ -1624,6 +1751,11 @@ async def api_v7_pipeline_get_asset(run_id: str, asset_ref: str):
             status_code=404,
             detail=f"Không tìm thấy asset '{clean_ref}' trong run '{run_id}'.",
         )
+    with _V7_EXPORT_ASSET_ROUTE_LOCK:
+        serving_stats = _V7_EXPORT_ASSET_ROUTE_STATS.get(run_id)
+        if serving_stats is not None and str(resolved) in serving_stats["available"]:
+            serving_stats["routeCount"] += 1
+            serving_stats["served"].add(str(resolved))
     return FileResponse(
         str(resolved),
         media_type=media_type,

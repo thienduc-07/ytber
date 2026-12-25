@@ -46,6 +46,18 @@ import {
 } from './toonMaterials';
 import { buildZoneTopologyV7, BuiltTopologyV7 } from './topologyBuilder';
 
+export type V7AspectRatioV7 = '9:16' | '16:9' | '1:1';
+
+export function getV7FrameDimensions(aspectRatio: V7AspectRatioV7 = '9:16', preview = false): { width: number; height: number } {
+  const finalSize = aspectRatio === '16:9'
+    ? { width: 1920, height: 1080 }
+    : aspectRatio === '1:1'
+      ? { width: 1080, height: 1080 }
+      : { width: 1080, height: 1920 };
+  const divisor = preview ? 2 : 1;
+  return { width: finalSize.width / divisor, height: finalSize.height / divisor };
+}
+
 interface MountedZoneV7 {
   spec: ZoneV7;
   root: THREE.Group;
@@ -389,10 +401,10 @@ export class EngineV7Runtime {
     const shadowCatcherMaterial = activeZone.shadowCatcher.material as THREE.ShadowMaterial;
     shadowCatcherMaterial.opacity = hasActiveBgPlate ? 0.075 : 0.2;
     shadowCatcherMaterial.color.set(hasActiveBgPlate ? 0x283444 : 0x18212b);
-    if (activeZone.neutralStage) {
-      activeZone.neutralStage.visible = !hasActiveBgPlate;
-      activeZone.topology.group.visible = hasActiveBgPlate;
-    }
+    if (activeZone.neutralStage) activeZone.neutralStage.visible = false;
+    // Topology supplies the full 3D environment when there is no plate, and its
+    // backdrop mode keeps only the authored foreground/floor when a plate is active.
+    activeZone.topology.group.visible = true;
     activeZone.topology.setBackdropMode(hasActiveBgPlate);
     activeZone.topology.applyLookDevLighting({
       mood: hasActiveBgPlate ? 'day_dramatic' : lookDevMood,
@@ -589,20 +601,32 @@ export class EngineV7Runtime {
     const speechNorm = speechTiming && speechTiming.speech_end > speechTiming.speech_start
       ? Math.max(0, Math.min(1, (timeSec - speechTiming.speech_start) / (speechTiming.speech_end - speechTiming.speech_start)))
       : beatNorm;
+    // Narrator remains off-screen by default; only the explicitly marked host may lip-sync on narrator beats.
+    const narratorHostId = beat.speech?.mode === 'narrator'
+      ? sb.cast?.find((character) => character.isHost)?.id || null
+      : null;
+    const narratorHostOnScreen = Boolean(
+      narratorHostId && (beat.staging || []).some((stage) => stage.characterId === narratorHostId)
+    );
     // Actual audio timing controls RMS/lip-sync when available; older storyboards keep the old beat clock.
     const rmsArr = beat.rmsEnvelope || [];
     let rmsAmp = 0.0;
     if (rmsArr.length > 0 && actualSpeechActive) {
       const idx = Math.min(rmsArr.length - 1, Math.floor(speechNorm * rmsArr.length));
       rmsAmp = Number(rmsArr[idx] || 0);
-    } else if (!speechTiming && beat.speech?.mode === 'dialogue') {
-      // Deterministic syllable-like fallback when rendering preview before audio pass
+    } else if (
+      actualSpeechActive
+      && (!speechTiming || rmsArr.length === 0)
+      && (beat.speech?.mode === 'dialogue' || narratorHostOnScreen)
+    ) {
+      // Deterministic preview fallback only for the dialogue speaker or staged narrator host.
       rmsAmp = Math.max(0, 0.35 + 0.35 * Math.sin(timeSec * 16.0));
     }
 
-    // Strict Lip-Sync Gate: ZERO lip-sync on narrator!
-    const lipSyncTargetId =
-      beat.speech?.mode === 'dialogue' ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null : null;
+    // Strict single-target lip-sync: dialogue speaker, or explicitly marked on-screen narrator host.
+    const lipSyncTargetId = beat.speech?.mode === 'dialogue'
+      ? beat.speech?.lipSyncTargetId || beat.speech?.speakerId || null
+      : narratorHostId;
 
     // Position every staged character (enforcing `|dx| >= 0.58m` clearance!)
     // `stagingWithPos` and `assetFocusPosition` are prepared before the asset-layer update above.

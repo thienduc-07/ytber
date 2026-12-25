@@ -154,27 +154,13 @@ def test_v7_api_demos_and_v6_legacy_upgrade():
     assert upgraded["world"]["zones"][0]["topology"]["type"] == "enclosed_box"
 
 
-def test_studio_render_mp4_start_alias_passes_request_to_master_worker(monkeypatch):
-    from backend.routers import director_v7 as master
-
-    forwarded_base_urls = []
-
-    async def fake_export_worker(
-        _job_id, _storyboard, _req, _warnings, _variety, api_base_url=""
-    ):
-        forwarded_base_urls.append(api_base_url)
-
-    monkeypatch.setattr(master, "_execute_v7_export_job", fake_export_worker)
-    storyboard = build_demo_saigon_alley_v7("YTBER")
+def test_health_alias_matches_healthz_handler():
     with TestClient(app) as client:
-        response = client.post(
-            "/api/studio/render-mp4/start",
-            json={"storyboard": storyboard, "skipAudioSynthesis": True, "width": 360, "height": 640, "fps": 15},
-        )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "queued"
-    assert forwarded_base_urls == ["http://testserver"]
+        health = client.get("/health")
+        healthz = client.get("/healthz")
+    assert health.status_code == 200 and healthz.status_code == 200
+    assert health.json()["service"] == healthz.json()["service"]
+    assert health.json()["status"] == healthz.json()["status"] == "healthy"
 
 
 def test_studio_render_mp4_start_alias_passes_request_to_master_worker(monkeypatch):

@@ -245,20 +245,25 @@ function buildSingleObjectInstance(
   const planeMaterials: THREE.MeshBasicMaterial[] = [];
 
   const fallbackColor = paletteAccent || '#E2E8F0';
-  // Fallback placeholder ONLY when the author supplied no parts at all. If authored
-  // parts exist but are all `visible: false`, render an empty group (never a fake box).
   const hasAuthoredParts = Array.isArray(spec.parts) && spec.parts.length > 0;
+  const fallbackSvg = spec.svgMarkup
+    || (spec.currentState ? spec.svgStates?.[spec.currentState] : undefined)
+    || Object.values(spec.svgStates || {})[0];
+  if (!hasAuthoredParts && !fallbackSvg) {
+    group.userData = { objectId: spec.id, missingGeometry: true };
+    console.warn(`[V7ObjectAssembler] Object3D "${spec.id}" has no parts or SVG; omitted fallback geometry.`);
+    return { group, flexMeshes, planeMaterials };
+  }
+  // Preserve authored parts/SVG. Never invent a solid rounded box for an empty prop spec.
   const parts = hasAuthoredParts
     ? spec.parts!
-    : [
-        {
-          shape: (spec.svgMarkup ? 'plane_svg' : 'rounded_box') as ObjectPartV7['shape'],
-          position: [0, 0.7, 0] as [number, number, number],
-          scale: [1.4, 1.4, 0.4] as [number, number, number],
-          color: fallbackColor,
-          svgMarkup: spec.svgMarkup,
-        },
-      ];
+    : [{
+        shape: 'plane_svg' as ObjectPartV7['shape'],
+        position: [0, 0.7, 0] as [number, number, number],
+        scale: [1.4, 1.4, 0.4] as [number, number, number],
+        color: fallbackColor,
+        svgMarkup: fallbackSvg,
+      }];
 
   for (const part of parts) {
     if (part.visible === false) continue;

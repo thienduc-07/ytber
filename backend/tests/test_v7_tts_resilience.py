@@ -271,70 +271,87 @@ def test_audio_pipeline_raises_exact_failed_beat_without_macos_fallback(tmp_path
     assert len(read_calls) == 4, "all beats must first check the per-beat cache; only failed beat hits network"
 
 
-def test_audio_pipeline_explicit_fill_failed_keeps_neural_beats(tmp_path, monkeypatch):
+def test_audio_pipeline_locked_narrator_failure_preserves_success_disk_cache_and_reports_beat(tmp_path, monkeypatch):
     monkeypatch.setenv("YTBSHORTS_TTS_CACHE_DIR", str(tmp_path / "cache"))
     sb = _four_beat_storyboard()
     good_pcm = _tone_pcm(0.6)
-    read_calls: List[str] = []
+    profile: Dict[str, Any] = {}
     detailed_calls: List[Dict[str, Any]] = []
     fallback_calls: List[List[str]] = []
 
     async def fake_batch(**kwargs):
+        profile.update({
+            "voice": kwargs["locked_voice"],
+            "rate": kwargs["rate"],
+            "texts": list(kwargs["scene_texts"]),
+        })
+        for text in profile["texts"]:
+            if "lỗi" not in text.lower():
+                am._write_tts_beat_cache_pcm(
+                    text, profile["voice"], profile["rate"], good_pcm,
+                    sample_rate=SR, source="offline-lock-test",
+                )
         return None
-
-    def fake_read_cache(text, voice, rate, sample_rate=48000, **kwargs):
-        read_calls.append(text)
-        if "lỗi" in text.lower():
-            return None
-        return good_pcm.copy()
 
     async def fake_detailed(**kwargs):
         detailed_calls.append(kwargs)
-        if "lỗi" not in kwargs["norm_text"].lower():
-            raise AssertionError(f"good beat should not be synthesized again: {kwargs['norm_text']!r}")
-        return None, {
-            "ok": False,
-            "attempts": [
-                {
-                    "attempt": 5,
-                    "ok": False,
-                    "errorType": "ConnectionClosedBeforeAudio",
-                    "closeCode": 1006,
-                    "errorMessage": "close code 1006",
-                }
-            ],
-        }
+        assert "lỗi" in kwargs["norm_text"].lower()
+        assert kwargs["locked_voice"] == "vi-VN-NamMinhNeural"
+        assert kwargs["max_attempts"] == 5
+        attempts = [
+            {
+                "attempt": index + 1,
+                "ok": False,
+                "errorType": "ConnectionClosedBeforeAudio",
+                "closeCode": 1006,
+                "errorMessage": "close code 1006 received: turn.start, response",
+            }
+            for index in range(kwargs["max_attempts"])
+        ]
+        return None, {"ok": False, "attempts": attempts}
 
     def fake_fallback(texts, **kwargs):
         fallback_calls.append(list(texts))
         return [good_pcm.copy() for _ in texts], "macos_Linh"
 
     monkeypatch.setattr(ap, "_synthesize_batch_chunks_locked", fake_batch)
-    monkeypatch.setattr(am, "_read_tts_beat_cache", fake_read_cache)
     monkeypatch.setattr(ap, "_synthesize_sentence_edge_tts_detailed", fake_detailed)
     monkeypatch.setattr(ap, "_synthesize_uniform_macos_fallback", fake_fallback)
 
     async def _consume():
-        events = []
-        async for evt in ap.synthesize_v7_storyboard_audio_stream(
+        async for _evt in ap.synthesize_v7_storyboard_audio_stream(
             storyboard=sb,
-            output_m4a_path=str(tmp_path / "partial.m4a"),
+            output_m4a_path=str(tmp_path / "must_not_mix.m4a"),
             beat_fallback_policy="fill_failed",
         ):
-            events.append(evt)
-        return events
+            pass
 
-    events = asyncio.run(_consume())
-    complete = next(e for e in events if e.get("event") == "complete")
-    assert complete["ttsEngineUsed"] == "edge_tts_neural_partial_fallback"
-    assert "giữ nguyên 3 beat Neural" in complete["ttsFallbackReason"]
-    assert "chỉ thay 1 beat lỗi bằng macos_Linh" in complete["ttsFallbackReason"]
-    assert any("giữ nguyên 3 beat Neural" in w for w in complete["warnings"])
+    with pytest.raises(ap.V7TTSBeatSynthesisError) as exc_info:
+        asyncio.run(_consume())
+
+    failure = exc_info.value
+    assert len(failure.failed_beats) == 1
+    failed = failure.failed_beats[0]
+    assert failed["beat_id"] == "beat_02"
+    assert failed["voice"] == "vi-VN-NamMinhNeural"
+    assert failed["close_code"] == 1006
+    assert "close=1006" in failed["reason"]
+    assert "failed_beats=" in str(failure)
     assert len(detailed_calls) == 1
-    assert len(read_calls) == 4
-    assert len(fallback_calls) == 1 and len(fallback_calls[0]) == 1
-    assert "lỗi" in fallback_calls[0][0].lower()
-    assert (tmp_path / "partial.m4a").is_file() and (tmp_path / "partial.m4a").stat().st_size > 1024
+    assert detailed_calls[0]["locked_voice"] == profile["voice"] == "vi-VN-NamMinhNeural"
+    assert fallback_calls == [], "even explicit partial-fill policy must not mix a different narrator voice"
+
+    successful_texts = [text for text in profile["texts"] if "lỗi" not in text.lower()]
+    assert len(list((tmp_path / "cache").glob("*.mp3"))) == 3
+    for text in successful_texts:
+        assert am._read_tts_beat_cache(
+            text, profile["voice"], profile["rate"], sample_rate=SR, allow_default_rate_fallback=False
+        ) is not None
+    failed_text = next(text for text in profile["texts"] if "lỗi" in text.lower())
+    assert am._read_tts_beat_cache(
+        failed_text, profile["voice"], profile["rate"], sample_rate=SR, allow_default_rate_fallback=False
+    ) is None
+    assert not (tmp_path / "must_not_mix.m4a").exists()
 
 
 # ---------------------------------------------------------------------------

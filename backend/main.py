@@ -37,6 +37,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             client_ip in ("testclient", "127.0.0.1", "localhost", "::1")
             or getattr(settings, "ENVIRONMENT", "") in ("test", "development", "local")
             or path.startswith("/healthz")
+            or path == "/health"
             or path.startswith("/static")
             or path.startswith("/api/v1/threads/")
             or path.startswith("/api/v1/director/")
@@ -174,6 +175,7 @@ ensure_threads_directories()
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/health", tags=["Health & Diagnostics"])
 @app.get("/healthz", tags=["Health & Diagnostics"])
 async def health_check():
     return {

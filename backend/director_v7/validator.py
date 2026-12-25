@@ -1144,6 +1144,14 @@ def validate_v7_with_normalization(
                     for k, v in obj["svgStates"].items()
                     if (safe_v := sanitize_svg_markup(v))
                 }
+            if "type" in obj:
+                warnings.append(
+                    f"V7 object '{obj.get('id')}' uses unsupported objects3D.type={obj.get('type')!r}; author geometry in parts[].shape."
+                )
+            if not (obj.get("parts") or obj.get("svgMarkup") or obj.get("svgStates")):
+                warnings.append(
+                    f"V7 object '{obj.get('id')}' has no renderable parts/SVG; the renderer omits its placeholder geometry."
+                )
             for part in obj.get("parts") or []:
                 if part.get("svgMarkup"):
                     part["svgMarkup"] = sanitize_svg_markup(part["svgMarkup"])
@@ -1209,6 +1217,10 @@ def validate_v7_with_normalization(
                 tha["propSvg"] = sanitize_svg_markup(tha["propSvg"])
             dedup_staging.append(st)
         b["staging"] = dedup_staging
+        if cast and not dedup_staging:
+            warnings.append(
+                f"V7 Info: Beat '{b['beatId']}' has cast available but empty staging; no cast character will render (valid for B-roll/establishing shots)."
+            )
 
         # Rule 7.5: Headcount Auto-Sync & No-Occlusion Crowd Column (`|dx| >= 0.58m`)!
         compat_staging = [

@@ -100,14 +100,35 @@ export class CharacterRigV7 {
     this.plane.castShadow = true;
     this.root.add(this.plane);
 
-    // Grounded elliptical contact shadow disc on floor (`y = 0.015`)
-    const shadowGeo = bag.trackGeometry(new THREE.CircleGeometry(0.54, 24));
+    // Soft radial contact shadow: the transparent edge prevents a hard oval stamp.
+    const shadowSize = 128;
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = shadowSize;
+    shadowCanvas.height = shadowSize;
+    const shadowContext = shadowCanvas.getContext('2d');
+    if (shadowContext) {
+      const gradient = shadowContext.createRadialGradient(
+        shadowSize / 2, shadowSize / 2, shadowSize * 0.04,
+        shadowSize / 2, shadowSize / 2, shadowSize * 0.5,
+      );
+      gradient.addColorStop(0, 'rgba(255,255,255,0.62)');
+      gradient.addColorStop(0.35, 'rgba(255,255,255,0.38)');
+      gradient.addColorStop(0.72, 'rgba(255,255,255,0.10)');
+      gradient.addColorStop(1, 'rgba(255,255,255,0)');
+      shadowContext.fillStyle = gradient;
+      shadowContext.fillRect(0, 0, shadowSize, shadowSize);
+    }
+    const shadowTexture = bag.trackTexture(new THREE.CanvasTexture(shadowCanvas));
+    shadowTexture.colorSpace = THREE.SRGBColorSpace;
+    const shadowGeo = bag.trackGeometry(new THREE.CircleGeometry(0.54, 32));
     const shadowMat = bag.trackMaterial(
       new THREE.MeshBasicMaterial({
+        map: shadowTexture,
         color: 0x0f172a,
         transparent: true,
-        opacity: 0.26,
+        opacity: 0.2,
         depthWrite: false,
+        toneMapped: false,
       })
     );
     this.contactShadow = new THREE.Mesh(shadowGeo, shadowMat);

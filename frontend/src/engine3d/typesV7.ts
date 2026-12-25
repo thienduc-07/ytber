@@ -123,6 +123,9 @@ export type ShotTypeV7 =
   | 'character_reaction'
   | 'split_screen_vs';
 
+export type RenderModeV7 = 'kit_3d' | 'story_2d' | 'script_3d';
+export type SubtitleStyleV7 = 'karaoke_yellow' | 'clean_cinema';
+
 export interface SurfaceSpecV7 {
   pattern: SurfacePatternV7;
   baseColor: string;
@@ -301,6 +304,7 @@ export interface CastMemberV7 {
   id: string;
   name: string;
   role?: string;
+  isHost?: boolean;
   gender?: 'male' | 'female' | 'neutral';
   skinTone?: string;
   hairStyle?: string;
@@ -508,6 +512,8 @@ export interface StoryboardAssetV7 {
 export interface StoryboardV7 {
   version: string;
   engine: 'v7_3d_hybrid';
+  renderMode?: RenderModeV7;
+  subtitleStyle?: SubtitleStyleV7;
   storyId: string;
   title: string;
   genre?: string;

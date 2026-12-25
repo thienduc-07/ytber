@@ -353,6 +353,7 @@ class CastMemberV7(BaseModel):
     id: str
     name: str
     role: str = "protagonist"
+    isHost: bool = False
     gender: Literal["male", "female", "neutral"] = "male"
     skinTone: str = "#F0C4A0"
     hairStyle: str = "short"
@@ -562,6 +563,8 @@ class StoryboardV7(BaseModel):
 
     version: str = "7.0"
     engine: Literal["v7_3d_hybrid"] = "v7_3d_hybrid"
+    renderMode: Literal["kit_3d", "story_2d", "script_3d"] = "kit_3d"
+    subtitleStyle: Literal["karaoke_yellow", "clean_cinema"] = "karaoke_yellow"
     storyId: str = Field(default_factory=lambda: f"v7_{uuid.uuid4().hex[:10]}")
     title: str = "Infinite 3D Story"
     genre: str = "explainer_general"
